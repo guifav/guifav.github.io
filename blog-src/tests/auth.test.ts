@@ -2765,3 +2765,27 @@ test('Kimi P2 (rodada 2 do #212): s: 1 de uma sessão anterior não identifica a
   assert.deepEqual(d.gtagCalls, LOGIN_AD_DENY);
   assert.equal(d.fetchCalls.length, 1);
 });
+
+test('Kimi P2 (rodada 4 do #212): troca de conta A -> B -> A com o token de A pendente não abre um segundo POST para A', async () => {
+  let resolveA!: (t: string) => void;
+  let tokensA = 0;
+  const userA = makeUser({
+    getIdToken: () => {
+      tokensA += 1;
+      return new Promise<string>((r) => {
+        resolveA = r;
+      });
+    },
+  });
+  const userB = makeUser({ uid: 'UidOutraConta9', displayName: 'Ana Paula', getIdToken: async () => 'jwt.conta.b' });
+  const s = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, initialUser: userA });
+  assert.equal(tokensA, 1);
+  await s.emitAuth(userB);
+  await s.emitAuth(userA);
+  assert.equal(tokensA, 1, 'A não pede um segundo token enquanto o primeiro envio está em andamento');
+  resolveA('jwt.conta.a');
+  await flush();
+  const auth = (c: { init?: RequestInit }) => (c.init?.headers as Record<string, string> | undefined)?.Authorization;
+  assert.equal(s.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1, 'um POST só para A nesta aba');
+  assert.equal(s.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.b').length, 1, 'e um para B');
+});

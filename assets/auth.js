@@ -83,7 +83,8 @@
   var authResolved = false;
   var activeUid = null;
   var headSentUid = false;
-  var identityInFlightUid = null;
+  // Envios do /identidade em andamento, por uid (troca de conta A -> B -> A não pode abrir um segundo POST para A).
+  var identityInFlight = {};
   var oneTapStarted = false;
   var menuOpen = false;
   var menuFocusIdx = -1;
@@ -373,12 +374,12 @@
 
   function sendIdentity(user) {
     var uid = user.uid;
-    if (sessionGet(IDENTITY_SENT_PREFIX + uid) === '1' || identityInFlightUid === uid) return;
+    if (sessionGet(IDENTITY_SENT_PREFIX + uid) === '1' || identityInFlight[uid] === true) return;
     if (typeof w.fetch !== 'function' || typeof user.getIdToken !== 'function') return;
-    identityInFlightUid = uid;
+    identityInFlight[uid] = true;
     Promise.resolve(user.getIdToken()).then(function (token) {
       if (!token || typeof token !== 'string') return;
-      if (!canLink(uid)) return;
+      if (!canLink(uid) || sessionGet(IDENTITY_SENT_PREFIX + uid) === '1') return;
       var init = {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -406,7 +407,7 @@
     }).catch(function () {
       logWarn('falha ao enviar identidade');
     }).finally(function () {
-      if (identityInFlightUid === uid) identityInFlightUid = null;
+      delete identityInFlight[uid];
     });
   }
 
