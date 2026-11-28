@@ -2789,3 +2789,31 @@ test('Kimi P2 (rodada 4 do #212): troca de conta A -> B -> A com o token de A pe
   assert.equal(s.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1, 'um POST só para A nesta aba');
   assert.equal(s.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.b').length, 1, 'e um para B');
 });
+
+test('Kimi P2 (rodada 5 do #212): o 409 de A vale por uid na aba; A(409) -> B -> A e o 409 atrasado de A com B ativa não abrem outro POST para A', async () => {
+  const auth = (c: { init?: RequestInit }) => (c.init?.headers as Record<string, string> | undefined)?.Authorization;
+  const userA = makeUser({ getIdToken: async () => 'jwt.conta.a' });
+  const userB = makeUser({ uid: 'UidOutraConta9', displayName: 'Ana Paula', getIdToken: async () => 'jwt.conta.b' });
+
+  // 1. A recebe 409, B entra (a chave heating-link-v1 passa a ser de B), A volta: nenhum POST novo para A.
+  const s1 = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, initialUser: userA, identityStatus: 409 });
+  assert.equal(s1.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1);
+  await s1.emitAuth(userB);
+  await s1.emitAuth(userA);
+  assert.equal(s1.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1, 'A não manda o POST de novo nesta aba');
+  assert.deepEqual(JSON.parse(s1.local.getItem('heating-link-v1')!), { v: 'denied', t: NOW, uid: UID, o: 1 });
+  assert.ok(!s1.gtagCalls.some((c) => c[0] === 'set' && JSON.stringify(c[1]) === JSON.stringify({ user_id: UID })));
+
+  // 2. O 409 de A chega quando B já entrou: a aba guarda a oposição de A pelo uid da resposta.
+  const pend = identidadePendente();
+  const s2 = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, initialUser: userA, identityFetch: pend.fetch });
+  await s2.emitAuth(userB);
+  assert.equal(pend.pendentes(), 2);
+  pend.responder(409); // de A, com B ativa
+  pend.responder(204); // de B
+  await flush();
+  await s2.emitAuth(userA);
+  assert.equal(s2.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1, 'o 409 atrasado também segura A');
+  assert.deepEqual(JSON.parse(s2.local.getItem('heating-link-v1')!), { v: 'denied', t: NOW, uid: UID, o: 1 });
+  assert.ok(!s2.gtagCalls.some((c) => c[0] === 'set' && JSON.stringify(c[1]) === JSON.stringify({ user_id: UID })));
+});

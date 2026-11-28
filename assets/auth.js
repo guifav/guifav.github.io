@@ -66,6 +66,9 @@
   var IDENTIFIED_PREFIX = 'guifav_auth_identified:';
   // v2 (#206): o auth.js antigo marcava o envio sem a origem; o atual manda uma vez de novo na mesma aba, já com ela.
   var IDENTITY_SENT_PREFIX = 'guifav_identidade_sent_v2:';
+  // 409 recebido nesta aba para o uid (sessionStorage): a chave heating-link-v1 guarda um uid só, então a troca de conta
+  // apagaria a marca de oposição; esta marca por uid garante que a aba nunca repete o POST de quem tem oposição.
+  var IDENTITY_OPPOSED_PREFIX = 'guifav_identidade_oposicao_v1:';
   var ONE_TAP_SUPPRESSED_KEY = 'guifav_one_tap_suppressed';
   var TTL_MS = 365 * 24 * 3600 * 1000;
   var UID_TTL_MS = 30 * 60 * 1000;
@@ -208,7 +211,12 @@
   // "denied" sem ela vem do interruptor que existia até 28/11 e também passa a ligado.
   function ensureLink(uid) {
     var entry = readHeatingLinkEntry(uid);
-    if (entry && (entry.v === 'granted' || entry.o === 1)) return;
+    if (entry && entry.o === 1) return;
+    if (sessionGet(IDENTITY_OPPOSED_PREFIX + uid) === '1') {
+      writeHeatingLink(uid, 'denied', true);
+      return;
+    }
+    if (entry && entry.v === 'granted') return;
     writeHeatingLink(uid, 'granted');
   }
 
@@ -374,7 +382,8 @@
 
   function sendIdentity(user) {
     var uid = user.uid;
-    if (sessionGet(IDENTITY_SENT_PREFIX + uid) === '1' || identityInFlight[uid] === true) return;
+    if (sessionGet(IDENTITY_SENT_PREFIX + uid) === '1' || sessionGet(IDENTITY_OPPOSED_PREFIX + uid) === '1'
+      || identityInFlight[uid] === true) return;
     if (typeof w.fetch !== 'function' || typeof user.getIdToken !== 'function') return;
     identityInFlight[uid] = true;
     Promise.resolve(user.getIdToken()).then(function (token) {
@@ -394,8 +403,10 @@
             syncIdentityState(false);
           }
         } else if (res && res.status === 409) {
-          // Oposição registrada para este email (pedido por email, aplicado com --optout): o vínculo desliga neste
-          // navegador com a marca de oposição, o login não religa e o user_id sai.
+          // Oposição registrada para este email (pedido por email, aplicado com --optout): a aba guarda o 409 deste uid
+          // (vale mesmo se outra conta entrou no meio); com a conta ainda ativa, o vínculo desliga neste navegador com a
+          // marca de oposição, o login não religa e o user_id sai.
+          sessionSet(IDENTITY_OPPOSED_PREFIX + uid, '1');
           if (validTenantUser(currentUser) && currentUser.uid === uid) {
             writeHeatingLink(uid, 'denied', true);
             syncIdentityState(true);
