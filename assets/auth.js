@@ -543,7 +543,7 @@
     } catch (e) { /* ignora */ }
   }
 
-  // Foto da conta Google, só de *.googleusercontent.com por https; qualquer outra coisa vira a inicial do nome.
+  // Foto da conta Google, só de lh3.googleusercontent.com por https (PHOTO_HOST_RE); qualquer outra coisa vira a inicial do nome.
   function safePhotoUrl(user) {
     var raw = user && typeof user.photoURL === 'string' ? user.photoURL : '';
     if (!raw) return '';
