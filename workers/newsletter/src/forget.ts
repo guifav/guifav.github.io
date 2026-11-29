@@ -13,7 +13,7 @@ const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2
 /** Prazo máximo para consultar a tabela `forgotten` no D1 (issue #134): um D1 que não responde nunca segura a requisição sem limite. */
 export const FORGET_TIMEOUT_MS = 1500;
 
-async function emailHmac(prefix: string, email: string, secret: string): Promise<string> {
+export async function emailHmac(prefix: string, email: string, secret: string): Promise<string> {
   if (!secret || secret.length < MIN_SECRET) throw new Error('FORGET_HMAC_KEY ausente ou curta demais');
   const norm = normalizeEmail(email);
   if (!norm) throw new Error('email inválido');

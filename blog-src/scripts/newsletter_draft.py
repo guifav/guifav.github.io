@@ -18,7 +18,12 @@ Garantias:
 - HTML acima do limite em que o Gmail corta a mensagem (102 KB) leva só o começo do post e o link;
 - rodapé com o link de descadastro do Resend ({{{RESEND_UNSUBSCRIBE_URL}}}) no HTML e no texto.
 - o rascunho sai preso ao tópico "Expert Insights, de Guilherme Favaron" (NEWSLETTER_TOPIC_ID): o link de descadastro tira a pessoa só da
-  newsletter, não de todos os broadcasts da conta do Resend.
+  newsletter, não de todos os broadcasts da conta do Resend;
+- trava dos emails bloqueados (issue #214): antes de qualquer chamada de broadcast, lê a lista `email_bloqueado` do D1
+  (só HMACs, copiada do Twenty pelo bloqueados_sync.py) e os contatos do segmento no Resend; se algum contato ativo
+  (`unsubscribed: false`) do segmento estiver bloqueado, recusa sem criar nem alterar rascunho. Falha em qualquer das
+  duas leituras também recusa. Exige CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID e FORGET_HMAC_KEY no
+  ambiente (os mesmos do wrapper do sync na KVM).
 """
 from __future__ import annotations
 
@@ -36,6 +41,9 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bloqueados_sync as B  # noqa: E402  (normalize e HMAC iguais aos do sync e do Worker)
 
 SITE = "https://guifav.dev"
 BLOG = SITE + "/blog"
@@ -68,6 +76,11 @@ NOTICES = {
 NOTICE_PREHEADER = f"A IA Aplicada agora é {LIST_NAME}. Mesmo autor, mesmos temas."
 PREHEADER_MAX = 200
 DEFAULT_LOCK_DIR = os.path.expanduser("~/.cache/guifav-newsletter-draft")
+# Trava dos emails bloqueados (issue #214)
+BLOQUEIO_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "FORGET_HMAC_KEY")
+BLOQUEADOS_SQL = "SELECT email_hmac FROM email_bloqueado"
+CONTACTS_PAGE = 100
+CONTACTS_MAX_PAGES = 200
 CODE_START, CODE_END = "\x02", "\x03"  # delimitam código no texto puro, que não é normalizado
 
 
@@ -515,6 +528,7 @@ class Config:
     sender: str = DEFAULT_FROM
     reply_to: str = DEFAULT_REPLY_TO
     topic_id: str = ""
+    bloqueio: dict = field(default_factory=dict)  # credenciais do D1 e FORGET_HMAC_KEY (issue #214)
 
     @classmethod
     def from_env(cls, env) -> "Config":
@@ -527,7 +541,13 @@ class Config:
         sender = env.get("NEWSLETTER_FROM", DEFAULT_FROM)
         if not SENDER_RE.fullmatch(sender):
             raise DraftError(f"o remetente precisa ser um único endereço de {SENDER_DOMAIN}: {sender!r}")
-        return cls(key, seg, sender, env.get("NEWSLETTER_REPLY_TO", DEFAULT_REPLY_TO), topic)
+        bloqueio = {k: env.get(k, "") for k in BLOQUEIO_ENV}
+        missing = [k for k, v in bloqueio.items() if not v]
+        if missing:
+            raise DraftError("a trava dos emails bloqueados (issue #214) exige no ambiente: " + ", ".join(missing))
+        if len(bloqueio["FORGET_HMAC_KEY"]) < B.MIN_KEY:
+            raise DraftError(f"FORGET_HMAC_KEY curta demais (mínimo {B.MIN_KEY} caracteres)")
+        return cls(key, seg, sender, env.get("NEWSLETTER_REPLY_TO", DEFAULT_REPLY_TO), topic, bloqueio)
 
 
 def _urllib_transport(method, url, headers, body):
@@ -546,7 +566,8 @@ class Api:
     """Só as chamadas que o rascunho precisa. Envio, agendamento e exclusão são recusados aqui."""
 
     ALLOWED = {("GET", r"/broadcasts"), ("GET", r"/broadcasts/[A-Za-z0-9-]+"), ("POST", r"/broadcasts"),
-               ("PATCH", r"/broadcasts/[A-Za-z0-9-]+")}
+               ("PATCH", r"/broadcasts/[A-Za-z0-9-]+"),
+               ("GET", r"/contacts\?segment_id=[A-Za-z0-9-]+&limit=100(?:&after=[A-Za-z0-9-]+)?")}
 
     def __init__(self, cfg: Config, transport=_urllib_transport):
         self.cfg = cfg
@@ -563,6 +584,76 @@ class Api:
         if not 200 <= status < 300:
             raise DraftError(f"Resend respondeu {status} em {method} {path}: {data.get('message') or data.get('name')}")
         return data
+
+    def bloqueados(self) -> set[str]:
+        """HMACs da tabela `email_bloqueado` no D1 (issue #214). Só esta consulta, só leitura; formato inválido é erro."""
+        b = self.cfg.bloqueio
+        if not b or not all(b.get(k) for k in BLOQUEIO_ENV):
+            raise DraftError("trava dos emails bloqueados sem configuração: nada foi criado")
+        url = (f"https://api.cloudflare.com/client/v4/accounts/{b['CLOUDFLARE_ACCOUNT_ID']}/d1/database/"
+               f"{b['D1_DATABASE_ID']}/query")
+        headers = {"Authorization": f"Bearer {b['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json",
+                   "User-Agent": "guifav-blog-newsletter-draft"}
+        try:
+            status, data = self.transport("POST", url, headers, json.dumps({"sql": BLOQUEADOS_SQL}))
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise DraftError(f"lista de emails bloqueados não lida ({type(e).__name__}): nada foi criado") from None
+        res = data.get("result") if isinstance(data, dict) else None
+        if status != 200 or not data.get("success") or not isinstance(res, list) or not res or not isinstance(res[0], dict):
+            raise DraftError(f"lista de emails bloqueados não lida (D1 respondeu {status}): nada foi criado")
+        rows = res[0].get("results")
+        if not isinstance(rows, list):
+            raise DraftError("lista de emails bloqueados em formato inválido: nada foi criado")
+        out = set()
+        for r in rows:
+            h = r.get("email_hmac") if isinstance(r, dict) else None
+            if not isinstance(h, str) or not B.HEX64.fullmatch(h):
+                raise DraftError("lista de emails bloqueados em formato inválido: nada foi criado")
+            out.add(h)
+        return out
+
+    def segment_active(self) -> list[str]:
+        """Emails dos contatos do segmento com `unsubscribed: false`, com paginação completa (falha fechada)."""
+        out, after = [], ""
+        for _ in range(CONTACTS_MAX_PAGES):
+            q = f"/contacts?segment_id={self.cfg.segment_id}&limit={CONTACTS_PAGE}" + (f"&after={after}" if after else "")
+            data = self.request("GET", q)
+            page = data.get("data")
+            if not isinstance(page, list) or not isinstance(data.get("has_more"), bool):
+                raise DraftError("contatos do segmento em formato inválido: nada foi criado")
+            for c in page:
+                if (not isinstance(c, dict) or not isinstance(c.get("email"), str) or not isinstance(c.get("unsubscribed"), bool)
+                        or not isinstance(c.get("id"), str) or not c["id"]):
+                    raise DraftError("contato do segmento em formato inválido: nada foi criado")
+                if not c["unsubscribed"]:
+                    out.append(c["email"])
+            if not data["has_more"]:
+                return out
+            last = page[-1]["id"] if page else ""
+            if not last or last == after:
+                raise DraftError("paginação dos contatos do segmento sem progresso: nada foi criado")
+            after = last
+        raise DraftError("paginação sem fim nos contatos do segmento: nada foi criado")
+
+
+def check_bloqueados(api: "Api", cfg: Config) -> None:
+    """Recusa o rascunho se algum contato ativo do segmento estiver na lista de emails bloqueados (issue #214)."""
+    blocked = api.bloqueados()
+    active = api.segment_active()
+    key = cfg.bloqueio["FORGET_HMAC_KEY"]
+    hits = 0
+    for e in active:
+        n = B.normalize(e)
+        if n is None:
+            raise DraftError("contato do segmento com email fora do formato: nada foi criado")
+        try:
+            if B.bloqueado_hmac(n, key) in blocked:
+                hits += 1
+        except B.SyncError as err:
+            raise DraftError(f"trava dos emails bloqueados: {err}") from None
+    if hits:
+        raise DraftError(f"o segmento tem {hits} contato(s) ativo(s) na lista de emails bloqueados: nada foi criado. "
+                         "Rode o bloqueados_sync.py --apply (descadastra no Resend) e tente de novo")
 
 
 @contextlib.contextmanager
@@ -587,6 +678,7 @@ def _create_draft(api: Api, post: Post, cfg: Config, *, update: bool = False, no
     if not cfg.topic_id:  # antes de qualquer chamada: sem tópico, o descadastro valeria para a conta inteira
         raise DraftError("rascunho sem tópico recusado: o descadastro valeria para a conta inteira")
     html, text = render_email(post, notice)
+    check_bloqueados(api, cfg)  # issue #214: antes de qualquer chamada de broadcast
     name = f"blog/{post.slug}"
     data = api.request("GET", "/broadcasts").get("data") or []
     same = [b for b in data if b.get("name") == name]

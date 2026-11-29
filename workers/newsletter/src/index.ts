@@ -6,6 +6,8 @@
 //   POST /resend/webhook     webhook do Resend (svix): grava eventos de email em engagement_events para o heating (#197)
 //   POST /identidade         vínculo uid -> email das sessões logadas (Firebase ID token RS256 -> site_identities, #197 corte 2)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
+// Desde a issue #214, email da lista "Emails bloqueados" (src/bloqueio.ts) não recebe confirmação nem material e não
+// confirma inscrição; se a lista não puder ser lida, o envio também não sai.
 // As garantias A1 a A9 estão no PR e em tests/worker.test.ts; as dos materiais, em tests/material.test.ts;
 // as do heating e oposição, em tests/heating.test.ts; as de identidade, em tests/identidade.test.ts.
 import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS } from './token.ts';
@@ -15,6 +17,7 @@ import { recordConversion, conversionId, requestId, requestInfo, motivo, type D1
 import { parseOrigem } from './origem.ts';
 import { parseGaClientId, sendDownloadEvent } from './ga4.ts';
 import { checkForgotten } from './forget.ts';
+import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
 
@@ -75,7 +78,9 @@ export interface Deps {
   file?: (id: string) => Promise<ArrayBuffer | null>;
   /**
    * Trabalho depois da resposta (ctx.waitUntil no Cloudflare). As gravações de conversão vão por aqui: um D1 lento ou
-   * fora do ar nunca atrasa nem impede o download, o email do pedido ou a confirmação (issue #97).
+   * fora do ar nunca atrasa nem impede o download, o email do pedido ou a confirmação (issue #97). Exceção desde a issue
+   * #214: antes de enviar a confirmação ou o material, e antes de inscrever pelo /confirm, o Worker lê a lista de emails
+   * bloqueados no D1 (prazo de FORGET_TIMEOUT_MS), e um D1 com erro ou lento nessa leitura fecha o envio.
    */
   waitUntil: (p: Promise<unknown>) => void;
   /** Prazo máximo da leitura do marcador `forgotten` no D1 (issue #134); em produção usa FORGET_TIMEOUT_MS. */
@@ -137,6 +142,8 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
   const email = normalizeEmail(form.get('email') ?? '');
   if (!email) return sent;
   if (!(await env.RL_EMAIL.limit({ key: email })).success) return sent;
+  // Issue #214: email bloqueado, ou lista ilegível (D1 com erro ou lento), não recebe a confirmação; a resposta é a mesma.
+  if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return sent;
 
   // A origem da visita vai dentro do link assinado: a conversão newsletter_confirm só nasce no clique (issue #114).
   const link = `${env.WORKER_URL}/confirm?${await signLink(email, deps.now(), env.CONFIRM_SECRET, parseOrigem(form))}`;
@@ -164,6 +171,11 @@ async function confirm(url: URL, env: Env, deps: Deps): Promise<Response> {
   const forgotten = await checkForgotten(env.DB, email, env.FORGET_HMAC_KEY, issuedAtMs, deps.forgetTimeoutMs);
   if (forgotten === 'error') return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
   if (forgotten === 'forgotten') return redirect(`${env.BLOG_URL}/inscricao-invalida/`);
+  // Issue #214: link emitido antes do bloqueio não inscreve nem reativa no Resend (o POST de contato grava unsubscribed:
+  // false e desfaria o descadastro da conta feito pelo sync). Lista ilegível: a mesma 502 de falha temporária.
+  const bloqueio = await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs);
+  if (bloqueio === 'error') return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
+  if (bloqueio === 'bloqueado') return redirect(`${env.BLOG_URL}/inscricao-invalida/`);
   // Falha de rede ou resposta que não é JSON também é falha temporária (A5): 502, nunca exceção.
   let res: Response;
   try {
@@ -260,6 +272,8 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   if (!email) return sent;
   // Chave própria: pedir o material não gasta o limite da inscrição na newsletter, e vice-versa.
   if (!(await env.RL_EMAIL.limit({ key: `material:${email}` })).success) return sent;
+  // Issue #214: email bloqueado, ou lista ilegível, não recebe o material nem entra no registro; a resposta é a mesma.
+  if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return sent;
 
   const now = deps.now();
   // O pedido entra no registro com o email ainda não comprovado (issue #99), e com o client_id do GA4 quando o navegador
