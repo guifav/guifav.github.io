@@ -163,13 +163,13 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
         if p is not None and (not isinstance(p, dict) or "deletedAt" not in p
                               or not (p["deletedAt"] is None or (isinstance(p["deletedAt"], str) and p["deletedAt"]))):
             raise SyncError("Pessoa do disparo fora do formato")
+        if p is not None and not isinstance(p.get("bloqueado"), bool):  # também na lixeira: falha fechada
+            raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
         if not pid or p is None or p["deletedAt"] is not None:
             counts["pessoa_ausente"] += 1
-            if p is not None and p.get("bloqueado") is True:  # na lixeira, mas o bloqueio continua valendo para o email
+            if p is not None and p["bloqueado"]:  # na lixeira, mas o bloqueio continua valendo para o email
                 bloqueados_fora.update(_emails_da_pessoa(p)[1])
             continue
-        if not isinstance(p.get("bloqueado"), bool):
-            raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
         primary, validos = _emails_da_pessoa(p)
         ativas.append((p, primary, validos))
     bloqueados = bloqueados_fora | {e for p, _, validos in ativas if p["bloqueado"] for e in validos}
@@ -197,6 +197,11 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
         first, last = _nome(p)
         out.append({"email": e, "first": first, "last": last})
     return out
+
+
+def _emails_dos_candidatos(destinatarios: list[dict]) -> set[str]:
+    """Os emails que passam pelas regras do CRM, para comparar a releitura do Twenty com a primeira leitura."""
+    return {x["email"] for x in classificar(destinatarios, Counter())}
 
 
 # ---------------------------------------------------------------- Google Doc
@@ -236,7 +241,7 @@ def _texto_transport(method, url, headers, body):
             st = r.status
     except urllib.error.HTTPError as e:
         raw, ctype, st = e.read() or b"", e.headers.get("Content-Type", "") if e.headers else "", e.code
-    if "json" in ctype:
+    if "json" in ctype.lower():
         try:
             return st, json.loads(raw or b"{}")
         except ValueError:
@@ -466,7 +471,8 @@ class Resend:
         self._last = None
         self.escreveu = False
 
-    def call(self, method: str, path: str, body: dict | None = None, ok=(200, 201)) -> tuple[int, dict]:
+    def call(self, method: str, path: str, body: dict | None = None, ok=(200, 201), antes_de_repetir=None) -> tuple[int, dict]:
+        """`antes_de_repetir`, se dado, roda depois da espera de cada 429 e antes da nova tentativa."""
         if not any(m == method and re.fullmatch(p, path) for m, p in self.ALLOWED):
             raise SyncError(f"chamada recusada: {method} {_rota(path)}")
         if body and ({"send", "scheduled_at"} & set(body)):
@@ -488,6 +494,8 @@ class Resend:
                 if attempt == RESEND_ATTEMPTS - 1:
                     break
                 self.sleep(RESEND_RETRY_S)
+                if antes_de_repetir is not None:
+                    antes_de_repetir()
                 continue
             data = data if isinstance(data, dict) else None
             if data is None:
@@ -524,7 +532,8 @@ class Resend:
             if data.get("name") != "not_found":
                 raise SyncError("Resend respondeu 404 fora do formato ao ler contato")
             return None
-        if not isinstance(data.get("id"), str) or not data["id"] or not isinstance(data.get("unsubscribed"), bool):
+        if (not isinstance(data.get("id"), str) or not data["id"] or not isinstance(data.get("unsubscribed"), bool)
+                or not isinstance(data.get("email"), str) or B.normalize(data["email"]) != B.normalize(email)):
             raise SyncError("contato do Resend fora do formato")
         return data
 
@@ -699,9 +708,13 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                     raise SyncError("Resend criou o segmento sem id")
             for p in criar:
                 # O POST é upsert: quem apareceu no Resend depois da primeira leitura (e pode ter saído) não é reativado.
-                if r.contato(p["email"]) is not None:
-                    raise SyncError("um contato novo apareceu no Resend durante a execução: rode de novo para reclassificar")
-                _, ct = r.call("POST", "/contacts", {"email": p["email"], "first_name": p["first"], "last_name": p["last"], "unsubscribed": False})
+                # A releitura se repete antes de cada nova tentativa depois de um 429.
+                def ainda_novo(e=p["email"]):
+                    if r.contato(e) is not None:
+                        raise SyncError("um contato novo apareceu no Resend durante a execução: rode de novo para reclassificar")
+                ainda_novo()
+                _, ct = r.call("POST", "/contacts", {"email": p["email"], "first_name": p["first"], "last_name": p["last"], "unsubscribed": False},
+                               antes_de_repetir=ainda_novo)
                 if not isinstance(ct.get("id"), str) or not ct["id"]:
                     raise SyncError("Resend criou o contato sem id")
                 p["contact_id"] = ct["id"]
@@ -717,6 +730,9 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
             bloqueados = _bloqueados_d1(c)
             if any(B.bloqueado_hmac(e, key) in bloqueados for e in agora_seg):
                 raise SyncError("o segmento tem contato na lista de bloqueados: rascunho não criado")
+            # O Twenty relido: bloqueio, lixeira, email ou ligação mudados durante a execução param antes do rascunho.
+            if _emails_dos_candidatos(ler_destinatarios(c, disparo["id"])) != {x["email"] for x in candidatos}:
+                raise SyncError("o disparo mudou no CRM durante a execução: rascunho não criado. Rode de novo para reclassificar")
             campos = {"resendSegmentoId": seg["id"], "totalDestinatarios": counts["destinatarios"], "enviaveis": counts["enviaveis"],
                       "excluidosBloqueado": counts["bloqueado"], "excluidosSemEmail": counts["sem_email"],
                       "excluidosInvalido": counts["invalido"], "excluidosDescadastrado": counts["descadastrado"]}

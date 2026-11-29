@@ -442,6 +442,105 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_crm_change_during_the_run_stops_before_the_draft(self):
+        # r4 (Kimi P1): bloqueio, lixeira ou ligação removida no Twenty durante a execução não chegam ao rascunho.
+        def bloqueia(fake):
+            fake.links[0]["pessoa"]["bloqueado"] = True
+
+        def lixeira(fake):
+            fake.links[0]["pessoa"]["deletedAt"] = "2026-11-29T18:00:00.000Z"
+
+        def desliga(fake):
+            del fake.links[0]
+
+        for nome, muda in (("bloqueio", bloqueia), ("lixeira", lixeira), ("ligacao_removida", desliga)):
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")])
+
+                def no_segmento(fake, method, url, data, q, muda=muda):
+                    if method == "POST" and url.endswith("/segments"):
+                        muda(fake)
+                    return None
+                f.fail = no_segmento
+                self.assertRefused(f, "o disparo mudou no CRM durante a execução")
+                self.assertEqual(f.broadcasts, [])
+                self.assertNotEqual(f.disparo["estado"], "RASCUNHO_CRIADO")
+                self.assertIn("ERRO depois de começar a gravar no Resend", f.disparo["resultado"])
+
+    def test_blocked_field_is_checked_even_in_the_trash(self):
+        # r4 (Kimi P1): Pessoa na lixeira também precisa de Bloqueado booleano (falha fechada).
+        for v in ("__sem__", "true", 1, [], {}, None):
+            with self.subTest(v=v):
+                lixo = pessoa("p1", "mesmo@x.com", deleted="2026-11-01T00:00:00.000Z")
+                if v == "__sem__":
+                    del lixo["bloqueado"]
+                else:
+                    lixo["bloqueado"] = v
+                f = Fake([lixo, pessoa("p2", "mesmo@x.com")])
+                self.assertRefused(f, "campo Bloqueado vazio")
+                self.assertEqual(f.writes(), [])
+
+    def test_contact_read_with_another_email_refuses_before_writing(self):
+        # r4 (Kimi P2): o contato devolvido precisa ser o do email pedido.
+        for resposta in ({"object": "contact", "id": "cb", "email": "b@x.com", "unsubscribed": False},
+                         {"object": "contact", "id": "cb", "unsubscribed": False}):
+            with self.subTest(resposta=resposta):
+                f = Fake([pessoa("p1", "a@x.com")])
+                f.fail = lambda fake, m, u, d, q, x=resposta: (200, x) if m == "GET" and u.endswith("/contacts/a@x.com") else None
+                msg = self.assertRefused(f, "contato do Resend fora do formato")
+                self.assertNotIn("@", msg)
+                self.assertEqual(f.writes(), [])
+
+    def test_429_on_contact_creation_rereads_before_retrying(self):
+        # r4 (agy P3): no 429 do POST /contacts, a releitura do contato se repete antes de cada nova tentativa.
+        f = Fake([pessoa("p1", "a@x.com")])
+        estado = {"n": 0}
+
+        def limita(fake, method, url, data, q):
+            if method == "POST" and url.endswith("/contacts"):
+                estado["n"] += 1
+                if estado["n"] == 1:
+                    fake.contacts["a@x.com"] = {"id": "ca", "unsubscribed": True}  # apareceu e saiu durante a espera
+                    return 429, {"statusCode": 429, "name": "rate_limit_exceeded"}
+            return None
+        f.fail = limita
+        self.assertRefused(f, "apareceu no Resend durante a execução")
+        self.assertEqual(estado["n"], 1)
+        self.assertTrue(f.contacts["a@x.com"]["unsubscribed"])
+        self.assertEqual(f.broadcasts, [])
+        # Controle: 429 sem ninguém aparecer cria normalmente, com a releitura entre as duas tentativas.
+        g = Fake([pessoa("p1", "a@x.com")])
+        estado["n"] = 0
+        g.fail = lambda fake, method, url, data, q: ((estado.__setitem__("n", estado["n"] + 1) or (429, {"name": "rate_limit_exceeded"}))
+                                                     if method == "POST" and url.endswith("/contacts") and estado["n"] == 0 else None)
+        counts, _ = self.run_fake(g, apply=True)
+        self.assertEqual(counts["enviaveis"], 1)
+        seq = [(c[0], c[1].split("api.resend.com")[-1]) for c in g.calls if "api.resend.com" in c[1] and "/contacts" in c[1] and "segment" not in c[1]]
+        i = seq.index(("POST", "/contacts"))
+        self.assertEqual(seq[i:i + 3], [("POST", "/contacts"), ("GET", "/contacts/a@x.com"), ("POST", "/contacts")])
+        self.assertEqual(len(g.broadcasts), 1)
+
+    def test_json_content_type_in_any_case(self):
+        # r4 (agy P4): Content-Type JSON em maiúsculas ainda é JSON.
+        class R:
+            status = 200
+            headers = {"Content-Type": "Application/JSON; charset=utf-8"}
+
+            def read(self):
+                return b'{"ok": true}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        orig = D.urllib.request.urlopen
+        D.urllib.request.urlopen = lambda req, timeout=60: R()
+        try:
+            self.assertEqual(D._texto_transport("GET", "https://api.resend.com/x", {}, None), (200, {"ok": True}))
+        finally:
+            D.urllib.request.urlopen = orig
+
     def test_person_with_odd_deletedat_is_a_format_error(self):
         # r3 (agy P4): deletedAt só pode ser nulo ou texto não vazio.
         for v in ("", False, 0, 5):
