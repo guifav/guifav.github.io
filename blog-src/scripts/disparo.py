@@ -104,10 +104,11 @@ def ler_disparo(c: TS.Clients, ref: str) -> dict:
     m = DOC_RE.fullmatch(url.strip()) if isinstance(url, str) else None
     if not m:
         raise SyncError("Documento do disparo vazio ou não é um Google Doc: cole o link do documento no CRM")
-    for k in ("resendSegmentoId", "resendRascunhoId"):
+    for k in ("resendSegmentoId", "resendRascunhoId", "resultado"):
         if d.get(k) is not None and not isinstance(d.get(k), str):
             raise SyncError("disparo fora do formato")
-    return {"id": d["id"], "nome": d["name"].strip(), "estado": d["estado"], "doc_id": m.group(1)}
+    return {"id": d["id"], "nome": d["name"].strip(), "estado": d["estado"], "doc_id": m.group(1),
+            "resultado": (d.get("resultado") or "").strip()}
 
 
 def ler_destinatarios(c: TS.Clients, disparo_id: str) -> list[dict]:
@@ -589,8 +590,11 @@ def _status(bc: dict) -> str:
 
 
 def _gravar_enviado(c: TS.Clients, disparo: dict, agora) -> None:
+    """Estado Enviado, mantendo no Resultado o resumo anterior (contagens do rascunho) depois da linha nova."""
+    novo = f"{agora()}: o Resend já enviou este disparo; nada foi alterado"
+    anterior = disparo.get("resultado") or ""
     c.twenty("PATCH", f"/rest/disparos/{disparo['id']}",
-             {"estado": "ENVIADO", "resultado": f"{agora()}: o Resend já enviou este disparo; nada foi alterado"}, op="gravar disparo")
+             {"estado": "ENVIADO", "resultado": novo + (f"\n{anterior}" if anterior else "")}, op="gravar disparo")
 
 
 def _ativos_no_topico(r: Resend, membros_seg: dict[str, dict], topic: str) -> bool:

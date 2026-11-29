@@ -378,6 +378,16 @@ class RunTest(Base):
         self.assertEqual(f.disparo["estado"], "ENVIADO")
         self.assertIn("rascunho não alterado", out)
 
+    def test_sent_keeps_the_previous_summary(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        self.run_fake(f, apply=True)
+        antes = f.disparo["resultado"]
+        f.broadcasts[0]["status"] = "sent"
+        self.run_fake(f, apply=True)
+        self.assertEqual(f.disparo["estado"], "ENVIADO")
+        self.assertEqual(f.disparo["resultado"], "29/11/2026 18:00: o Resend já enviou este disparo; nada foi alterado\n" + antes)
+        self.assertIn("1 vão receber", f.disparo["resultado"])
+
     def test_already_sent_path_only_writes_after_its_reads(self):
         f = Fake([pessoa("p1", "a@x.com")], broadcasts=[{"id": "b1", "name": "disparo/" + DID, "status": "sent"}])
         self.run_fake(f, apply=True)
