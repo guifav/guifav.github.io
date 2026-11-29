@@ -1027,12 +1027,32 @@ def check_ga_everywhere(rel: str, html: str) -> list[str]:
     return []
 
 
-_GTAG_SRC_RE = re.compile(r"""(?:^|\s)src\s*=\s*(["'])https://www\.googletagmanager\.com/gtag/js\?id=G-K7Y87QNCX8\1""", re.I)
+GTAG_SRC = "https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"
+
+
+class _FirstSrc(HTMLParser):
+    """O src que o navegador usa: o primeiro atributo src da tag (os repetidos são ignorados)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.src: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if self.src is None:
+            self.src = next((v for k, v in attrs if k == "src"), None)
+
+
+def _script_src(attrs: str) -> str | None:
+    p = _FirstSrc()
+    p.feed(f"<script{attrs}>")
+    p.close()
+    return p.src
 
 
 def _has_live_gtag(html: str) -> bool:
-    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (fora de comentário, template e noscript, sem type de dado)."""
-    return any(_GTAG_SRC_RE.search(attrs) for attrs, _ in _live_scripts(html))
+    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (fora de comentário, template e noscript, sem type de dado),
+    no primeiro src da tag, como o navegador lê."""
+    return any(_script_src(attrs) == GTAG_SRC for attrs, _ in _live_scripts(html))
 
 
 def check_tracking(rel: str, html: str) -> list[str]:

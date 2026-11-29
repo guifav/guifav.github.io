@@ -1539,11 +1539,16 @@ class GaEverywhereTest(unittest.TestCase):
                       f"<noscript>{self.GA}</noscript>",
                       f"<p>{tag}</p>",
                       f'<script type="text/plain" async src="{tag}"></script>',
-                      f'<link rel="preload" href="{tag}">'):
+                      f'<link rel="preload" href="{tag}">',
+                      # Rodada 2 do #228 (Kimi): o navegador usa o primeiro src; src= dentro de outro atributo não vale.
+                      f'<script src="/assets/site.js" src="{tag}"></script>',
+                      f'<script data-x="src=\'{tag}\'" async></script>',
+                      f'<script data-src="{tag}"></script>'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
-        for corpo in (self.GA, f"<script async src='{tag}'></script>", f'<script src="{tag}" async></script>'):
+        for corpo in (self.GA, f"<script async src='{tag}'></script>", f'<script src="{tag}" async></script>',
+                      f'<script SRC="{tag}" async></script>', f'<script async src={tag}></script>'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
 
