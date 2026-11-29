@@ -2,6 +2,8 @@
 
     python3 blog-src/scripts/test_newsletter_draft.py
 """
+import io
+import http.client
 import json
 import os
 import sys
@@ -16,8 +18,28 @@ import newsletter_draft as N  # noqa: E402
 
 SEG = "seg-blog"
 TOPIC = "topico-ia"
+# Trava dos emails bloqueados (issue #214): credenciais falsas do D1 e a chave do HMAC.
+BLOQ_KEY = "chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789"
+BLOQUEIO = {"CLOUDFLARE_API_TOKEN": "cf", "CLOUDFLARE_ACCOUNT_ID": "acc", "D1_DATABASE_ID": "db", "FORGET_HMAC_KEY": BLOQ_KEY}
+ENV_BLOQ = dict(BLOQUEIO)
+D1_URL = "https://api.cloudflare.com/client/v4/accounts/acc/d1/database/db/query"
 CFG = N.Config(api_key="re_teste", segment_id=SEG, sender="Guilherme Favaron | Expert Insights <insights@expert.guifav.dev>",
-               reply_to="contact@guifav.dev", topic_id=TOPIC)
+               reply_to="contact@guifav.dev", topic_id=TOPIC, bloqueio=BLOQUEIO)
+
+
+def trava(method, url, body, blocked=(), contacts=()):
+    """Respostas da trava (#214) para os fakes: D1 com os HMACs bloqueados e uma página de contatos do segmento."""
+    if url == D1_URL:
+        assert method == "POST" and json.loads(body) == {"sql": "SELECT email_hmac FROM email_bloqueado"}
+        return 200, {"success": True, "result": [{"results": [{"email_hmac": h} for h in blocked]}]}
+    if url.startswith("https://api.resend.com/contacts?"):
+        assert method == "GET" and f"segment_id={SEG}&limit=100" in url
+        return 200, {"object": "list", "has_more": False, "data": [dict(c) for c in contacts]}
+    return None
+
+
+def broadcasts_only(calls):
+    return [c for c in calls if "/broadcasts" in c[1]]
 
 
 def page(body: str, *, slug="um-post", title="Um post", sub="Subtítulo do post", desc="Descrição curta.",
@@ -266,13 +288,13 @@ class ExpertInsightsTest(unittest.TestCase):
             self.assertIn(N.NOTICES["completo"][:40], open(os.path.join(d, "email.txt"), encoding="utf-8").read())
         fake = FakeResend()
         N.create_draft(N.Api(CFG, fake), post(), CFG, notice="curto", lock_dir=tempfile.mkdtemp())
-        sent = [b for m, url, b in fake.calls if m == "POST"][0]
+        sent = [b for m, url, b in broadcasts_only(fake.calls) if m == "POST"][0]
         self.assertIn(N.NOTICES["curto"], sent["text"])
 
     def test_cli_without_dry_run_passes_notice_to_draft(self):
         # r1 (Astra P3): o caminho real da CLI (main -> create_draft), com transporte falso; nunca envia.
         fake, real_api = FakeResend(), N.Api
-        env = {"RESEND_API_KEY": "re_test", "NEWSLETTER_SEGMENT_ID": "seg", "NEWSLETTER_TOPIC_ID": "top"}
+        env = {"RESEND_API_KEY": "re_test", "NEWSLETTER_SEGMENT_ID": SEG, "NEWSLETTER_TOPIC_ID": "top", **ENV_BLOQ}
         for notice in ("completo", "curto", ""):
             with self.subTest(notice=notice), tempfile.TemporaryDirectory() as lock, \
                     mock.patch.dict(os.environ, env, clear=False), \
@@ -282,7 +304,7 @@ class ExpertInsightsTest(unittest.TestCase):
                 fake.calls.clear()
                 args = ["um-post"] + (["--aviso", notice] if notice else [])
                 self.assertEqual(N.main(args), 0)
-                posts = [b for m, url, b in fake.calls if m == "POST"]
+                posts = [b for m, url, b in broadcasts_only(fake.calls) if m == "POST"]
                 self.assertEqual(len(posts), 1)
                 self.assertFalse(any("/send" in url for m, url, b in fake.calls))
                 for field in ("html", "text"):
@@ -316,13 +338,17 @@ class SizeTest(unittest.TestCase):
 
 
 class FakeResend:
-    def __init__(self, broadcasts=None, fail=None):
+    def __init__(self, broadcasts=None, fail=None, blocked=(), contacts=()):
         self.broadcasts = broadcasts or []
         self.calls = []
         self.fail = fail
+        self.blocked, self.contacts = blocked, contacts
 
     def __call__(self, method, url, headers, body):
         self.calls.append((method, url, json.loads(body) if body else None))
+        t = trava(method, url, body, self.blocked, self.contacts)
+        if t:
+            return t
         if self.fail:
             return self.fail, {"message": "erro"}
         if method == "GET" and url == "https://api.resend.com/broadcasts":
@@ -347,9 +373,9 @@ class DraftTest(unittest.TestCase):
         f = FakeResend()
         r = N.create_draft(N.Api(CFG, f), post(), CFG)
         self.assertEqual(r, ("criado", "b-novo"))
-        self.assertEqual([(m, u) for m, u, _ in f.calls],
+        self.assertEqual([(m, u) for m, u, _ in broadcasts_only(f.calls)],
                          [("GET", "https://api.resend.com/broadcasts"), ("POST", "https://api.resend.com/broadcasts")])
-        body = f.calls[1][2]
+        body = broadcasts_only(f.calls)[1][2]
         self.assertEqual(set(body), {"segment_id", "topic_id", "from", "reply_to", "subject", "html", "text", "name"})
         self.assertEqual(body["segment_id"], SEG)
         self.assertEqual(body["topic_id"], TOPIC)  # descadastro pelo link do email vale só para a newsletter
@@ -361,7 +387,7 @@ class DraftTest(unittest.TestCase):
     def test_existing_draft_is_kept_without_changes(self):
         f = FakeResend([{"id": "b1", "name": "blog/um-post", "status": "draft", "topic_id": TOPIC}])
         self.assertEqual(N.create_draft(N.Api(CFG, f), post(), CFG), ("existe", "b1"))
-        self.assertEqual([(m, u) for m, u, _ in f.calls], [("GET", "https://api.resend.com/broadcasts"),
+        self.assertEqual([(m, u) for m, u, _ in broadcasts_only(f.calls)], [("GET", "https://api.resend.com/broadcasts"),
                                                             ("GET", "https://api.resend.com/broadcasts/b1")])
 
     def test_config_without_topic_is_refused_before_any_call(self):
@@ -376,7 +402,7 @@ class DraftTest(unittest.TestCase):
             f = FakeResend([{"id": "b1", "name": "blog/um-post", "status": "draft", "topic_id": topic}])
             with self.assertRaisesRegex(N.DraftError, "--update"):
                 N.create_draft(N.Api(CFG, f), post(), CFG)
-            self.assertEqual([m for m, _, _ in f.calls], ["GET", "GET"], topic)
+            self.assertEqual([m for m, _, _ in broadcasts_only(f.calls)], ["GET", "GET"], topic)
             self.assertEqual(N.create_draft(N.Api(CFG, f), post(), CFG, update=True), ("atualizado", "b1"))
             self.assertEqual(f.calls[-1][2]["topic_id"], TOPIC)
 
@@ -392,7 +418,7 @@ class DraftTest(unittest.TestCase):
             f = FakeResend([{"id": "b1", "name": "blog/um-post", "status": st}])
             with self.assertRaises(N.DraftError, msg=st):
                 N.create_draft(N.Api(CFG, f), post(), CFG, update=True)
-            self.assertEqual([m for m, _, _ in f.calls], ["GET"], st)
+            self.assertEqual([m for m, _, _ in broadcasts_only(f.calls)], ["GET"], st)
 
     def test_two_broadcasts_with_the_same_name_block(self):
         f = FakeResend([{"id": "b1", "name": "blog/um-post", "status": "draft"},
@@ -432,14 +458,15 @@ class ConfigTest(unittest.TestCase):
             N.Config.from_env({"RESEND_API_KEY": "k"})
         with self.assertRaisesRegex(N.DraftError, "NEWSLETTER_TOPIC_ID"):  # sem tópico, o descadastro seria da conta inteira
             N.Config.from_env({"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s"})
-        c = N.Config.from_env({"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t"})
+        c = N.Config.from_env({"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t", **ENV_BLOQ})
         self.assertEqual(c.topic_id, "t")
+        self.assertEqual(c.bloqueio, BLOQUEIO)
         self.assertEqual(c.sender, "Guilherme Favaron | Expert Insights <insights@expert.guifav.dev>")
         self.assertEqual(c.reply_to, "contact@guifav.dev")
 
     def test_sender_must_be_on_expert_subdomain(self):
         with self.assertRaises(N.DraftError):
-            N.Config.from_env({"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t",
+            N.Config.from_env({"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t", **ENV_BLOQ,
                                "NEWSLETTER_FROM": "Guilherme Favaron | Expert Insights <insights@guifav.dev>"})
 
 
@@ -456,6 +483,9 @@ class StatefulResend:
         self.posts = 0
 
     def __call__(self, method, url, headers, body):
+        t = trava(method, url, body)
+        if t:
+            return t
         if method == "GET" and url != "https://api.resend.com/broadcasts":  # detalhe: sem barreira
             with self.lock:
                 b = next(b for b in self.broadcasts if b["id"] == url.rsplit("/", 1)[1])
@@ -638,7 +668,7 @@ class Round2Test(unittest.TestCase):
                     N.fetch_page("um-post", "live", "")
 
     def test_sender_must_be_a_single_address_on_the_exact_domain(self):
-        base = {"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t"}
+        base = {"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t", **ENV_BLOQ}
         for ok in ("Guilherme Favaron | Expert Insights <insights@expert.guifav.dev>", "insights@expert.guifav.dev",
                    "Guilherme Favaron <gui.f+blog@expert.guifav.dev>"):
             self.assertEqual(N.Config.from_env({**base, "NEWSLETTER_FROM": ok}).sender, ok)
@@ -649,6 +679,189 @@ class Round2Test(unittest.TestCase):
             with self.assertRaises(N.DraftError, msg=repr(bad)):
                 N.Config.from_env({**base, "NEWSLETTER_FROM": bad})
 
+
+# ---------------------------------------------------------------- trava dos emails bloqueados (#214, corte 1b)
+
+VETOR_BLOQ = "f1001aa8e6b5631f483a94a1ed8580d1285a567fcaad1b5f26a46cd831c38c54"  # o mesmo de workers/newsletter/tests/bloqueio.test.ts
+
+
+def contato(email, unsub=False, cid=None):
+    return {"id": cid or f"c-{abs(hash(email)) % 10**8}", "email": email, "unsubscribed": unsub, "created_at": "2026-11-11 10:00:00+00"}
+
+
+class Paged:
+    """Resend + D1 falsos com contatos do segmento em várias páginas (cursor `after` pelo id do último)."""
+
+    def __init__(self, pages, blocked=(), d1=None, contacts_resp=None):
+        self.pages, self.blocked, self.d1, self.contacts_resp = pages, blocked, d1, contacts_resp
+        self.calls = []
+
+    def __call__(self, method, url, headers, body):
+        self.calls.append((method, url, json.loads(body) if body else None))
+        if url == D1_URL:
+            if self.d1:
+                return self.d1()
+            return 200, {"success": True, "result": [{"results": [{"email_hmac": h} for h in self.blocked]}]}
+        if url.startswith("https://api.resend.com/contacts?"):
+            if self.contacts_resp:
+                return self.contacts_resp(url)
+            q = N.urllib.parse.parse_qs(url.split("?", 1)[1])
+            i = 0 if "after" not in q else next(n + 1 for n, p in enumerate(self.pages) if p[-1]["id"] == q["after"][0])
+            return 200, {"object": "list", "has_more": i < len(self.pages) - 1, "data": [dict(c) for c in self.pages[i]]}
+        if method == "GET" and url == "https://api.resend.com/broadcasts":
+            return 200, {"object": "list", "has_more": False, "data": []}
+        if method == "POST" and url == "https://api.resend.com/broadcasts":
+            return 201, {"id": "b-novo"}
+        return 500, {"message": "inesperado"}
+
+
+def hb(email):
+    return N.B.bloqueado_hmac(email, BLOQ_KEY)
+
+
+class BloqueioTest(unittest.TestCase):
+    def assertRefused(self, fake, regex, cfg=CFG, **kw):
+        with self.assertRaisesRegex(N.DraftError, regex):
+            N.create_draft(N.Api(cfg, fake), post(), cfg, lock_dir=tempfile.mkdtemp(), **kw)
+        self.assertEqual(broadcasts_only(fake.calls), [])  # nenhum GET, POST ou PATCH de broadcast
+
+    def test_cross_language_vector(self):
+        self.assertEqual(hb("leitor@exemplo.com"), VETOR_BLOQ)
+        self.assertEqual(hb("  Leitor@Exemplo.COM "), VETOR_BLOQ)
+
+    def test_active_blocked_contact_refuses_the_draft(self):
+        f = Paged([[contato("outra@x.com"), contato("Leitor@Exemplo.com")]], blocked=[VETOR_BLOQ])
+        self.assertRefused(f, "1 contato\\(s\\) ativo\\(s\\) na lista de emails bloqueados")
+
+    def test_unsubscribed_blocked_contact_does_not_refuse(self):
+        f = Paged([[contato("outra@x.com"), contato("leitor@exemplo.com", unsub=True)]], blocked=[VETOR_BLOQ])
+        self.assertEqual(N.create_draft(N.Api(CFG, f), post(), CFG, lock_dir=tempfile.mkdtemp()), ("criado", "b-novo"))
+
+    def test_blocked_on_a_later_page(self):
+        pages = [[contato(f"p{i}@x.com", cid=f"id{i}") for i in range(100)], [contato("leitor@exemplo.com", cid="id-last")]]
+        f = Paged(pages, blocked=[VETOR_BLOQ])
+        self.assertRefused(f, "ativo")
+        urls = [u for m, u, _ in f.calls if "/contacts?" in u]
+        self.assertEqual(urls, [f"https://api.resend.com/contacts?segment_id={SEG}&limit=100",
+                                f"https://api.resend.com/contacts?segment_id={SEG}&limit=100&after=id99"])
+
+    def test_counts_every_blocked_contact(self):
+        f = Paged([[contato("a@x.com"), contato("b@x.com"), contato("c@x.com")]], blocked=[hb("a@x.com"), hb("c@x.com")])
+        self.assertRefused(f, "2 contato")
+
+    def test_check_runs_on_update_and_on_existing_draft(self):
+        for update in (False, True):
+            f = FakeResend([{"id": "b1", "name": "blog/um-post", "status": "draft", "topic_id": TOPIC}],
+                           blocked=[VETOR_BLOQ], contacts=[contato("leitor@exemplo.com")])
+            self.assertRefused(f, "ativo", update=update)
+
+    def test_d1_failures_refuse(self):
+        for name, resp in (("500", lambda: (500, {"success": False})), ("success_false", lambda: (200, {"success": False, "result": [{"results": []}]})),
+                           ("sem_result", lambda: (200, {"success": True})), ("result_vazio", lambda: (200, {"success": True, "result": []})),
+                           ("linha_ruim", lambda: (200, {"success": True, "result": [{"results": [{"email_hmac": "zz"}]}]})),
+                           ("results_nao_lista", lambda: (200, {"success": True, "result": [{"results": None}]})),
+                           ("success_string", lambda: (200, {"success": "true", "result": [{"results": []}]})),
+                           ("dois_results", lambda: (200, {"success": True, "result": [{"results": []}, {"results": []}]})),
+                           ("instrucao_em_falha", lambda: (200, {"success": True, "result": [{"results": [], "success": False}]})),
+                           ("corpo_lista", lambda: (200, [])), ("corpo_null", lambda: (200, None)),
+                           ("instrucao_success_string", lambda: (200, {"success": True, "result": [{"results": [], "success": "true"}]}))):
+            with self.subTest(name):
+                self.assertRefused(Paged([[contato("a@x.com")]], d1=resp), "lista de emails bloqueados")
+
+    def test_d1_transport_error_refuses(self):
+        def boom():
+            raise urllib.error.URLError("sem rede")
+        self.assertRefused(Paged([[contato("a@x.com")]], d1=boom), "não lida \\(URLError\\)")
+
+    def test_d1_http_exception_refuses(self):
+        def boom():
+            raise http.client.IncompleteRead(b"x")
+        self.assertRefused(Paged([[contato("a@x.com")]], d1=boom), "não lida \\(IncompleteRead\\)")
+
+    def test_resend_contacts_failures_refuse(self):
+        def boom(exc):
+            def f(url):
+                raise exc
+            return f
+        casos = {"lista": (lambda url: (200, [])), "null": (lambda url: (200, None)), "500_lista": (lambda url: (500, [])),
+                 "IncompleteRead": boom(http.client.IncompleteRead(b"x")), "URLError": boom(urllib.error.URLError("x")),
+                 "ValueError": boom(ValueError("json"))}
+        for nome, resp in casos.items():
+            with self.subTest(nome):
+                self.assertRefused(Paged([[contato("a@x.com")]], contacts_resp=resp), "Resend")
+
+    def test_cli_returns_controlled_error_on_malformed_d1_body(self):
+        f = Paged([[contato("a@x.com")]], d1=lambda: (200, []))
+        self.assertRefused(f, "lista de emails bloqueados não lida")
+
+    def test_short_key_refuses_even_with_no_active_contact(self):
+        cfg = N.Config(**{**CFG.__dict__, "bloqueio": {**CFG.bloqueio, "FORGET_HMAC_KEY": "k" * 31}})
+        self.assertRefused(Paged([[contato("a@x.com", unsub=True)]]), "curta demais", cfg=cfg)
+
+    def test_d1_inner_success_true_or_absent_is_accepted(self):
+        for inner in ({"results": [{"email_hmac": VETOR_BLOQ}], "success": True}, {"results": [{"email_hmac": VETOR_BLOQ}]}):
+            with self.subTest(inner=inner):
+                f = Paged([[contato("a@x.com")]], d1=lambda inner=inner: (200, {"success": True, "result": [inner]}))
+                self.assertEqual(N.Api(CFG, f).bloqueados(), {VETOR_BLOQ})
+
+    def test_segment_listing_failures_refuse(self):
+        cases = {
+            "sem_has_more": (lambda u: (200, {"data": [contato("a@x.com")]}), "contatos do segmento em formato inválido"),
+            "data_nao_lista": (lambda u: (200, {"data": None, "has_more": False}), "contatos do segmento em formato inválido"),
+            "sem_unsubscribed": (lambda u: (200, {"data": [{"id": "c", "email": "a@x.com"}], "has_more": False}), "contato do segmento em formato inválido"),
+            "unsub_nao_bool": (lambda u: (200, {"data": [{"id": "c", "email": "a@x.com", "unsubscribed": "false"}], "has_more": False}),
+                               "contato do segmento em formato inválido"),
+            "sem_id": (lambda u: (200, {"data": [{"email": "a@x.com", "unsubscribed": False}], "has_more": False}), "contato do segmento em formato inválido"),
+            "cursor_parado": (lambda u: (200, {"data": [contato("a@x.com", cid="mesmo")], "has_more": True}), "sem progresso"),
+            "pagina_vazia_com_mais": (lambda u: (200, {"data": [], "has_more": True}), "sem progresso"),
+            "http_500": (lambda u: (500, {"message": "erro"}), "Resend respondeu 500"),
+        }
+        for name, (resp, regex) in cases.items():
+            with self.subTest(name):
+                self.assertRefused(Paged([], contacts_resp=resp), regex)
+
+    def test_contact_with_invalid_email_refuses(self):
+        self.assertRefused(Paged([[contato("nao e email")]]), "fora do formato")
+
+    def test_config_without_bloqueio_refuses_before_any_call(self):
+        cfg = N.Config(api_key="re_teste", segment_id=SEG, topic_id=TOPIC)  # montado sem from_env
+        def never(*a):
+            raise AssertionError(f"transporte chamado: {a[:2]}")
+        with self.assertRaisesRegex(N.DraftError, "sem configuração"):
+            N.create_draft(N.Api(cfg, never), post(), cfg, lock_dir=tempfile.mkdtemp())
+
+    def test_from_env_requires_each_bloqueio_variable_and_a_long_key(self):
+        base = {"RESEND_API_KEY": "k", "NEWSLETTER_SEGMENT_ID": "s", "NEWSLETTER_TOPIC_ID": "t", **ENV_BLOQ}
+        for k in N.BLOQUEIO_ENV:
+            with self.subTest(k), self.assertRaisesRegex(N.DraftError, k):
+                N.Config.from_env({**base, k: ""})
+        with self.assertRaisesRegex(N.DraftError, "curta demais"):
+            N.Config.from_env({**base, "FORGET_HMAC_KEY": "x" * 31})
+        self.assertEqual(N.BLOQUEIO_ENV, ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "FORGET_HMAC_KEY"))
+
+    def test_cli_refuses_with_rc_1_and_creates_nothing(self):
+        f, real_api = Paged([[contato("leitor@exemplo.com")]], blocked=[VETOR_BLOQ]), N.Api
+        env = {"RESEND_API_KEY": "re_test", "NEWSLETTER_SEGMENT_ID": SEG, "NEWSLETTER_TOPIC_ID": "top", **ENV_BLOQ}
+        with tempfile.TemporaryDirectory() as lock, mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(N, "DEFAULT_LOCK_DIR", lock), \
+                mock.patch.object(N, "fetch_page", return_value=page("<p>Corpo.</p>")), \
+                mock.patch.object(N, "Api", lambda cfg: real_api(cfg, f)), \
+                mock.patch("sys.stderr", new=io.StringIO()) as err:
+            self.assertEqual(N.main(["um-post"]), 1)
+        self.assertIn("lista de emails bloqueados", err.getvalue())
+        self.assertNotIn("@", err.getvalue())
+        self.assertEqual(broadcasts_only(f.calls), [])
+
+    def test_contacts_route_allowlist_is_exact(self):
+        def never(*a):
+            raise AssertionError(f"transporte chamado: {a[:2]}")
+        api = N.Api(CFG, never)
+        for path in ("/contacts", "/contacts?segment_id=x&limit=100&after=y&unsubscribed=true", "/contacts?limit=100",
+                     "/contacts/leitor@exemplo.com", "/contacts?segment_id=x/../&limit=100"):
+            with self.subTest(path), self.assertRaisesRegex(N.DraftError, "chamada recusada"):
+                api.request("GET", path)
+        with self.assertRaisesRegex(N.DraftError, "chamada recusada"):
+            api.request("PATCH", f"/contacts?segment_id={SEG}&limit=100")
 
 if __name__ == "__main__":
     unittest.main()
