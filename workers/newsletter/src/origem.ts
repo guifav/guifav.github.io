@@ -3,8 +3,9 @@
 // revalida cada campo contra as mesmas listas e padrões e descarta o que não casar. Ficam de fora a URL completa de
 // onde a pessoa veio, o termo buscado, gclid e afins, IP, user agent e qualquer id.
 //
-// As listas e os padrões são os mesmos do assets/track.js, da migração 0006 (CHECK no D1) e do
-// blog-src/scripts/conversoes_sync.py. Mudar um deles é mudar os quatro.
+// As listas e os padrões são os mesmos do assets/track.js, da migração 0006 (CHECK no D1), do
+// blog-src/scripts/conversoes_sync.py e de src/lib/analytics/origem.ts do guifav/academia-ia (inscrição no curso, #223).
+// Mudar um deles é mudar os cinco.
 
 export const CANAIS = ['busca', 'assistente', 'social', 'email', 'pago', 'outro_site', 'direto', 'desconhecida'] as const;
 export const FONTES = ['google', 'bing', 'chatgpt', 'perplexity', 'claude', 'copilot', 'gemini', 'linkedin', 'youtube', 'github',

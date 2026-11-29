@@ -1639,8 +1639,18 @@ class TrackingSourcesTest(unittest.TestCase):
     def test_privacy_mentions_events(self):
         t = self.read("privacidade/index.html")
         self.assertIn("alguns cliques: contato, agendamento, links do rodapé, troca de idioma e de tema, a "
-                      "confirmação da inscrição, o pedido e o download de materiais e o download do GIF do "
-                      "diagrama da home (sem o email)", t)
+                      "confirmação da inscrição, o pedido e o download de materiais, a inscrição num curso e o "
+                      "download do GIF do diagrama da home (sem o email)", t)
+        # #223: o GA4 mede também os cursos; a inscrição num curso guarda a origem (só com os cookies aceitos), as
+        # visitas registradas pelo curso entram na base legal e no pedido de apagar.
+        for must in ("mede as visitas às páginas do site, do blog e dos cursos, e alguns cliques:",
+                     "entra no site com a sua conta Google pela primeira vez ou se inscreve num curso, guardo",
+                     "e no login com a conta Google e na inscrição num curso, quando você aceitou os cookies.",
+                     "para o registro das visitas ao curso, o registro no CRM e a nota do curso.",
+                     "apago a inscrição, o progresso, as visitas registradas pelo curso e, se você pedir, a sua conta "
+                     "de login."):
+            with self.subTest(must=must):
+                self.assertIn(must, t)
 
     def test_privacy_discloses_google_ads(self):
         # #64: GA4 vinculado ao Google Ads com publicidade personalizada (Gui, 13/11/2026). A política diz o recurso,
@@ -1655,7 +1665,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221) e destino do link clicado (#226)
+        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -5678,7 +5688,11 @@ class PrioritySourcesTest(unittest.TestCase):
             "carregado nas páginas que têm formulário: a home, os materiais para baixar e os artigos do blog)",
             "o registro de engajamento da prioridade de contato e as marcas de oposição",
             "Guardo o seu email, o nome que vem da conta Google, a data de entrada e as aulas concluídas num banco de "
-            "dados do Google (Firestore). A abertura e o clique nos emails do curso ficam no registro de engajamento, "
+            "dados do Google (Firestore), com a origem da visita da inscrição, se você aceitou os cookies (veja De onde "
+            "você chegou). O curso também registra as suas visitas às páginas dele nesse banco de dados, com ou sem o "
+            "aceite dos cookies: um código aleatório guardado no navegador (não é cookie) liga as páginas e aulas "
+            "abertas, sem nome nem email; quando você entra com a conta Google ou se inscreve, essas visitas ficam "
+            "ligadas à sua inscrição. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
             "com a nota de engajamento, fica no meu CRM, ligada ao seu contato.",
             # 11a: restrição aos emails no parágrafo do registro.
@@ -5703,8 +5717,8 @@ class PrioritySourcesTest(unittest.TestCase):
             "clique em Cookies no rodapé e responda Não. Você pode pedir que eu apague o que já foi registrado, inclusive "
             "no Google Analytics.",
             # #206 (28/11): a origem da visita também vai no login, só com o aceite dos cookies.
-            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google, "
-            "quando você aceitou os cookies. O link de confirmação",
+            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google "
+            "e na inscrição num curso, quando você aceitou os cookies. O link de confirmação",
             # 11d: Firebase Auth, GIS, gstatic, accounts.google.com, apis.google.com no clique, carregamento condicional e cookie g_state.
             "<strong>Google Identity Platform e Firestore</strong>: o login com a conta Google e o banco de dados com "
             "os dados do curso (inscrição e progresso). O login do site usa o Firebase Authentication e, para o login "
