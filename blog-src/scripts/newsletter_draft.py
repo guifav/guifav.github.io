@@ -1,6 +1,7 @@
 """Cria o rascunho do email de um post do blog no Resend (issue #21, parte B). Nunca envia.
 
-    RESEND_API_KEY=... NEWSLETTER_SEGMENT_ID=... NEWSLETTER_TOPIC_ID=... python3 blog-src/scripts/newsletter_draft.py <slug>
+    RESEND_API_KEY=... NEWSLETTER_SEGMENT_ID=... NEWSLETTER_TOPIC_ID=... CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \\
+    D1_DATABASE_ID=... FORGET_HMAC_KEY=... python3 blog-src/scripts/newsletter_draft.py <slug>
     python3 blog-src/scripts/newsletter_draft.py <slug> --dry-run --out /tmp/email    # só gera os arquivos
 
 Roda na KVM, por linha de comando (decisão do Gui em 2026-11-10: sem GitHub Actions). A chave do Resend
@@ -581,7 +582,12 @@ class Api:
             raise DraftError(f"chamada recusada: corpo com {sorted({'send', 'scheduled_at'} & set(body))}")
         headers = {"Authorization": f"Bearer {self.cfg.api_key}", "Content-Type": "application/json",
                    "User-Agent": "guifav-blog-newsletter-draft"}
-        status, data = self.transport(method, RESEND + path, headers, json.dumps(body) if body is not None else None)
+        try:
+            status, data = self.transport(method, RESEND + path, headers, json.dumps(body) if body is not None else None)
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise DraftError(f"Resend sem resposta em {method} {path} ({type(e).__name__}): nada foi criado") from None
+        if not isinstance(data, dict):
+            raise DraftError(f"Resend respondeu {status} fora do formato em {method} {path}: nada foi criado")
         if not 200 <= status < 300:
             raise DraftError(f"Resend respondeu {status} em {method} {path}: {data.get('message') or data.get('name')}")
         return data
@@ -591,6 +597,8 @@ class Api:
         b = self.cfg.bloqueio
         if not b or not all(b.get(k) for k in BLOQUEIO_ENV):
             raise DraftError("trava dos emails bloqueados sem configuração: nada foi criado")
+        if not isinstance(b["FORGET_HMAC_KEY"], str) or len(b["FORGET_HMAC_KEY"]) < B.MIN_KEY:
+            raise DraftError("trava dos emails bloqueados: FORGET_HMAC_KEY ausente ou curta demais")
         url = (f"https://api.cloudflare.com/client/v4/accounts/{b['CLOUDFLARE_ACCOUNT_ID']}/d1/database/"
                f"{b['D1_DATABASE_ID']}/query")
         headers = {"Authorization": f"Bearer {b['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json",
@@ -600,7 +608,7 @@ class Api:
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise DraftError(f"lista de emails bloqueados não lida ({type(e).__name__}): nada foi criado") from None
         res = data.get("result") if isinstance(data, dict) else None
-        if (status != 200 or data.get("success") is not True or not isinstance(res, list) or len(res) != 1
+        if (status != 200 or not isinstance(data, dict) or data.get("success") is not True or not isinstance(res, list) or len(res) != 1
                 or not isinstance(res[0], dict) or ("success" in res[0] and res[0]["success"] is not True)):
             raise DraftError(f"lista de emails bloqueados não lida (D1 respondeu {status}): nada foi criado")
         rows = res[0].get("results")

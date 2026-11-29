@@ -88,8 +88,11 @@ Os três posts `teste-*` existem só para conferir o leiaute e saem com a import
 # só gera email.html e email.txt para conferir
 python3 scripts/newsletter_draft.py <slug> --dry-run --out /tmp/email
 # cria o rascunho "blog/<slug>" (com --update, reescreve o rascunho que já existe)
-RESEND_API_KEY=... NEWSLETTER_SEGMENT_ID=... NEWSLETTER_TOPIC_ID=... python3 scripts/newsletter_draft.py <slug>
+RESEND_API_KEY=... NEWSLETTER_SEGMENT_ID=... NEWSLETTER_TOPIC_ID=... CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
+D1_DATABASE_ID=... FORGET_HMAC_KEY=... python3 scripts/newsletter_draft.py <slug>
 ```
+
+- Trava dos emails bloqueados (issue #214): antes de qualquer chamada de broadcast, o script lê a tabela `email_bloqueado` do D1 `blog-admin` (credenciais e `FORGET_HMAC_KEY` dos mesmos arquivos do wrapper `/root/.roger/bin/blog-bloqueados-sync.sh`) e os contatos do segmento no Resend. Se algum contato ativo do segmento estiver bloqueado, ou se qualquer das duas leituras falhar, recusa sem criar nem alterar rascunho.
 
 - A fonte é a página publicada em `https://guifav.dev/blog/<slug>/` (`--source dist` usa o build local). O post precisa estar no ar antes do rascunho.
 - A conversão é por lista fechada de tags, classes, atributos e esquemas de link. O que estiver fora dela interrompe o script.

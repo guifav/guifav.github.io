@@ -163,6 +163,8 @@ for (const [nome, opts] of [
     assert.equal(rows(s.db, 'conversions').length, 0);
     assert.equal(erros.length, 3);
     assert.ok(erros.every((e) => e.startsWith('lista de emails bloqueados não lida') && !e.includes('@')), erros.join(' | '));
+    // O prazo configurado (deps.forgetTimeoutMs) chega à trava nas três rotas.
+    if (nome === 'lento') assert.ok(erros.every((e) => /tempo esgotado \(20 ms\)/.test(e)), erros.join(' | '));
   });
 }
 
@@ -177,4 +179,42 @@ test('B8: checkBloqueado devolve ok, bloqueado ou error; o prazo padrão é o da
   assert.equal(await checkBloqueado(lento, EMAIL, KEY, 30), 'error');
   assert.ok(Date.now() - t0 < 1000);
   assert.equal(FORGET_TIMEOUT_MS, 1500);
+});
+
+test('B9: sem prazo explícito, checkBloqueado estoura exatamente em FORGET_TIMEOUT_MS (relógio falso)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let consultou!: () => void;
+    const leu = new Promise<void>((ok) => (consultou = ok));
+    const dbPendurado = {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => new Promise(() => {}),
+          first: () => {
+            consultou();
+            return new Promise<null>(() => {});
+          },
+        }),
+        run: async () => new Promise(() => {}),
+        first: async () => new Promise<null>(() => {}),
+      }),
+    };
+    let status: string | undefined;
+    const erros = await capturaErros(async () => {
+      const p = checkBloqueado(dbPendurado as never, EMAIL, KEY).then((st) => (status = st));
+      await leu;
+      await Promise.resolve();
+      t.mock.timers.tick(FORGET_TIMEOUT_MS - 1);
+      await Promise.resolve();
+      assert.equal(status, undefined, 'não deve estourar antes de FORGET_TIMEOUT_MS');
+      t.mock.timers.tick(1);
+      await p;
+    });
+    assert.equal(status, 'error');
+    assert.equal(erros.length, 1);
+    assert.match(erros[0], /tempo esgotado \(1500 ms\)/);
+    assert.ok(!erros[0].includes('@'), erros[0]);
+  } finally {
+    t.mock.timers.reset();
+  }
 });

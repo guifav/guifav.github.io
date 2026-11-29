@@ -763,6 +763,7 @@ class BloqueioTest(unittest.TestCase):
                            ("success_string", lambda: (200, {"success": "true", "result": [{"results": []}]})),
                            ("dois_results", lambda: (200, {"success": True, "result": [{"results": []}, {"results": []}]})),
                            ("instrucao_em_falha", lambda: (200, {"success": True, "result": [{"results": [], "success": False}]})),
+                           ("corpo_lista", lambda: (200, [])), ("corpo_null", lambda: (200, None)),
                            ("instrucao_success_string", lambda: (200, {"success": True, "result": [{"results": [], "success": "true"}]}))):
             with self.subTest(name):
                 self.assertRefused(Paged([[contato("a@x.com")]], d1=resp), "lista de emails bloqueados")
@@ -776,6 +777,26 @@ class BloqueioTest(unittest.TestCase):
         def boom():
             raise http.client.IncompleteRead(b"x")
         self.assertRefused(Paged([[contato("a@x.com")]], d1=boom), "não lida \\(IncompleteRead\\)")
+
+    def test_resend_contacts_failures_refuse(self):
+        def boom(exc):
+            def f(url):
+                raise exc
+            return f
+        casos = {"lista": (lambda url: (200, [])), "null": (lambda url: (200, None)), "500_lista": (lambda url: (500, [])),
+                 "IncompleteRead": boom(http.client.IncompleteRead(b"x")), "URLError": boom(urllib.error.URLError("x")),
+                 "ValueError": boom(ValueError("json"))}
+        for nome, resp in casos.items():
+            with self.subTest(nome):
+                self.assertRefused(Paged([[contato("a@x.com")]], contacts_resp=resp), "Resend")
+
+    def test_cli_returns_controlled_error_on_malformed_d1_body(self):
+        f = Paged([[contato("a@x.com")]], d1=lambda: (200, []))
+        self.assertRefused(f, "lista de emails bloqueados não lida")
+
+    def test_short_key_refuses_even_with_no_active_contact(self):
+        cfg = N.Config(**{**CFG.__dict__, "bloqueio": {**CFG.bloqueio, "FORGET_HMAC_KEY": "k" * 31}})
+        self.assertRefused(Paged([[contato("a@x.com", unsub=True)]]), "curta demais", cfg=cfg)
 
     def test_d1_inner_success_true_or_absent_is_accepted(self):
         for inner in ({"results": [{"email_hmac": VETOR_BLOQ}], "success": True}, {"results": [{"email_hmac": VETOR_BLOQ}]}):
