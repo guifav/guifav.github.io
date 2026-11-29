@@ -551,7 +551,8 @@
             resolve(validTenantUser(res && res.user) || validTenantUser(currentUser));
           }).catch(function (err) {
             if (!isExpectedAuthError(err)) logWarn('falha no login');
-            resolve(false);
+            // A sessão salva pode ter sido restaurada enquanto o popup estava aberto: aí a pessoa já tem conta.
+            resolve(validTenantUser(currentUser));
           });
         } catch (e) {
           logWarn('falha no login');
@@ -615,8 +616,8 @@
 
   // Gatilho do curso (#221): o player e o material de cada aula só abrem com a conta Google do site.
   // logged() responde na hora, sem carregar nada; require() devolve uma Promise que resolve true com a conta e false
-  // quando a pessoa fecha o popup ou o SDK não carrega. Com o Firebase carregando ou carregado sem a primeira resposta
-  // (sessão salva sendo restaurada), espera essa resposta antes de abrir o popup; sem nada carregando, abre o popup.
+  // quando a pessoa fecha o popup sem conta ou o SDK não carrega. Antes do popup, espera a detecção da sessão salva no
+  // IndexedDB (até 4 s), o SDK do Firebase carregar (até 15 s) e a primeira resposta dele (até 4 s); com conta, não abre.
   // Não muda o vínculo nem o GA4: o login daqui segue o mesmo caminho do botão Entrar.
   function gateRequire() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);

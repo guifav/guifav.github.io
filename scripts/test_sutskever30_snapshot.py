@@ -73,7 +73,7 @@ def fixture():
     for vid, title, src, ref in specs:
         items.append({"contentDetails": {"videoId": vid}})
         videos.append({"id": vid, "snippet": {"title": title, "description": video_desc(src, ref), "publishedAt": "2026-10-02T15:00:09Z"},
-                       "contentDetails": {"duration": "PT43M8S"}, "status": {"privacyStatus": "public", "embeddable": True}})
+                       "contentDetails": {"duration": "PT1H5M"}, "status": {"privacyStatus": "public", "embeddable": True}})
     return playlist, items, videos
 
 
@@ -116,6 +116,9 @@ class Parsing(unittest.TestCase):
             "capítulo repetido": ok.replace("02:09 Como", "00:00 Como"),
             "sem fonte": ok.replace("Fonte original: https://x.org/a.pdf\n", ""),
             "sem referência": ok.replace('Referência: A. "T". 2017. V.\n', ""),
+            "segundos impossíveis": ok.replace("02:09 Como", "00:99 Como"),
+            "minutos impossíveis": ok.replace("1:02:03 Para", "1:62:03 Para"),
+            "minutos sem hora acima de 59": ok.replace("1:02:03 Para", "75:00 Para"),
             "linha estranha nos capítulos": ok.replace("02:09 Como a série funciona\n", "02:09 Como a série funciona\nVeja também o post\n"),
             "tópico com outro marcador": ok.replace("• Tópico dois\n", "• Tópico dois\n- Tópico novo em outro formato\n"),
             "tópico vazio": ok.replace("• Tópico dois\n", "• Tópico dois\n•   \n"),
@@ -193,6 +196,7 @@ class Parsing(unittest.TestCase):
 
     def test_duration(self):
         self.assertEqual(S.duration_seconds("PT43M8S"), 2588)
+        self.assertEqual(S.duration_seconds("PT1H5M"), 3900)
         self.assertEqual(S.duration_seconds("PT1H2M"), 3720)
         self.assertEqual(S.duration_seconds("PT59S"), 59)
         for bad in ("PT", "", "43:08", "P1D"):
@@ -212,7 +216,7 @@ class Build(unittest.TestCase):
                                         {"nome": "Final. O que é inteligência", "aulas": [3]}])
         a1, a2, a3 = snap["aulas"]
         self.assertEqual((a1["n"], a1["slug"], a1["titulo"], a1["nome_curto"], a1["ano"], a1["duracao_s"], a1["publicado_em"]),
-                         (1, "01-cs231n", "CS231n: como uma rede aprende a ver", "CS231n", 2015, 2588, "2026-10-02T15:00:09Z"))
+                         (1, "01-cs231n", "CS231n: como uma rede aprende a ver", "CS231n", 2015, 3900, "2026-10-02T15:00:09Z"))
         self.assertEqual(a1["material"]["tipo"], "web")
         self.assertEqual(a2["material"]["url"], S.MATERIAL_PDF[a2["fonte"]])
         self.assertEqual(a3["slug"], "03-superinteligencia")
@@ -239,6 +243,9 @@ class Build(unittest.TestCase):
             "ano da referência diferente": (lambda pl, it, v: v[0]["snippet"].update(
                 description=video_desc("Fonte original: https://cs231n.github.io/", 'F. "C". 2016. N.')), "ano da referência 2016"),
             "descrição quebrada": (lambda pl, it, v: v[1]["snippet"].update(description="sem nada"), "episódio 2: "),
+            # Último capítulo em 1:02:03 (3723 s): vídeo de 1:02:03 exatos ou menos não tem esse capítulo.
+            "capítulo depois do fim do vídeo": (lambda pl, it, v: v[0]["contentDetails"].update(duration="PT1H2M3S"),
+                                                "depois do fim do vídeo"),
         }
         for name, (fn, reason) in cases.items():
             with self.subTest(name), self.assertRaisesRegex(S.SnapshotError, re.escape(reason)):

@@ -3032,6 +3032,37 @@ test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue 
   assert.equal(trava.signInPopupCalls.length, 0);
 });
 
+test('#221: sessão restaurada com o popup aberto e a pessoa fecha o popup: o gatilho resolve true (ela já tem conta)', async () => {
+  let fechar: () => void = () => {};
+  const s = await setupAuth({
+    consent: { v: 'denied', t: NOW - 1000 },
+    signInPopupFn: () => new Promise((_, rej) => { fechar = () => rej(Object.assign(new Error('x'), { code: 'auth/popup-closed-by-user' })); }),
+  });
+  let res: boolean | null = null;
+  void gateOf(s).require().then((v) => { res = v; });
+  await flush();
+  await s.advance(4000); // primeira resposta do Firebase atrasada: o gatilho segue para o popup
+  assert.equal(s.signInPopupCalls.length, 1);
+  await s.emitAuth(makeUser()); // a sessão salva chega com o popup aberto
+  fechar();
+  await flush();
+  assert.equal(res, true);
+
+  // Sem sessão restaurada, fechar o popup continua dando false.
+  let fechar2: () => void = () => {};
+  const sem = await setupAuth({
+    initialUser: null,
+    idbMode: 'empty',
+    signInPopupFn: () => new Promise((_, rej) => { fechar2 = () => rej(Object.assign(new Error('x'), { code: 'auth/popup-closed-by-user' })); }),
+  });
+  let res2: boolean | null = null;
+  void gateOf(sem).require().then((v) => { res2 = v; });
+  await flush();
+  fechar2();
+  await flush();
+  assert.equal(res2, false);
+});
+
 test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para o popup', async () => {
   const s = await setupAuth({ initialUser: null, idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
   let res: boolean | null = null;

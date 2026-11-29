@@ -194,6 +194,9 @@ def parse_video_description(desc: str) -> dict:
                 # Depois de "Capítulos:" só vêm capítulos até o rodapé da série; outra linha é formato novo, não lixo a ignorar.
                 raise SnapshotError(f"linha fora do formato de capítulo antes do rodapé da série: {line!r}")
             a, b, c, name = m.groups()
+            # MM:SS ou H:MM:SS do YouTube: minutos e segundos abaixo de 60 (passou de uma hora, o YouTube usa H:MM:SS).
+            if int(b) >= 60 or (c is not None and int(c) >= 60) or (c is None and int(a) >= 60):
+                raise SnapshotError(f"capítulo com tempo impossível: {line!r}")
             t = int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
             chapters.append({"t": t, "rotulo": line.split(" ", 1)[0], "nome": name.strip()})
     if not intro:
@@ -251,6 +254,9 @@ def build_snapshot(playlist: dict, items: list[dict], videos: list[dict]) -> dic
             aula.update(parse_video_description(sn["description"]))
         except SnapshotError as e:
             raise SnapshotError(f"episódio {n}: {e}") from None
+        if aula["capitulos"][-1]["t"] >= aula["duracao_s"]:
+            raise SnapshotError(f"episódio {n}: capítulo em {aula['capitulos'][-1]['rotulo']} depois do fim do vídeo "
+                                f"({aula['duracao_s']} s)")
         if aula["referencia"]["ano"] != aula["ano"]:
             raise SnapshotError(f"episódio {n}: ano da referência {aula['referencia']['ano']} "
                                 f"diferente do ano na playlist {aula['ano']}")
