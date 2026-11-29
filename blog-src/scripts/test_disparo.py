@@ -313,6 +313,30 @@ class RunTest(Base):
         self.assertEqual(counts["enviaveis"], 1)
         self.assertRefused(Fake([pessoa("p1", "a@x.com")]), "0 disparos com esse nome", ref="Outro")
 
+    def test_same_person_linked_twice_counts_once(self):
+        p = pessoa("p1", "")
+        counts, _ = self.run_fake(Fake([p, p, pessoa("p2", "a@x.com")]))
+        self.assertEqual((counts["repetido"], counts["sem_email"], counts["enviaveis"]), (1, 1, 1))
+
+    def test_two_disparos_with_the_same_name_refuse(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        orig = f.twenty
+
+        def dobra(method, path, q, data):
+            st, body = orig(method, path, q, data)
+            if path == "/rest/disparos" and body["data"]["disparos"]:
+                outro = {**body["data"]["disparos"][0], "id": "99999999-2222-4333-8444-555555555555"}
+                body = {**body, "data": {"disparos": body["data"]["disparos"] + [outro]}, "totalCount": 2}
+            return st, body
+        f.twenty = dobra
+        self.assertRefused(f, "2 disparos com esse nome", ref="Lançamento")
+        self.assertEqual(f.writes(), [])
+
+    def test_resend_lists_are_read_to_the_last_page(self):
+        supr = [f"s{i}@x.com" for i in range(150)] + ["a@x.com"]  # o email do destinatário está na 2ª página
+        counts, _ = self.run_fake(Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")], supr=supr))
+        self.assertEqual((counts["invalido"], counts["enviaveis"]), (1, 1))
+
     def test_reads_every_page_of_links(self):
         ps = [pessoa(f"p{i}", f"u{i}@x.com") for i in range(5)]
         counts, _ = self.run_fake(Fake(ps, page=2))
@@ -391,6 +415,8 @@ class RunTest(Base):
         casos = {
             "sem_documento": ({"doc_url": ""}, "Documento do disparo vazio"),
             "nao_google_doc": ({"doc_url": "https://example.com/doc"}, "não é um Google Doc"),
+            "arquivo_do_drive": ({"doc_url": f"https://drive.google.com/file/d/{DOC_ID}/view"}, "não é um Google Doc"),
+            "dominio_parecido": ({"doc_url": f"https://docs.google.com.evil.example/document/d/{DOC_ID}/edit"}, "não é um Google Doc"),
             "estado_vazio": ({"estado": None}, "Estado vazio"),
             "lixeira": ({"disparo_extra": {"deletedAt": "2026-11-01T00:00:00Z"}}, "disparo na lixeira"),
         }
@@ -414,6 +440,8 @@ class RunTest(Base):
             "imagem": (DOC.replace("<p><span>Oi,</span></p>", '<p><span><img src="https://x/y.png"></span></p>'), "<img>"),
             "tabela": (DOC.replace("<p><span>Oi,</span></p>", "<table><tr><td>x</td></tr></table>"), "<table>"),
             "link_js": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "javascript:alert(1)\">guifav"), "link fora da lista"),
+            "link_js_com_host": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "javascript://x%0aalert(1)\">guifav"), "link fora da lista"),
+            "link_js_embrulhado": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "https://www.google.com/url?q=javascript://x%250aalert(1)&amp;sa=D\">guifav"), "link fora da lista"),
             "so_assunto": ('<html><body><p><span>Assunto: x</span></p></body></html>', "sem texto depois do assunto"),
         }
         for nome, (doc, msg) in casos.items():
@@ -477,8 +505,10 @@ class ResendGuardTest(unittest.TestCase):
 
     def test_429_is_retried_then_fails(self):
         seq = [(429, {}), (200, {"data": [], "has_more": False})]
-        r = D.Resend("re_x", lambda *a: seq.pop(0), sleep=lambda s: None)
+        sleeps = []
+        r = D.Resend("re_x", lambda *a: seq.pop(0), sleep=sleeps.append, now=lambda: 1000.0)
         self.assertEqual(r.listar("/segments", "segmentos"), [])
+        self.assertIn(D.RESEND_RETRY_S, sleeps)
         r = D.Resend("re_x", lambda *a: (429, {}), sleep=lambda s: None)
         with self.assertRaisesRegex(D.SyncError, "429 persistente"):
             r.listar("/segments", "segmentos")
