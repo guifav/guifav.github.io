@@ -1596,6 +1596,31 @@ class GaEverywhereTest(unittest.TestCase):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
 
+    def test_text_elements_without_stdlib_help(self):
+        # Rodada 4 do #228: o HTMLParser do Python 3.12.3 do Ubuntu já trata textarea, title, xmp, iframe, noembed,
+        # noframes e plaintext como texto; versões sem esse backport só tratam script e style. O _LiveScripts marca
+        # os elementos de texto por conta própria, para a regra não depender da versão da biblioteca.
+        class Antigo(C._LiveScripts):
+            CDATA_CONTENT_ELEMENTS = ("script", "style")
+            RCDATA_CONTENT_ELEMENTS = ()
+
+            def set_cdata_mode(self, elem, **kw):
+                if elem != "plaintext":
+                    super().set_cdata_mode(elem)
+
+        def vivos(html):
+            p = Antigo()
+            p.feed(html)
+            p.close()
+            return p.out
+
+        self.assertEqual(len(vivos(self.GA)), 1)
+        for tag in ("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"):
+            with self.subTest(tag=tag):
+                self.assertEqual(vivos(f"<{tag}>{self.GA}</{tag}>"), [])
+                self.assertEqual(len(vivos(f"<{tag}>x</{tag}>{self.GA}")), 1)
+        self.assertEqual(vivos(f"<plaintext></plaintext>{self.GA}"), [])
+
     def test_ga_tag_in_text_only_counts_as_the_tag_string(self):
         # A regra procura a tag do gtag.js de G-K7Y87QNCX8, como as outras regras de GA4: outro id não vale.
         self.assertTrue(C.check_ga_everywhere(
