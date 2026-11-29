@@ -4,7 +4,8 @@ O Gui mantém à mão, no objeto `emailBloqueado` do Twenty (item "Emails bloque
 nada enviado pelo guifav.dev. Este script, de hora em hora na KVM:
 
 1. lê a lista inteira no Twenty (só registros fora da lixeira e com o campo Email preenchido) e normaliza cada email com a
-   mesma regra do `normalizeEmail` do Worker (`workers/newsletter/src/email.ts`): sem espaços nas pontas, em minúsculas;
+   mesma regra do `normalizeEmail` do Worker (`workers/newsletter/src/email.ts`): sem espaços nas pontas (o conjunto do
+   `trim()` do JavaScript), em minúsculas;
    entrada fora do formato é contada em `email_invalido` (o wrapper alerta) e não entra;
 2. lê a cópia no D1 `blog-admin` (tabela `email_bloqueado`, migração 0016), que guarda só o HMAC-SHA256 em hex minúsculo
    de `bloqueado-v1\\n` + email normalizado, com FORGET_HMAC_KEY (o mesmo segredo de `forgotten` e `heating_optout`);
@@ -14,7 +15,8 @@ nada enviado pelo guifav.dev. Este script, de hora em hora na KVM:
 
 Garantias:
 - toda leitura (Twenty, D1 e Resend) termina antes da primeira escrita; uma leitura incompleta ou fora do formato
-  (página sem lista, `hasNextPage` ausente, cursor que não avança, total lido diferente de `totalCount`, objeto ausente)
+  (página sem lista, `hasNextPage` ausente, cursor vazio ou já visto, registro repetido ou sem id, total lido diferente
+  de `totalCount`, objeto ausente, envelope do D1 incompleto, 404 do Resend que não é o `not_found` dele)
   interrompe sem gravar nada, e a cópia anterior do D1 continua valendo para os Workers;
 - a cópia do D1 nunca é esvaziada de uma vez: inclui o que falta (INSERT que ignora repetidos) antes de retirar o que
   saiu; uma falha no meio deixa no D1 no máximo emails a mais, nunca a menos do que o Twenty manda bloquear;
@@ -35,6 +37,7 @@ import argparse
 import fcntl
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -42,7 +45,6 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +60,10 @@ MAX_PAGES = 100
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 EMAIL = re.compile(r"[a-z0-9.!#$%&*+/=?^_`{|}~-]{1,64}@" + _LABEL + r"(?:\." + _LABEL + r")+")
 MAX_EMAIL = 254
+# O `trim()` do JavaScript (WhiteSpace + LineTerminator do ECMAScript), que o normalizeEmail do Worker usa. O `strip()` do
+# Python é outro conjunto: também tira U+001C a U+001F e U+0085, e não tira U+FEFF. Conferido contra o node v24 em todos
+# os pontos do plano básico.
+JS_TRIM = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 HEX64 = re.compile(r"[0-9a-f]{64}")
 BLOQUEADO_PREFIX = "bloqueado-v1\n"
 MIN_KEY = 32
@@ -71,10 +77,10 @@ LOCK_DEFAULT = "/tmp/guifav-bloqueados-sync.lock"
 
 
 def normalize(raw) -> str | None:
-    """Email normalizado como no Worker (strip + minúsculas, formato e tamanho) ou None."""
+    """Email normalizado como no Worker (trim do JavaScript + minúsculas, formato e tamanho) ou None."""
     if not isinstance(raw, str):
         return None
-    e = raw.strip().lower()
+    e = raw.strip(JS_TRIM).lower()
     if len(e) > MAX_EMAIL or not EMAIL.fullmatch(e):
         return None
     return e
@@ -94,6 +100,8 @@ def list_bloqueados(c: TS.Clients) -> list[str]:
     """Campo Email de todos os registros fora da lixeira e preenchidos, com paginação completa (falha fechada)."""
     out: list[str] = []
     cursor, total = "", None
+    seen_cursors: set[str] = set()
+    seen_ids: set[str] = set()
     flt = urllib.parse.quote("name[is]:NOT_NULL", safe="[]:")
     for _ in range(MAX_PAGES):
         q = f"?limit={PAGE}&filter={flt}" + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
@@ -111,14 +119,20 @@ def list_bloqueados(c: TS.Clients) -> list[str]:
         for rec in page:
             if not isinstance(rec, dict) or not isinstance(rec.get("name"), str):
                 raise SyncError("registro de email bloqueado sem o campo Email")
+            rid = rec.get("id")
+            if not isinstance(rid, str) or not rid or rid in seen_ids:
+                # Registro repetido entre páginas (cursor em ciclo) ou sem id: a leitura não prova que cobriu a lista.
+                raise SyncError("registro de email bloqueado repetido ou sem id na listagem")
+            seen_ids.add(rid)
             out.append(rec["name"])
         if not info["hasNextPage"]:
             if len(out) != total:
                 raise SyncError("listagem de emails bloqueados incompleta")
             return out
         nxt = info.get("endCursor") or ""
-        if not isinstance(nxt, str) or not nxt or nxt == cursor:
+        if not isinstance(nxt, str) or not nxt or nxt == cursor or nxt in seen_cursors:
             raise SyncError("paginação de emails bloqueados sem progresso")
+        seen_cursors.add(nxt)
         cursor = nxt
     raise SyncError("paginação sem fim em emails bloqueados")
 
@@ -142,7 +156,7 @@ class Resend:
                     self.sleep(wait)
             try:
                 st, data = self.t(method, self._path(email), headers, json.dumps(body) if body is not None else None)
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as e:
                 raise SyncError(f"Resend sem resposta em {method} contato ({type(e).__name__})") from None
             self._last = self.now()
             if st == 429:
@@ -157,16 +171,34 @@ class Resend:
     def contact(self, email: str) -> dict | None:
         """O contato, ou None se o Resend responde 404. Qualquer outra resposta fora de 200 é erro."""
         st, data = self.call("GET", email)
-        if st == 404:
+        if st == 404 and data.get("name") == "not_found":  # o 404 estruturado do Resend; outro 404 (proxy, HTML) é erro
             return None
         if st != 200 or not isinstance(data.get("unsubscribed"), bool):
             raise SyncError(f"Resend respondeu {st} ao ler contato")
         return data
 
     def unsubscribe(self, email: str) -> None:
-        st, data = self.call("PATCH", email, {"unsubscribed": True})
+        st, _ = self.call("PATCH", email, {"unsubscribed": True})
         if st != 200:
             raise SyncError(f"Resend respondeu {st} ao descadastrar contato")
+
+
+def d1(c: TS.Clients, sql: str, params: list | None = None) -> list:
+    """Consulta ao D1 com envelope estrito: exige `success: true` e `result[0].results` como lista. O `Clients.d1` do
+    twenty_sync trata `result` ou `results` ausentes como lista vazia, o que aqui viraria "nenhum bloqueado" e abriria
+    o envio."""
+    e = c.env
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{e['CLOUDFLARE_ACCOUNT_ID']}/d1/database/"
+           f"{e['D1_DATABASE_ID']}/query")
+    payload = {"sql": sql} if params is None else {"sql": sql, "params": params}  # valores sempre por parâmetro
+    st, data = c.t("POST", url, {"Authorization": f"Bearer {e['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json",
+                                 "User-Agent": "guifav-bloqueados-sync"}, json.dumps(payload))
+    if st != 200 or not isinstance(data, dict) or data.get("success") is not True:
+        raise SyncError(f"D1 respondeu {st}")
+    res = data.get("result")
+    if not isinstance(res, list) or len(res) != 1 or not isinstance(res[0], dict) or not isinstance(res[0].get("results"), list):
+        raise SyncError("D1 respondeu fora do formato")
+    return res[0]["results"]
 
 
 def _chunks(xs: list, n: int):
@@ -191,7 +223,7 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
         else:
             emails.add(e)
     wanted = {bloqueado_hmac(e, key): e for e in emails}
-    rows = c.d1("SELECT email_hmac FROM email_bloqueado")
+    rows = d1(c, "SELECT email_hmac FROM email_bloqueado")
     have: set[str] = set()
     for row in rows:
         h = row.get("email_hmac") if isinstance(row, dict) else None
@@ -220,9 +252,9 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
     if apply:
         for part in _chunks(to_add, D1_CHUNK):
             values = ", ".join(f"(?, {_D1_NOW_SQL})" for _ in part)
-            c.d1(f"INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES {values} ON CONFLICT (email_hmac) DO NOTHING", part)
+            d1(c, f"INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES {values} ON CONFLICT (email_hmac) DO NOTHING", part)
         for part in _chunks(to_remove, D1_CHUNK):
-            c.d1(f"DELETE FROM email_bloqueado WHERE email_hmac IN ({', '.join('?' for _ in part)})", part)
+            d1(c, f"DELETE FROM email_bloqueado WHERE email_hmac IN ({', '.join('?' for _ in part)})", part)
         for e in to_unsub:
             r.unsubscribe(e)
     for k in sorted(counts):
@@ -252,8 +284,13 @@ def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
     if len(env["FORGET_HMAC_KEY"]) < MIN_KEY:
         print(f"ERRO: FORGET_HMAC_KEY curta demais (mínimo {MIN_KEY} caracteres)", file=sys.stderr)
         return 2
-    lock = open(os.environ.get("BLOQUEADOS_SYNC_LOCK") or LOCK_DEFAULT, "a")
+    lock = None
     try:
+        try:
+            lock = open(os.environ.get("BLOQUEADOS_SYNC_LOCK") or LOCK_DEFAULT, "a")
+        except OSError:
+            print("ERRO: arquivo de lock inacessível", file=sys.stderr)
+            return 1
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -270,7 +307,8 @@ def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
             return 1
         return 0
     finally:
-        lock.close()
+        if lock is not None:
+            lock.close()
 
 
 if __name__ == "__main__":

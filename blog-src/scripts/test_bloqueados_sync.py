@@ -9,10 +9,13 @@ import copy
 import fcntl
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -281,9 +284,12 @@ class FailClosedTest(unittest.TestCase):
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem progresso")
 
     def test_cursor_repeated_on_next_page(self):
+        n = {"i": 0}
+
         def fail(m, url, d):
-            if "127.0.0.1" in url:  # toda página diz que há mais e devolve o mesmo cursor
-                return 200, {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 500,
+            if "127.0.0.1" in url:  # toda página diz que há mais e devolve o mesmo cursor (registros diferentes)
+                n["i"] += 1
+                return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": "a@x.com"}]}, "totalCount": 500,
                              "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
             return None
         f = Fake(fail=fail)
@@ -382,6 +388,7 @@ class ResendTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.lock = os.path.join(self.tmp, "lock")
 
     def _env(self, **over):
@@ -467,6 +474,147 @@ class MainTest(unittest.TestCase):
         with self._env(), redirect_stderr(io.StringIO()) as err:
             self.assertEqual(B.main([], transport=Fake(["a@x.com"], fail=fail), sleep=lambda s: None), 1)
         self.assertEqual(err.getvalue().strip(), "ERRO: falha inesperada (RuntimeError)")
+
+
+class RoundOneTest(unittest.TestCase):
+    """Achados da rodada 1 do PR #216 (Kimi: ciclo de cursor, envelope do D1, trim do JS; agy: 404, HTTPException e bordas)."""
+
+    def assertNoWrites(self, f, regex):
+        f.seed(h("velho@x.com"))
+        with self.assertRaisesRegex(B.SyncError, regex):
+            run(f, apply=True)
+        self.assertEqual(f.writes(), [])
+        self.assertEqual(f.d1_rows(), [h("velho@x.com")])
+
+    def test_cursor_cycle_c1_c2_c1_is_refused(self):
+        # Sonda do Kimi: totalCount 4, a terceira página volta ao cursor c1 e repete os registros da segunda.
+        pages = {"": (["r1", "r2"], "c1"), "c1": (["r3", "r4"], "c2"), "c2": (["r3", "r4"], "c1")}
+        names = {"r1": "a@x.com", "r2": "b@x.com", "r3": "c@x.com", "r4": "d@x.com"}
+
+        def fail(m, url, d):
+            if "127.0.0.1" not in url:
+                return None
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            ids, nxt = pages[q.get("starting_after", [""])[0]]
+            return 200, {"data": {"emailsBloqueados": [{"id": i, "name": names[i]} for i in ids]}, "totalCount": 6,
+                         "pageInfo": {"hasNextPage": True, "endCursor": nxt}}
+        self.assertNoWrites(Fake(fail=fail), "repetido|sem progresso")
+
+    def test_cursor_seen_before_is_refused_even_with_new_records(self):
+        cursors = {"": "c1", "c1": "c2", "c2": "c1"}
+        n = {"i": 0}
+
+        def fail(m, url, d):
+            if "127.0.0.1" not in url:
+                return None
+            n["i"] += 1
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            cur = q.get("starting_after", [""])[0]
+            return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": f"p{n['i']}@x.com"}]}, "totalCount": 9,
+                         "pageInfo": {"hasNextPage": True, "endCursor": cursors[cur]}}
+        self.assertNoWrites(Fake(fail=fail), "sem progresso")
+
+    def test_record_without_id_is_refused(self):
+        body = {"data": {"emailsBloqueados": [{"name": "a@x.com"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "sem id")
+
+    def test_more_records_than_total_is_refused(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r1", "name": "a@x.com"}, {"id": "r2", "name": "b@x.com"}]}, "totalCount": 1,
+                "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "incompleta")
+
+    def test_has_next_page_must_be_boolean(self):
+        for v in ("false", 0, None):
+            body = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {"hasNextPage": v}}
+            with self.subTest(v=v):
+                self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "inválida")
+
+    def test_d1_envelope_must_be_complete(self):
+        envelopes = {"sem_result": {"success": True}, "results_ausente": {"success": True, "result": [{}]},
+                     "result_vazio": {"success": True, "result": []}, "success_ausente": {"result": [{"results": []}]},
+                     "success_string": {"success": "true", "result": [{"results": []}]},
+                     "results_nao_lista": {"success": True, "result": [{"results": {}}]},
+                     "dois_results": {"success": True, "result": [{"results": []}, {"results": []}]}}
+        for name, env in envelopes.items():
+            with self.subTest(name):
+                f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)},
+                         fail=lambda m, url, d, env=env: (200, env) if "cloudflare" in url and d["sql"].startswith("SELECT") else None)
+                with self.assertRaisesRegex(B.SyncError, "D1 respondeu"):
+                    run(f, apply=True)
+                self.assertEqual(f.writes(), [])
+                self.assertFalse(f.contacts["a@x.com"]["unsubscribed"])
+
+    def test_d1_write_with_bad_envelope_is_an_error(self):
+        f = Fake(["a@x.com"], fail=lambda m, url, d: (200, {"success": True}) if "cloudflare" in url and d["sql"].startswith("INSERT") else None)
+        with self.assertRaisesRegex(B.SyncError, "fora do formato"):
+            run(f, apply=True)
+
+    def test_insert_tolerates_a_concurrent_insert_of_the_same_hmac(self):
+        def mutate(fake, url):
+            last = fake.calls[-1]
+            if last[0] == "POST_D1_WRITE" and last[2]["sql"].startswith("INSERT"):
+                fake.db.execute("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, '2026-11-20T10:00:00.000Z')",
+                                (h("a@x.com"),))
+        f = Fake(["a@x.com", "b@x.com"], mutate=mutate)
+        run(f, apply=True)
+        self.assertEqual(f.d1_rows(), sorted([h("a@x.com"), h("b@x.com")]))
+
+    def test_js_trim_set(self):
+        self.assertEqual(B.normalize("\ufeffA@x.com\ufeff"), "a@x.com")
+        self.assertEqual(B.normalize("\u3000\u00a0\t a@x.com\u2028\u2029\u205f"), "a@x.com")
+        for raw in ("\x1ca@x.com", "a@x.com\x1f", "\x85a@x.com", "a@x.com\x85"):
+            self.assertIsNone(B.normalize(raw), repr(raw))
+        self.assertEqual(B.JS_TRIM, "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+                                    "\u2028\u2029\u202f\u205f\u3000\ufeff")
+
+    def test_normalize_matches_the_worker_function(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node ausente")
+        samples = ["  A@X.com ", "\ufeffa@x.com\ufeff", "\x1ca@x.com", "\x85a@x.com", "\u3000a@x.com", "a@x\u0661.com",
+                   "\u212aelvin@x.com", "a" * 64 + "@x.com", "a" * 65 + "@x.com", "a@" + "b" * 63 + ".com", "a@" + "b" * 64 + ".com",
+                   "x@" + ".".join(["a" * 60] * 4) + ".com", "a@-x.com", "a@x-.com", "a b@x.com", "a@x", "", "\u0130@x.com",
+                   "a/b@x.com", "a+b@x.com", "\u1680a@x.com\u180e"]
+        email_ts = os.path.join(HERE, "..", "..", "workers", "newsletter", "src", "email.ts")
+        js = ("import { normalizeEmail } from " + json.dumps("file://" + os.path.abspath(email_ts)) + ";"
+              "const xs = JSON.parse(process.argv[1]); console.log(JSON.stringify(xs.map((x) => normalizeEmail(x))));")
+        r = subprocess.run([node, "--input-type=module", "-e", js, json.dumps(samples)], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0 and "Unknown file extension" in r.stderr:
+            self.skipTest("node sem suporte a .ts")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([B.normalize(x) for x in samples], json.loads(r.stdout))
+
+    def test_resend_404_without_not_found_is_an_error(self):
+        for body in ({}, {"name": "outro"}, {"statusCode": 404}):
+            with self.subTest(body=body):
+                f = Fake(["a@x.com"], fail=lambda m, url, d, body=body: (404, body) if "resend" in url else None)
+                self.assertNoWrites(f, "Resend respondeu 404 ao ler contato")
+
+    def test_http_exception_is_a_sync_error(self):
+        def fail(m, url, d):
+            if "resend" in url:
+                raise http.client.IncompleteRead(b"x")
+        with self.assertRaisesRegex(B.SyncError, "Resend sem resposta em GET contato \\(IncompleteRead\\)"):
+            run(Fake(["a@x.com"], fail=fail))
+
+    def test_unsubscribed_must_be_boolean(self):
+        for v in ("false", 0, None):
+            with self.subTest(v=v):
+                f = Fake(["a@x.com"], fail=lambda m, url, d, v=v: (200, {"object": "contact", "id": "c", "unsubscribed": v})
+                         if "resend" in url else None)
+                self.assertNoWrites(f, "ao ler contato")
+
+    def test_slash_in_email_is_escaped_in_the_path(self):
+        f = Fake(["a/b@x.com"])
+        run(f)
+        self.assertIn("api.resend.com/contacts/a%2Fb@x.com", [c[1] for c in f.calls])
+
+    def test_lock_path_unreachable(self):
+        f = Fake(["a@x.com"])
+        with mock.patch.dict(os.environ, {**ENV, "BLOQUEADOS_SYNC_LOCK": "/nao/existe/lock"}), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(B.main([], transport=f), 1)
+        self.assertEqual(err.getvalue().strip(), "ERRO: arquivo de lock inacessível")
+        self.assertEqual(f.calls, [])
 
 
 class MigrationTest(unittest.TestCase):
