@@ -1,5 +1,5 @@
 // Emails bloqueados (issue #214, corte 1): o Gui marca no Twenty o campo Bloqueado da Pessoa (vale para todos os emails
-// dela) ou cadastra o email em "Emails bloqueados"; o `blog-src/scripts/bloqueados_sync.py` copia o conjunto a cada 15
+// dela; é o único lugar do bloqueio); o `blog-src/scripts/bloqueados_sync.py` copia esses emails a cada 15
 // minutos para a tabela `email_bloqueado` do D1 (migração
 // 0016), só com o HMAC-SHA256 de `bloqueado-v1\n` + email normalizado com FORGET_HMAC_KEY. O Worker consulta a tabela
 // antes de cada envio e, se a consulta falha ou estoura o prazo, não envia (fecha o envio quando a lista não pode ser lida).
