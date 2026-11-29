@@ -60,6 +60,12 @@ SyncError = TS.SyncError
 NOME_PREFIXO = "disparo/"  # nome do segmento e do broadcast no Resend: disparo/<id do disparo no Twenty>
 ESTADOS = {"MONTANDO", "RASCUNHO_CRIADO", "ENVIADO"}
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+RESEND_ID = re.compile(r"[A-Za-z0-9-]+")  # o mesmo padrão das rotas permitidas
+
+
+def _rid(v) -> bool:
+    """Id do Resend que cabe nas rotas permitidas; conferido na leitura, antes de qualquer escrita."""
+    return isinstance(v, str) and RESEND_ID.fullmatch(v) is not None
 DOC_RE = re.compile(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,})(?:/[^?#\s]*)?(?:[?#]\S*)?")
 ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\r\n]*)")
 DEFAULT_FROM = N.DEFAULT_FROM
@@ -520,7 +526,7 @@ class Resend:
             if not isinstance(page, list) or not isinstance(data.get("has_more"), bool):
                 raise SyncError(f"{what} do Resend fora do formato")
             for it in page:
-                if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not it["id"] or it["id"] in ids:
+                if not isinstance(it, dict) or not _rid(it.get("id")) or it["id"] in ids:
                     raise SyncError(f"{what} do Resend fora do formato")
                 ids.add(it["id"])
                 out.append(it)
@@ -538,7 +544,7 @@ class Resend:
             if data.get("name") != "not_found":
                 raise SyncError("Resend respondeu 404 fora do formato ao ler contato")
             return None
-        if (not isinstance(data.get("id"), str) or not data["id"] or not isinstance(data.get("unsubscribed"), bool)
+        if (not _rid(data.get("id")) or not isinstance(data.get("unsubscribed"), bool)
                 or not isinstance(data.get("email"), str) or B.normalize(data["email"]) != B.normalize(email)):
             raise SyncError("contato do Resend fora do formato")
         return data
@@ -551,7 +557,7 @@ class Resend:
         vistos: set[str] = set()
         estado = None
         for t in page:  # a página inteira, com ids únicos, antes de decidir
-            if not isinstance(t, dict) or not isinstance(t.get("id"), str) or t["id"] in vistos:
+            if not isinstance(t, dict) or not _rid(t.get("id")) or t["id"] in vistos:
                 raise SyncError("tópicos do contato fora do formato")
             vistos.add(t["id"])
             if t["id"] == topic_id:
@@ -710,7 +716,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
         try:
             if seg is None:
                 _, seg = r.call("POST", "/segments", {"name": nome})
-                if not isinstance(seg.get("id"), str) or not seg["id"]:
+                if not _rid(seg.get("id")):
                     raise SyncError("Resend criou o segmento sem id")
             for p in criar:
                 # O POST é upsert: quem apareceu no Resend depois da primeira leitura (e pode ter saído) não é reativado.
@@ -721,7 +727,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                 ainda_novo()
                 _, ct = r.call("POST", "/contacts", {"email": p["email"], "first_name": p["first"], "last_name": p["last"], "unsubscribed": False},
                                antes_de_repetir=ainda_novo)
-                if not isinstance(ct.get("id"), str) or not ct["id"]:
+                if not _rid(ct.get("id")):
                     raise SyncError("Resend criou o contato sem id")
                 p["contact_id"] = ct["id"]
             for p in incluir:
@@ -758,7 +764,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                             "subject": assunto, "html": html, "text": texto}
                 if bc is None:
                     _, bc = r.call("POST", "/broadcasts", {"segment_id": seg["id"], "name": nome, **conteudo})
-                    if not isinstance(bc.get("id"), str) or not bc["id"]:
+                    if not _rid(bc.get("id")):
                         raise SyncError("Resend criou o rascunho sem id")
                 else:
                     atual = _detalhe(r, bc["id"])  # o Gui pode ter enviado durante a execução

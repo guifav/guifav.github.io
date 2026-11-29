@@ -442,6 +442,18 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_malformed_resend_ids_refuse_before_any_write(self):
+        # r6 (Kimi P2): todo id do Resend precisa caber nas rotas permitidas já na leitura, antes da primeira escrita.
+        for ruim in ("bad/id", "", "a b", "x?y", 7):
+            with self.subTest(ruim=ruim):
+                f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")],
+                         contacts={"a@x.com": {"id": "ca", "unsubscribed": False}, "b@x.com": {"id": "cb", "unsubscribed": False},
+                                   "c@x.com": {"id": ruim, "unsubscribed": False}},
+                         segments=[{"id": "s1", "name": "disparo/" + DID}])
+                f.members = {"s1": {"cb", ruim}}  # a entra (inclusão planejada) e c sai (id malformado)
+                self.assertRefused(f, "fora do formato")
+                self.assertEqual(f.writes(), [])
+
     def test_repeated_person_link_is_validated_too(self):
         # r5 (Kimi P2): a segunda ligação da mesma Pessoa passa pela mesma validação de formato.
         for nome, muda in (("sem_bloqueado", lambda p: p.pop("bloqueado")), ("sem_deletedat", lambda p: p.pop("deletedAt")),

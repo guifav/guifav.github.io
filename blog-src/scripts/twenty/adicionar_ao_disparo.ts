@@ -9,7 +9,8 @@ import { CoreApiClient } from 'twenty-client-sdk/core';
 //
 // Contrato:
 // - lê o disparo e TODAS as ligações dele antes de criar qualquer linha; leitura incompleta ou fora do formato
-//   interrompe sem criar (criar com a lista parcial duplicaria quem ficou de fora da leitura);
+//   (inclusive ligação de outro disparo ou item da seleção sem id válido) interrompe sem criar (criar com a lista
+//   parcial duplicaria quem ficou de fora da leitura);
 // - disparo "Enviado" não recebe ninguém;
 // - cada ligação leva a chave única `<disparo>:<pessoa>` (campo `chave`, isUnique no Twenty): dois cliques ao mesmo
 //   tempo não criam o mesmo par duas vezes, porque o Twenty recusa a duplicada;
@@ -25,6 +26,8 @@ const MAX_PAGINAS = 500;
 type Cliente = { query: (q: any) => Promise<any>; mutation: (m: any) => Promise<any> };
 
 const texto = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+const ID = /^[A-Za-z0-9-]+$/;
+const idValido = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 
 const quando = (agora: Date): string =>
   agora.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -36,33 +39,32 @@ const nomePessoa = (p: any): string => {
 };
 
 // Seleção do gatilho BULK_RECORDS: lista de registros de Pessoa (`{{trigger.payload.people}}`). Aceita também o
-// objeto `{people: [...]}` e lista de ids, para não depender de um detalhe de formato do Twenty.
-const pessoasSelecionadas = (bruto: unknown): { id: string; nome: string }[] => {
+// objeto `{people: [...]}` e lista de ids, para não depender de um detalhe de formato do Twenty. Item sem id válido
+// não é descartado em silêncio: conta em `invalidas`, e a execução recusa antes de qualquer criação.
+const pessoasSelecionadas = (bruto: unknown): { pessoas: { id: string; nome: string }[]; invalidas: number } => {
   let itens: unknown[] = [];
   if (Array.isArray(bruto)) itens = bruto;
   else if (bruto && typeof bruto === 'object' && Array.isArray((bruto as any).people)) itens = (bruto as any).people;
   const vistos = new Set<string>();
-  const out: { id: string; nome: string }[] = [];
+  const pessoas: { id: string; nome: string }[] = [];
+  let invalidas = 0;
   for (const it of itens) {
-    const id = typeof it === 'string' ? texto(it) : texto((it as any)?.id);
-    if (!id || vistos.has(id)) continue;
+    const id = typeof it === 'string' ? texto(it) : it && typeof it === 'object' ? texto((it as any).id) : '';
+    if (!idValido(id)) {
+      invalidas++;
+      continue;
+    }
+    if (vistos.has(id)) continue;
     vistos.add(id);
-    out.push({ id, nome: typeof it === 'string' ? 'Contato' : nomePessoa(it) });
+    pessoas.push({ id, nome: typeof it === 'string' ? 'Contato' : nomePessoa(it) });
   }
-  return out;
+  return { pessoas, invalidas };
 };
 
 export const executar = async (params: Record<string, any>, client: Cliente, agora: () => Date = () => new Date()) => {
   const d: any = params?.disparo;
   const disparoId = d && typeof d === 'object' ? texto(d.id) : texto(d);
   if (!disparoId) throw new Error('DISPARO :: o formulário não trouxe o disparo');
-
-  const r: any = await client.query({
-    disparos: { __args: { filter: { id: { eq: disparoId } }, first: 1 }, edges: { node: { id: true, name: true, estado: true } } },
-  });
-  const disparo = r?.disparos?.edges?.[0]?.node;
-  if (!disparo || texto(disparo.id) !== disparoId) throw new Error('DISPARO :: disparo não encontrado');
-  const nomeDisparo = texto(disparo.name) || 'Disparo';
 
   const registrar = async (resumo: string) => {
     await client.mutation({ updateDisparo: { __args: { id: disparoId, data: { ultimaAdicao: `${quando(agora())}: ${resumo}` } }, id: true } });
@@ -76,7 +78,24 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     throw new Error('DISPARO :: ' + resumo);
   };
 
-  const pessoas = pessoasSelecionadas(params?.selecionados);
+  const { pessoas, invalidas } = pessoasSelecionadas(params?.selecionados);
+  let r: any;
+  try {
+    r = await client.query({
+      disparos: { __args: { filter: { id: { eq: disparoId } }, first: 1 }, edges: { node: { id: true, name: true, estado: true } } },
+    });
+  } catch (e) {
+    return recusar(`falha ao ler o disparo; ${pessoas.length} selecionadas, nada foi adicionado`);
+  }
+  const lidos = r?.disparos?.edges;
+  if (Array.isArray(lidos) && lidos.length === 0) throw new Error('DISPARO :: disparo não encontrado'); // não há onde gravar
+  const disparo = Array.isArray(lidos) ? lidos[0]?.node : null;
+  if (!disparo || texto(disparo.id) !== disparoId || typeof disparo.estado !== 'string') {
+    return recusar(`disparo fora do formato; ${pessoas.length} selecionadas, nada foi adicionado`);
+  }
+  const nomeDisparo = texto(disparo.name) || 'Disparo';
+
+  if (invalidas > 0) return recusar(`${invalidas} itens da seleção sem id válido; nada foi adicionado`);
   if (pessoas.length === 0) return recusar('nenhuma pessoa selecionada chegou ao botão; nada foi adicionado');
   if (disparo.estado === 'ENVIADO') return recusar(`disparo já enviado; ${pessoas.length} selecionadas, nada foi adicionado`);
 
@@ -94,7 +113,7 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     let res: any;
     try {
       res = await client.query({
-        destinatariosDisparo: { __args: args, totalCount: true, pageInfo: { hasNextPage: true, endCursor: true }, edges: { node: { id: true, pessoaId: true } } },
+        destinatariosDisparo: { __args: args, totalCount: true, pageInfo: { hasNextPage: true, endCursor: true }, edges: { node: { id: true, disparoId: true, pessoaId: true } } },
       });
     } catch (e) {
       return recusar('falha ao ler as ligações do disparo; nada foi adicionado');
@@ -110,7 +129,8 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     for (const e of edges) {
       const lid = e?.node?.id;
       const pid = e?.node?.pessoaId;
-      if (typeof lid !== 'string' || !lid || idsVistos.has(lid) || (pid !== null && typeof pid !== 'string')) {
+      // A ligação precisa ser deste disparo: uma resposta fora do filtro viraria "já estava" sem estar.
+      if (!idValido(lid) || idsVistos.has(lid) || e.node.disparoId !== disparoId || (pid !== null && !idValido(pid))) {
         return recusar('ligação do disparo fora do formato ou repetida na leitura; nada foi adicionado');
       }
       idsVistos.add(lid);
@@ -146,10 +166,13 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
   const linha = (p: { id: string; nome: string }) => ({ name: `${p.nome} · ${nomeDisparo}`, disparoId, pessoaId: p.id, chave: `${disparoId}:${p.id}` });
   const parExiste = async (pessoaId: string): Promise<boolean> => {
     const r2: any = await client.query({
-      destinatariosDisparo: { __args: { filter: { chave: { eq: `${disparoId}:${pessoaId}` } }, first: 1 }, edges: { node: { id: true } } },
+      destinatariosDisparo: { __args: { filter: { chave: { eq: `${disparoId}:${pessoaId}` } }, first: 1 }, edges: { node: { id: true, chave: true } } },
     });
     const ed = r2?.destinatariosDisparo?.edges;
-    if (!Array.isArray(ed)) throw new Error('releitura fora do formato');
+    // Só conta como "já estava" a ligação com o par pedido; resposta fora do filtro é falha.
+    if (!Array.isArray(ed) || ed.some((e: any) => !idValido(e?.node?.id) || e.node.chave !== `${disparoId}:${pessoaId}`)) {
+      throw new Error('releitura fora do formato');
+    }
     return ed.length > 0;
   };
   const falhou = () =>
@@ -159,7 +182,8 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     let ok = false;
     try {
       const m: any = await client.mutation({ createDestinatariosDisparo: { __args: { data: lote.map(linha) }, id: true } });
-      ok = Array.isArray(m?.createDestinatariosDisparo) && m.createDestinatariosDisparo.length === lote.length;
+      ok = Array.isArray(m?.createDestinatariosDisparo) && m.createDestinatariosDisparo.length === lote.length
+        && m.createDestinatariosDisparo.every((c: any) => idValido(c?.id));
     } catch (e) {
       ok = false;
     }
@@ -171,7 +195,7 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     for (const p of lote) {
       try {
         const m1: any = await client.mutation({ createDestinatarioDisparo: { __args: { data: linha(p) }, id: true } });
-        if (typeof m1?.createDestinatarioDisparo?.id !== 'string') return falhou();
+        if (!idValido(m1?.createDestinatarioDisparo?.id)) return falhou();
         criadas++;
       } catch (e) {
         let existe = false;

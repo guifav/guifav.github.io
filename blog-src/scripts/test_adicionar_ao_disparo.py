@@ -26,13 +26,16 @@ const client = {
       st.dreads = (st.dreads || 0) + 1;
       const id = q.disparos.__args.filter.id.eq;
       const d = st.disparos.find((x) => x.id === id);
+      if (st.falhas.inicialFalha && st.dreads === 1) throw new Error('falha inicial de transporte');
+      if (st.falhas.inicialSemEstado && st.dreads === 1) return { disparos: { edges: d ? [{ node: { id: d.id, name: d.name } }] : [] } };
       if (st.falhas.relidoSemEstado && st.dreads === 2) return { disparos: { edges: d ? [{ node: { id: d.id } }] : [] } };
       if (st.falhas.relidoFalha && st.dreads === 2) throw new Error('boom');
       return { disparos: { edges: d ? [{ node: { ...d } }] : [] } };
     }
     if (q.destinatariosDisparo && q.destinatariosDisparo.__args.filter.chave) {
       const ch = q.destinatariosDisparo.__args.filter.chave.eq;
-      return { destinatariosDisparo: { edges: st.links.filter((l) => l.chave === ch).map((l) => ({ node: { id: l.id } })) } };
+      if (st.falhas.releituraErrada) return { destinatariosDisparo: { edges: [{ node: { id: 'lx', chave: 'd2:outra' } }] } };
+      return { destinatariosDisparo: { edges: st.links.filter((l) => l.chave === ch).map((l) => ({ node: { id: l.id, chave: l.chave } })) } };
     }
     if (q.destinatariosDisparo) {
       st.reads++;
@@ -43,12 +46,15 @@ const client = {
       const ini = a.after ? Number(a.after.slice(1)) : 0;
       const pag = todos.slice(ini, ini + a.first);
       const fim = ini + pag.length;
-      let conn = { totalCount: todos.length + (st.falhas.totalMuda && st.reads > 1 ? 1 : 0), pageInfo: { hasNextPage: fim < todos.length, endCursor: 'c' + fim }, edges: pag.map((l) => ({ node: { id: l.id, pessoaId: l.pessoaId } })) };
+      let conn = { totalCount: todos.length + (st.falhas.totalMuda && st.reads > 1 ? 1 : 0), pageInfo: { hasNextPage: fim < todos.length, endCursor: 'c' + fim }, edges: pag.map((l) => ({ node: { id: l.id, disparoId: l.disparoId, pessoaId: l.pessoaId } })) };
+      if (st.falhas.listagemErrada) conn.edges.push(...st.links.filter((l) => l.disparoId !== a.filter.disparoId.eq).map((l) => ({ node: { id: l.id, disparoId: l.disparoId, pessoaId: l.pessoaId } })));
+      if (st.falhas.listagemErrada) conn.totalCount = conn.edges.length;
       if (st.falhas.cursorParado && st.reads > 1) conn.pageInfo.endCursor = a.after;
       if (st.falhas.semPageInfo) delete conn.pageInfo;
       if (st.falhas.totalErrado) conn.totalCount = todos.length + 5;
+      if (st.falhas.pessoaIdRuim) conn.edges = conn.edges.map((e) => ({ node: { ...e.node, pessoaId: 'a b' } }));
       if (st.falhas.pessoaNaoTexto) conn.edges = conn.edges.map((e) => ({ node: { ...e.node, pessoaId: 7 } }));
-      if (st.falhas.idRepetido && st.reads > 1) conn.edges = conn.edges.map((e, i) => (i === 0 ? { node: { id: 'l0', pessoaId: e.node.pessoaId } } : e));
+      if (st.falhas.idRepetido && st.reads > 1) conn.edges = conn.edges.map((e, i) => (i === 0 ? { node: { ...e.node, id: 'l0' } } : e));
       if (st.falhas.cursorCiclo && st.reads === 3) conn.pageInfo.endCursor = 'c200'; // volta a um cursor já visto, não ao atual
       return { destinatariosDisparo: conn };
     }
@@ -67,6 +73,7 @@ const client = {
       // chave única: o lote inteiro é recusado e desfeito se alguma chave já existe (sondado ao vivo em 29/11)
       if (data.some((d) => d.chave && st.links.some((l) => l.chave === d.chave))) throw new Error('A duplicate entry was detected');
       const out = data.map((d) => { const l = { id: 'n' + (seq++), ...d }; st.links.push(l); return { id: l.id }; });
+      if (st.falhas.loteSemId === st.creates.length) return { createDestinatariosDisparo: out.map(() => ({ id: null })) };
       return { createDestinatariosDisparo: st.falhas.criacaoCurta === st.creates.length ? out.slice(1) : out };
     }
     if (m.createDestinatarioDisparo) {
@@ -139,6 +146,47 @@ class AdicionarAoDisparoTest(unittest.TestCase):
         self.assertEqual(out["updates"], ["29/11/2026, 15:30: 2 selecionadas, 2 adicionadas, 0 já estavam"])
         self.assertEqual(out["mainExport"], "function")
 
+    def test_link_of_another_disparo_in_the_listing_refuses(self):
+        # r6 (Kimi P2): ligação fora do filtro não vira "já estava".
+        out = self.run_case([pessoa("p1"), pessoa("p2")], links=[{"disparoId": "d2", "pessoaId": "p1"}], falhas={"listagemErrada": True})
+        self.assertIn("ligação do disparo fora do formato", out["erro"])
+        self.assertEqual(out["creates"], [])
+        self.assertEqual(self.links_de(out), [])
+
+    def test_reread_by_key_with_another_pair_is_not_already_there(self):
+        # r6 (Kimi P2, agy P4): a releitura por chave só aceita o par pedido.
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"criacao": 1, "unitaria": "p1", "releituraErrada": True})
+        self.assertIn("ERRO ao criar ligações", out["erro"])
+        self.assertIsNone(out["ret"])
+        self.assertEqual(self.links_de(out), [])
+
+    def test_batch_answer_without_ids_is_redone_one_by_one(self):
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"loteSemId": 1})
+        self.assertEqual(out["singles"], ["p1", "p2"])
+        self.assertEqual(out["ret"]["jaEstavam"], 2)  # os pares criados pelo lote aparecem na releitura
+        self.assertEqual(self.links_de(out), ["p1", "p2"])
+
+    def test_selection_with_an_invalid_item_refuses_before_creating(self):
+        # r6 (Kimi P2): item sem id válido não é descartado em silêncio.
+        for ruim in ({}, {"id": ""}, {"id": 7}, None, 3, {"id": "a b"}, {"id": "../x"}):
+            with self.subTest(ruim=ruim):
+                out = self.run_case([pessoa("p1"), ruim])
+                self.assertIn("1 itens da seleção sem id válido", out["erro"])
+                self.assertEqual(out["creates"], [])
+                self.assertEqual(self.links_de(out), [])
+                self.assertEqual(len(out["updates"]), 1)
+
+    def test_failure_or_odd_answer_on_the_first_read_records_the_summary(self):
+        # r6 (Kimi P2, agy P4): a primeira leitura também passa por recusar, com a contagem.
+        for falha, msg in (("inicialFalha", "falha ao ler o disparo; 2 selecionadas"), ("inicialSemEstado", "disparo fora do formato; 2 selecionadas")):
+            with self.subTest(falha):
+                out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={falha: True})
+                self.assertIn(msg, out["erro"])
+                self.assertEqual(out["reads"], 0)
+                self.assertEqual(out["creates"], [])
+                self.assertEqual(len(out["updates"]), 1)
+                self.assertIn(msg, out["updates"][0])
+
     def test_sent_disparo_is_refused_before_reading_links(self):
         out = self.run_case([pessoa("p1")], estado="ENVIADO")
         self.assertIn("disparo já enviado", out["erro"])
@@ -202,6 +250,7 @@ class AdicionarAoDisparoTest(unittest.TestCase):
             "total_errado": ({"falhas": {"totalErrado": True}}, "li 0 de 5 ligações"),
             "total_muda": ({"falhas": {"totalMuda": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(250)]}, "o total de ligações mudou"),
             "cursor_parado": ({"falhas": {"cursorParado": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(450)]}, "paginação das ligações parada"),
+            "pessoa_id_ruim": ({"falhas": {"pessoaIdRuim": True}, "links": [{"disparoId": "d1", "pessoaId": "e1"}]}, "ligação do disparo fora do formato"),
             "pessoa_nao_texto": ({"falhas": {"pessoaNaoTexto": True}, "links": [{"disparoId": "d1", "pessoaId": "e1"}]}, "ligação do disparo fora do formato"),
             "id_repetido": ({"falhas": {"idRepetido": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(250)]}, "repetida na leitura"),
             "cursor_em_ciclo": ({"falhas": {"cursorCiclo": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(650)]}, "paginação das ligações parada"),
