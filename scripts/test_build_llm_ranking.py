@@ -551,7 +551,8 @@ class BuildTest(unittest.TestCase):
 
     def test_task_section_comes_first(self):
         # Pedido do Gui (28/11): "Por tipo de tarefa" em primeiro, logo depois do topo e antes do "O que mudou".
-        self.write(snapshot())
+        s = snapshot(); s["anterior"]["modelos"][0]["modelo"] = "outro-lider"  # com mudança, o "O que mudou" aparece
+        self.write(s)
         B.build(self.snap, self.site, HOJE)
         html = (self.site / B.PAGE).read_text(encoding="utf-8")
         ids = re.findall(r'<section id="([a-z-]+)"', html)

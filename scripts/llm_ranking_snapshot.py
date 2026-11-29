@@ -7,6 +7,10 @@ Fonte: o dataset oficial `lmarena-ai/leaderboard-dataset` no Hugging Face (CC BY
 - os TOP_CATEGORIA primeiros de cada categoria de build_llm_ranking.CATEGORIAS;
 - a lista overall da publicação mais recente com data até JANELA_DIAS antes (split `full`), para o "o que mudou".
 
+O snapshot leva também `verificado_em`, o dia (horário de Brasília) em que a fonte foi conferida com sucesso, que a
+página mostra ao lado da data dos dados. Por isso a primeira rodada de cada dia sempre grava e pede o deploy, mesmo
+sem publicação nova; o lastmod da página continua sendo a data da publicação.
+
 O snapshot passa pela mesma validação do build (build_llm_ranking.validar) antes de ser gravado. Com --apply, grava
 `arena-texto.json` no clone do guifav/llm-ranking-data e faz commit e push só quando o conteúdo mudou. A saída termina
 em três linhas: "gravado" ou "sem mudança"; "no ar: versão <sha256>" (a versão dos dados da página publicada, ou "não
@@ -30,8 +34,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_llm_ranking as B  # noqa: E402
@@ -44,6 +49,7 @@ PAGINA = 100
 UA = f"guifav-llm-ranking/1.0 (+{B.URL})"
 PAUSA = 1.0
 TENTATIVAS = 5
+FUSO = ZoneInfo("America/Sao_Paulo")  # o dia da conferência que a página mostra é o de Brasília
 
 
 class SnapshotError(Exception):
@@ -143,7 +149,13 @@ def _uma_data(rows: list[dict], onde: str) -> str:
     return datas.pop()
 
 
-def coletar(fonte: Fonte) -> dict:
+def hoje_brt(agora: datetime | None = None) -> date:
+    """O dia em Brasília: o cron roda às 08:45 UTC (05:45 em Brasília), mas uma rodada manual de madrugada em UTC ainda
+    é o dia anterior para quem lê a página."""
+    return (agora or datetime.now(timezone.utc)).astimezone(FUSO).date()
+
+
+def coletar(fonte: Fonte, verificado_em: str | None = None) -> dict:
     atual = fonte.todas("latest", "\"category\"='overall'")
     pub = _uma_data(atual, "latest/overall")
     try:
@@ -168,7 +180,8 @@ def coletar(fonte: Fonte) -> dict:
             raise SnapshotError("full/anterior com data diferente da pedida")
         anterior = {"publicacao": d_ant, "modelos": [linha(r) for r in rows]}
     return {"schema": B.SCHEMA, "fonte": {"dataset": B.DATASET, "config": B.CONFIG}, "publicacao": pub,
-            "modelos": [linha(r) for r in atual], "categorias": categorias, "anterior": anterior}
+            "modelos": [linha(r) for r in atual], "categorias": categorias, "anterior": anterior,
+            "verificado_em": verificado_em or hoje_brt().isoformat()}
 
 
 serializar = B.serializar  # a forma canônica fica no build, que calcula a versão (dados-versao) do mesmo jeito
@@ -186,7 +199,7 @@ def _git(dados: Path, *args: str) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(cmd, 1, "", f"não rodou: {e}")
 
 
-def gravar(dados: Path, texto: str, pub: str, git=_git) -> bool:
+def gravar(dados: Path, texto: str, pub: str, git=_git, verificado_em: str | None = None) -> bool:
     """Grava e publica o snapshot no repositório de dados. Devolve False se o conteúdo é o mesmo do remoto.
 
     O clone da KVM só serve para gravar: antes de comparar, ele é alinhado ao remoto (fetch, reset --hard e clean).
@@ -205,7 +218,8 @@ def gravar(dados: Path, texto: str, pub: str, git=_git) -> bool:
     if alvo.is_file() and alvo.read_text(encoding="utf-8") == texto:
         return False
     alvo.write_text(texto, encoding="utf-8")
-    for args in (("add", ARQUIVO), ("commit", "-q", "-m", f"Arena, arena de texto: publicação de {pub}"),
+    msg = f"Arena, arena de texto: publicação de {pub}" + (f", conferida em {verificado_em}" if verificado_em else "")
+    for args in (("add", ARQUIVO), ("commit", "-q", "-m", msg),
                  ("push", "-q", "origin", f"HEAD:{RAMO}")):
         r = git(dados, *args)
         if r.returncode != 0:
@@ -237,31 +251,35 @@ def versao_no_ar(get=None, urlopen=urllib.request.urlopen) -> str | None:
     return achados[0]
 
 
-def main(argv: list[str] | None = None, fonte: Fonte | None = None, git=_git, no_ar=versao_no_ar) -> int:
+def main(argv: list[str] | None = None, fonte: Fonte | None = None, git=_git, no_ar=versao_no_ar,
+         hoje=hoje_brt) -> int:
     """Com --apply, a saída termina em três linhas que o wrapper do cron lê:
     "gravado" ou "sem mudança"; "no ar: versão <sha256>" (ou "no ar: não lida"); e "deploy" ou "sem deploy: ...".
     O deploy é pedido quando o snapshot foi gravado e também quando a página no ar não tem a versão dos dados do
     repositório: assim uma rodada que publicou e falhou depois (push aceito com timeout no cliente, disparo do deploy
     que falhou, deploy que quebrou) é recuperada pela rodada seguinte, mesmo sem dado novo e mesmo quando a fonte
-    republicou com a mesma data. A versão é o sha256 da forma canônica do snapshot (B.versao)."""
+    republicou com a mesma data. A versão é o sha256 da forma canônica do snapshot (B.versao), que inclui o dia da
+    conferência: a primeira rodada de cada dia grava e pede o deploy, e a página mostra a conferência mesmo sem dado novo."""
     ap = argparse.ArgumentParser(description="Snapshot da arena de texto da Arena para o /ferramentas/llm-ranking/.")
     ap.add_argument("--dados", required=True, type=Path, help="clone do guifav/llm-ranking-data")
     ap.add_argument("--apply", action="store_true", help="grava, faz commit e push quando mudou")
     args = ap.parse_args(argv)
     fonte = fonte or Fonte()
     try:
-        snap = coletar(fonte)
-        B.validar(snap)
+        dia = hoje()
+        snap = coletar(fonte, dia.isoformat())
+        B.validar(snap, dia)
         texto = serializar(snap)
         ant = snap["anterior"]["publicacao"] if snap["anterior"] else "nenhuma"
         print(f"publicacao: {snap['publicacao']}")
         print(f"modelos: {len(snap['modelos'])}")
         print(f"anterior: {ant}")
         print(f"chamadas: {fonte.chamadas}")
+        print(f"verificado_em: {snap['verificado_em']}")
         if not args.apply:
             print("simulação: nada foi gravado (use --apply)")
             return 0
-        gravou = gravar(args.dados, texto, snap["publicacao"], git)
+        gravou = gravar(args.dados, texto, snap["publicacao"], git, snap["verificado_em"])
         print("gravado" if gravou else "sem mudança")
         v = no_ar()
         print(f"no ar: versão {v}" if v else "no ar: não lida")
