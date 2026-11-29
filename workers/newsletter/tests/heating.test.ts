@@ -420,6 +420,7 @@ test('W21: destino do clique (#226): esquema, host e caminho, sem consulta, frag
     ['https://exemplo.com/u/leitor%25%32%35%34%30exemplo.com', null],
     ['https://exemplo.com/u/leitor%2525252525252540exemplo.com', null],
     ['https://exemplo.com/100%25/relatorio', 'https://exemplo.com/100%25/relatorio'],
+    ['https://exemplo.com/a%25252541', 'https://exemplo.com/a%25252541'],
   ];
   for (const [link, esperado] of casos) assert.equal(clickDestino(link), esperado, link);
 });
