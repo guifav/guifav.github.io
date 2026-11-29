@@ -1,0 +1,498 @@
+"""Testes do sync dos emails bloqueados (issue #214, corte 1). Rodar em qualquer pasta: python3 blog-src/scripts/test_bloqueados_sync.py
+
+O D1 falso é um SQLite em memória com as migrações reais do painel; o Twenty falso guarda estado como o servidor (lixeira
+escondida da listagem padrão, registro com Email vazio fora do filtro NOT_NULL, totalCount, paginação por cursor, cópias
+como HTTP), e o Resend falso guarda o contato com `unsubscribed`, como sondado ao vivo em 28/11 (GET 200 com o campo
+booleano, 404 `not_found` para quem não existe).
+"""
+import copy
+import fcntl
+import hashlib
+import hmac
+import io
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+import urllib.parse
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import bloqueados_sync as B  # noqa: E402
+import twenty_sync as TS  # noqa: E402
+
+MIGRATIONS = os.path.join(HERE, "..", "..", "workers", "admin", "migrations")
+KEY = "k" * 40
+ENV = {"CLOUDFLARE_API_TOKEN": "cf", "CLOUDFLARE_ACCOUNT_ID": "acc", "D1_DATABASE_ID": "db", "TWENTY_API_KEY": "tw",
+       "TWENTY_LOCAL_URL": "http://127.0.0.1:3100", "FORGET_HMAC_KEY": KEY, "RESEND_API_KEY": "re_x"}
+
+
+def h(email: str) -> str:
+    """Oráculo independente do script: HMAC-SHA256 de `bloqueado-v1\\n` + email já normalizado."""
+    return hmac.new(KEY.encode(), ("bloqueado-v1\n" + email).encode(), hashlib.sha256).hexdigest()
+
+
+class Fake:
+    def __init__(self, names=(), trash=(), contacts=None, page=200, fail=None, mutate=None):
+        self.db = sqlite3.connect(":memory:")
+        self.db.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 50)  # mesmo limite do D1 de produção
+        self.db.row_factory = sqlite3.Row
+        for n in sorted(x for x in os.listdir(MIGRATIONS) if x.endswith(".sql")):
+            with open(os.path.join(MIGRATIONS, n), encoding="utf-8") as fh:
+                self.db.executescript(fh.read())
+        self.records = [{"id": f"r{i}", "name": n, "deletedAt": None} for i, n in enumerate(names)]
+        self.records += [{"id": f"t{i}", "name": n, "deletedAt": "2026-11-28T10:00:00.000Z"} for i, n in enumerate(trash)]
+        self.contacts = copy.deepcopy(contacts or {})
+        self.page = page
+        self.fail = fail  # f(method, url, data) -> (status, corpo) ou None
+        self.mutate = mutate  # f(fake, url): muda o estado durante a leitura (corrida)
+        self.calls = []
+
+    def d1_rows(self):
+        return sorted(r[0] for r in self.db.execute("SELECT email_hmac FROM email_bloqueado"))
+
+    def seed(self, *hmacs):
+        for x in hmacs:
+            self.db.execute("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, '2026-11-20T10:00:00.000Z')", (x,))
+        self.db.commit()
+
+    def writes(self):
+        return [c for c in self.calls if c[0] in ("PATCH", "POST_D1_WRITE")]
+
+    def __call__(self, method, url, headers, body):
+        data = json.loads(body) if body else None
+        u = urllib.parse.urlparse(url)
+        tag = method
+        if u.netloc == "api.cloudflare.com" and data and not data["sql"].lstrip().upper().startswith("SELECT"):
+            tag = "POST_D1_WRITE"
+        self.calls.append((tag, u.netloc + u.path, data, u.query))
+        if self.mutate:
+            self.mutate(self, url)
+        if self.fail:
+            hit = self.fail(method, url, data)
+            if hit:
+                return hit
+        if u.netloc == "api.cloudflare.com":
+            assert headers["Authorization"] == "Bearer cf" and u.path == "/client/v4/accounts/acc/d1/database/db/query"
+            assert "@" not in data["sql"] and all("@" not in str(p) for p in data.get("params") or []), "email nunca vai ao D1"
+            assert len(data.get("params") or []) <= 100
+            cur = self.db.execute(data["sql"], data.get("params") or [])
+            rows = [dict(r) for r in cur.fetchall()] if cur.description else []
+            self.db.commit()
+            return 200, {"success": True, "result": [{"results": rows}]}
+        if u.netloc == "api.resend.com":
+            assert headers["Authorization"] == "Bearer re_x"
+            email = urllib.parse.unquote(u.path.split("/contacts/", 1)[1])
+            c = self.contacts.get(email)
+            if c is None:
+                return 404, {"statusCode": 404, "message": "Contact not found", "name": "not_found"}
+            if method == "PATCH":
+                c.update(data)
+                return 200, {"object": "contact", "id": c["id"]}
+            return 200, json.loads(json.dumps({"object": "contact", "email": email, **c}))
+        assert headers["Authorization"] == "Bearer tw" and u.netloc == "127.0.0.1:3100"
+        assert method == "GET" and u.path == "/rest/emailsBloqueados", (method, u.path)
+        q = urllib.parse.parse_qs(u.query)
+        assert q["filter"] == ["name[is]:NOT_NULL"] and q["limit"] == ["200"]
+        visible = [r for r in self.records if r["deletedAt"] is None and r["name"] != ""]  # lixeira e vazios ficam fora
+        start = 0
+        if "starting_after" in q:
+            start = next(i for i, r in enumerate(visible) if r["id"] == q["starting_after"][0]) + 1
+        chunk = visible[start:start + self.page]
+        more = start + self.page < len(visible)
+        return 200, json.loads(json.dumps({"data": {"emailsBloqueados": chunk}, "totalCount": len(visible),
+                                           "pageInfo": {"hasNextPage": more, "endCursor": chunk[-1]["id"] if chunk else None}}))
+
+
+def run(fake, apply=False, key=KEY):
+    out = io.StringIO()
+    counts = B.run(TS.Clients(ENV, fake, sleep=lambda s: None), B.Resend("re_x", fake, sleep=lambda s: None), key, apply=apply, out=out)
+    return counts, out.getvalue()
+
+
+SUB = {"id": "c1", "unsubscribed": False}
+
+
+class NormalizeTest(unittest.TestCase):
+    def test_strip_and_lower(self):
+        self.assertEqual(B.normalize("  Fulano.Tal@Exemplo.COM \n"), "fulano.tal@exemplo.com")
+
+    def test_rejects_like_the_worker(self):
+        for bad in ("", "sem-arroba", "a@b", "a b@x.com", "a@-x.com", "a@x-.com", "ação@x.com", "a@x.com\x00", None, 3,
+                    "a" * 65 + "@x.com", "a@" + "b" * 64 + ".com", "x@" + ".".join(["a" * 60] * 5) + ".com"):
+            self.assertIsNone(B.normalize(bad), bad)
+
+    def test_unicode_digits_refused(self):
+        self.assertIsNone(B.normalize("a@x\u0661.com"))  # dígito árabe: o \d do Python aceitaria
+
+    def test_hmac_vector(self):
+        # Vetor literal, conferido também do lado do Worker (corte 1b): mesma chave, prefixo e normalização.
+        self.assertEqual(B.bloqueado_hmac("  Fulano@Exemplo.com ", "k" * 40), h("fulano@exemplo.com"))
+        self.assertEqual(h("fulano@exemplo.com"), hmac.new(b"k" * 40, b"bloqueado-v1\nfulano@exemplo.com", hashlib.sha256).hexdigest())
+
+    def test_hmac_refuses_short_key_and_bad_email(self):
+        with self.assertRaisesRegex(B.SyncError, "curta"):
+            B.bloqueado_hmac("a@x.com", "k" * 31)
+        with self.assertRaisesRegex(B.SyncError, "email inválido"):
+            B.bloqueado_hmac("nao-e-email", KEY)
+
+
+class RunTest(unittest.TestCase):
+    def test_simulation_writes_nothing(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)})
+        counts, out = run(f)
+        self.assertEqual(f.d1_rows(), [])
+        self.assertEqual(f.writes(), [])
+        self.assertEqual((counts["d1_incluir"], counts["resend_descadastrar"]), (1, 1))
+        self.assertIn("simulação: nada foi gravado", out)
+        self.assertFalse(f.contacts["a@x.com"]["unsubscribed"])
+
+    def test_apply_inserts_hmacs_and_unsubscribes(self):
+        f = Fake(["  A@X.com ", "b@y.com", "c@z.com"],
+                 contacts={"a@x.com": dict(SUB), "b@y.com": {"id": "c2", "unsubscribed": True}})
+        counts, out = run(f, apply=True)
+        self.assertEqual(f.d1_rows(), sorted([h("a@x.com"), h("b@y.com"), h("c@z.com")]))
+        self.assertTrue(f.contacts["a@x.com"]["unsubscribed"])
+        patches = [c for c in f.calls if c[0] == "PATCH"]
+        self.assertEqual(len(patches), 1)  # só quem ainda não estava descadastrado
+        self.assertEqual(patches[0][2], {"unsubscribed": True})
+        self.assertEqual((counts["bloqueados"], counts["resend_sem_contato"], counts["resend_ja_descadastrado"]), (3, 1, 1))
+        self.assertNotIn("@", out)
+        stamps = [r[0] for r in f.db.execute("SELECT incluido_em FROM email_bloqueado")]
+        self.assertTrue(all(len(s) == 24 and s.endswith("Z") and s[19] == "." for s in stamps), stamps)
+
+    def test_missing_contact_is_never_created(self):
+        f = Fake(["a@x.com"])
+        run(f, apply=True)
+        self.assertEqual([c for c in f.calls if c[1].startswith("api.resend.com") and c[0] != "GET"], [])
+
+    def test_removed_and_trashed_leave_d1_but_resend_untouched(self):
+        f = Fake(["fica@x.com"], trash=["lixeira@x.com"],
+                 contacts={"lixeira@x.com": {"id": "c3", "unsubscribed": True}, "fica@x.com": {"id": "c4", "unsubscribed": True}})
+        f.seed(h("fica@x.com"), h("lixeira@x.com"), h("apagado@x.com"))
+        counts, _ = run(f, apply=True)
+        self.assertEqual(f.d1_rows(), [h("fica@x.com")])
+        self.assertEqual(counts["d1_retirar"], 2)
+        self.assertTrue(f.contacts["lixeira@x.com"]["unsubscribed"])  # o descadastro fica
+        self.assertEqual([c for c in f.calls if c[0] == "PATCH"], [])
+        self.assertEqual([c for c in f.calls if "lixeira" in c[1]], [])  # quem saiu nem é consultado no Resend
+
+    def test_empty_name_records_are_not_read(self):
+        f = Fake(["", "a@x.com"])
+        counts, _ = run(f, apply=True)
+        self.assertEqual(counts["bloqueados"], 1)
+        self.assertEqual(counts["email_invalido"], 0)
+
+    def test_invalid_and_repeated_are_counted_and_skipped(self):
+        f = Fake(["nao e email", "a@x.com", " A@x.com", "b@x.com"])
+        counts, out = run(f, apply=True)
+        self.assertEqual((counts["email_invalido"], counts["email_repetido"], counts["bloqueados"]), (1, 1, 2))
+        self.assertEqual(f.d1_rows(), sorted([h("a@x.com"), h("b@x.com")]))
+        self.assertIn("email_invalido: 1", out)
+
+    def test_zero_counters_are_always_printed(self):
+        _, out = run(Fake(["a@x.com"], contacts={"a@x.com": {"id": "c", "unsubscribed": True}}))
+        for k in ("email_invalido: 0", "email_repetido: 0", "resend_sem_contato: 0", "d1_retirar: 0", "resend_descadastrar: 0"):
+            self.assertIn(k, out)
+
+    def test_second_run_is_noop(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)})
+        run(f, apply=True)
+        f.calls.clear()
+        counts, _ = run(f, apply=True)
+        self.assertEqual(f.writes(), [])
+        self.assertEqual((counts["d1_incluir"], counts["d1_retirar"], counts["resend_descadastrar"]), (0, 0, 0))
+
+    def test_pagination_and_chunking(self):
+        names = [f"p{i}@x.com" for i in range(130)]
+        f = Fake(names, page=50)
+        f.seed(*[h(f"velho{i}@x.com") for i in range(60)])
+        counts, _ = run(f, apply=True)
+        self.assertEqual(f.d1_rows(), sorted(h(n) for n in names))
+        self.assertEqual((counts["d1_incluir"], counts["d1_retirar"]), (130, 60))
+        twenty_gets = [c for c in f.calls if c[1].endswith("/rest/emailsBloqueados")]
+        self.assertEqual(len(twenty_gets), 3)
+        d1_writes = [c for c in f.calls if c[0] == "POST_D1_WRITE"]
+        self.assertEqual(len(d1_writes), 3 + 2)  # 130 em lotes de 50 + 60 em lotes de 50
+        self.assertTrue(all(len(c[2]["params"]) <= 50 for c in d1_writes))
+
+    def test_inserts_happen_before_deletes(self):
+        f = Fake(["novo@x.com"])
+        f.seed(h("velho@x.com"))
+        run(f, apply=True)
+        kinds = [c[2]["sql"].split()[0] for c in f.calls if c[0] == "POST_D1_WRITE"]
+        self.assertEqual(kinds, ["INSERT", "DELETE"])
+
+    def test_empty_list_in_twenty_empties_d1(self):
+        f = Fake([])
+        f.seed(h("a@x.com"))
+        counts, _ = run(f, apply=True)
+        self.assertEqual(f.d1_rows(), [])
+        self.assertEqual(counts["bloqueados"], 0)
+
+
+class FailClosedTest(unittest.TestCase):
+    """Toda leitura incompleta ou fora do formato interrompe antes de qualquer escrita."""
+
+    def assertNoWrites(self, f, regex, **kw):
+        f.seed(h("velho@x.com"))
+        with self.assertRaisesRegex(B.SyncError, regex):
+            run(f, apply=True, **kw)
+        self.assertEqual(f.writes(), [])
+        self.assertEqual(f.d1_rows(), [h("velho@x.com")])
+
+    def _twenty(self, status, body):
+        return lambda m, url, d: (status, body) if "127.0.0.1" in url else None
+
+    def test_object_missing(self):
+        self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(404, {"messages": ["not found"]})), "Twenty respondeu 404")
+
+    def test_listing_without_list(self):
+        self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, {"data": {}, "totalCount": 1, "pageInfo": {"hasNextPage": False}})),
+                            "listagem de emails bloqueados inválida")
+
+    def test_listing_without_has_next_page(self):
+        body = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {}}
+        self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+
+    def test_listing_without_total(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+
+    def test_total_bool_is_not_a_count(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": True, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+
+    def test_short_read_against_total(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "incompleta")
+
+    def test_record_without_name(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem o campo Email")
+
+    def test_cursor_without_progress(self):
+        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 5,
+                "pageInfo": {"hasNextPage": True, "endCursor": ""}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem progresso")
+
+    def test_total_changes_mid_read(self):
+        def mutate(fake, url):
+            if "starting_after" in url and len(fake.records) == 3:
+                fake.records.append({"id": "novo", "name": "novo@x.com", "deletedAt": None})
+        self.assertNoWrites(Fake(["a@x.com", "b@x.com", "c@x.com"], page=2, mutate=mutate), "mudou durante a leitura")
+
+    def test_d1_read_fails_before_resend(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)},
+                 fail=lambda m, url, d: (500, {"success": False}) if "cloudflare" in url and d["sql"].startswith("SELECT") else None)
+        with self.assertRaisesRegex(B.SyncError, "D1 respondeu 500"):
+            run(f, apply=True)
+        self.assertEqual([c for c in f.calls if "resend" in c[1]], [])
+        self.assertFalse(f.contacts["a@x.com"]["unsubscribed"])
+
+    def test_bad_d1_row(self):
+        f = Fake(["a@x.com"], fail=lambda m, url, d: (200, {"success": True, "result": [{"results": [{"email_hmac": "zz"}]}]})
+                 if "cloudflare" in url and d["sql"].startswith("SELECT") else None)
+        with self.assertRaisesRegex(B.SyncError, "fora do formato"):
+            run(f, apply=True)
+        self.assertEqual(f.writes(), [])
+
+    def test_resend_read_error_blocks_all_writes(self):
+        f = Fake(["a@x.com", "b@x.com"], contacts={"a@x.com": dict(SUB)},
+                 fail=lambda m, url, d: (500, {}) if "resend" in url and "b@x.com" in url else None)
+        self.assertNoWrites(f, "Resend respondeu 500 ao ler contato")
+
+    def test_resend_contact_without_flag(self):
+        f = Fake(["a@x.com"], fail=lambda m, url, d: (200, {"object": "contact", "id": "c"}) if "resend" in url else None)
+        self.assertNoWrites(f, "ao ler contato")
+
+    def test_short_key_refused_before_any_read(self):
+        f = Fake(["a@x.com"])
+        with self.assertRaisesRegex(B.SyncError, "curta"):
+            run(f, apply=True, key="k" * 31)
+        self.assertEqual(f.calls, [])
+
+
+class ResendTest(unittest.TestCase):
+    def test_patch_failure_after_d1_is_an_error(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)},
+                 fail=lambda m, url, d: (500, {}) if m == "PATCH" else None)
+        with self.assertRaisesRegex(B.SyncError, "ao descadastrar"):
+            run(f, apply=True)
+        self.assertEqual(f.d1_rows(), [h("a@x.com")])  # o D1 já protege os Workers
+
+    def test_429_retries_then_succeeds(self):
+        seen = {"n": 0}
+
+        def fail(m, url, d):
+            if "resend" in url and m == "GET" and seen["n"] < 2:
+                seen["n"] += 1
+                return 429, {}
+            return None
+        sleeps = []
+        f = Fake(["a@x.com"], contacts={"a@x.com": {"id": "c", "unsubscribed": True}}, fail=fail)
+        B.run(TS.Clients(ENV, f, sleep=lambda s: None), B.Resend("re_x", f, sleep=sleeps.append), KEY, apply=True, out=io.StringIO())
+        self.assertEqual(sleeps.count(1), 2)
+
+    def test_429_persistent(self):
+        f = Fake(["a@x.com"], fail=lambda m, url, d: (429, {}) if "resend" in url else None)
+        with self.assertRaisesRegex(B.SyncError, "429 persistente"):
+            run(f, apply=True)
+        self.assertEqual(len([c for c in f.calls if "resend" in c[1]]), 4)
+
+    def test_transport_error_is_sync_error(self):
+        def fail(m, url, d):
+            if "resend" in url:
+                raise OSError("reset")
+        with self.assertRaisesRegex(B.SyncError, "Resend sem resposta"):
+            run(Fake(["a@x.com"], fail=fail))
+
+    def test_pacing_between_calls(self):
+        clock = {"t": 0.0}
+        sleeps = []
+
+        def sleep(s):
+            sleeps.append(s)
+            clock["t"] += s
+        f = Fake(["a@x.com", "b@x.com", "c@x.com"])
+        r = B.Resend("re_x", f, sleep=sleep, now=lambda: clock["t"])
+        B.run(TS.Clients(ENV, f, sleep=lambda s: None), r, KEY, out=io.StringIO())
+        self.assertEqual(sleeps, [0.25, 0.25])
+
+    def test_email_path_keeps_at_sign_and_escapes_the_rest(self):
+        f = Fake(["a+b@x.com"])
+        run(f)
+        self.assertIn("api.resend.com/contacts/a%2Bb@x.com", [c[1] for c in f.calls])
+
+
+class MainTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.lock = os.path.join(self.tmp, "lock")
+
+    def _env(self, **over):
+        env = {**ENV, "BLOQUEADOS_SYNC_LOCK": self.lock, **over}
+        return mock.patch.dict(os.environ, env, clear=False)
+
+    def test_missing_env(self):
+        with self._env(RESEND_API_KEY=""), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(B.main([], transport=Fake()), 2)
+        self.assertIn("RESEND_API_KEY", err.getvalue())
+
+    def test_short_key_in_main(self):
+        f = Fake(["a@x.com"])
+        with self._env(FORGET_HMAC_KEY="k" * 31), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(B.main([], transport=f), 2)
+        self.assertIn("curta demais", err.getvalue())
+        self.assertEqual(f.calls, [])
+
+    def test_bad_argument(self):
+        with self._env(), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                B.main(["--aplicar"], transport=Fake())
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_apply_flag_reaches_writes(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)})
+        with self._env(), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(B.main(["--apply"], transport=f, sleep=lambda s: None), 0)
+        self.assertEqual(f.d1_rows(), [h("a@x.com")])
+        self.assertTrue(f.contacts["a@x.com"]["unsubscribed"])
+        self.assertIn("gravado", out.getvalue())
+        self.assertNotIn("@", out.getvalue())
+
+    def test_without_apply_simulates(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)})
+        with self._env(), redirect_stdout(io.StringIO()):
+            self.assertEqual(B.main([], transport=f, sleep=lambda s: None), 0)
+        self.assertEqual(f.writes(), [])
+
+    def test_lock_busy(self):
+        held = open(self.lock, "a")
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        f = Fake(["a@x.com"])
+        try:
+            with self._env(), redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(B.main(["--apply"], transport=f), 1)
+        finally:
+            held.close()
+        self.assertIn("lock ocupado", err.getvalue())
+        self.assertEqual(f.calls, [])
+
+    def test_lock_held_until_last_write(self):
+        state = {}
+
+        def fail(m, url, d):
+            if m == "PATCH":  # a última escrita da execução
+                probe = open(self.lock, "a")
+                try:
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    state["livre"] = True
+                except OSError:
+                    state["livre"] = False
+                finally:
+                    probe.close()
+            return None
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)}, fail=fail)
+        with self._env(), redirect_stdout(io.StringIO()):
+            self.assertEqual(B.main(["--apply"], transport=f, sleep=lambda s: None), 0)
+        self.assertEqual(state, {"livre": False})
+        probe = open(self.lock, "a")
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)  # solto no fim
+        probe.close()
+
+    def test_errors_never_print_emails(self):
+        f = Fake(["segredo@x.com"], fail=lambda m, url, d: (500, {"message": "segredo@x.com"}) if "resend" in url else None)
+        with self._env(), redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(B.main(["--apply"], transport=f, sleep=lambda s: None), 1)
+        self.assertNotIn("@", err.getvalue() + out.getvalue())
+
+    def test_unexpected_exception_is_generic(self):
+        def fail(m, url, d):
+            raise RuntimeError("segredo@x.com")
+        with self._env(), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(B.main([], transport=Fake(["a@x.com"], fail=fail), sleep=lambda s: None), 1)
+        self.assertEqual(err.getvalue().strip(), "ERRO: falha inesperada (RuntimeError)")
+
+
+class MigrationTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 50)
+        with open(os.path.join(MIGRATIONS, "0016_email_bloqueado.sql"), encoding="utf-8") as fh:
+            self.db.executescript(fh.read())
+
+    def ins(self, hm, at):
+        self.db.execute("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, ?)", (hm, at))
+
+    def test_accepts_the_d1_clock_format(self):
+        self.ins("a" * 64, "2026-11-29T01:03:08.270Z")
+        self.db.execute("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", ("b" * 64,))
+
+    def test_rejects_bad_rows(self):
+        for hm, at in (("A" * 64, "2026-11-29T01:03:08.270Z"), ("a" * 63, "2026-11-29T01:03:08.270Z"),
+                       ("g" * 64, "2026-11-29T01:03:08.270Z"), ("x@y.com".ljust(64, "a"), "2026-11-29T01:03:08.270Z"),
+                       ("a" * 64, "2026-11-29T01:03:08Z"), ("a" * 64, "2026-11-29 01:03:08.270Z"), ("a" * 64, "2026-11-29T01:03:08.270+")):
+            with self.assertRaises(sqlite3.IntegrityError, msg=(hm, at)):
+                self.ins(hm, at)
+
+    def test_primary_key(self):
+        self.ins("a" * 64, "2026-11-29T01:03:08.270Z")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ins("a" * 64, "2026-11-29T01:03:09.270Z")
+
+    def test_glob_patterns_fit_production_limit(self):
+        import re
+        with open(os.path.join(MIGRATIONS, "0016_email_bloqueado.sql"), encoding="utf-8") as fh:
+            sql = fh.read()
+        pats = re.findall(r"GLOB '([^']*)'", sql)
+        self.assertTrue(pats)
+        self.assertTrue(all(len(p) <= 50 for p in pats), [len(p) for p in pats])
+
+
+if __name__ == "__main__":
+    unittest.main()
