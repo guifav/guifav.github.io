@@ -280,6 +280,16 @@ class FailClosedTest(unittest.TestCase):
                 "pageInfo": {"hasNextPage": True, "endCursor": ""}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem progresso")
 
+    def test_cursor_repeated_on_next_page(self):
+        def fail(m, url, d):
+            if "127.0.0.1" in url:  # toda página diz que há mais e devolve o mesmo cursor
+                return 200, {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 500,
+                             "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            return None
+        f = Fake(fail=fail)
+        self.assertNoWrites(f, "sem progresso")
+        self.assertEqual(len([c for c in f.calls if "127.0.0.1" in c[1]]), 2)
+
     def test_total_changes_mid_read(self):
         def mutate(fake, url):
             if "starting_after" in url and len(fake.records) == 3:
