@@ -3005,6 +3005,33 @@ test('#221: sem IndexedDB e com a sessão no localStorage, o gatilho espera o Fi
   assert.equal(res2, true);
 });
 
+test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue o mesmo popup, e SDK que falha ou trava dá false', async () => {
+  // Falha depois: o pedido do gatilho resolve false, não abre a aula.
+  let soltar: () => void = () => {};
+  const falha = await setupAuth({ initialUser: null, idbMode: 'empty', firebaseFail: true, firebaseImportGate: new Promise<void>((r) => { soltar = r; }) });
+  await falha.click(falha.findClass('guifav-auth-btn')!);
+  let res: boolean | null = null;
+  void gateOf(falha).require().then((v) => { res = v; });
+  await flush();
+  soltar();
+  await flush();
+  await flush();
+  assert.equal(res, false);
+  assert.equal(falha.signInPopupCalls.length, 0);
+
+  // Trava: em 15 s o pedido do Entrar desiste, e o do gatilho junto.
+  const trava = await setupAuth({ initialUser: null, idbMode: 'empty', firebaseImportGate: new Promise<void>(() => {}) });
+  await trava.click(trava.findClass('guifav-auth-btn')!);
+  let res2: boolean | null = null;
+  void gateOf(trava).require().then((v) => { res2 = v; });
+  await flush();
+  await trava.advance(14999);
+  assert.equal(res2, null);
+  await trava.advance(1);
+  assert.equal(res2, false);
+  assert.equal(trava.signInPopupCalls.length, 0);
+});
+
 test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para o popup', async () => {
   const s = await setupAuth({ initialUser: null, idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
   let res: boolean | null = null;
