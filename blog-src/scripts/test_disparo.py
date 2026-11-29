@@ -457,7 +457,10 @@ class RunTest(Base):
 
         def pid_malformado(f):
             f.links[0]["pessoaId"] = f.links[0]["pessoa"]["id"] = "a b"
-        for nome, muda in (("sem_chave_pessoaId", sem_chave), ("pessoa_sem_id", pessoa_sem_id),
+        def sem_chave_e_sem_pessoa(f):
+            del f.links[0]["pessoaId"]
+            f.links[0]["pessoa"] = None
+        for nome, muda in (("sem_chave_pessoaId", sem_chave), ("sem_chave_e_sem_pessoa", sem_chave_e_sem_pessoa), ("pessoa_sem_id", pessoa_sem_id),
                            ("pessoaId_nulo_com_pessoa", pid_nulo_com_pessoa), ("pessoaId_malformado", pid_malformado)):
             with self.subTest(nome):
                 f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")],
