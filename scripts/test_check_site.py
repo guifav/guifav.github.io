@@ -1543,12 +1543,24 @@ class GaEverywhereTest(unittest.TestCase):
                       # Rodada 2 do #228 (Kimi): o navegador usa o primeiro src; src= dentro de outro atributo não vale.
                       f'<script src="/assets/site.js" src="{tag}"></script>',
                       f'<script data-x="src=\'{tag}\'" async></script>',
-                      f'<script data-src="{tag}"></script>'):
+                      f'<script data-src="{tag}"></script>',
+                      # Rodada 3 do #228 (Kimi): elementos de texto do HTML (RAWTEXT/RCDATA) não criam <script>.
+                      f"<style>{self.GA}</style>",
+                      f"<textarea>{self.GA}</textarea>",
+                      f"<title>{self.GA}</title>",
+                      f"<xmp>{self.GA}</xmp>",
+                      f"<iframe>{self.GA}</iframe>",
+                      f"<noembed>{self.GA}</noembed>",
+                      f"<noframes>{self.GA}</noframes>",
+                      f"<plaintext>{self.GA}"):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
         for corpo in (self.GA, f"<script async src='{tag}'></script>", f'<script src="{tag}" async></script>',
-                      f'<script SRC="{tag}" async></script>', f'<script async src={tag}></script>'):
+                      f'<script SRC="{tag}" async></script>', f'<script async src={tag}></script>',
+                      # Depois de um <style> fechado e de um script cujo corpo cita "<!--" e "<style>", a tag conta.
+                      f"<style>.a{{}}</style>{self.GA}",
+                      f"<script>var s='<!-- <style>';</script>{self.GA}"):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
 

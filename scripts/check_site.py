@@ -559,16 +559,37 @@ def _valid_datetime(s: str) -> bool:
     return True
 
 
+# Elementos cujo conteúdo o navegador não lê como tags (RAWTEXT/RCDATA) ou que não rodam (template, noscript):
+# um <script> dentro deles não existe (rodada 3 do #228). `plaintext` vai até o fim do documento.
+_INERT_CONTENT = ("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "template", "noscript", "plaintext")
+_LIVE_TOKEN = re.compile(r"<!--|<(script|" + "|".join(_INERT_CONTENT) + r")\b([^>]*)>", re.I)
+
+
 def _live_scripts(html: str) -> list[tuple[str, str]]:
-    """(atributos, corpo) dos <script> que rodam: fora de comentário, template/noscript e sem type de dado (JSON-LD)."""
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
-    html = re.sub(r"<(template|noscript)\b[^>]*>.*?</\1\s*>", "", html, flags=re.S | re.I)
+    """(atributos, corpo) dos <script> que rodam: lidos em ordem, como o navegador, fora de comentário, dos elementos
+    de texto (style, textarea, title...), de template/noscript e sem type de dado (JSON-LD)."""
     out = []
-    for attrs, body in re.findall(r"<script\b([^>]*)>(.*?)</script\s*>", html, flags=re.S | re.I):
-        m = re.search(r"""(?:^|\s)type\s*=\s*["']?([^"'\s>]+)""", attrs, flags=re.I)
-        if m and m.group(1).lower() not in ("text/javascript", "module", "application/javascript"):
+    pos = 0
+    while True:
+        m = _LIVE_TOKEN.search(html, pos)
+        if not m:
+            break
+        if m.group(0) == "<!--":
+            end = html.find("-->", m.end())
+            pos = len(html) if end < 0 else end + 3
             continue
-        out.append((attrs, body))
+        tag = m.group(1).lower()
+        if tag == "plaintext":
+            break
+        close = re.compile(rf"</{tag}\s*>", re.I).search(html, m.end())
+        if tag == "script":
+            if not close:
+                break
+            attrs, body = m.group(2), html[m.end():close.start()]
+            t = re.search(r"""(?:^|\s)type\s*=\s*["']?([^"'\s>]+)""", attrs, flags=re.I)
+            if not (t and t.group(1).lower() not in ("text/javascript", "module", "application/javascript")):
+                out.append((attrs, body))
+        pos = close.end() if close else len(html)
     return out
 
 
