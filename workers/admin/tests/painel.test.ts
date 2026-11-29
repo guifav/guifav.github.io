@@ -1479,6 +1479,8 @@ test('P8: /admin/contatos?ordem=heating mostra os links clicados do contexto (#2
     ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:00:00.000Z', 'https://guifav.dev/' + 'a'.repeat(100)],
     ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:08:00.000Z', null],
     ['site', 'leitor@x.com', 'email_aberto', '2026-11-29T16:09:00.000Z', null],
+    // Só clique entra na coluna, mesmo se outro sinal trouxer link.
+    ['site', 'leitor@x.com', 'email_entregue', '2026-11-29T16:11:00.000Z', 'https://guifav.dev/nao-e-clique'],
     ['curso:chatgpt-no-dia-a-dia', 'leitor@x.com', 'email_clicado', '2026-11-29T16:10:00.000Z', 'https://guifav.dev/cursos/aula-1'],
   ];
   ev.forEach((e, i) => ins.run(`ev${i}`, ...e));

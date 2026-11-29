@@ -222,8 +222,11 @@ export function clickDestino(link: string): string | null {
   } catch {
     // mantém o caminho cru quando a codificação percentual é inválida
   }
-  if (url.pathname.includes('@') || decoded.includes('@')) return null;
+  // `decodeURIComponent` nunca remove um `@`; na decodificação inválida, `decoded` é o caminho cru.
+  if (decoded.includes('@')) return null;
   const out = `${url.protocol}//${url.host}${url.pathname}`;
+  // Defesa igual ao CHECK da 0017: o `new URL` já serializa em ASCII sem `?`/`#` no caminho, mas uma linha recusada pelo
+  // D1 viraria 500 e reentrega do Resend; aqui vira link nulo.
   if (out.length > 2048 || /[^!-~]/.test(out) || /[?#@]/.test(out)) return null;
   return out;
 }
