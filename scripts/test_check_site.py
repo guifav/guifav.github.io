@@ -1564,7 +1564,9 @@ class GaEverywhereTest(unittest.TestCase):
                       f'<script type=" text/plain " async src="{tag}"></script>',
                       f'<script data-x="a type=text/javascript" type="text/plain" async src="{tag}"></script>',
                       f'<script type="text/plain" type="text/javascript" async src="{tag}"></script>',
-                      f'<script nomodule async src="{tag}"></script>'):
+                      f'<script nomodule async src="{tag}"></script>',
+                      # Fora do svg, a barra de <template/> não fecha: o que vem depois está dentro do template.
+                      f"<template/>{self.GA}"):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
