@@ -1571,7 +1571,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221)
+        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221) e destino do link clicado (#226)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -5596,8 +5596,11 @@ class PrioritySourcesTest(unittest.TestCase):
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
             "com a nota de engajamento, fica no meu CRM, ligada ao seu contato.",
             # 11a: restrição aos emails no parágrafo do registro.
-            "Para isso, guardo um registro com o seu email, o tipo de sinal, a data e de onde ele veio. Dos emails, "
-            "não guardo o link em que você clicou, o que você leu nem o seu endereço IP.",
+            # #226 (29/11): o destino do link clicado passa a ser guardado, sem os parâmetros.
+            "Para isso, guardo um registro com o seu email, o tipo de sinal, a data e de onde ele veio. Quando você "
+            "clica num link de um email, guardo também o endereço da página aberta, sem os parâmetros que vêm depois "
+            "dele (como as etiquetas de campanha), para saber quais indicações interessam a quem me acompanha. Dos "
+            "emails, não guardo o que você leu nem o seu endereço IP.",
             # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos".
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais e a "
             "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "
@@ -5654,6 +5657,7 @@ class PrioritySourcesTest(unittest.TestCase):
             self.assertNotIn(gone, t)
         self.assertNotIn("(de www.gstatic.com e accounts.google.com)", t)
         self.assertNotIn("veio. Não guardo o link em que você clicou", t)
+        self.assertNotIn("não guardo o link em que você clicou", t)
         self.assertNotIn("o botão e o aviso do Google", t)
         self.assertNotIn("inscrição, progresso e abertura e clique nos emails do curso", t)
         self.assertNotIn("apago as notas e os registros", t)

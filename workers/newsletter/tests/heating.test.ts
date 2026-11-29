@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { handle, type Env } from '../src/index.ts';
 import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { forgetHmac, heatingOptoutHmac } from '../src/forget.ts';
-import { MAX_WEBHOOK_BODY } from '../src/resend-webhook.ts';
+import { MAX_WEBHOOK_BODY, clickDestino } from '../src/resend-webhook.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0, 0);
@@ -384,9 +384,59 @@ test('W1: assinatura válida grava os quatro tipos mapeados de forma síncrona (
       ref: data.email_id,
       occurred_at: '2026-11-27T11:59:10.123Z',
       recorded_at: new Date(NOW).toISOString(),
+      // Só o clique grava o destino (issue #226), sem a consulta do link.
+      link: type === 'email.clicked' ? 'https://guifav.dev/blog/artigo/' : null,
     });
-    // O link do clique nunca é gravado em nenhuma coluna.
-    assert.ok(!JSON.stringify(linha).includes('guifav.dev'));
+  }
+});
+
+test('W21: destino do clique (#226): esquema, host e caminho, sem consulta, fragmento nem usuário; nulo com @ no caminho', () => {
+  const casos: Array<[string, string | null]> = [
+    ['https://guifav.dev/blog/artigo/?utm_source=expert-insights&utm_campaign=x', 'https://guifav.dev/blog/artigo/'],
+    ['https://www.science.org/doi/10.1126/science.adh2586', 'https://www.science.org/doi/10.1126/science.adh2586'],
+    ['https://WWW.LinkedIn.com/newsletters/o-cto-na-mesa-7085701437812281345#topo', 'https://www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345'],
+    ['https://user:senha@guifav.dev/x', 'https://guifav.dev/x'],
+    ['http://exemplo.com:8080/a b', 'http://exemplo.com:8080/a%20b'],
+    ['https://bücher.de/ação', 'https://xn--bcher-kva.de/a%C3%A7%C3%A3o'],
+    ['https://guifav.dev', 'https://guifav.dev/'],
+    ['https://insights.guifav.dev/material/download?f=abc&t=token', 'https://insights.guifav.dev/material/download'],
+    ['https://exemplo.com/perfil/leitor@exemplo.com', null],
+    ['https://exemplo.com/perfil/leitor%40exemplo.com', null],
+    ['https://exemplo.com/%E0%A4%A', 'https://exemplo.com/%E0%A4%A'],
+    ['https://exemplo.com/' + 'a'.repeat(2100), null],
+    ['mailto:contato@guifav.dev', null],
+    ['ftp://exemplo.com/x', null],
+    ['nao-e-url', null],
+  ];
+  for (const [link, esperado] of casos) assert.equal(clickDestino(link), esperado, link);
+});
+
+test('W22: clique com destino nulo (caminho com @) ainda grava o sinal, com link nulo', async () => {
+  const s = setup();
+  const r = await s.run(webhookReq({
+    type: 'email.clicked',
+    created_at: '2026-11-27T12:00:00.000Z',
+    data: { email_id: 'em_click_at', from: FROM_EXPERT, to: ['leitor@exemplo.com'], click: { link: 'https://exemplo.com/u/leitor@exemplo.com?x=1' } },
+  }, { id: 'msg_at_1' }));
+  assert.equal(r.status, 200);
+  const [linha] = s.rows('engagement_events');
+  assert.equal(linha.signal, 'email_clicado');
+  assert.equal(linha.link, null);
+  assert.ok(!JSON.stringify(linha).includes('exemplo.com/u'));
+});
+
+test('M4: migração 0017 adiciona engagement_events.link nula e o CHECK recusa consulta, fragmento, @, não ASCII e outro esquema', () => {
+  const s = setup();
+  const db = s.db;
+  const col = (db.prepare("SELECT name, type, \"notnull\" AS nn, dflt_value AS d FROM pragma_table_info('engagement_events') WHERE name = 'link'").all() as Array<Record<string, unknown>>)[0];
+  assert.deepEqual({ ...col }, { name: 'link', type: 'TEXT', nn: 0, d: null });
+  const ins = db.prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link)
+    VALUES (?, 'site', 'a@b.co', 'email_clicado', 'resend', 'em1', '2026-11-27T12:00:00.000Z', '2026-11-27T12:00:00.000Z', ?)`);
+  let n = 0;
+  for (const ok of [null, 'https://guifav.dev/', 'http://exemplo.com:8080/a%20b']) ins.run(`ok${n++}`, ok);
+  for (const ruim of ['https://guifav.dev/?a=1', 'https://guifav.dev/#x', 'https://exemplo.com/a@b', 'https://exemplo.com/ação',
+    'https://exemplo.com/a b', 'ftp://exemplo.com/x', 'https://', 'https://' + 'a'.repeat(2050), 'javascript:alert(1)']) {
+    assert.throws(() => ins.run(`ruim${n++}`, ruim), /CHECK constraint failed/, ruim);
   }
 });
 

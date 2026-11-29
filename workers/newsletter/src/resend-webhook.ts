@@ -6,7 +6,8 @@
 // também esteja em `HEATING_REMETENTES_SITE`) e `HEATING_REMETENTES_SITE` (`site` só para endereços nessa lista;
 // qualquer outro remetente é ignorado sem gravar), exige lista `to` com exatamente um item (contando inválidos) para
 // abertura e clique, respeita a oposição global em `heating_optout` e grava de forma síncrona em `engagement_events`
-// antes de responder 200. Em falha do D1, devolve 500 para o Resend reenviar, com log curto sem email.
+// antes de responder 200. No clique, grava também o destino (`link`: esquema, host e caminho, sem consulta, fragmento
+// nem usuário; issue #226), ou nulo quando o caminho tem `@` ou o destino passa de 2048 caracteres. Em falha do D1, devolve 500 para o Resend reenviar, com log curto sem email.
 import { normalizeEmail } from './email.ts';
 import { heatingOptoutHmac } from './forget.ts';
 import { motivo, type D1Like } from './conversoes.ts';
@@ -204,6 +205,29 @@ function clickIgnoredReason(link: string): string | null {
   return null;
 }
 
+/** Destino do clique para `engagement_events.link` (issue #226): `esquema://host/caminho`, sem consulta, fragmento nem
+ * usuário e senha. Nulo se o caminho (cru ou decodificado) tem `@`, se a URL não é http(s) ou se passa de 2048
+ * caracteres. A URL serializada pelo `new URL` já é ASCII (host em punycode, caminho codificado). */
+export function clickDestino(link: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  let decoded = url.pathname;
+  try {
+    decoded = decodeURIComponent(url.pathname);
+  } catch {
+    // mantém o caminho cru quando a codificação percentual é inválida
+  }
+  if (url.pathname.includes('@') || decoded.includes('@')) return null;
+  const out = `${url.protocol}//${url.host}${url.pathname}`;
+  if (out.length > 2048 || /[^!-~]/.test(out) || /[?#@]/.test(out)) return null;
+  return out;
+}
+
 function parseHeatingCursos(raw: string | undefined, siteSenders: Set<string>): Set<string> {
   const slugs = new Set<string>();
   if (typeof raw !== 'string' || !raw.trim()) return slugs;
@@ -362,12 +386,14 @@ export async function handleResendWebhook(
     return plain(400, 'destinatários ausentes ou inválidos');
   }
 
+  let destino: string | null = null;
   if (eventType === 'email.clicked') {
     if (!isPlainObject(data.click) || typeof data.click.link !== 'string') {
       return plain(400, 'link do clique ausente ou inválido');
     }
     const reason = clickIgnoredReason(data.click.link);
     if (reason) return json(200, { ok: true, ignorado: reason });
+    destino = clickDestino(data.click.link);
   }
 
   const siteSenders = parseHeatingSiteSenders(env.HEATING_REMETENTES_SITE);
@@ -403,11 +429,11 @@ export async function handleResendWebhook(
       // O WHERE NOT EXISTS também desambigua o ON CONFLICT no parser do SQLite (INSERT ... SELECT).
       // Só a repetição do id (reentrega do Resend) é ignorada; violação de CHECK continua virando erro 500.
       const res = await env.DB
-        .prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at)
-          SELECT ?, ?, ?, ?, 'resend', ?, ?, ?
+        .prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link)
+          SELECT ?, ?, ?, ?, 'resend', ?, ?, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
           ON CONFLICT(id) DO NOTHING`)
-        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, hmac)
+        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, destino, hmac)
         .run();
       const changes = res?.meta?.changes;
       if (typeof changes === 'number' && changes > 0) gravados += changes;
