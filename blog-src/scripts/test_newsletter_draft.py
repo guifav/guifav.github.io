@@ -769,18 +769,19 @@ class BloqueioTest(unittest.TestCase):
 
     def test_segment_listing_failures_refuse(self):
         cases = {
-            "sem_has_more": lambda u: (200, {"data": [contato("a@x.com")]}),
-            "data_nao_lista": lambda u: (200, {"data": None, "has_more": False}),
-            "sem_unsubscribed": lambda u: (200, {"data": [{"id": "c", "email": "a@x.com"}], "has_more": False}),
-            "unsub_nao_bool": lambda u: (200, {"data": [{"id": "c", "email": "a@x.com", "unsubscribed": "false"}], "has_more": False}),
-            "sem_id": lambda u: (200, {"data": [{"email": "a@x.com", "unsubscribed": False}], "has_more": False}),
-            "cursor_parado": lambda u: (200, {"data": [contato("a@x.com", cid="mesmo")], "has_more": True}),
-            "pagina_vazia_com_mais": lambda u: (200, {"data": [], "has_more": True}),
-            "http_500": lambda u: (500, {"message": "erro"}),
+            "sem_has_more": (lambda u: (200, {"data": [contato("a@x.com")]}), "contatos do segmento em formato inválido"),
+            "data_nao_lista": (lambda u: (200, {"data": None, "has_more": False}), "contatos do segmento em formato inválido"),
+            "sem_unsubscribed": (lambda u: (200, {"data": [{"id": "c", "email": "a@x.com"}], "has_more": False}), "contato do segmento em formato inválido"),
+            "unsub_nao_bool": (lambda u: (200, {"data": [{"id": "c", "email": "a@x.com", "unsubscribed": "false"}], "has_more": False}),
+                               "contato do segmento em formato inválido"),
+            "sem_id": (lambda u: (200, {"data": [{"email": "a@x.com", "unsubscribed": False}], "has_more": False}), "contato do segmento em formato inválido"),
+            "cursor_parado": (lambda u: (200, {"data": [contato("a@x.com", cid="mesmo")], "has_more": True}), "sem progresso"),
+            "pagina_vazia_com_mais": (lambda u: (200, {"data": [], "has_more": True}), "sem progresso"),
+            "http_500": (lambda u: (500, {"message": "erro"}), "Resend respondeu 500"),
         }
-        for name, resp in cases.items():
+        for name, (resp, regex) in cases.items():
             with self.subTest(name):
-                self.assertRefused(Paged([], contacts_resp=resp), "segmento|Resend respondeu 500")
+                self.assertRefused(Paged([], contacts_resp=resp), regex)
 
     def test_contact_with_invalid_email_refuses(self):
         self.assertRefused(Paged([[contato("nao e email")]]), "fora do formato")
