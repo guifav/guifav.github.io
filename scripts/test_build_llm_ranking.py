@@ -91,6 +91,23 @@ class ValidarTest(unittest.TestCase):
         s = snapshot(); s["publicacao"] = "2026-11-25"
         self.ok(s)
 
+    def test_check_date(self):
+        # Data em que a KVM conferiu a fonte (pedido do Gui, 28/11): opcional só para os snapshots gravados antes dela.
+        s = snapshot(); s["verificado_em"] = "2026-11-24"
+        self.ok(s)
+        s = snapshot(); s["verificado_em"] = "2026-11-22"
+        self.ok(s)
+        s = snapshot(); s["verificado_em"] = "2026-11-25"
+        self.ok(s)
+        for v in ("24/11/2026", "2026-11-31", 20261124, None, "2026-11-24T05:45"):
+            s = snapshot(); s["verificado_em"] = v
+            with self.subTest(v=v):
+                self.bad(s, "verificado_em")
+        s = snapshot(); s["verificado_em"] = "2026-11-21"
+        self.bad(s, "antes da publicacao")
+        s = snapshot(); s["verificado_em"] = "2026-11-26"
+        self.bad(s, "verificado_em 2026-11-26 no futuro")
+
     def test_rejects_too_few_models(self):
         self.bad(snapshot(n=B.TOP - 1), f"ao menos {B.TOP}")
         self.ok(snapshot(n=B.TOP))
@@ -454,6 +471,14 @@ class BlocosTest(unittest.TestCase):
     def test_meta(self):
         self.assertEqual(B.bloco_meta(date(2026, 11, 2)), '<meta name="dados-publicados-em" content="2026-11-02">')
 
+    def test_data_with_and_without_check_date(self):
+        self.assertEqual(B.bloco_data(date(2026, 11, 22), date(2026, 11, 28)), "22/11/2026, conferidos na fonte em 28/11/2026")
+        self.assertEqual(B.bloco_data(date(2026, 11, 22), None), "22/11/2026")
+        s = snapshot()
+        self.assertEqual(B.blocos(s)["data"], "22/11/2026")
+        s["verificado_em"] = "2026-11-24"
+        self.assertEqual(B.blocos(s)["data"], "22/11/2026, conferidos na fonte em 24/11/2026")
+
 
 class RenderTest(unittest.TestCase):
     def template(self) -> str:
@@ -507,6 +532,32 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(C.check_consent(B.PAGE, html), [])
         self.assertEqual(C.check_ga_host_guard(B.PAGE, html), [])
         self.assertEqual(C.check_tracking(B.PAGE, html), [])
+
+    def test_check_date_on_the_page_without_moving_lastmod(self):
+        # A conferência diária muda a página (e a versão, que pede o deploy), mas não a data dos dados: o lastmod do
+        # sitemap, o dateModified do JSON-LD e os destaques continuam na publicação da fonte.
+        s = snapshot(); s["verificado_em"] = "2026-11-24"
+        self.write(s)
+        self.assertEqual(B.build(self.snap, self.site, HOJE), (100, "2026-11-22"))
+        html = (self.site / B.PAGE).read_text(encoding="utf-8")
+        self.assertEqual(C.check_llm_ranking(self.site), [])
+        self.assertIn("Dados de 22/11/2026, conferidos na fonte em 24/11/2026;", html)
+        self.assertIn('<meta name="dados-publicados-em" content="2026-11-22">', html)
+        self.assertIn('"dateModified":"2026-11-22"', html)
+        self.assertIn("publicação da Arena de 22 de novembro de 2026.", html)
+        self.assertEqual(html.count("2026-11-24"), 0)
+        self.assertIn(f'<meta name="dados-versao" content="{B.versao(s)}">', html)
+        self.assertNotEqual(B.versao(s), B.versao(snapshot()))
+
+    def test_task_section_comes_first(self):
+        # Pedido do Gui (28/11): "Por tipo de tarefa" em primeiro, logo depois do topo e antes do "O que mudou".
+        self.write(snapshot())
+        B.build(self.snap, self.site, HOJE)
+        html = (self.site / B.PAGE).read_text(encoding="utf-8")
+        ids = re.findall(r'<section id="([a-z-]+)"', html)
+        self.assertEqual(ids, ["por-tarefa", "o-que-mudou", "ranking-completo", "pesos-abertos", "por-setor",
+                               "por-organizacao"])
+        self.assertLess(html.index("</header>"), html.index('<section id="por-tarefa"'))
 
     def test_version_is_the_hash_of_the_canonical_snapshot(self):
         # O snapshot da KVM grava B.serializar(snap); a versão é o sha256 desses bytes, então é a mesma dos dois lados
