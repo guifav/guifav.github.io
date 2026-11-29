@@ -32,6 +32,7 @@ import datetime
 import contextlib
 import fcntl
 import html as H
+import http.client
 import json
 import os
 import re
@@ -596,11 +597,11 @@ class Api:
                    "User-Agent": "guifav-blog-newsletter-draft"}
         try:
             status, data = self.transport("POST", url, headers, json.dumps({"sql": BLOQUEADOS_SQL}))
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise DraftError(f"lista de emails bloqueados não lida ({type(e).__name__}): nada foi criado") from None
         res = data.get("result") if isinstance(data, dict) else None
         if (status != 200 or data.get("success") is not True or not isinstance(res, list) or len(res) != 1
-                or not isinstance(res[0], dict)):
+                or not isinstance(res[0], dict) or ("success" in res[0] and res[0]["success"] is not True)):
             raise DraftError(f"lista de emails bloqueados não lida (D1 respondeu {status}): nada foi criado")
         rows = res[0].get("results")
         if not isinstance(rows, list):

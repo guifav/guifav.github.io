@@ -6,8 +6,8 @@
 //   POST /resend/webhook     webhook do Resend (svix): grava eventos de email em engagement_events para o heating (#197)
 //   POST /identidade         vínculo uid -> email das sessões logadas (Firebase ID token RS256 -> site_identities, #197 corte 2)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
-// Desde a issue #214, email da lista "Emails bloqueados" (src/bloqueio.ts) não recebe confirmação nem material e não
-// confirma inscrição; se a lista não puder ser lida, o envio também não sai.
+// Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa ou "Emails bloqueados"; src/bloqueio.ts) não
+// recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
 // As garantias A1 a A9 estão no PR e em tests/worker.test.ts; as dos materiais, em tests/material.test.ts;
 // as do heating e oposição, em tests/heating.test.ts; as de identidade, em tests/identidade.test.ts.
 import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS } from './token.ts';

@@ -3,6 +3,7 @@
     python3 blog-src/scripts/test_newsletter_draft.py
 """
 import io
+import http.client
 import json
 import os
 import sys
@@ -760,7 +761,9 @@ class BloqueioTest(unittest.TestCase):
                            ("linha_ruim", lambda: (200, {"success": True, "result": [{"results": [{"email_hmac": "zz"}]}]})),
                            ("results_nao_lista", lambda: (200, {"success": True, "result": [{"results": None}]})),
                            ("success_string", lambda: (200, {"success": "true", "result": [{"results": []}]})),
-                           ("dois_results", lambda: (200, {"success": True, "result": [{"results": []}, {"results": []}]}))):
+                           ("dois_results", lambda: (200, {"success": True, "result": [{"results": []}, {"results": []}]})),
+                           ("instrucao_em_falha", lambda: (200, {"success": True, "result": [{"results": [], "success": False}]})),
+                           ("instrucao_success_string", lambda: (200, {"success": True, "result": [{"results": [], "success": "true"}]}))):
             with self.subTest(name):
                 self.assertRefused(Paged([[contato("a@x.com")]], d1=resp), "lista de emails bloqueados")
 
@@ -768,6 +771,17 @@ class BloqueioTest(unittest.TestCase):
         def boom():
             raise urllib.error.URLError("sem rede")
         self.assertRefused(Paged([[contato("a@x.com")]], d1=boom), "não lida \\(URLError\\)")
+
+    def test_d1_http_exception_refuses(self):
+        def boom():
+            raise http.client.IncompleteRead(b"x")
+        self.assertRefused(Paged([[contato("a@x.com")]], d1=boom), "não lida \\(IncompleteRead\\)")
+
+    def test_d1_inner_success_true_or_absent_is_accepted(self):
+        for inner in ({"results": [{"email_hmac": VETOR_BLOQ}], "success": True}, {"results": [{"email_hmac": VETOR_BLOQ}]}):
+            with self.subTest(inner=inner):
+                f = Paged([[contato("a@x.com")]], d1=lambda inner=inner: (200, {"success": True, "result": [inner]}))
+                self.assertEqual(N.Api(CFG, f).bloqueados(), {VETOR_BLOQ})
 
     def test_segment_listing_failures_refuse(self):
         cases = {
