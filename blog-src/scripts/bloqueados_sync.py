@@ -99,15 +99,16 @@ def bloqueado_hmac(email: str, key: str) -> str:
     return hmac.new(key.encode("utf-8"), (BLOQUEADO_PREFIX + norm).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _paged(c: TS.Clients, plural: str, flt: str, what: str) -> list[dict]:
-    """Todos os registros de `/rest/<plural>?filter=<flt>`, com paginação completa e falha fechada."""
+def _paged(c: TS.Clients, plural: str, flt: str, what: str, extra: str = "") -> list[dict]:
+    """Todos os registros de `/rest/<plural>?filter=<flt>`, com paginação completa e falha fechada. `extra` vai no fim da
+    consulta (o disparo.py passa `&depth=1` para receber a Pessoa de cada ligação)."""
     out: list[dict] = []
     cursor, total = "", None
     seen_cursors: set[str] = set()
     seen_ids: set[str] = set()
     q_flt = urllib.parse.quote(flt, safe="[]:(),")
     for _ in range(MAX_PAGES):
-        q = f"?limit={PAGE}&filter={q_flt}" + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
+        q = f"?limit={PAGE}&filter={q_flt}" + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "") + extra
         data = c.twenty("GET", f"/rest/{plural}{q}", op=f"listar {what}")
         inner = data.get("data")
         page = inner.get(plural) if isinstance(inner, dict) else None
