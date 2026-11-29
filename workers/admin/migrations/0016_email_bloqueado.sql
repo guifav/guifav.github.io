@@ -1,5 +1,5 @@
 -- Cópia dos emails bloqueados no Twenty (issue #214, corte 1): todos os emails das Pessoas com o campo `bloqueado`
--- marcado e os registros manuais do objeto `emailBloqueado` ("Emails bloqueados"). O `blog-src/scripts/bloqueados_sync.py`
+-- marcado (o único lugar do bloqueio; só comentário mudou depois da aplicação). O `blog-src/scripts/bloqueados_sync.py`
 -- copia o conjunto para cá a cada 15 minutos, na KVM, e os
 -- Workers consultam esta tabela antes de enviar qualquer email (confirmação de inscrição, material). Não guarda o email
 -- em claro: só o HMAC-SHA256 (64 caracteres hexadecimais minúsculos) de `bloqueado-v1\n` + email normalizado com

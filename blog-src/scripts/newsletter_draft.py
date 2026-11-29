@@ -585,9 +585,9 @@ class Api:
         try:
             status, data = self.transport(method, RESEND + path, headers, json.dumps(body) if body is not None else None)
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            raise DraftError(f"Resend sem resposta em {method} {path} ({type(e).__name__}): nada foi criado") from None
+            raise DraftError(f"Resend sem resposta em {method} {path} ({type(e).__name__}){_desfecho(method)}") from None
         if not isinstance(data, dict):
-            raise DraftError(f"Resend respondeu {status} fora do formato em {method} {path}: nada foi criado")
+            raise DraftError(f"Resend respondeu {status} fora do formato em {method} {path}{_desfecho(method)}")
         if not 200 <= status < 300:
             raise DraftError(f"Resend respondeu {status} em {method} {path}: {data.get('message') or data.get('name')}")
         return data
@@ -646,6 +646,11 @@ class Api:
         raise DraftError("paginação sem fim nos contatos do segmento: nada foi criado")
 
 
+def _desfecho(method: str) -> str:
+    """Num GET nada foi escrito; num POST/PATCH que caiu no meio, o Resend pode ter gravado antes da queda."""
+    return ": nada foi criado" if method == "GET" else ": confira no painel do Resend se o rascunho foi criado ou alterado"
+
+
 def check_bloqueados(api: "Api", cfg: Config) -> None:
     """Recusa o rascunho se algum contato ativo do segmento estiver na lista de emails bloqueados (issue #214)."""
     blocked = api.bloqueados()
@@ -679,8 +684,9 @@ def slug_lock(lock_dir: str, slug: str):
 
 
 def create_draft(api: Api, post: Post, cfg: Config, *, update: bool = False,
-                 lock_dir: str = DEFAULT_LOCK_DIR, notice: str = "") -> tuple[str, str]:
-    with slug_lock(lock_dir, post.slug):
+                 lock_dir: str | None = None, notice: str = "") -> tuple[str, str]:
+    # Resolvido na chamada (não na importação), para o diretório do lock acompanhar DEFAULT_LOCK_DIR.
+    with slug_lock(lock_dir or DEFAULT_LOCK_DIR, post.slug):
         return _create_draft(api, post, cfg, update=update, notice=notice)
 
 
