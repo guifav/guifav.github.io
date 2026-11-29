@@ -12,6 +12,8 @@ um marcador <!--LLM:nome--> que aparece uma vez no template. O resultado:
 - os destaques do topo, o "o que mudou" na janela de 7 dias, os recortes e a atribuição exigida pela CC BY 4.0;
 - a data da publicação na meta DATA_META, que o build_sitemaps.py usa como lastmod da página (e o IndexNow, por
   consequência, só avisa quando os dados mudam), e o JSON-LD WebPage com isBasedOn e dateModified;
+- a data em que a KVM conferiu a fonte (campo verificado_em do snapshot), ao lado da data dos dados no topo: a
+  conferência é diária e aparece mesmo quando a fonte não publicou nada novo, sem mexer no lastmod;
 - a versão do conteúdo (sha256 do snapshot) na meta VERSAO_META, que o llm_ranking_snapshot.py da KVM compara com o
   repositório de dados para pedir o deploy quando a página no ar está atrás.
 
@@ -148,8 +150,9 @@ def validar(snap, hoje: date | None = None) -> dict:
     if not isinstance(snap, dict):
         raise RankingError("snapshot não é um objeto JSON")
     esperado = {"schema", "fonte", "publicacao", "modelos", "categorias", "anterior"}
-    if set(snap) != esperado:
-        raise RankingError(f"snapshot com campos {sorted(snap)}, esperado {sorted(esperado)}")
+    # verificado_em é opcional só porque o snapshot gravado antes dele não o tem; o llm_ranking_snapshot.py sempre grava.
+    if set(snap) not in (esperado, esperado | {"verificado_em"}):
+        raise RankingError(f"snapshot com campos {sorted(snap)}, esperado {sorted(esperado)} e verificado_em")
     if type(snap["schema"]) is not int or snap["schema"] != SCHEMA:
         raise RankingError(f"schema {snap['schema']!r}, esperado {SCHEMA}")
     if snap["fonte"] != {"dataset": DATASET, "config": CONFIG}:
@@ -157,6 +160,14 @@ def validar(snap, hoje: date | None = None) -> dict:
     pub = _dia(snap["publicacao"], "publicacao")
     if pub > hoje + timedelta(days=1):
         raise RankingError(f"publicacao {pub} no futuro")
+    if "verificado_em" in snap:
+        ver = _dia(snap["verificado_em"], "verificado_em")
+        # A mesma folga de 1 dia da publicação: a data da fonte não é a de Brasília, e uma publicação com a data de
+        # amanhã (aceita acima) não pode fazer a conferência de hoje ser recusada.
+        if ver < pub - timedelta(days=1):
+            raise RankingError(f"verificado_em {ver} mais de 1 dia antes da publicacao {pub}")
+        if ver > hoje + timedelta(days=1):
+            raise RankingError(f"verificado_em {ver} no futuro")
     validar_linhas(snap["modelos"], "modelos", TOP)
     cats = snap["categorias"]
     if not isinstance(cats, dict) or set(cats) != set(CATEGORIAS):
@@ -364,8 +375,10 @@ def bloco_jsonld(pub: date) -> str:
     return f'<script type="application/ld+json">{txt}</script>'
 
 
-def bloco_data(pub: date) -> str:
-    return escape(data_br(pub))
+def bloco_data(pub: date, verificado: date | None) -> str:
+    """A data dos dados no topo da página e, quando o snapshot a tem, a da última conferência da fonte."""
+    texto = data_br(pub) if verificado is None else f"{data_br(pub)}, conferidos na fonte em {data_br(verificado)}"
+    return escape(texto)
 
 
 def bloco_total(modelos: list[dict]) -> str:
@@ -463,11 +476,12 @@ def bloco_atribuicao(pub: date) -> str:
 
 def blocos(snap: dict) -> dict[str, str]:
     pub = date.fromisoformat(snap["publicacao"])
+    ver = date.fromisoformat(snap["verificado_em"]) if "verificado_em" in snap else None
     modelos = snap["modelos"]
     return {
         "meta": bloco_meta(pub) + "\n  " + bloco_versao(versao(snap)),
         "jsonld": bloco_jsonld(pub),
-        "data": bloco_data(pub),
+        "data": bloco_data(pub, ver),
         "total": bloco_total(modelos),
         "destaques": bloco_destaques(modelos, pub),
         "mudancas": bloco_mudancas(snap),

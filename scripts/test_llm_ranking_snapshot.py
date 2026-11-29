@@ -12,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, datetime, timezone
 from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -88,6 +90,21 @@ class ColetarTest(unittest.TestCase):
         self.assertIsInstance(snap["modelos"][0]["votos"], int)
         self.assertEqual({c: len(v) for c, v in snap["categorias"].items()}, {c: 3 for c in B.CATEGORIAS})
         self.assertEqual(snap["categorias"]["coding"][0]["modelo"], "coding-1")
+
+    def test_check_date(self):
+        # Pedido do Gui (28/11): a página mostra o dia em que a fonte foi conferida, mesmo sem dado novo.
+        snap = S.coletar(fonte(FakeServer(dataset())), "2026-11-28")
+        self.assertEqual(snap["verificado_em"], "2026-11-28")
+        B.validar(snap, date(2026, 11, 28))
+        with mock.patch.object(S, "hoje_brt", return_value=date(2026, 11, 27)):
+            self.assertEqual(S.coletar(fonte(FakeServer(dataset())))["verificado_em"], "2026-11-27")
+
+    def test_check_day_is_the_day_in_brasilia(self):
+        utc = timezone.utc
+        self.assertEqual(S.hoje_brt(datetime(2026, 11, 29, 2, 59, tzinfo=utc)), date(2026, 11, 28))
+        self.assertEqual(S.hoje_brt(datetime(2026, 11, 29, 3, 0, tzinfo=utc)), date(2026, 11, 29))
+        self.assertEqual(S.hoje_brt(datetime(2026, 11, 28, 8, 45, tzinfo=utc)), date(2026, 11, 28))
+        self.assertIsInstance(S.hoje_brt(), date)
 
     def test_previous_is_the_latest_at_least_seven_days_before(self):
         snap = S.coletar(fonte(FakeServer(dataset())))
@@ -446,16 +463,52 @@ class VersaoNoArTest(unittest.TestCase):
 
 
 class MainTest(GitTest):
-    def versao(self, data=None) -> str:
-        return B.versao(S.coletar(fonte(FakeServer(data or dataset()))))
+    HOJE = date(2026, 11, 24)
 
-    def main(self, *argv, data=None, git=S._git, no_ar="em dia"):
-        no_ar = self.versao(data) if no_ar == "em dia" else no_ar
+    def versao(self, data=None, hoje=HOJE) -> str:
+        return B.versao(S.coletar(fonte(FakeServer(data or dataset())), hoje.isoformat()))
+
+    def main(self, *argv, data=None, git=S._git, no_ar="em dia", hoje=HOJE):
+        no_ar = self.versao(data, hoje) if no_ar == "em dia" else no_ar
         f = fonte(FakeServer(data or dataset()))
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = S.main(["--dados", str(self.dados), *argv], fonte=f, git=git, no_ar=lambda: no_ar)
+            code = S.main(["--dados", str(self.dados), *argv], fonte=f, git=git, no_ar=lambda: no_ar, hoje=lambda: hoje)
         return code, out.getvalue(), err.getvalue()
+
+    def test_new_check_day_without_new_data_is_written_and_deployed(self):
+        # Pedido do Gui (28/11): sem publicação nova, a conferência do dia ainda precisa chegar à página.
+        self.main("--apply")
+        dia2 = date(2026, 11, 25)
+        code, out, _ = self.main("--apply", hoje=dia2, no_ar=self.versao())
+        self.assertEqual((code, out.strip().splitlines()[-3:]), (0, ["gravado", f"no ar: versão {self.versao()}", "deploy"]))
+        self.assertIn("verificado_em: 2026-11-25\n", out)
+        self.assertEqual(self.origin_log()[:2], ["Arena, arena de texto: publicação de 2026-11-22, conferida em 2026-11-25",
+                                                 "Arena, arena de texto: publicação de 2026-11-22, conferida em 2026-11-24"])
+        snap = json.loads((self.dados / S.ARQUIVO).read_text(encoding="utf-8"))
+        self.assertEqual((snap["publicacao"], snap["verificado_em"]), ("2026-11-22", "2026-11-25"))
+        code, out, _ = self.main("--apply", hoje=dia2)
+        self.assertEqual(out.strip().splitlines()[-3:][0], "sem mudança")
+        self.assertEqual(out.strip().splitlines()[-1], f"sem deploy: a página no ar já tem a versão {self.versao(hoje=dia2)}")
+
+    def test_publication_one_day_ahead_of_brasilia(self):
+        # Revisão automática do PR #217 (P1, head dfe9dc3): publicação com a data de amanhã em Brasília (aceita pela
+        # validação da publicação) não pode derrubar a rodada por causa da conferência de hoje.
+        d = dataset(latest="2026-11-25")
+        code, out, err = self.main("--apply", data=d, no_ar="b" * 64)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.strip().splitlines()[-3:], ["gravado", "no ar: versão " + "b" * 64, "deploy"])
+        snap = json.loads((self.dados / S.ARQUIVO).read_text(encoding="utf-8"))
+        self.assertEqual((snap["publicacao"], snap["verificado_em"]), ("2026-11-25", "2026-11-24"))
+
+    def test_failed_source_keeps_the_last_check_date(self):
+        # Conferência que falhou não grava nada: a página continua com o último dia em que a fonte respondeu.
+        self.main("--apply")
+        d = dataset(); d["latest"][0]["license"] = "Licença Nova"
+        code, _, _ = self.main("--apply", data=d, hoje=date(2026, 11, 25))
+        self.assertEqual(code, 1)
+        snap = json.loads((self.dados / S.ARQUIVO).read_text(encoding="utf-8"))
+        self.assertEqual(snap["verificado_em"], "2026-11-24")
 
     def test_deploy_when_written(self):
         code, out, _ = self.main("--apply", no_ar="b" * 64)
@@ -485,7 +538,7 @@ class MainTest(GitTest):
         self.assertEqual(code, 1)
         self.assertIn("git push falhou: não terminou", err)
         self.assertNotIn("deploy", out)
-        self.assertEqual(self.origin_log()[0], "Arena, arena de texto: publicação de 2026-11-22")
+        self.assertEqual(self.origin_log()[0], "Arena, arena de texto: publicação de 2026-11-22, conferida em 2026-11-24")
         code, out, _ = self.main("--apply", no_ar="b" * 64)
         self.assertEqual((code, out.strip().splitlines()[-3:]), (0, ["sem mudança", "no ar: versão " + "b" * 64, "deploy"]))
 
