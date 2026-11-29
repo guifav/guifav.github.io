@@ -542,7 +542,8 @@ class BuildTest(unittest.TestCase):
     def test_check_date_on_the_page_without_moving_lastmod(self):
         # A conferência diária muda a página (e a versão, que pede o deploy), mas não a data dos dados: o lastmod do
         # sitemap, o dateModified do JSON-LD e os destaques continuam na publicação da fonte.
-        s = snapshot(); s["verificado_em"] = "2026-11-24"
+        # r1 (Astra P2): com mudanças visíveis, para que o "O que mudou" e a atribuição também sejam conferidos.
+        s = snapshot(); s["verificado_em"] = "2026-11-24"; s["anterior"]["modelos"][0]["modelo"] = "outro-lider"
         self.write(s)
         self.assertEqual(B.build(self.snap, self.site, HOJE), (100, "2026-11-22"))
         html = (self.site / B.PAGE).read_text(encoding="utf-8")
@@ -551,7 +552,11 @@ class BuildTest(unittest.TestCase):
         self.assertIn('<meta name="dados-publicados-em" content="2026-11-22">', html)
         self.assertIn('"dateModified":"2026-11-22"', html)
         self.assertIn("publicação da Arena de 22 de novembro de 2026.", html)
+        self.assertIn("Publicação de 22/11/2026 comparada com a de 11/11/2026.", html)
+        self.assertIn("CC BY 4.0</a>, publicação de 22/11/2026. Adaptação", html)
+        self.assertEqual(html.count("24/11/2026"), 1)
         self.assertEqual(html.count("2026-11-24"), 0)
+        self.assertEqual(html.count("24 de novembro"), 0)
         self.assertIn(f'<meta name="dados-versao" content="{B.versao(s)}">', html)
         self.assertNotEqual(B.versao(s), B.versao(snapshot()))
 
