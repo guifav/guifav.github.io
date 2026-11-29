@@ -415,6 +415,11 @@ test('W21: destino do clique (#226): esquema, host e caminho, sem consulta, frag
     ['https://exemplo.com/perfil/leitor%2540exemplo.com', null],
     ['https://exemplo.com/perfil/leitor%252540exemplo.com', null],
     ['https://exemplo.com/perfil/leitor%2a40exemplo.com', 'https://exemplo.com/perfil/leitor%2a40exemplo.com'],
+    // r2 do #227: dígitos do %40 também codificados, e codificação aninhada além do limite de voltas.
+    ['https://exemplo.com/u/leitor%25%34%30exemplo.com', null],
+    ['https://exemplo.com/u/leitor%25%32%35%34%30exemplo.com', null],
+    ['https://exemplo.com/u/leitor%2525252525252540exemplo.com', null],
+    ['https://exemplo.com/100%25/relatorio', 'https://exemplo.com/100%25/relatorio'],
   ];
   for (const [link, esperado] of casos) assert.equal(clickDestino(link), esperado, link);
 });
