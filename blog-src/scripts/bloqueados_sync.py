@@ -123,7 +123,8 @@ def _paged(c: TS.Clients, plural: str, flt: str, what: str) -> list[dict]:
     for _ in range(MAX_PAGES):
         q = f"?limit={PAGE}&filter={q_flt}" + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
         data = c.twenty("GET", f"/rest/{plural}{q}", op=f"listar {what}")
-        page = (data.get("data") or {}).get(plural)
+        inner = data.get("data")
+        page = inner.get(plural) if isinstance(inner, dict) else None
         info = data.get("pageInfo")
         count = data.get("totalCount")
         if (not isinstance(page, list) or not isinstance(info, dict) or not isinstance(info.get("hasNextPage"), bool)
@@ -240,13 +241,18 @@ def d1(c: TS.Clients, sql: str, params: list | None = None) -> list:
     url = (f"https://api.cloudflare.com/client/v4/accounts/{e['CLOUDFLARE_ACCOUNT_ID']}/d1/database/"
            f"{e['D1_DATABASE_ID']}/query")
     payload = {"sql": sql} if params is None else {"sql": sql, "params": params}  # valores sempre por parâmetro
-    st, data = c.t("POST", url, {"Authorization": f"Bearer {e['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json",
-                                 "User-Agent": "guifav-bloqueados-sync"}, json.dumps(payload))
+    try:
+        st, data = c.t("POST", url, {"Authorization": f"Bearer {e['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json",
+                                     "User-Agent": "guifav-bloqueados-sync"}, json.dumps(payload))
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as err:
+        raise SyncError(f"D1 sem resposta ({type(err).__name__})") from None
     if st != 200 or not isinstance(data, dict) or data.get("success") is not True:
         raise SyncError(f"D1 respondeu {st}")
     res = data.get("result")
     if not isinstance(res, list) or len(res) != 1 or not isinstance(res[0], dict) or not isinstance(res[0].get("results"), list):
         raise SyncError("D1 respondeu fora do formato")
+    if "success" in res[0] and res[0]["success"] is not True:  # a instrução falhou, mesmo com o envelope em sucesso
+        raise SyncError("D1 respondeu com a instrução em falha")
     return res[0]["results"]
 
 

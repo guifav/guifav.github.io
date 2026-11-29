@@ -522,7 +522,8 @@ class RoundOneTest(unittest.TestCase):
         self.assertEqual(f.d1_rows(), [h("velho@x.com")])
 
     def test_cursor_cycle_c1_c2_c1_is_refused(self):
-        # Sonda do Kimi: totalCount 4, a terceira página volta ao cursor c1 e repete os registros da segunda.
+        # Sonda do Kimi: a terceira página volta ao cursor c1 e repete os registros da segunda (totalCount 6, para o total não
+        # interromper antes da checagem de repetição).
         pages = {"": (["r1", "r2"], "c1"), "c1": (["r3", "r4"], "c2"), "c2": (["r3", "r4"], "c1")}
         names = {"r1": "a@x.com", "r2": "b@x.com", "r3": "c@x.com", "r4": "d@x.com"}
 
@@ -828,6 +829,89 @@ class PessoaBloqueadaTest(unittest.TestCase):
         f = Fake(fail=fail)
         with self.assertRaisesRegex(B.SyncError, "pessoas bloqueadas repetido"):
             run(f, apply=True)
+        self.assertEqual(f.writes(), [])
+
+
+class RoundTwoTest(unittest.TestCase):
+    """Achados da rodada 2 do PR #216 (Kimi P1 e agy P3: success da instrução; agy P4: transporte do D1, data, fronteiras)."""
+
+    def test_inner_success_false_on_select_refuses_without_writes(self):
+        f = Fake(["a@x.com"], contacts={"a@x.com": dict(SUB)},
+                 fail=lambda m, url, d: (200, {"success": True, "result": [{"results": [], "success": False}]})
+                 if "cloudflare" in url and d["sql"].startswith("SELECT") else None)
+        with self.assertRaisesRegex(B.SyncError, "instrução em falha"):
+            run(f, apply=True)
+        self.assertEqual(f.writes(), [])
+        self.assertFalse(f.contacts["a@x.com"]["unsubscribed"])
+
+    def test_inner_success_false_on_insert_stops_before_delete_twenty_and_resend(self):
+        f = Fake(people=[pessoa("p1", "ana@x.com")], contacts={"ana@x.com": dict(SUB)},
+                 fail=lambda m, url, d: (200, {"success": True, "result": [{"results": [], "success": False}]})
+                 if "cloudflare" in url and d["sql"].startswith("INSERT") else None)
+        f.seed(h("velho@x.com"))
+        with self.assertRaisesRegex(B.SyncError, "instrução em falha"):
+            run(f, apply=True)
+        self.assertEqual([c[0] for c in f.writes()], ["POST_D1_WRITE"])
+        self.assertEqual(f.d1_rows(), [h("velho@x.com")])
+        self.assertFalse(f.contacts["ana@x.com"]["unsubscribed"])
+
+    def test_inner_success_true_or_absent_is_accepted(self):
+        for inner in ({"results": [], "success": True}, {"results": []}):
+            with self.subTest(inner=inner):
+                f = Fake(["a@x.com"], fail=lambda m, url, d, inner=inner: (200, {"success": True, "result": [inner]})
+                         if "cloudflare" in url and d["sql"].startswith("SELECT") else None)
+                counts, _ = run(f)
+                self.assertEqual(counts["d1_incluir"], 1)
+
+    def test_d1_transport_error_is_a_sync_error(self):
+        for exc in (OSError("reset"), http.client.IncompleteRead(b"x"), TimeoutError()):
+            def fail(m, url, d, exc=exc):
+                if "cloudflare" in url:
+                    raise exc
+            with self.subTest(exc=type(exc).__name__):
+                with self.assertRaisesRegex(B.SyncError, f"D1 sem resposta \\({type(exc).__name__}\\)"):
+                    run(Fake(["a@x.com"], fail=fail))
+
+    def test_data_that_is_not_an_object_is_an_invalid_listing(self):
+        for inner in ([], "x", 3):
+            body = {"data": inner, "totalCount": 0, "pageInfo": {"hasNextPage": False}}
+            with self.subTest(inner=inner):
+                f = Fake(fail=lambda m, url, d, body=body: (200, body) if "127.0.0.1" in url else None)
+                with self.assertRaisesRegex(B.SyncError, "listagem de emails bloqueados inválida"):
+                    run(f, apply=True)
+
+    def test_email_length_boundary(self):
+        local = "a" * 64
+        dom = ".".join(["b" * 63, "c" * 63, "d" * 57]) + ".com"  # 64 + 1 + 189 = 254
+        e254 = f"{local}@{dom}"
+        self.assertEqual(len(e254), 254)
+        self.assertEqual(B.normalize(e254), e254)
+        e255 = f"{local}@" + ".".join(["b" * 63, "c" * 63, "d" * 58]) + ".com"  # rótulos válidos; só o total passa do teto
+        self.assertEqual(len(e255), 255)
+        self.assertIsNone(B.normalize(e255))
+
+    def test_key_length_boundary(self):
+        self.assertEqual(len(B.bloqueado_hmac("a@x.com", "k" * 32)), 64)
+        counts, _ = run(Fake(["a@x.com"]), key="k" * 32)
+        self.assertEqual(counts["bloqueados"], 1)
+        with self.assertRaisesRegex(B.SyncError, "curta"):
+            run(Fake(["a@x.com"]), key="k" * 31)
+
+    def test_max_pages_exceeded(self):
+        n = {"i": 0}
+
+        def fail(m, url, d):
+            if "127.0.0.1" not in url:
+                return None
+            n["i"] += 1
+            return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": "a@x.com", "origem": "MANUAL", "pessoaId": None,
+                                                        "deletedAt": None}]}, "totalCount": 10_000,
+                         "pageInfo": {"hasNextPage": True, "endCursor": f"c{n['i']}"}}
+        f = Fake(fail=fail)
+        with self.assertRaisesRegex(B.SyncError, "paginação sem fim"):
+            run(f, apply=True)
+        self.assertEqual(n["i"], 100)
+        self.assertEqual(B.MAX_PAGES, 100)
         self.assertEqual(f.writes(), [])
 
 
