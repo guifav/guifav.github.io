@@ -755,7 +755,7 @@ class BloqueioTest(unittest.TestCase):
             self.assertRefused(f, "ativo", update=update)
 
     def test_d1_failures_refuse(self):
-        for name, resp in (("500", lambda: (500, {"success": False})), ("success_false", lambda: (200, {"success": False, "result": []})),
+        for name, resp in (("500", lambda: (500, {"success": False})), ("success_false", lambda: (200, {"success": False, "result": [{"results": []}]})),
                            ("sem_result", lambda: (200, {"success": True})), ("result_vazio", lambda: (200, {"success": True, "result": []})),
                            ("linha_ruim", lambda: (200, {"success": True, "result": [{"results": [{"email_hmac": "zz"}]}]})),
                            ("results_nao_lista", lambda: (200, {"success": True, "result": [{"results": None}]}))):
