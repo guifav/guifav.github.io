@@ -34,8 +34,8 @@ class El {
   scrollIntoView() { this.scrolled += 1; }
   all(): El[] { return [this, ...this.children.flatMap((c) => c.all())]; }
   querySelector(sel: string) { return this.all().slice(1).find((e) => matches(e, sel)) ?? null; }
-  fire(type: string): FakeEvent {
-    const ev: FakeEvent = { type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  fire(type: string, extra: Record<string, unknown> = {}): FakeEvent {
+    const ev: FakeEvent = { type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
     for (const fn of this.handlers[type] ?? []) fn(ev);
     return ev;
   }
@@ -67,7 +67,10 @@ interface Opts {
   mobile?: boolean;
   loginMark?: unknown;
   noPlayer?: boolean;
+  materialHref?: string;
 }
+
+const PAGE = '/cursos/sutskever-30/14-transformer/';
 
 function setup(opts: Opts = {}) {
   const body = new El('body');
@@ -91,7 +94,7 @@ function setup(opts: Opts = {}) {
   cap0.setAttribute('data-t', '0');
   const mat = body.appendChild(new El('a'));
   mat.setAttribute('data-aula-material', '');
-  mat.setAttribute('href', PDF);
+  mat.setAttribute('href', opts.materialHref ?? PDF);
   mat.setAttribute('target', '_blank');
   const list = body.appendChild(new El('details'));
   list.setAttribute('class', 'aula-lista');
@@ -104,7 +107,8 @@ function setup(opts: Opts = {}) {
   let resolvePending: (v: boolean) => void = () => {};
   let isLogged = Boolean(opts.logged);
   let currentNow = NOW;
-  const timers: Array<{ fn: () => void; at: number }> = [];
+  const timers: Array<{ fn: () => void; at: number; id: number }> = [];
+  let timerSeq = 0;
   const local = new Storage();
   if (opts.loginMark !== undefined) local.setItem('heating-login-v1', JSON.stringify(opts.loginMark));
 
@@ -128,10 +132,12 @@ function setup(opts: Opts = {}) {
       createElement: (t: string) => new El(t),
     },
     localStorage: local,
-    location: { assign: (u: string) => assigns.push(u) },
+    location: { assign: (u: string) => assigns.push(u), pathname: PAGE },
     matchMedia: (q: string) => ({ matches: Boolean(opts.mobile) && q === '(max-width: 900px)' }),
     addEventListener: (t: string, fn: () => void) => { (winHandlers[t] ??= []).push(fn); },
-    setTimeout: (fn: () => void, ms: number) => { timers.push({ fn, at: currentNow + ms }); return timers.length; },
+    removeEventListener: (t: string, fn: () => void) => { winHandlers[t] = (winHandlers[t] ?? []).filter((h) => h !== fn); },
+    setTimeout: (fn: () => void, ms: number) => { timerSeq += 1; timers.push({ fn, at: currentNow + ms, id: timerSeq }); return timerSeq; },
+    clearTimeout: (id: number) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     Date: { now: () => currentNow },
     JSON,
     Promise,
@@ -149,8 +155,11 @@ function setup(opts: Opts = {}) {
     resolvePending: (v: boolean) => resolvePending(v),
     arriveGate: () => {
       ctx.guifavAuthGate = gate;
-      for (const fn of winHandlers['guifav-auth-gate'] ?? []) fn();
+      for (const fn of [...(winHandlers['guifav-auth-gate'] ?? [])]) fn();
     },
+    authChange: () => { for (const fn of [...(winHandlers['guifav-auth-change'] ?? [])]) fn(); },
+    gateListeners: () => (winHandlers['guifav-auth-gate'] ?? []).length,
+    pendingTimers: () => timers.length,
     advance: (ms: number) => {
       currentNow += ms;
       for (const t of timers.splice(0)) {
@@ -236,8 +245,8 @@ test('material: logado abre como link normal (sem preventDefault); sem conta, se
 });
 
 test('material com href fora de https não navega', async () => {
-  const s = setup({ requireResult: true });
-  s.mat.setAttribute('href', 'javascript:alert(1)');
+  const s = setup({ requireResult: true, materialHref: 'javascript:alert(1)' });
+  assert.equal(s.mat.getAttribute('data-aula-href'), null, 'endereço fora de https não vira endereço real');
   const ev = s.mat.fire('click');
   assert.equal(ev.defaultPrevented, true);
   await flush();
@@ -255,6 +264,63 @@ test('cliques repetidos com o login aberto não abrem outro pedido', async () =>
   s.resolvePending(true);
   await flush();
   assert.ok(s.iframe());
+});
+
+test('link do material: sem conta o href é esta página (clique do meio, menu e copiar link não levam ao arquivo); com conta, o arquivo', () => {
+  const out = setup();
+  assert.equal(out.mat.getAttribute('href'), PAGE);
+  assert.equal(out.mat.getAttribute('data-aula-href'), PDF);
+  const on = setup({ logged: true });
+  assert.equal(on.mat.getAttribute('href'), PDF);
+});
+
+test('clique do meio no material: sem conta, segura e pede o login (abre nesta aba depois); logado ou outro botão, não interfere', async () => {
+  const out = setup({ requireResult: true });
+  const ev = out.mat.fire('auxclick', { button: 1 });
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(out.requireCalls.length, 1);
+  await flush();
+  assert.deepEqual(out.assigns, [PDF]);
+
+  const right = setup({ requireResult: true });
+  const ev2 = right.mat.fire('auxclick', { button: 2 });
+  assert.equal(ev2.defaultPrevented, false);
+  assert.equal(right.requireCalls.length, 0);
+
+  const on = setup({ logged: true });
+  const ev3 = on.mat.fire('auxclick', { button: 1 });
+  assert.equal(ev3.defaultPrevented, false);
+  assert.equal(on.requireCalls.length, 0);
+});
+
+test('login e saída nesta aba (guifav-auth-change): a dica e o link do material acompanham', () => {
+  const s = setup();
+  assert.equal(s.hint.hidden, false);
+  s.setLogged(true);
+  s.authChange();
+  assert.equal(s.hint.hidden, true);
+  assert.equal(s.mat.getAttribute('href'), PDF);
+  s.setLogged(false);
+  s.authChange();
+  assert.equal(s.hint.hidden, false);
+  assert.equal(s.mat.getAttribute('href'), PAGE);
+});
+
+test('gatilho tardio: o prazo de 10 s vale só para ele chegar; o popup pode levar mais e o ouvinte sai', async () => {
+  const s = setup({ gate: 'late', requireResult: 'pending' });
+  s.play.fire('click');
+  await flush();
+  s.advance(2000);
+  s.arriveGate();
+  assert.equal(s.gateListeners(), 1, 'sobra só o ouvinte permanente da dica e do link');
+  assert.equal(s.pendingTimers(), 0, 'prazo cancelado');
+  s.advance(10000);
+  await flush();
+  assert.equal(s.status.textContent, 'Abrindo o login com o Google...');
+  s.setLogged(true);
+  s.resolvePending(true);
+  await flush();
+  assert.ok(s.iframe(), 'login demorado ainda abre o vídeo');
 });
 
 test('gatilho que chega depois (auth.js tardio): o clique espera o evento guifav-auth-gate; sem ele em 10 s, nada abre', async () => {

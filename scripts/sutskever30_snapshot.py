@@ -78,9 +78,10 @@ def parse_playlist_description(desc: str) -> tuple[list[str], list[dict]]:
             continue
         m = EPISODE_LINE_RE.match(line)
         if in_list and m:
-            if not acts:
-                raise SnapshotError(f"episódio fora de um ato na descrição da playlist: {line!r}")
-            acts[-1]["aulas"].append({"n": int(m.group(1)), "nome_curto": m.group(2), "ano": int(m.group(3))})
+            n = int(m.group(1))
+            if any(a["n"] == n for act in acts for a in act["aulas"]):
+                raise SnapshotError(f"episódio {n} listado duas vezes nos atos da playlist")
+            acts[-1]["aulas"].append({"n": n, "nome_curto": m.group(2), "ano": int(m.group(3))})
             continue
         if in_list:
             continue
@@ -95,6 +96,10 @@ def parse_playlist_description(desc: str) -> tuple[list[str], list[dict]]:
     about = [p for p in about if not p.endswith(":")]
     if not acts:
         raise SnapshotError("descrição da playlist sem a lista dos atos")
+    if not about:
+        raise SnapshotError("descrição da playlist sem parágrafo de abertura antes dos atos")
+    if any(not act["aulas"] for act in acts):
+        raise SnapshotError("ato sem episódios na descrição da playlist")
     return about, acts
 
 
@@ -114,6 +119,8 @@ def material_for(url: str) -> dict:
     """Material da aula: link direto ao arquivo na origem (PDF) ou a página original quando não há PDF."""
     if not url.startswith("https://"):
         raise SnapshotError(f"link da fonte sem https: {url!r}")
+    if re.search(r"\s", url) or not urllib.parse.urlsplit(url).hostname:
+        raise SnapshotError(f"link da fonte sem host ou com espaço: {url!r}")
     m = ARXIV_RE.match(url)
     if m:
         pdf = f"https://arxiv.org/pdf/{m.group(1)}"
@@ -157,8 +164,14 @@ def parse_video_description(desc: str) -> dict:
             continue
         if mode == "intro":
             intro.append(line)
-        elif mode == "topics" and line.startswith("•"):
-            topics.append(line.lstrip("•").strip())
+        elif mode == "topics":
+            # Só tópicos com "•" até "Capítulos:"; outro marcador ou seção nova é formato novo, não lixo a ignorar.
+            topic = line[1:].strip() if line.startswith("•") else ""
+            if not topic:
+                raise SnapshotError(f"linha fora do formato de tópico ('• texto'): {line!r}")
+            topics.append(topic)
+        elif mode == "ref":
+            raise SnapshotError(f"linha inesperada depois da fonte e da referência: {line!r}")
         elif mode == "chapters":
             m = CHAPTER_RE.match(line)
             if not m:

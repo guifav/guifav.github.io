@@ -48,6 +48,9 @@ IMPL_URL = "https://github.com/pageman/sutskever-30-implementations"
 E = html.escape
 
 
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
 class BuildError(ValueError):
     pass
 
@@ -139,6 +142,8 @@ def material_label(aula: dict) -> str:
 
 
 def thumb(video_id: str) -> str:
+    if not VIDEO_ID_RE.fullmatch(video_id):
+        raise BuildError(f"video_id inválido: {video_id!r}")
     return f"https://i.ytimg.com/vi/{video_id}/maxresdefault.jpg"
 
 
@@ -213,6 +218,7 @@ CSS = """
       .course-name{font-size:24px}.lesson-title{font-size:22px}
       .player{border-radius:0;margin:0 -24px}
     }
+    @media (max-width:700px){.player{margin:0 -16px}}
 """
 
 
@@ -230,8 +236,8 @@ def head(parts: dict, title: str, desc: str, url: str, og_type: str, image: str,
   <meta name="author" content="Guilherme Favaron">
   <meta property="og:title" content="{t}">
   <meta property="og:description" content="{d}">
-  <meta property="og:url" content="{url}"/>
-  <meta property="og:image" content="{image}"/>
+  <meta property="og:url" content="{E(url, quote=True)}"/>
+  <meta property="og:image" content="{E(image, quote=True)}"/>
   <meta property="og:image:width" content="1280"/>
   <meta property="og:image:height" content="720"/>
   <meta property="og:type" content="{og_type}">
@@ -240,8 +246,8 @@ def head(parts: dict, title: str, desc: str, url: str, og_type: str, image: str,
   <meta name="twitter:card" content="summary_large_image"/>
   <meta name="twitter:title" content="{t}"/>
   <meta name="twitter:description" content="{d}"/>
-  <meta name="twitter:image" content="{image}"/>
-  <link rel="canonical" href="{url}">
+  <meta name="twitter:image" content="{E(image, quote=True)}"/>
+  <link rel="canonical" href="{E(url, quote=True)}">
   {parts['css']}
   <style>{CSS}  </style>
   <script type="application/ld+json">{ld_json}</script>
@@ -267,7 +273,7 @@ def course_head(snap: dict, total: str, landing: bool) -> str:
 
 def player(aula: dict) -> str:
     return f"""          <div class="player" id="aula-player" data-video="{E(aula['video_id'])}" data-titulo="{E(f"Aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}">
-            <img src="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg" srcset="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg 480w, {thumb(aula['video_id'])} 1280w" sizes="(max-width: 900px) 100vw, 800px" alt="" width="1280" height="720">
+            <img src="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg" srcset="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg 480w, {E(thumb(aula['video_id']), quote=True)} 1280w" sizes="(max-width: 900px) 100vw, 800px" alt="" width="1280" height="720">
             <button type="button" aria-label="{E(f"Assistir à aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}"><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l15 8-15 8z"/></svg></span></button>
           </div>
           <p class="aula-login" id="aula-login">{E(LOGIN_HINT)}</p>
@@ -434,6 +440,8 @@ def build(snapshot: Path = SNAPSHOT, index: Path = COURSES_INDEX, curso_js: Path
     for a in snap["aulas"]:
         if not re.fullmatch(r"\d{2}-[a-z0-9-]+", a["slug"]):
             raise BuildError(f"slug inválido: {a['slug']!r}")
+        if not VIDEO_ID_RE.fullmatch(a.get("video_id", "")):
+            raise BuildError(f"video_id inválido na aula {a.get('n')}: {a.get('video_id')!r}")
         pages[f"{a['slug']}/index.html"] = render(snap, parts, v, a)
     return pages
 

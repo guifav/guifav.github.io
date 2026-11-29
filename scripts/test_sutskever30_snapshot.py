@@ -117,6 +117,10 @@ class Parsing(unittest.TestCase):
             "sem fonte": ok.replace("Fonte original: https://x.org/a.pdf\n", ""),
             "sem referência": ok.replace('Referência: A. "T". 2017. V.\n', ""),
             "linha estranha nos capítulos": ok.replace("02:09 Como a série funciona\n", "02:09 Como a série funciona\nVeja também o post\n"),
+            "tópico com outro marcador": ok.replace("• Tópico dois\n", "• Tópico dois\n- Tópico novo em outro formato\n"),
+            "tópico vazio": ok.replace("• Tópico dois\n", "• Tópico dois\n•   \n"),
+            "seção nova antes dos capítulos": ok.replace("Capítulos:\n", "Leituras extras:\nCapítulos:\n"),
+            "linha solta depois da referência": ok.replace('Referência: A. "T". 2017. V.\n', 'Referência: A. "T". 2017. V.\nCódigo: github.com/x\n'),
         }
         for name, desc in cases.items():
             with self.subTest(name), self.assertRaises(S.SnapshotError):
@@ -136,6 +140,25 @@ class Parsing(unittest.TestCase):
                          "Ashish Vaswani et al.")
         with self.assertRaises(S.SnapshotError):
             S.parse_reference("Sem aspas nem ano")
+
+    def test_material_link_needs_host_and_no_spaces(self):
+        for url in ("https://", "https:///a.pdf", "https://x.org/a b.pdf", "http://x.org/a.pdf"):
+            with self.subTest(url), self.assertRaises(S.SnapshotError):
+                S.material_for(url)
+
+    def test_playlist_description_requirements(self):
+        about, acts = S.parse_playlist_description(PL_DESC)
+        self.assertTrue(about and acts)
+        first_act = next(l for l in PL_DESC.splitlines() if S.ACT_RE.match(l.strip()))
+        first_ep = next(l for l in PL_DESC.splitlines() if S.EPISODE_LINE_RE.match(l.strip()))
+        cases = {
+            "sem abertura": PL_DESC[PL_DESC.index(first_act):],
+            "episódio repetido em outro ato": PL_DESC + "\n" + first_ep + "\n",
+            "ato vazio": PL_DESC + "\nIX. Ato sem episódios\n",
+        }
+        for name, desc in cases.items():
+            with self.subTest(name), self.assertRaises(S.SnapshotError):
+                S.parse_playlist_description(desc)
 
     def test_material(self):
         self.assertEqual(S.material_for("https://arxiv.org/abs/math/0406077"),

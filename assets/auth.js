@@ -102,6 +102,9 @@
   var popupPromise = null;
   // Quem espera a primeira resposta do Firebase nesta página (gatilho do curso, #221).
   var resolvedWaiters = [];
+  // Detecção inicial da sessão salva no IndexedDB (sem banner respondido): enquanto corre, o gatilho espera por ela
+  // antes de abrir o popup, para não pedir login a quem já está logado e só não teve o Firebase carregado ainda.
+  var sessionProbe = null;
   var uidTimer = null;
 
   var rootEl = null;
@@ -579,6 +582,14 @@
     });
   }
 
+  // Avisa a página (ex.: o curso.js, para a dica do login e o link do material) a cada resposta do Firebase.
+  function emitWindowEvent(name) {
+    if (typeof w.dispatchEvent !== 'function' || typeof w.CustomEvent !== 'function') return;
+    try {
+      w.dispatchEvent(new w.CustomEvent(name));
+    } catch (e) { /* ignora */ }
+  }
+
   function notifyResolved() {
     var waiters = resolvedWaiters;
     resolvedWaiters = [];
@@ -593,6 +604,7 @@
   function gateRequire() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
     if (popupPromise) return popupPromise;
+    if (!authResolved && !firebasePromise && sessionProbe) return sessionProbe.then(gateRequire);
     if (authResolved || !firebasePromise) return signInPopup();
     return firebasePromise.then(function (ok) {
       if (!ok) return false;
@@ -944,6 +956,7 @@
           if (hadSession && hadAdsBlocked && readConsent() === 'granted' && !adsBlockedInBrowser()) restoreAdSignals();
           maybeStartOneTap();
         }
+        emitWindowEvent('guifav-auth-change');
       });
       return true;
     }).catch(function () {
@@ -1035,18 +1048,6 @@
     });
   }
 
-  w.guifavAuthGate = {
-    logged: function () {
-      return validTenantUser(currentUser);
-    },
-    require: gateRequire
-  };
-  if (typeof w.dispatchEvent === 'function' && typeof w.CustomEvent === 'function') {
-    try {
-      w.dispatchEvent(new w.CustomEvent('guifav-auth-gate'));
-    } catch (e) { /* ignora */ }
-  }
-
   // Lido pelo consent.js no "Sim" do banner: com sessão logada ou vínculo ligado, os anúncios continuam negados.
   w.guifavAuthIdentified = function () {
     return adsBlockedInBrowser();
@@ -1063,8 +1064,19 @@
   if (readConsent() !== null) {
     loadFirebase();
   } else {
-    hasSavedFirebaseSession().then(function (has) {
+    sessionProbe = hasSavedFirebaseSession().then(function (has) {
+      sessionProbe = null;
       if (has) loadFirebase();
     });
   }
+
+  // Gatilho do curso publicado só aqui, depois de a detecção da sessão começar: um require() de dentro do ouvinte do
+  // guifav-auth-gate (clique feito antes de o auth.js chegar) já encontra o Firebase ou a detecção em curso.
+  w.guifavAuthGate = {
+    logged: function () {
+      return validTenantUser(currentUser);
+    },
+    require: gateRequire
+  };
+  emitWindowEvent('guifav-auth-gate');
 })();

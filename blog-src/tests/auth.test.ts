@@ -255,6 +255,8 @@ interface SetupOpts {
   extraAfterTheme?: boolean;
   // Ouvintes no window registrados antes de o auth.js rodar (ex.: guifav-auth-gate, #221).
   winListeners?: Record<string, (e: unknown) => void>;
+  // Ouvinte do guifav-auth-gate que recebe a janela: simula o curso.js chamando require() no momento em que o gatilho chega.
+  onGate?: (win: Record<string, unknown>) => void;
 }
 
 async function flush() {
@@ -555,6 +557,7 @@ async function setupAuth(opts: SetupOpts = {}) {
     },
   };
   ctx.window = ctx;
+  if (opts.onGate) (winHandlers['guifav-auth-gate'] ??= []).push(() => opts.onGate!(ctx as Record<string, unknown>));
 
   const installGis = () => {
     ctx.google = {
@@ -2942,6 +2945,52 @@ test('#221: Firebase que não carrega resolve false, com o log curto de sempre',
   assert.equal(res, false);
   assert.equal(emCurso.signInPopupCalls.length, 0);
   assert.equal(emCurso.firebaseImports.length, importsAntes, 'não tenta carregar de novo no mesmo pedido');
+});
+
+test('#221: clique feito antes de o auth.js chegar, com sessão salva no IndexedDB e sem banner: o require() do ouvinte espera a sessão e não abre popup', async () => {
+  let res: boolean | null = null;
+  let firebaseNaHora = -1;
+  const s = await setupAuth({
+    idbMode: 'session',
+    signInPopupFn: async () => ({ user: makeUser() }),
+    onGate: (win) => {
+      firebaseNaHora = (win.guifavAuthGate ? 1 : 0);
+      void (win.guifavAuthGate as Gate).require().then((v) => { res = v; });
+    },
+  });
+  assert.equal(firebaseNaHora, 1);
+  await flush();
+  assert.equal(s.firebaseImports.length, 2, 'a sessão salva carregou o Firebase');
+  assert.equal(s.signInPopupCalls.length, 0, 'nenhum popup antes da restauração');
+  assert.equal(res, null);
+  await s.emitAuth(makeUser());
+  assert.equal(res, true);
+  assert.equal(s.signInPopupCalls.length, 0);
+
+  // Sem sessão salva: a detecção termina vazia e o mesmo require() segue para o popup.
+  let res2: boolean | null = null;
+  const vazio = await setupAuth({
+    idbMode: 'empty',
+    signInPopupFn: async () => ({ user: makeUser() }),
+    onGate: (win) => { void (win.guifavAuthGate as Gate).require().then((v) => { res2 = v; }); },
+  });
+  await flush();
+  assert.equal(vazio.signInPopupCalls.length, 1);
+  assert.equal(res2, true);
+});
+
+test('#221: cada resposta do Firebase avisa a página com guifav-auth-change (login e saída nesta aba)', async () => {
+  const eventos: string[] = [];
+  const s = await setupAuth({
+    consent: { v: 'denied', t: NOW - 1000 },
+    winListeners: { 'guifav-auth-change': () => eventos.push('change') },
+  });
+  assert.deepEqual(eventos, []);
+  await s.emitAuth(makeUser());
+  assert.deepEqual(eventos, ['change']);
+  assert.equal(gateOf(s).logged(), true, 'o evento chega com a conta já aplicada');
+  await s.emitAuth(null);
+  assert.deepEqual(eventos, ['change', 'change']);
 });
 
 test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, e o botão Entrar no meio também não abre outro', async () => {

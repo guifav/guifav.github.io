@@ -261,6 +261,23 @@ class Render(unittest.TestCase):
             with self.assertRaises(B.BuildError):
                 B.build(snapshot=sp)
 
+    def test_bad_video_id_is_refused(self):
+        for bad in ('x"><script>', "curto", "", "abcdefghij/k"):
+            snap = tiny_snapshot()
+            snap["aulas"][-1]["video_id"] = bad
+            with self.subTest(bad), tempfile.TemporaryDirectory() as tmp:
+                sp = Path(tmp) / "s.json"
+                sp.write_text(json.dumps(snap), encoding="utf-8")
+                with self.assertRaisesRegex(B.BuildError, "video_id inválido na aula"):
+                    B.build(snapshot=sp)
+        with self.assertRaisesRegex(B.BuildError, "video_id"):
+            B.thumb('x"><script>')
+
+    def test_player_fits_the_narrow_container(self):
+        # O .container tem 24 px de respiro até 700 px e 16 px abaixo disso: o player sangra exatamente esse respiro.
+        self.assertIn(".player{border-radius:0;margin:0 -24px}", B.CSS)
+        self.assertIn("@media (max-width:700px){.player{margin:0 -16px}}", B.CSS)
+
 
 class Main(unittest.TestCase):
     def test_committed_pages_match_the_generator(self):

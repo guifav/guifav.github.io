@@ -11,6 +11,12 @@
 //   GATE_WAIT_MS; sem o gatilho (bloqueador, prévia local), nada abre.
 // - Capítulos: cada botão com data-t (segundos) abre o vídeo naquele ponto.
 // - Dica do login (#aula-login): some para quem está logado ou tem a marca de login do auth.js neste navegador.
+// - Link do material: o HTML traz o endereço da origem (busca, leitor sem JavaScript); com o script, sem conta o href
+//   vira o endereço desta página (clique do meio, menu de contexto e "copiar link" não levam ao arquivo) e o endereço
+//   real fica em data-aula-href até o login. O gatilho é uma porta do site, não proteção do arquivo, que é público na
+//   origem (1A).
+// - A dica e o link acompanham o login e a saída feitos nesta aba (evento guifav-auth-change do auth.js) e em outra
+//   aba (storage).
 // - Lista das aulas: aberta no desktop, fechada no celular (largura até 900 px).
 (function () {
   var d = document;
@@ -55,8 +61,24 @@
     }
   }
 
-  function syncHint() {
-    if (hint) hint.hidden = logged() || loginMarked();
+  var materials = d.querySelectorAll('a[data-aula-material]');
+  for (var k = 0; k < materials.length; k++) {
+    var orig = materials[k].getAttribute('href') || '';
+    if (/^https:\/\//.test(orig)) materials[k].setAttribute('data-aula-href', orig);
+  }
+
+  function materialHref(a) {
+    return a.getAttribute('data-aula-href') || '';
+  }
+
+  function syncAuth() {
+    var on = logged();
+    if (hint) hint.hidden = on || loginMarked();
+    for (var i = 0; i < materials.length; i++) {
+      var real = materialHref(materials[i]);
+      if (!real) continue;
+      materials[i].setAttribute('href', on ? real : w.location.pathname);
+    }
   }
 
   // Promise<boolean>: true com a conta do site; false quando o login não termina ou o gatilho não chega.
@@ -67,17 +89,25 @@
     }
     return new Promise(function (resolve) {
       var done = false;
+      var timer = null;
       function finish(v) {
         if (done) return;
         done = true;
         resolve(v);
       }
-      w.addEventListener('guifav-auth-gate', function () {
+      // O prazo vale só para o gatilho chegar: chegou, o tempo do popup (senha, 2FA) é da pessoa.
+      function onGate() {
+        clearTimeout(timer);
+        w.removeEventListener('guifav-auth-gate', onGate);
         var g2 = w.guifavAuthGate;
         if (!g2 || typeof g2.require !== 'function') return finish(false);
         Promise.resolve(g2.require()).then(function (ok) { finish(ok === true); }, function () { finish(false); });
-      });
-      setTimeout(function () { finish(false); }, GATE_WAIT_MS);
+      }
+      w.addEventListener('guifav-auth-gate', onGate);
+      timer = setTimeout(function () {
+        w.removeEventListener('guifav-auth-gate', onGate);
+        finish(false);
+      }, GATE_WAIT_MS);
     });
   }
 
@@ -93,7 +123,7 @@
     setStatus(MSG_OPENING);
     requireLogin().then(function (ok) {
       busy = false;
-      syncHint();
+      syncAuth();
       if (ok) {
         setStatus('');
         action();
@@ -134,13 +164,24 @@
     })(chapters[i]);
   }
 
-  var materials = d.querySelectorAll('a[data-aula-material]');
   for (var j = 0; j < materials.length; j++) {
     (function (a) {
       a.addEventListener('click', function (e) {
-        if (logged()) return; // logado: o link abre como sempre (aba nova)
+        var href = materialHref(a);
+        if (logged()) {
+          // logado: o link abre como sempre (aba nova), com o endereço real mesmo que a resposta do login seja recente
+          if (href) a.setAttribute('href', href);
+          return;
+        }
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        var href = a.getAttribute('href') || '';
+        if (!/^https:\/\//.test(href)) return;
+        withLogin(function () { w.location.assign(href); });
+      });
+      // Clique do meio: sem conta, não abre nada (o href já é esta página); pede o login como o clique normal.
+      a.addEventListener('auxclick', function (e) {
+        if (!e || e.button !== 1 || logged()) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        var href = materialHref(a);
         if (!/^https:\/\//.test(href)) return;
         withLogin(function () { w.location.assign(href); });
       });
@@ -152,7 +193,8 @@
     list.removeAttribute('open');
   }
 
-  syncHint();
-  w.addEventListener('guifav-auth-gate', syncHint);
-  w.addEventListener('storage', syncHint);
+  syncAuth();
+  w.addEventListener('guifav-auth-gate', syncAuth);
+  w.addEventListener('guifav-auth-change', syncAuth);
+  w.addEventListener('storage', syncAuth);
 })();
