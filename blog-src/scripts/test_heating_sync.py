@@ -3323,6 +3323,9 @@ class Ga4EBigQueryTest(unittest.TestCase):
                 (H.GA4_STREAM_ID, "Yes", "UidA", "ps1", "scroll", 1600, ep(100, 0, "https://guifav.dev/cursos/sutskever-30/02-alexnet/")),
                 (H.GA4_STREAM_ID, "Yes", "UidCurso", "ps5", "page_view", 1700, ep(600, 90000, "https://guifav.dev/cursos/sutskever-30/")),
                 (H.GA4_STREAM_ID, "Yes", "UidCursos", "ps6", "page_view", 1800, ep(700, 1000, "https://guifav.dev/cursos/")),
+                # O login feito numa página de curso ainda liga a sessão: a página do site da mesma sessão conta.
+                (H.GA4_STREAM_ID, "Yes", "UidSut", "ps7", "auth_identified", 1900, ep(800, 0, "https://guifav.dev/cursos/sutskever-30/01-cs231n/")),
+                (H.GA4_STREAM_ID, "Yes", None, "ps7", "page_view", 2100, ep(800, 3000, "https://guifav.dev/blog/um-post/")),
             ],
         )
 
@@ -3343,7 +3346,8 @@ class Ga4EBigQueryTest(unittest.TestCase):
         )
         cols = [d[0] for d in con.execute(duck_sql).description]
         by_uid = {r[0]: dict(zip(cols, r)) for r in con.execute(duck_sql).fetchall()}
-        self.assertEqual(set(by_uid), {"UidA", "UidB", "UidC", "UidCursos"})
+        self.assertEqual(set(by_uid), {"UidA", "UidB", "UidC", "UidCursos", "UidSut"})
+        self.assertEqual((by_uid["UidSut"]["page_views"], by_uid["UidSut"]["engagement_time_msec"], by_uid["UidSut"]["min_ts_visita"]), (1, 3000, 2100))
         # UidA recebeu o page_view + 65000ms anônimo da sessão 100, mas NÃO recebeu scroll da sessão 200 nem schedule_click sem sessão.
         self.assertEqual((by_uid["UidA"]["page_views"], by_uid["UidA"]["engagement_time_msec"], by_uid["UidA"]["scrolls"], by_uid["UidA"]["cliques_agenda"]), (1, 65000, 0, 0))
         self.assertEqual(by_uid["UidA"]["min_ts_visita"], 1000)
