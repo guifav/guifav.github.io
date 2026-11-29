@@ -442,6 +442,40 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_create_that_commits_then_answers_429_is_not_repeated(self):
+        # r8 (Kimi P1): POST /segments e POST /broadcasts não são idempotentes; depois de um 429, relista pelo nome
+        # antes de repetir. Se a tentativa anterior gravou, para (a execução seguinte reconcilia pelo nome).
+        for rota, lista in (("/segments", "segments"), ("/broadcasts", "broadcasts")):
+            for gravou in (True, False):
+                with self.subTest(rota=rota, gravou=gravou):
+                    f = Fake([pessoa("p1", "a@x.com")])
+                    n = {"post": 0}
+
+                    def hook(fake, method, url, data, q, rota=rota, gravou=gravou):
+                        if method == "POST" and url == "api.resend.com" + rota:
+                            n["post"] += 1
+                            if n["post"] == 1:
+                                if gravou:
+                                    fake.resend(method, rota, q, data)
+                                return 429, {"statusCode": 429, "name": "rate_limit_exceeded"}
+                        return None
+                    f.fail = hook
+                    if gravou:
+                        self.assertRefused(f, "pode ter sido criado antes do 429")
+                        self.assertEqual(n["post"], 1)
+                    else:
+                        counts, _ = self.run_fake(f, apply=True)
+                        self.assertEqual(counts["enviaveis"], 1)
+                        self.assertEqual(n["post"], 2)
+                    nome = "disparo/" + DID
+                    self.assertEqual(len([x for x in getattr(f, lista) if x.get("name") == nome]), 1)
+                    if gravou:  # a execução seguinte reconcilia pelo nome, sem duplicar
+                        f.fail = None
+                        f.calls.clear()
+                        self.run_fake(f, apply=True)
+                        self.assertEqual(len([x for x in f.segments if x.get("name") == nome]), 1)
+                        self.assertEqual(len([x for x in f.broadcasts if x.get("name") == nome]), 1)
+
     def test_link_without_person_id_or_person_without_id_refuses(self):
         # r7 (Kimi P2): pessoaId ausente e Pessoa presente sem id não viram "pessoa ausente" (que tiraria do segmento).
         def sem_chave(f):

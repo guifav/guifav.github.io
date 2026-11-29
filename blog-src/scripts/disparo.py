@@ -583,6 +583,15 @@ def _um_por_nome(itens: list[dict], nome: str, what: str, nome_opcional: bool = 
     return iguais[0] if iguais else None
 
 
+def _sem_homonimo(r: Resend, path: str, what: str, nome: str, rotulo: str, nome_opcional: bool = False):
+    """Para o POST não idempotente: depois de um 429, relista pelo nome antes de repetir. Se a tentativa anterior
+    gravou, para; a execução seguinte encontra o recurso pelo nome em vez de criar outro."""
+    def checar():
+        if _um_por_nome(r.listar(path, what), nome, what, nome_opcional=nome_opcional) is not None:
+            raise SyncError(f"{rotulo} pode ter sido criado antes do 429: rode de novo para reconciliar pelo nome")
+    return checar
+
+
 def membros(r: Resend, segment_id: str) -> dict[str, dict]:
     out = {}
     for c in r.listar(f"/contacts?segment_id={segment_id}", "contatos do segmento"):
@@ -716,7 +725,8 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     if apply:
         try:
             if seg is None:
-                _, seg = r.call("POST", "/segments", {"name": nome})
+                _, seg = r.call("POST", "/segments", {"name": nome},
+                                antes_de_repetir=_sem_homonimo(r, "/segments", "segmentos", nome, "o segmento"))
                 if not _rid(seg.get("id")):
                     raise SyncError("Resend criou o segmento sem id")
             for p in criar:
@@ -764,7 +774,8 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                 conteudo = {"topic_id": topic, "from": env.get("DISPARO_FROM") or DEFAULT_FROM, "reply_to": N.DEFAULT_REPLY_TO,
                             "subject": assunto, "html": html, "text": texto}
                 if bc is None:
-                    _, bc = r.call("POST", "/broadcasts", {"segment_id": seg["id"], "name": nome, **conteudo})
+                    _, bc = r.call("POST", "/broadcasts", {"segment_id": seg["id"], "name": nome, **conteudo},
+                                   antes_de_repetir=_sem_homonimo(r, "/broadcasts", "broadcasts", nome, "o rascunho", True))
                     if not _rid(bc.get("id")):
                         raise SyncError("Resend criou o rascunho sem id")
                 else:
