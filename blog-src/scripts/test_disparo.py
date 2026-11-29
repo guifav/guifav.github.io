@@ -407,21 +407,96 @@ class RunTest(Base):
             "segmento_sem_nome": {"segments": [{"id": "s-existente"}]},
             "topico_ausente": {"contacts": {"a@x.com": {"id": "ca", "unsubscribed": False, "sem_topico": True}}},
             "segmento_com_email_repetido": {"dup": True},
+            # r2 (Kimi P2): texto que o normalize recusa também é formato inesperado.
+            "supressao_email_invalido": {"supr_raw": [{"id": "sp1", "email": "nao-e-email@"}]},
+            # r2 (agy P3): o detalhe precisa ser do mesmo broadcast.
+            "detalhe_sem_id": {"detalhe": {"status": "draft", "name": "disparo/" + DID}},
+            "detalhe_outro_id": {"detalhe": {"id": "b2", "status": "draft", "name": "disparo/" + DID}},
         }
         for nome, kw in casos.items():
             with self.subTest(nome):
                 supr_raw = kw.pop("supr_raw", None)
                 dup = kw.pop("dup", False)
+                detalhe = kw.pop("detalhe", None)
+                if detalhe is not None:
+                    kw["broadcasts"] = [{"id": "b1", "name": "disparo/" + DID, "status": "draft"}]
                 f = Fake([pessoa("p1", "a@x.com")], **kw)
+                if detalhe is not None:
+                    f.fail = lambda fake, m, u, d, q, x=detalhe: (200, {"object": "broadcast", **x}) if m == "GET" and u.endswith("/broadcasts/b1") else None
                 if supr_raw is not None:
                     f.fail = lambda fake, m, u, d, q, s=supr_raw: (200, {"object": "list", "has_more": False, "data": s}) if u.endswith("/suppressions") else None
                 if dup:
                     f.segments = [{"id": "s1", "name": "disparo/" + DID}]
                     f.contacts = {"a@x.com": {"id": "ca", "unsubscribed": False}, "A@x.com": {"id": "cA", "unsubscribed": True}}
                     f.members = {"s1": {"ca", "cA"}}
-                with self.assertRaises(D.SyncError):
+                with self.assertRaises(D.SyncError) as ctx:
                     self.run_fake(f, apply=True)
+                self.assertNotIn("@", str(ctx.exception))
                 self.assertEqual(f.writes(), [])
+
+    def test_person_without_deletedat_key_is_a_format_error(self):
+        # r2 (agy P3): Pessoa presente sem a chave deletedAt não vira "pessoa ausente" (esvaziaria o segmento).
+        p = pessoa("p1", "a@x.com")
+        del p["deletedAt"]
+        f = Fake([p, pessoa("p2", "b@x.com")])
+        self.assertRefused(f, "Pessoa do disparo fora do formato")
+        self.assertEqual(f.writes(), [])
+
+    def test_topic_listed_twice_refuses(self):
+        # r2 (Kimi P1): o tópico repetido na resposta, mesmo com o mesmo estado, é formato inesperado.
+        for estados in (("opt_in", "opt_out"), ("opt_in", "opt_in")):
+            with self.subTest(estados=estados):
+                f = Fake([pessoa("p1", "a@x.com")], contacts={"a@x.com": {"id": "ca", "unsubscribed": False}})
+                f.fail = lambda fake, m, u, d, q, e=estados: (200, {"object": "list", "has_more": False, "data": [
+                    {"id": TOPIC, "name": "x", "subscription": e[0]}, {"id": TOPIC, "name": "x", "subscription": e[1]}]}) if u.endswith("/topics") else None
+                self.assertRefused(f, "tópicos do contato fora do formato")
+                self.assertEqual(f.writes(), [])
+
+    def test_sent_while_emptying_the_segment_is_marked_sent(self):
+        # r2 (Kimi P1, agy P4): envio durante a última retirada não volta o disparo a "Montando".
+        f = Fake([pessoa("p1", "a@x.com")])
+        self.run_fake(f, apply=True)
+        antes = f.disparo["resultado"]
+        f.links = []
+
+        def envia_no_delete(fake, method, url, data, q):
+            if method == "DELETE" and "/segments/" in url:
+                fake.broadcasts[0]["status"] = "sent"
+            return None
+        f.fail = envia_no_delete
+        counts, out = self.run_fake(f, apply=True)
+        self.assertEqual(counts["ja_enviado"], 1)
+        self.assertEqual(f.disparo["estado"], "ENVIADO")
+        self.assertTrue(f.disparo["resultado"].endswith("\n" + antes))
+        self.assertIn("enviado durante a execução", out)
+
+    def test_unexpected_failure_after_writing_is_recorded(self):
+        # r2 (Kimi P2): exceção que não é SyncError depois da primeira escrita também fica no Resultado, sem detalhe.
+        f = Fake([pessoa("p1", "a@x.com")])
+
+        def quebra(fake, method, url, data, q):
+            if method == "POST" and "/segments/" in url:
+                return RuntimeError("detalhe com a@x.com")
+            return None
+        f.fail = quebra
+        with self.assertRaises(RuntimeError):
+            self.run_fake(f, apply=True)
+        self.assertIn("ERRO depois de começar a gravar no Resend (falha inesperada: RuntimeError)", f.disparo["resultado"])
+        self.assertNotIn("@", f.disparo["resultado"])
+
+    def test_failure_to_record_the_error_keeps_the_original_error(self):
+        # r2 (agy P4): falha de transporte ao gravar o erro no Twenty não mascara o erro do Resend.
+        f = Fake([pessoa("p1", "a@x.com")])
+
+        def dupla(fake, method, url, data, q):
+            if method == "POST" and url.endswith("/contacts"):
+                return 422, {"statusCode": 422, "name": "validation_error", "message": "x"}
+            if method == "PATCH" and "127.0.0.1" in url:
+                return TimeoutError("twenty timeout")
+            return None
+        f.fail = dupla
+        with self.assertRaises(D.SyncError):
+            self.run_fake(f, apply=True)
 
     def test_disparo_by_exact_name(self):
         f = Fake([pessoa("p1", "a@x.com")])
@@ -577,6 +652,8 @@ class RunTest(Base):
             "link_js_embrulhado": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "https://www.google.com/url?q=javascript://x%250aalert(1)&amp;sa=D\">guifav"), "link fora da lista"),
             "so_assunto": ('<html><body><p><span>Assunto: x</span></p></body></html>', "sem texto depois do assunto"),
             "assunto_com_quebra": (DOC.replace("<span>&nbsp;Juntei tudo</span>", "<span>&nbsp;Juntei tudo</span><br><span>Oi pessoal</span>"), "sozinho na primeira linha"),
+            # r2 (agy P4): retorno de carro avulso também é quebra.
+            "assunto_com_retorno": (DOC.replace("<span>&nbsp;Juntei tudo</span>", "<span>&nbsp;Juntei tudo&#13;Oi pessoal</span>"), "sozinho na primeira linha"),
             "link_com_espaco_dentro": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "https://www.google.com/url?q=https://guifav.dev/a%0d%0aSet-Cookie:x&amp;sa=D\">guifav"), "caractere de controle"),
         }
         for nome, (doc, msg) in casos.items():

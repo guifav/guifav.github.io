@@ -61,7 +61,7 @@ NOME_PREFIXO = "disparo/"  # nome do segmento e do broadcast no Resend: disparo/
 ESTADOS = {"MONTANDO", "RASCUNHO_CRIADO", "ENVIADO"}
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 DOC_RE = re.compile(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,})(?:/[^?#\s]*)?(?:[?#]\S*)?")
-ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\n]*)")
+ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\r\n]*)")
 DEFAULT_FROM = N.DEFAULT_FROM
 FOOTER = "Você recebe este email de Guilherme Favaron. Quer comentar? É só responder."
 RESEND = "https://api.resend.com"
@@ -159,7 +159,9 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
             continue
         if pid:
             vistos_p.add(pid)
-        if not pid or p is None or "deletedAt" not in p or p["deletedAt"] is not None:
+        if p is not None and (not isinstance(p, dict) or "deletedAt" not in p):
+            raise SyncError("Pessoa do disparo fora do formato")
+        if not pid or p is None or p["deletedAt"] is not None:
             counts["pessoa_ausente"] += 1
             continue
         if not isinstance(p.get("bloqueado"), bool):
@@ -348,7 +350,7 @@ class Doc:
                 if not txt:
                     continue
                 if assunto is None and not blocos:
-                    if "\n" in txt:
+                    if "\n" in txt or "\r" in txt:
                         raise SyncError("o assunto precisa ficar sozinho na primeira linha do documento (sem quebra de linha)")
                     m = ASSUNTO_RE.fullmatch(txt)
                     if not m:
@@ -527,13 +529,18 @@ class Resend:
         page = data.get("data")
         if not isinstance(page, list) or data.get("has_more") is not False:
             raise SyncError("tópicos do contato fora do formato")
-        for t in page:
-            if not isinstance(t, dict) or not isinstance(t.get("id"), str):
+        vistos: set[str] = set()
+        estado = None
+        for t in page:  # a página inteira, com ids únicos, antes de decidir
+            if not isinstance(t, dict) or not isinstance(t.get("id"), str) or t["id"] in vistos:
                 raise SyncError("tópicos do contato fora do formato")
+            vistos.add(t["id"])
             if t["id"] == topic_id:
                 if t.get("subscription") not in ("opt_in", "opt_out"):
                     raise SyncError("tópicos do contato fora do formato")
-                return t["subscription"] == "opt_out"
+                estado = t["subscription"]
+        if estado is not None:
+            return estado == "opt_out"
         # O tópico aparece mesmo sem estado explícito (opt_in padrão; import_subscribers.py e o sync do painel): ausente é
         # resposta fora do contrato ou NEWSLETTER_TOPIC_ID errado.
         raise SyncError("tópico da newsletter ausente nos tópicos do contato")
@@ -582,6 +589,14 @@ def _resumo(counts: Counter) -> str:
     return f"{counts['destinatarios']} destinatários, {counts['enviaveis']} vão receber" + (f" (fora: {excl})" if excl else "")
 
 
+def _detalhe(r: "Resend", bid: str) -> dict:
+    """O detalhe do broadcast, com o status atual; precisa ser do mesmo id."""
+    _, bc = r.call("GET", f"/broadcasts/{bid}")
+    if not isinstance(bc, dict) or bc.get("id") != bid:
+        raise SyncError("broadcast do Resend fora do formato")
+    return bc
+
+
 def _status(bc: dict) -> str:
     st = bc.get("status")
     if not isinstance(st, str) or not st:
@@ -617,7 +632,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     nome = NOME_PREFIXO + disparo["id"]
     bc = _um_por_nome(r.listar("/broadcasts", "broadcasts"), nome, "broadcasts", nome_opcional=True)
     if bc is not None:
-        _, bc = r.call("GET", f"/broadcasts/{bc['id']}")  # o detalhe, com o status atual
+        bc = _detalhe(r, bc["id"])
     if disparo["estado"] == "ENVIADO" or (bc is not None and _status(bc) != "draft"):
         # Só o estado no Twenty muda, e só depois das duas leituras de que ele depende (disparo e detalhe do broadcast).
         if apply and disparo["estado"] != "ENVIADO":
@@ -639,12 +654,10 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     supr = set()
     for s in r.listar("/suppressions", "supressões"):
         raw = s.get("email")
-        if not isinstance(raw, str) or not raw.strip(B.JS_TRIM):
+        e = B.normalize(raw) if isinstance(raw, str) else None
+        if e is None:  # ausente, vazio, outro tipo ou fora do formato: a mudança de formato não passa calada
             raise SyncError("supressão do Resend fora do formato")
-        e = B.normalize(raw)
-        # Endereço que o normalize recusa não pode coincidir com nenhum candidato (todos passaram pelo normalize).
-        if e is not None:
-            supr.add(e)
+        supr.add(e)
     recebem, criar = [], []
     for p in candidatos:
         if B.bloqueado_hmac(p["email"], key) in bloqueados:
@@ -701,7 +714,13 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                       "excluidosBloqueado": counts["bloqueado"], "excluidosSemEmail": counts["sem_email"],
                       "excluidosInvalido": counts["invalido"], "excluidosDescadastrado": counts["descadastrado"]}
             if not recebem:
-                # O segmento já existia e ficou vazio: um rascunho anterior não alcança mais ninguém.
+                # O segmento já existia e ficou vazio: um rascunho anterior não alcança mais ninguém. Se o Gui enviou
+                # durante as retiradas, o disparo é "Enviado", não volta a "Montando".
+                if bc is not None and _status(_detalhe(r, bc["id"])) != "draft":
+                    _gravar_enviado(c, disparo, agora)
+                    print("disparo enviado durante a execução: estado Enviado", file=out)
+                    counts["ja_enviado"] = 1
+                    return counts
                 c.twenty("PATCH", f"/rest/disparos/{disparo['id']}", {**campos, "estado": "MONTANDO",
                          "resultado": f"{agora()}: ninguém para receber; segmento esvaziado, o rascunho não alcança ninguém; {_resumo(counts)}"},
                          op="gravar disparo")
@@ -713,7 +732,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                     if not isinstance(bc.get("id"), str) or not bc["id"]:
                         raise SyncError("Resend criou o rascunho sem id")
                 else:
-                    _, atual = r.call("GET", f"/broadcasts/{bc['id']}")  # o Gui pode ter enviado durante a execução
+                    atual = _detalhe(r, bc["id"])  # o Gui pode ter enviado durante a execução
                     if _status(atual) != "draft":
                         _gravar_enviado(c, disparo, agora)
                         print("disparo enviado durante a execução: rascunho não alterado", file=out)
@@ -723,13 +742,14 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                 resultado = f"{agora()}: rascunho pronto no Resend; {_resumo(counts)}. O envio é feito pelo Gui no painel do Resend."
                 c.twenty("PATCH", f"/rest/disparos/{disparo['id']}", {**campos, "estado": "RASCUNHO_CRIADO", "resultado": resultado,
                                                                       "resendRascunhoId": bc["id"]}, op="gravar disparo")
-        except SyncError as e:
+        except Exception as e:  # noqa: BLE001 - registra e relança o original
             if r.escreveu:
+                motivo = str(e) if isinstance(e, SyncError) else f"falha inesperada: {type(e).__name__}"
                 try:
                     c.twenty("PATCH", f"/rest/disparos/{disparo['id']}",
-                             {"resultado": f"{agora()}: ERRO depois de começar a gravar no Resend ({e}). Rode de novo: completa o que faltou."},
+                             {"resultado": f"{agora()}: ERRO depois de começar a gravar no Resend ({motivo}). Rode de novo: completa o que faltou."},
                              op="gravar erro no disparo")
-                except SyncError:
+                except Exception:  # noqa: BLE001 - a falha ao registrar não mascara o erro original
                     pass
             raise
     for k in sorted(counts):
