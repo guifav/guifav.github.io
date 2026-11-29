@@ -1614,9 +1614,10 @@ class GaEverywhereTest(unittest.TestCase):
     def test_matches_chromium(self):
         # Rodada 5 do #228: os casos dos revisores das rodadas 4 e 5 e os desta classe, rodados no Chromium
         # (chrome-headless-shell 1248, 29/11/2026): página https://guifav.dev/... com o caso no <body> e o gtag.js
-        # respondendo um script que marca a execução. "runs" é o que o Chromium executou.
+        # respondendo um script que marca a execução. "runs" é o que o Chromium executou. Para refazer a fixture:
+        # scripts/fixtures/ga-live-chromium.js (playwright-core e um Chromium, fora das dependências do repo).
         casos = json.loads((Path(__file__).parent / "fixtures" / "ga-live-chromium.json").read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(casos), 150)
+        self.assertGreaterEqual(len(casos), 154)
         for caso in casos:
             with self.subTest(caso=caso["name"]):
                 self.assertEqual(C._has_live_gtag(caso["html"]), caso["runs"])

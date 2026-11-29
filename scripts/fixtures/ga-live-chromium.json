@@ -748,5 +748,25 @@
   "name": "meu5:pos_depois_de_script_sem_fechar_nao",
   "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><script>var a=1;",
   "runs": true
+ },
+ {
+  "name": "meu5:neg_js_nomodule",
+  "html": "<script type=\"text/javascript\" nomodule src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu5:pos_textarea_sem_fechar_depois",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><textarea>x",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_title_sem_fechar_depois",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><title>x",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_style_sem_fechar_depois",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><style>x",
+  "runs": true
  }
 ]

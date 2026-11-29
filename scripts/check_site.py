@@ -1082,9 +1082,9 @@ def _has_live_gtag(html: str) -> bool:
 
 
 def _script_src_url(attrs: dict[str, str]) -> str | None:
-    """A URL que o navegador busca: o src sem os espaços das pontas, resolvido a partir do site; src vazio não busca."""
+    """A URL que o navegador busca: o src sem os espaços das pontas, resolvido a partir do site."""
     src = attrs.get("src")
-    if src is None or not src.strip(_ASCII_WS):
+    if src is None:
         return None
     return urljoin(f"https://{SITE_HOST}/", src.strip(_ASCII_WS))
 
