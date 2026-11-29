@@ -118,6 +118,7 @@ class Parsing(unittest.TestCase):
             "sem referência": ok.replace('Referência: A. "T". 2017. V.\n', ""),
             "segundos impossíveis": ok.replace("02:09 Como", "00:99 Como"),
             "minutos impossíveis": ok.replace("1:02:03 Para", "1:62:03 Para"),
+            "segundos impossíveis com hora": ok.replace("1:02:03 Para", "1:02:63 Para"),
             "minutos sem hora acima de 59": ok.replace("1:02:03 Para", "75:00 Para"),
             "linha estranha nos capítulos": ok.replace("02:09 Como a série funciona\n", "02:09 Como a série funciona\nVeja também o post\n"),
             "tópico com outro marcador": ok.replace("• Tópico dois\n", "• Tópico dois\n- Tópico novo em outro formato\n"),
