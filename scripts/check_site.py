@@ -3377,7 +3377,7 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
         pages = sutskever_pages(snapshot)
     except (OSError, ValueError, KeyError, TypeError) as e:
         return [f"{snapshot.name}: snapshot do curso ilegível: {e}"]
-    built = {f.relative_to(site).as_posix() for f in (site / SUTSKEVER_DIR).rglob("*.html")} if (site / SUTSKEVER_DIR).is_dir() else set()
+    built = {f.relative_to(site).as_posix() for f in html_files(site / SUTSKEVER_DIR)} if (site / SUTSKEVER_DIR).is_dir() else set()
     for rel in sorted(built - set(pages)):
         problems.append(f"{rel}: página do curso fora do snapshot (rode scripts/build_sutskever30.py)")
     entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)

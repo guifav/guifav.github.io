@@ -70,20 +70,31 @@ def parse_playlist_description(desc: str) -> tuple[list[str], list[dict]]:
     acts: list[dict] = []
     para: list[str] = []
     in_list = False
+    list_done = False
+    prev_blank = False
     for raw in desc.splitlines():
         line = raw.strip()
+        blank_before, prev_blank = prev_blank, not line
+        m = EPISODE_LINE_RE.match(line)
+        if list_done:
+            # Rodapé depois da lista: um ato ou episódio aqui é cabeçalho em formato novo, não rodapé.
+            if ACT_RE.match(line) or m:
+                raise SnapshotError(f"ato ou episódio depois do fim da lista dos atos: {line!r}")
+            continue
         if ACT_RE.match(line):
             in_list = True
             acts.append({"nome": line, "aulas": []})
             continue
-        m = EPISODE_LINE_RE.match(line)
-        if in_list and m:
-            n = int(m.group(1))
-            if any(a["n"] == n for act in acts for a in act["aulas"]):
-                raise SnapshotError(f"episódio {n} listado duas vezes nos atos da playlist")
-            acts[-1]["aulas"].append({"n": n, "nome_curto": m.group(2), "ano": int(m.group(3))})
-            continue
         if in_list:
+            if m:
+                n = int(m.group(1))
+                if any(a["n"] == n for act in acts for a in act["aulas"]):
+                    raise SnapshotError(f"episódio {n} listado duas vezes nos atos da playlist")
+                acts[-1]["aulas"].append({"n": n, "nome_curto": m.group(2), "ano": int(m.group(3))})
+            elif line and blank_before:
+                list_done = True  # primeira linha do rodapé, depois de uma linha em branco
+            elif line:
+                raise SnapshotError(f"linha fora do formato dentro da lista dos atos: {line!r}")
             continue
         if line:
             para.append(line)
@@ -147,10 +158,14 @@ def parse_video_description(desc: str) -> dict:
         if line.startswith("Sutskever 30 ·"):
             break  # rodapé repetido da série (5A)
         if line.startswith(SOURCE_PREFIXES):
+            if source is not None:
+                raise SnapshotError(f"fonte repetida na descrição: {line!r}")
             source = line.split(": ", 1)[1].strip()
             mode = "ref"
             continue
         if line.startswith("Referência: "):
+            if reference is not None:
+                raise SnapshotError(f"referência repetida na descrição: {line!r}")
             reference = parse_reference(line[len("Referência: "):])
             mode = "ref"
             continue

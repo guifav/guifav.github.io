@@ -6119,6 +6119,10 @@ class CourseSutskeverTest(unittest.TestCase):
         self.assertEqual(C.check_course_sutskever(self.site),
                          ["cursos/sutskever-30/31-extra/index.html: página do curso fora do snapshot (rode scripts/build_sutskever30.py)"])
         self.setUp()
+        self.w("cursos/sutskever-30/extra.HTM", "<!DOCTYPE html><html></html>")
+        self.assertEqual(C.check_course_sutskever(self.site),
+                         ["cursos/sutskever-30/extra.HTM: página do curso fora do snapshot (rode scripts/build_sutskever30.py)"])
+        self.setUp()
         self.w("sitemap-site.xml", self.sitemap([r for r in self.pages if r != self.T]))
         self.assertEqual(C.check_course_sutskever(self.site), ["sitemap-site.xml: falta https://guifav.dev/cursos/sutskever-30/14-transformer/"])
 

@@ -121,6 +121,10 @@ class Parsing(unittest.TestCase):
             "tópico vazio": ok.replace("• Tópico dois\n", "• Tópico dois\n•   \n"),
             "seção nova antes dos capítulos": ok.replace("Capítulos:\n", "Leituras extras:\nCapítulos:\n"),
             "linha solta depois da referência": ok.replace('Referência: A. "T". 2017. V.\n', 'Referência: A. "T". 2017. V.\nCódigo: github.com/x\n'),
+            "fonte repetida": ok.replace("Fonte original: https://x.org/a.pdf\n",
+                                         "Fonte original: https://x.org/a.pdf\nArtigo no arXiv: https://arxiv.org/abs/1706.03762\n"),
+            "referência repetida": ok.replace('Referência: A. "T". 2017. V.\n',
+                                              'Referência: A. "T". 2017. V.\nReferência: B. "U". 2018. W.\n'),
         }
         for name, desc in cases.items():
             with self.subTest(name), self.assertRaises(S.SnapshotError):
@@ -151,13 +155,20 @@ class Parsing(unittest.TestCase):
         self.assertTrue(about and acts)
         first_act = next(l for l in PL_DESC.splitlines() if S.ACT_RE.match(l.strip()))
         first_ep = next(l for l in PL_DESC.splitlines() if S.EPISODE_LINE_RE.match(l.strip()))
+        final = "Final. O que é inteligência\n"
         cases = {
-            "sem abertura": PL_DESC[PL_DESC.index(first_act):],
-            "episódio repetido em outro ato": PL_DESC + "\n" + first_ep + "\n",
-            "ato vazio": PL_DESC + "\nIX. Ato sem episódios\n",
+            "sem abertura": (PL_DESC[PL_DESC.index(first_act):], "sem parágrafo de abertura"),
+            "episódio repetido em outro ato": (PL_DESC.replace(final, final + first_ep + "\n"), "listado duas vezes"),
+            "ato vazio": (PL_DESC.replace(final, "IX. Ato sem episódios\n\n" + final), "ato sem episódios"),
+            # Cabeçalho de ato em formato novo: vira rodapé e o episódio seguinte acusa, em vez de cair no ato anterior.
+            "cabeçalho de ato em formato novo": (PL_DESC.replace(final, "Ato final: O que é inteligência\n"),
+                                                 "depois do fim da lista"),
+            "linha solta dentro de um ato": (PL_DESC.replace("02 AlexNet (2012)\n", "02 AlexNet (2012)\nbônus\n"),
+                                             "fora do formato dentro da lista"),
+            "ato depois do rodapé": (PL_DESC + "\nIX. Extra\n", "depois do fim da lista"),
         }
-        for name, desc in cases.items():
-            with self.subTest(name), self.assertRaises(S.SnapshotError):
+        for name, (desc, reason) in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(S.SnapshotError, re.escape(reason)):
                 S.parse_playlist_description(desc)
 
     def test_material(self):

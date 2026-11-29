@@ -298,6 +298,17 @@ test('clique do meio no material: sem conta, segura e pede o login (abre nesta a
   assert.equal(on.requireCalls.length, 0);
 });
 
+test('login por outro caminho depois de uma tentativa que falhou: o aviso de falha some', async () => {
+  const s = setup({ requireResult: false });
+  s.play.fire('click');
+  await flush();
+  assert.equal(s.status.textContent, 'O login não foi concluído. Tente de novo.');
+  s.setLogged(true);
+  s.authChange();
+  assert.equal(s.status.textContent, '');
+  assert.equal(s.status.hidden, true);
+});
+
 test('login e saída nesta aba (guifav-auth-change): a dica e o link do material acompanham', () => {
   const s = setup();
   assert.equal(s.hint.hidden, false);

@@ -74,6 +74,8 @@
   function syncAuth() {
     var on = logged();
     if (hint) hint.hidden = on || loginMarked();
+    // Login feito por outro caminho (Entrar, One Tap, outra aba) apaga o aviso de uma tentativa anterior que falhou.
+    if (on && !busy) setStatus('');
     for (var i = 0; i < materials.length; i++) {
       var real = materialHref(materials[i]);
       if (!real) continue;
