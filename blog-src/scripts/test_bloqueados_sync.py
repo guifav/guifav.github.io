@@ -116,6 +116,11 @@ class Fake:
                                            "pageInfo": {"hasNextPage": more, "endCursor": chunk[-1]["id"] if chunk else None}}))
 
 
+def pp(pid, email="a@x.com"):
+    """Pessoa marcada no formato da REST, para corpos de listagem montados à mão nos testes de paginação."""
+    return {"id": pid, "bloqueado": True, "deletedAt": None, "emails": {"primaryEmail": email, "additionalEmails": []}}
+
+
 def run(fake, apply=False, key=KEY):
     out = io.StringIO()
     counts = B.run(TS.Clients(ENV, fake, sleep=lambda s: None), B.Resend("re_x", fake, sleep=lambda s: None), key, apply=apply, out=out)
@@ -189,7 +194,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual([c for c in f.calls if c[0] == "PATCH"], [])
         self.assertEqual([c for c in f.calls if "lixeira" in c[1]], [])  # quem saiu nem é consultado no Resend
 
-    def test_empty_name_records_are_not_read(self):
+    def test_person_with_empty_email_is_ignored(self):
         f = Fake(["", "a@x.com"])
         counts, _ = run(f, apply=True)
         self.assertEqual(counts["bloqueados"], 1)
@@ -268,19 +273,19 @@ class FailClosedTest(unittest.TestCase):
         self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_listing_without_total(self):
-        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [pp("r")]}, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_total_bool_is_not_a_count(self):
-        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": True, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [pp("r")]}, "totalCount": True, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_short_read_against_total(self):
-        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [pp("r")]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "incompleta")
 
     def test_cursor_without_progress(self):
-        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 5,
+        body = {"data": {"people": [pp("r")]}, "totalCount": 5,
                 "pageInfo": {"hasNextPage": True, "endCursor": ""}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem progresso")
 
@@ -290,7 +295,7 @@ class FailClosedTest(unittest.TestCase):
         def fail(m, url, d):
             if "127.0.0.1" in url:  # toda página diz que há mais e devolve o mesmo cursor (registros diferentes)
                 n["i"] += 1
-                return 200, {"data": {"people": [{"id": f"r{n['i']}", "name": "a@x.com"}]}, "totalCount": 500,
+                return 200, {"data": {"people": [pp(f"r{n['i']}")]}, "totalCount": 500,
                              "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
             return None
         f = Fake(fail=fail)
@@ -499,7 +504,7 @@ class RoundOneTest(unittest.TestCase):
                 return None
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             ids, nxt = pages[q.get("starting_after", [""])[0]]
-            return 200, {"data": {"people": [{"id": i, "name": names[i]} for i in ids]}, "totalCount": 6,
+            return 200, {"data": {"people": [pp(i, names[i]) for i in ids]}, "totalCount": 6,
                          "pageInfo": {"hasNextPage": True, "endCursor": nxt}}
         self.assertNoWrites(Fake(fail=fail), "repetido|sem progresso")
 
@@ -513,7 +518,7 @@ class RoundOneTest(unittest.TestCase):
             n["i"] += 1
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             cur = q.get("starting_after", [""])[0]
-            return 200, {"data": {"people": [{"id": f"r{n['i']}", "name": f"p{n['i']}@x.com"}]}, "totalCount": 9,
+            return 200, {"data": {"people": [pp(f"r{n['i']}", f"p{n['i']}@x.com")]}, "totalCount": 9,
                          "pageInfo": {"hasNextPage": True, "endCursor": cursors[cur]}}
         self.assertNoWrites(Fake(fail=fail), "sem progresso")
 
@@ -526,16 +531,16 @@ class RoundOneTest(unittest.TestCase):
                 return None
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             ids, nxt, more = pages[q.get("starting_after", [""])[0]]
-            return 200, {"data": {"people": [{"id": i, "name": f"{i}@x.com"} for i in ids]}, "totalCount": 4,
+            return 200, {"data": {"people": [pp(i, f"{i}@x.com") for i in ids]}, "totalCount": 4,
                          "pageInfo": {"hasNextPage": more, "endCursor": nxt}}
         self.assertNoWrites(Fake(fail=fail), "repetido")
 
     def test_record_without_id_is_refused(self):
-        body = {"data": {"people": [{"name": "a@x.com"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [{k: v for k, v in pp("r").items() if k != "id"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "sem id")
 
     def test_more_records_than_total_is_refused(self):
-        body = {"data": {"people": [{"id": "r1", "name": "a@x.com"}, {"id": "r2", "name": "b@x.com"}]}, "totalCount": 1,
+        body = {"data": {"people": [pp("r1"), pp("r2", "b@x.com")]}, "totalCount": 1,
                 "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "incompleta")
 
@@ -673,6 +678,14 @@ class PessoaBloqueadaTest(unittest.TestCase):
         self.assertEqual((counts["bloqueados"], counts["email_repetido"]), (3, 1))
         self.assertEqual(f.d1_rows(), sorted([h("a@x.com"), h("b@x.com"), h("comum@x.com")]))
 
+    def test_blank_entries_use_the_javascript_trim_set(self):
+        # \ufeff é espaço para o trim() do JS (entrada em branco, ignorada); \x1c não é (vira email inválido, contado),
+        # ao contrário do str.strip() do Python.
+        for extra, invalidos in ((["\ufeff"], 0), (["\x1c"], 1)):
+            with self.subTest(extra=extra):
+                counts, _ = run(Fake(people=[pessoa("p1", "ana@x.com", extra)]), apply=True)
+                self.assertEqual((counts["bloqueados"], counts["email_invalido"]), (1, invalidos))
+
     def test_never_writes_to_twenty(self):
         f = Fake(["a@x.com"], people=[pessoa("p1", "b@x.com", ["c@x.com"])], contacts={"a@x.com": dict(SUB)})
         f.seed(h("velho@x.com"))
@@ -724,6 +737,11 @@ class PessoaBloqueadaTest(unittest.TestCase):
             "sem_deletedAt": [{"id": "p1", "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
             "na_lixeira": [{"id": "p1", "deletedAt": "2026-11-28T10:00:00.000Z", "bloqueado": True,
                             "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "bloqueado_1": [{"id": "p1", "deletedAt": None, "bloqueado": 1, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "bloqueado_texto": [{"id": "p1", "deletedAt": None, "bloqueado": "true", "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "deletedAt_false": [{"id": "p1", "deletedAt": False, "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "deletedAt_zero": [{"id": "p1", "deletedAt": 0, "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "deletedAt_vazio": [{"id": "p1", "deletedAt": "", "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
             "principal_nao_texto": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"primaryEmail": 3, "additionalEmails": []}}],
         }
         for nome, ppl in casos.items():
@@ -766,7 +784,7 @@ class RoundTwoTest(unittest.TestCase):
         self.assertEqual(f.writes(), [])
         self.assertFalse(f.contacts["a@x.com"]["unsubscribed"])
 
-    def test_inner_success_false_on_insert_stops_before_delete_twenty_and_resend(self):
+    def test_inner_success_false_on_insert_stops_before_delete_and_resend(self):
         f = Fake(people=[pessoa("p1", "ana@x.com")], contacts={"ana@x.com": dict(SUB)},
                  fail=lambda m, url, d: (200, {"success": True, "result": [{"results": [], "success": False}]})
                  if "cloudflare" in url and d["sql"].startswith("INSERT") else None)

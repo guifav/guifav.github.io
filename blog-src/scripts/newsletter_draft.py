@@ -684,8 +684,9 @@ def slug_lock(lock_dir: str, slug: str):
 
 
 def create_draft(api: Api, post: Post, cfg: Config, *, update: bool = False,
-                 lock_dir: str = DEFAULT_LOCK_DIR, notice: str = "") -> tuple[str, str]:
-    with slug_lock(lock_dir, post.slug):
+                 lock_dir: str | None = None, notice: str = "") -> tuple[str, str]:
+    # Resolvido na chamada (não na importação), para o diretório do lock acompanhar DEFAULT_LOCK_DIR.
+    with slug_lock(lock_dir or DEFAULT_LOCK_DIR, post.slug):
         return _create_draft(api, post, cfg, update=update, notice=notice)
 
 

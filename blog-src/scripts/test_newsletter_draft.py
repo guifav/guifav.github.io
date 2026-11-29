@@ -818,6 +818,27 @@ class BloqueioTest(unittest.TestCase):
         with self.assertRaisesRegex(N.DraftError, "nada foi criado"):
             N.Api(CFG, lambda *a: (_ for _ in ()).throw(OSError("x"))).request("GET", "/broadcasts")
 
+    def test_malformed_body_message_depends_on_the_method(self):
+        api = N.Api(CFG, lambda *a: (200, []))
+        for m, path, body, esperado in (("GET", "/broadcasts", None, ": nada foi criado"),
+                                        ("POST", "/broadcasts", {"name": "x"}, ": confira no painel do Resend"),
+                                        ("PATCH", "/broadcasts/b1", {"name": "x"}, ": confira no painel do Resend")):
+            with self.subTest(m=m):
+                with self.assertRaises(N.DraftError) as ctx:
+                    api.request(m, path, body)
+                self.assertIn(f"fora do formato em {m} {path}{esperado}", str(ctx.exception))
+
+    def test_cli_lock_follows_default_lock_dir(self):
+        f, real_api = Paged([[contato("a@x.com")]], d1=lambda: (200, [])), N.Api
+        env = {"RESEND_API_KEY": "re_test", "NEWSLETTER_SEGMENT_ID": SEG, "NEWSLETTER_TOPIC_ID": "top", **ENV_BLOQ}
+        with tempfile.TemporaryDirectory() as lock, mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(N, "DEFAULT_LOCK_DIR", lock), \
+                mock.patch.object(N, "fetch_page", return_value=page("<p>Corpo.</p>")), \
+                mock.patch.object(N, "Api", lambda cfg: real_api(cfg, f)), \
+                mock.patch("sys.stderr", new=io.StringIO()):
+            N.main(["um-post"])
+            self.assertTrue(os.path.exists(os.path.join(lock, "um-post.lock")))
+
     def test_short_key_refuses_even_with_no_active_contact(self):
         cfg = N.Config(**{**CFG.__dict__, "bloqueio": {**CFG.bloqueio, "FORGET_HMAC_KEY": "k" * 31}})
         f = Paged([[contato("a@x.com", unsub=True)]])
