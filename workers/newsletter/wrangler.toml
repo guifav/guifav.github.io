@@ -32,7 +32,7 @@ bucket_name = "blog-materiais"
 # D1 do painel (`workers/admin`, dono do esquema e das migrações): conversões do site (issues #97, #99 e #114),
 # marcador mínimo de remoção `forgotten` (issue #134) e tabelas do heating (`engagement_events`, `heating`,
 # `heating_optout`, `curso_esquecido` e `site_identities`, épico #197) e lista `email_bloqueado` (issue #214, lida antes de cada
-# envio). As migrações 0004 a 0016 precisam estar aplicadas antes do deploy: sem a 0016, toda leitura da lista falha e o Worker
+# envio). As migrações 0004 a 0017 precisam estar aplicadas antes do deploy: sem a 0016, toda leitura da lista falha e o Worker
 # não envia confirmação nem material e responde 502 no /confirm.
 [[d1_databases]]
 binding = "DB"

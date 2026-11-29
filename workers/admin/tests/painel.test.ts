@@ -8,7 +8,7 @@ import { handle, type Deps, type Env } from '../src/index.ts';
 import { resetCertsCache } from '../src/access.ts';
 import { CATALOG_MAX_BYTES, coletarCatalogo, dataExiste, validarCatalogo } from '../src/catalogo.ts';
 import { sha256Hex, versionId, type R2Like } from '../src/drafts.ts';
-import { heatingScoreCell, heatingSignalsCell, landingCell, twentyCell, twentyPersonUrl } from '../src/painel.ts';
+import { heatingScoreCell, heatingSignalsCell, linksClicadosCell, landingCell, twentyCell, twentyPersonUrl } from '../src/painel.ts';
 import type { D1Like, D1Stmt } from '../src/sync.ts';
 import { catalogoPosts } from '../../../blog-src/src/lib/catalogo.ts';
 
@@ -1458,6 +1458,51 @@ test('P7: /admin/contatos?ordem=heating ordena por nota DESC e email, filtra con
   // Contexto desconhecido/fora da tabela volta para site
   const htmlInv = await (await s.req('/admin/contatos?ordem=heating&contexto=curso:inexistente&faixa=invalida')).text();
   assert.equal(rowsOf(htmlInv).length, 3);
+});
+
+test('P8: /admin/contatos?ordem=heating mostra os links clicados do contexto (#226): recentes primeiro, sem repetir, até 3, escapados', async () => {
+  const s = setup();
+  seedHeating(s.db, [
+    { email: 'leitor@x.com', score: 30, band: 'morno' },
+    { email: 'sem-clique@x.com', score: 20, band: 'morno' },
+    { context: 'curso:chatgpt-no-dia-a-dia', email: 'leitor@x.com', score: 10, band: 'frio' },
+  ]);
+  const ins = s.db.raw.prepare(
+    `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link)
+     VALUES (?, ?, ?, ?, 'resend', 'em1', ?, '2026-11-29T00:00:00.000Z', ?)`,
+  );
+  const ev: Array<[string, string, string, string, string | null]> = [
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:04:00.000Z', 'https://www.science.org/doi/10.1126/science.adh2586'],
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:06:00.000Z', 'https://www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345'],
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:07:00.000Z', 'https://www.science.org/doi/10.1126/science.adh2586'],
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:01:00.000Z', 'https://guifav.dev/blog/%3Cb%3E/'],
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:00:00.000Z', 'https://guifav.dev/' + 'a'.repeat(100)],
+    ['site', 'leitor@x.com', 'email_clicado', '2026-11-29T16:08:00.000Z', null],
+    ['site', 'leitor@x.com', 'email_aberto', '2026-11-29T16:09:00.000Z', null],
+    // Só clique entra na coluna, mesmo se outro sinal trouxer link.
+    ['site', 'leitor@x.com', 'email_entregue', '2026-11-29T16:11:00.000Z', 'https://guifav.dev/nao-e-clique'],
+    ['curso:chatgpt-no-dia-a-dia', 'leitor@x.com', 'email_clicado', '2026-11-29T16:10:00.000Z', 'https://guifav.dev/cursos/aula-1'],
+  ];
+  ev.forEach((e, i) => ins.run(`ev${i}`, ...e));
+  const rowsOf = (html: string) =>
+    [...(html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '').matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) =>
+      [...m[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => c[1]),
+    );
+  const html = await (await s.req('/admin/contatos?ordem=heating')).text();
+  assert.ok(html.includes('<th>Twenty</th><th>Links clicados</th>'));
+  const [leitor, semClique] = rowsOf(html);
+  assert.equal(
+    leitor[6],
+    '<span title="https://www.science.org/doi/10.1126/science.adh2586">www.science.org/doi/10.1126/science.adh2586</span>; ' +
+      '<span title="https://www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345">www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345</span>; ' +
+      '<span title="https://guifav.dev/blog/%3Cb%3E/">guifav.dev/blog/%3Cb%3E/</span> e mais 1',
+  );
+  assert.equal(semClique[6], '');
+  const curso = rowsOf(await (await s.req('/admin/contatos?ordem=heating&contexto=curso:chatgpt-no-dia-a-dia')).text());
+  assert.equal(curso[0][6], '<span title="https://guifav.dev/cursos/aula-1">guifav.dev/cursos/aula-1</span>');
+  assert.equal(linksClicadosCell(['https://guifav.dev/' + 'a'.repeat(100)]), `<span title="https://guifav.dev/${'a'.repeat(100)}">guifav.dev/${'a'.repeat(68)}…</span>`);
+  assert.equal(linksClicadosCell(['https://x.co/"<i>']), '<span title="https://x.co/&quot;&lt;i&gt;">x.co/&quot;&lt;i&gt;</span>');
+  assert.equal(linksClicadosCell(undefined), '');
 });
 
 test('P7: /admin/contatos?ordem=heating pagina de 100 em 100 mantendo contexto e faixa', async () => {

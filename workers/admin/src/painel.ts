@@ -381,6 +381,41 @@ type HeatingRow = {
   twenty_person_id: string | null;
 };
 
+const LINKS_POR_CONTATO = 3;
+
+/** Destinos clicados mais recentes de um contato (issue #226), sem o esquema, encurtados e escapados. */
+export function linksClicadosCell(links: string[] | undefined): string {
+  if (!links || links.length === 0) return '';
+  const fmt = (l: string) => {
+    const curto = l.replace(/^https?:\/\//, '');
+    const txt = curto.length > 80 ? `${curto.slice(0, 79)}…` : curto;
+    return `<span title="${esc(l)}">${esc(txt)}</span>`;
+  };
+  const extra = links.length - LINKS_POR_CONTATO;
+  return links.slice(0, LINKS_POR_CONTATO).map(fmt).join('; ') + (extra > 0 ? ` e mais ${extra}` : '');
+}
+
+async function linksClicadosPorEmail(env: PainelEnv, contexto: string, emails: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (emails.length === 0) return out;
+  const res = await env.DB.prepare(
+    `SELECT email, link, MAX(occurred_at) AS ultimo
+     FROM engagement_events
+     WHERE context = ?1 AND signal = 'email_clicado' AND link IS NOT NULL
+       AND email IN (SELECT value FROM json_each(?2))
+     GROUP BY email, link
+     ORDER BY email, ultimo DESC, link`,
+  )
+    .bind(contexto, JSON.stringify(emails))
+    .all<{ email: string; link: string }>();
+  for (const r of res.results) {
+    const l = out.get(r.email) ?? [];
+    l.push(r.link);
+    out.set(r.email, l);
+  }
+  return out;
+}
+
 async function contatosHeatingPage(url: URL, env: PainelEnv): Promise<Response> {
   const ctxRows = (
     await env.DB.prepare(
@@ -433,6 +468,8 @@ async function contatosHeatingPage(url: URL, env: PainelEnv): Promise<Response> 
   const opt = (name: string, cur: string, items: [string, string][]) =>
     `<select name="${name}">${items.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 
+  const links = await linksClicadosPorEmail(env, contexto, rowsRes.results.map((r) => r.email));
+
   const trs = rowsRes.results
     .map(
       (r) => `<tr>
@@ -442,6 +479,7 @@ async function contatosHeatingPage(url: URL, env: PainelEnv): Promise<Response> 
   <td>${heatingSignalsCell(r.signals)}</td>
   <td>${esc(formatDateTimeUtc(r.computed_at))}</td>
   <td>${heatingTwentyCell(r.twenty_person_id, env.TWENTY_ORIGIN)}</td>
+  <td>${linksClicadosCell(links.get(r.email))}</td>
 </tr>`,
     )
     .join('');
@@ -460,7 +498,7 @@ async function contatosHeatingPage(url: URL, env: PainelEnv): Promise<Response> 
   <button>Filtrar</button> <a href="/admin/contatos?ordem=heating">limpar</a>
 </form>
 <p>${filtered} encontrados, página ${page} de ${pages}.</p>
-<table><thead><tr><th>Nota</th><th>Faixa</th><th>Email</th><th>Sinais</th><th>Calculado em (UTC)</th><th>Twenty</th></tr></thead><tbody>${trs}</tbody></table>
+<table><thead><tr><th>Nota</th><th>Faixa</th><th>Email</th><th>Sinais</th><th>Calculado em (UTC)</th><th>Twenty</th><th>Links clicados</th></tr></thead><tbody>${trs}</tbody></table>
 <p>${page > 1 ? `<a href="/admin/contatos${qs({ page: page - 1 })}">anterior</a> ` : ''}${page < pages ? `<a href="/admin/contatos${qs({ page: page + 1 })}">próxima</a>` : ''}</p>`;
 
   return respond(200, htmlPage({ title: 'Contatos (Heating) | Painel', atual: 'contatos', body }), 'text/html; charset=utf-8');
