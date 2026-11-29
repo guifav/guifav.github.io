@@ -61,7 +61,7 @@ NOME_PREFIXO = "disparo/"  # nome do segmento e do broadcast no Resend: disparo/
 ESTADOS = {"MONTANDO", "RASCUNHO_CRIADO", "ENVIADO"}
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 DOC_RE = re.compile(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,})(?:/[^?#\s]*)?(?:[?#]\S*)?")
-ASSUNTO_RE = re.compile(r"Assunto:\s*(\S.*)", re.S)
+ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\n]*)")
 DEFAULT_FROM = N.DEFAULT_FROM
 FOOTER = "Você recebe este email de Guilherme Favaron. Quer comentar? É só responder."
 RESEND = "https://api.resend.com"
@@ -84,15 +84,17 @@ def ler_disparo(c: TS.Clients, ref: str) -> dict:
     if UUID.fullmatch(ref):
         data = c.twenty("GET", f"/rest/disparos/{ref}", op="ler disparo")
         d = (data.get("data") or {}).get("disparo") if isinstance(data.get("data"), dict) else None
-        if not isinstance(d, dict):
+        if not isinstance(d, dict) or d.get("id") != ref:
             raise SyncError("disparo não encontrado")
     else:
         achados = B._paged(c, "disparos", f'name[eq]:"{ref}"', "disparos")
         if len(achados) != 1:
             raise SyncError(f"{len(achados)} disparos com esse nome: use o id")
         d = achados[0]
-    if d.get("deletedAt") is not None:
-        raise SyncError("disparo na lixeira")
+        if d.get("name") != ref:
+            raise SyncError("o Twenty devolveu um disparo com outro nome")
+    if "deletedAt" not in d or d["deletedAt"] is not None:
+        raise SyncError("disparo na lixeira ou fora do formato")
     if not isinstance(d.get("id"), str) or not UUID.fullmatch(d["id"]) or not isinstance(d.get("name"), str):
         raise SyncError("disparo fora do formato")
     if d.get("estado") not in ESTADOS:
@@ -113,7 +115,8 @@ def ler_destinatarios(c: TS.Clients, disparo_id: str) -> list[dict]:
     out = []
     for rec in B._paged(c, "destinatariosDisparo", f"disparoId[eq]:{disparo_id}", "destinatários", extra="&depth=1"):
         pid = rec.get("pessoaId")
-        if rec.get("disparoId") != disparo_id or not (pid is None or isinstance(pid, str)):
+        if (rec.get("disparoId") != disparo_id or not (pid is None or isinstance(pid, str))
+                or "deletedAt" not in rec or rec["deletedAt"] is not None):  # a listagem padrão esconde a lixeira
             raise SyncError("destinatário fora do formato")
         p = rec.get("pessoa")
         if p is not None and (not isinstance(p, dict) or p.get("id") != pid):
@@ -129,11 +132,25 @@ def _nome(p: dict) -> tuple[str, str]:
     return (first.strip() if isinstance(first, str) else ""), (last.strip() if isinstance(last, str) else "")
 
 
+def _emails_da_pessoa(p: dict) -> tuple[str | None, list[str]]:
+    """(principal bruto ou None, todos os emails normalizados válidos, principal e adicionais)."""
+    em = p.get("emails")
+    if not isinstance(em, dict) or not all(k in em for k in ("primaryEmail", "additionalEmails")):
+        raise SyncError("Pessoa com emails fora do formato")
+    primary, extra = em["primaryEmail"], em["additionalEmails"]
+    if not B._opt_str(primary) or not (extra is None or (isinstance(extra, list) and all(isinstance(x, str) for x in extra))):
+        raise SyncError("Pessoa com emails fora do formato")
+    validos = [e for e in (B.normalize(x) for x in [primary or "", *(extra or [])]) if e is not None]
+    return primary, validos
+
+
 def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
-    """Quem passa pelas regras do CRM: [{email, first, last}]. Conta cada exclusão em `counts`."""
+    """Quem passa pelas regras do CRM: [{email, first, last}]. Conta cada exclusão em `counts`.
+
+    Todos os emails (principal e adicionais) de uma Pessoa bloqueada do disparo ficam fora também quando outra Pessoa do
+    disparo tem o mesmo endereço: o campo Bloqueado vale na hora, antes de a cópia do D1 alcançá-lo."""
     vistos_p: set[str] = set()
-    vistos_e: set[str] = set()
-    out = []
+    ativas = []
     for d in destinatarios:
         pid, p = d["pessoa_id"], d["pessoa"]
         if pid and pid in vistos_p:
@@ -146,19 +163,25 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
             continue
         if not isinstance(p.get("bloqueado"), bool):
             raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
+        primary, validos = _emails_da_pessoa(p)
+        ativas.append((p, primary, validos))
+    bloqueados = {e for p, _, validos in ativas if p["bloqueado"] for e in validos}
+    vistos_e: set[str] = set()
+    out = []
+    for p, primary, _ in ativas:
         if p["bloqueado"]:
             counts["bloqueado"] += 1
             continue
-        em = p.get("emails")
-        if not isinstance(em, dict) or "primaryEmail" not in em or not B._opt_str(em["primaryEmail"]):
-            raise SyncError("Pessoa com emails fora do formato")
-        raw = em["primaryEmail"] or ""
+        raw = primary or ""
         if not raw.strip(B.JS_TRIM):
             counts["sem_email"] += 1
             continue
         e = B.normalize(raw)
         if e is None:
             counts["invalido"] += 1
+            continue
+        if e in bloqueados:
+            counts["bloqueado"] += 1
             continue
         if e in vistos_e:
             counts["repetido"] += 1
@@ -228,13 +251,16 @@ def _estilo(el: N.El) -> dict:
 
 def _href(raw: str) -> str:
     """Destino real do link: o Docs embrulha em https://www.google.com/url?q=<destino>&sa=..."""
-    u = urllib.parse.urlsplit(raw.strip())
+    raw = raw.strip()
+    u = urllib.parse.urlsplit(raw)
     if u.scheme == "https" and u.netloc == "www.google.com" and u.path == "/url":
         q = urllib.parse.parse_qs(u.query).get("q")
         if not q:
             raise SyncError("link do documento sem destino")
-        raw = q[0]
-        u = urllib.parse.urlsplit(raw)
+        raw = q[0].strip()
+    if re.search(r"[\x00-\x20\x7f]", raw):
+        raise SyncError(f"link com espaço ou caractere de controle no documento: {raw[:80]!r}")
+    u = urllib.parse.urlsplit(raw)
     if u.scheme.lower() not in ("https", "http", "mailto") or (u.scheme.lower() != "mailto" and not u.netloc):
         raise SyncError(f"link fora da lista no documento: {raw[:80]!r}")
     return raw
@@ -302,8 +328,6 @@ class Doc:
                 continue
             t = c.tag
             if t in ("ul", "ol"):
-                if lista and lista[0][0] != t:
-                    fecha_lista()
                 m = _ESTILO_LISTA.search(c.attrs.get("class", ""))
                 nivel = int(m.group(1)) if m else 0
                 for li in c.children:
@@ -323,6 +347,8 @@ class Doc:
                 if not txt:
                     continue
                 if assunto is None and not blocos:
+                    if "\n" in txt:
+                        raise SyncError("o assunto precisa ficar sozinho na primeira linha do documento (sem quebra de linha)")
                     m = ASSUNTO_RE.fullmatch(txt)
                     if not m:
                         raise SyncError('a primeira linha do documento precisa ser "Assunto: ..."')
@@ -347,26 +373,31 @@ class Doc:
 
 
 def _render_lista(itens: list[tuple[str, int, str, str]]) -> tuple[str, str]:
-    """Lista aninhada a partir dos níveis do Docs (classe lst-kix_..-N). Um nível nunca pula mais de um passo."""
-    tag = itens[0][0]
-    abre = f'<{tag} style="{N.STYLE[tag]}">'
+    """Lista aninhada a partir dos níveis do Docs (classe lst-kix_..-N), com ul e ol misturados por nível. Um nível nunca
+    pula mais de um passo; no texto, itens de ol são numerados por nível."""
     out: list[str] = []
     texto: list[str] = []
-    li_aberto: list[bool] = []  # um por nível aberto: se o último <li> daquele nível ainda está aberto
-    for _, nivel, h, t in itens:
-        nivel = max(0, min(nivel, len(li_aberto)))
-        while len(li_aberto) > nivel + 1:
-            out.append(("</li>" if li_aberto.pop() else "") + f"</{tag}>")
-        if len(li_aberto) == nivel:
-            out.append(abre)
-            li_aberto.append(False)
-        elif li_aberto[-1]:
+    pilha: list[list] = []  # por nível aberto: [tag, li aberto?, contador]
+    for tag, nivel, h, t in itens:
+        nivel = max(0, min(nivel, len(pilha)))
+        while len(pilha) > nivel + 1:
+            tg, aberto, _ = pilha.pop()
+            out.append(("</li>" if aberto else "") + f"</{tg}>")
+        if len(pilha) == nivel + 1 and pilha[-1][0] != tag:  # mesmo nível, outro tipo de lista
+            tg, aberto, _ = pilha.pop()
+            out.append(("</li>" if aberto else "") + f"</{tg}>")
+        if len(pilha) == nivel:
+            out.append(f'<{tag} style="{N.STYLE[tag]}">')
+            pilha.append([tag, False, 0])
+        elif pilha[-1][1]:
             out.append("</li>")
         out.append(f'<li style="{N.STYLE["li"]}">{h}')
-        li_aberto[-1] = True
-        texto.append("  " * nivel + "- " + t)
-    while li_aberto:
-        out.append(("</li>" if li_aberto.pop() else "") + f"</{tag}>")
+        pilha[-1][1] = True
+        pilha[-1][2] += 1
+        texto.append("  " * nivel + (f"{pilha[-1][2]}. " if tag == "ol" else "- ") + t)
+    while pilha:
+        tg, aberto, _ = pilha.pop()
+        out.append(("</li>" if aberto else "") + f"</{tg}>")
     return "".join(out), "\n".join(texto)
 
 
@@ -402,13 +433,19 @@ def render(assunto: str, blocos: list[tuple[str, str]]) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- Resend
 
+def _rota(path: str) -> str:
+    """Rota sem consulta e sem o email de /contacts/<email> (a saída nunca leva email)."""
+    p = path.split("?")[0]
+    return "/contacts/<email>" if "@" in p else p
+
+
 class Resend:
     """Só as chamadas do disparo, com ritmo e 429 limitados. Envio, email avulso e exclusões ficam de fora."""
 
     ALLOWED = (
         ("GET", r"/segments\?limit=100(?:&after=[A-Za-z0-9-]+)?"), ("POST", r"/segments"),
         ("GET", r"/broadcasts\?limit=100(?:&after=[A-Za-z0-9-]+)?"), ("POST", r"/broadcasts"),
-        ("PATCH", r"/broadcasts/[A-Za-z0-9-]+"),
+        ("PATCH", r"/broadcasts/[A-Za-z0-9-]+"), ("GET", r"/broadcasts/[A-Za-z0-9-]+"),
         ("GET", r"/suppressions\?limit=100(?:&after=[A-Za-z0-9-]+)?"),
         ("GET", r"/contacts\?segment_id=[A-Za-z0-9-]+&limit=100(?:&after=[A-Za-z0-9-]+)?"),
         ("GET", r"/contacts/[^/?#\s]+"), ("POST", r"/contacts"),
@@ -424,7 +461,7 @@ class Resend:
 
     def call(self, method: str, path: str, body: dict | None = None, ok=(200, 201)) -> tuple[int, dict]:
         if not any(m == method and re.fullmatch(p, path) for m, p in self.ALLOWED):
-            raise SyncError(f"chamada recusada: {method} {path.split('?')[0]}")
+            raise SyncError(f"chamada recusada: {method} {_rota(path)}")
         if body and ({"send", "scheduled_at"} & set(body)):
             raise SyncError("chamada recusada: corpo com envio ou agendamento")
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json", "User-Agent": "guifav-disparo"}
@@ -438,7 +475,7 @@ class Resend:
             try:
                 st, data = self.t(method, RESEND + path, headers, json.dumps(body) if body is not None else None)
             except TRANSPORT_ERRORS as e:
-                raise SyncError(f"Resend sem resposta em {method} {path.split('?')[0].rsplit('/', 1)[0]} ({type(e).__name__})") from None
+                raise SyncError(f"Resend sem resposta em {method} {_rota(path)} ({type(e).__name__})") from None
             self._last = self.now()
             if st == 429:
                 if attempt == RESEND_ATTEMPTS - 1:
@@ -449,7 +486,7 @@ class Resend:
             if data is None:
                 raise SyncError(f"Resend respondeu {st} fora do formato em {method}")
             if st not in ok:
-                raise SyncError(f"Resend respondeu {st} em {method} {path.split('?')[0].rsplit('/', 1)[0]}")
+                raise SyncError(f"Resend respondeu {st} em {method} {_rota(path)}")
             return st, data
         raise SyncError(f"Resend 429 persistente em {method}")
 
@@ -496,10 +533,16 @@ class Resend:
                 if t.get("subscription") not in ("opt_in", "opt_out"):
                     raise SyncError("tópicos do contato fora do formato")
                 return t["subscription"] == "opt_out"
-        return False
+        # O tópico aparece mesmo sem estado explícito (opt_in padrão; import_subscribers.py e o sync do painel): ausente é
+        # resposta fora do contrato ou NEWSLETTER_TOPIC_ID errado.
+        raise SyncError("tópico da newsletter ausente nos tópicos do contato")
 
 
-def _um_por_nome(itens: list[dict], nome: str, what: str) -> dict | None:
+def _um_por_nome(itens: list[dict], nome: str, what: str, nome_opcional: bool = False) -> dict | None:
+    for i in itens:
+        n = i.get("name")
+        if not (isinstance(n, str) or (nome_opcional and n is None)):
+            raise SyncError(f"{what} do Resend fora do formato")
     iguais = [i for i in itens if i.get("name") == nome]
     if len(iguais) > 1:
         raise SyncError(f"{len(iguais)} {what} chamados {nome} no Resend: resolva no painel")
@@ -510,8 +553,8 @@ def membros(r: Resend, segment_id: str) -> dict[str, dict]:
     out = {}
     for c in r.listar(f"/contacts?segment_id={segment_id}", "contatos do segmento"):
         e = B.normalize(c.get("email"))
-        if e is None or not isinstance(c.get("unsubscribed"), bool):
-            raise SyncError("contato do segmento fora do formato")
+        if e is None or not isinstance(c.get("unsubscribed"), bool) or e in out:
+            raise SyncError("contato do segmento fora do formato ou repetido")
         out[e] = c
     return out
 
@@ -538,6 +581,23 @@ def _resumo(counts: Counter) -> str:
     return f"{counts['destinatarios']} destinatários, {counts['enviaveis']} vão receber" + (f" (fora: {excl})" if excl else "")
 
 
+def _status(bc: dict) -> str:
+    st = bc.get("status")
+    if not isinstance(st, str) or not st:
+        raise SyncError("broadcast do Resend fora do formato")
+    return st
+
+
+def _gravar_enviado(c: TS.Clients, disparo: dict, agora) -> None:
+    c.twenty("PATCH", f"/rest/disparos/{disparo['id']}",
+             {"estado": "ENVIADO", "resultado": f"{agora()}: o Resend já enviou este disparo; nada foi alterado"}, op="gravar disparo")
+
+
+def _ativos_no_topico(r: Resend, membros_seg: dict[str, dict], topic: str) -> bool:
+    """Todos os contatos do segmento ativos na conta e no tópico (a conferência final antes do rascunho)."""
+    return all(not ct["unsubscribed"] and not r.saiu_do_topico(ct["id"], topic) for ct in membros_seg.values())
+
+
 def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, out=None, preview_dir: str | None = None,
         transport=None, agora=_agora_brt) -> Counter:
     out = out or sys.stdout
@@ -551,12 +611,13 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     # 1) Leituras. Nada é gravado antes de todas terminarem.
     disparo = ler_disparo(c, ref)
     nome = NOME_PREFIXO + disparo["id"]
-    broadcasts = r.listar("/broadcasts", "broadcasts")
-    bc = _um_por_nome(broadcasts, nome, "broadcasts")
-    if disparo["estado"] == "ENVIADO" or (bc is not None and bc.get("status") != "draft"):
+    bc = _um_por_nome(r.listar("/broadcasts", "broadcasts"), nome, "broadcasts", nome_opcional=True)
+    if bc is not None:
+        _, bc = r.call("GET", f"/broadcasts/{bc['id']}")  # o detalhe, com o status atual
+    if disparo["estado"] == "ENVIADO" or (bc is not None and _status(bc) != "draft"):
+        # Só o estado no Twenty muda, e só depois das duas leituras de que ele depende (disparo e detalhe do broadcast).
         if apply and disparo["estado"] != "ENVIADO":
-            c.twenty("PATCH", f"/rest/disparos/{disparo['id']}",
-                     {"estado": "ENVIADO", "resultado": f"{agora()}: o Resend já enviou este disparo; nada foi alterado"}, op="gravar disparo")
+            _gravar_enviado(c, disparo, agora)
         print("disparo já enviado: nada foi alterado", file=out)
         counts["ja_enviado"] = 1
         return counts
@@ -573,7 +634,11 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     bloqueados = _bloqueados_d1(c)
     supr = set()
     for s in r.listar("/suppressions", "supressões"):
-        e = B.normalize(s.get("email"))
+        raw = s.get("email")
+        if not isinstance(raw, str) or not raw.strip(B.JS_TRIM):
+            raise SyncError("supressão do Resend fora do formato")
+        e = B.normalize(raw)
+        # Endereço que o normalize recusa não pode coincidir com nenhum candidato (todos passaram pelo normalize).
         if e is not None:
             supr.add(e)
     recebem, criar = [], []
@@ -601,7 +666,7 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     incluir = [p for p in recebem if p["email"] not in atuais]
     retirar = [ct for e, ct in atuais.items() if e not in quer]
     counts["segmento_incluir"], counts["segmento_retirar"] = len(incluir), len(retirar)
-    if not recebem:
+    if not recebem and seg is None:
         raise SyncError("ninguém para receber depois das exclusões: nada foi criado (" + _resumo(counts) + ")")
 
     # 2) Escritas, só com --apply.
@@ -620,28 +685,40 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                 r.call("POST", f"/contacts/{p['contact_id']}/segments/{seg['id']}")
             for ct in retirar:
                 r.call("DELETE", f"/contacts/{ct['id']}/segments/{seg['id']}")
-            # Confere o segmento relido antes do rascunho: exatamente quem recebe, todos ativos, nenhum bloqueado no D1.
+            # Confere o segmento relido antes do rascunho: exatamente quem recebe, todos ativos na conta e no tópico,
+            # nenhum bloqueado no D1.
             agora_seg = membros(r, seg["id"])
-            if set(agora_seg) != quer or any(ct["unsubscribed"] for ct in agora_seg.values()):
+            if set(agora_seg) != quer or not _ativos_no_topico(r, agora_seg, topic):
                 raise SyncError("o segmento relido não bate com a lista de quem recebe: rascunho não criado")
             bloqueados = _bloqueados_d1(c)
             if any(B.bloqueado_hmac(e, key) in bloqueados for e in agora_seg):
                 raise SyncError("o segmento tem contato na lista de bloqueados: rascunho não criado")
-            conteudo = {"topic_id": topic, "from": env.get("DISPARO_FROM") or DEFAULT_FROM, "reply_to": N.DEFAULT_REPLY_TO,
-                        "subject": assunto, "html": html, "text": texto}
-            if bc is None:
-                _, bc = r.call("POST", "/broadcasts", {"segment_id": seg["id"], "name": nome, **conteudo})
-                if not isinstance(bc.get("id"), str) or not bc["id"]:
-                    raise SyncError("Resend criou o rascunho sem id")
+            campos = {"resendSegmentoId": seg["id"], "totalDestinatarios": counts["destinatarios"], "enviaveis": counts["enviaveis"],
+                      "excluidosBloqueado": counts["bloqueado"], "excluidosSemEmail": counts["sem_email"],
+                      "excluidosInvalido": counts["invalido"], "excluidosDescadastrado": counts["descadastrado"]}
+            if not recebem:
+                # O segmento já existia e ficou vazio: um rascunho anterior não alcança mais ninguém.
+                c.twenty("PATCH", f"/rest/disparos/{disparo['id']}", {**campos, "estado": "MONTANDO",
+                         "resultado": f"{agora()}: ninguém para receber; segmento esvaziado, o rascunho não alcança ninguém; {_resumo(counts)}"},
+                         op="gravar disparo")
             else:
-                r.call("PATCH", f"/broadcasts/{bc['id']}", {"segment_id": seg["id"], **conteudo})
-            resultado = f"{agora()}: rascunho pronto no Resend; {_resumo(counts)}. O envio é feito pelo Gui no painel do Resend."
-            c.twenty("PATCH", f"/rest/disparos/{disparo['id']}", {
-                "estado": "RASCUNHO_CRIADO", "resultado": resultado, "resendSegmentoId": seg["id"], "resendRascunhoId": bc["id"],
-                "totalDestinatarios": counts["destinatarios"], "enviaveis": counts["enviaveis"],
-                "excluidosBloqueado": counts["bloqueado"], "excluidosSemEmail": counts["sem_email"],
-                "excluidosInvalido": counts["invalido"], "excluidosDescadastrado": counts["descadastrado"],
-            }, op="gravar disparo")
+                conteudo = {"topic_id": topic, "from": env.get("DISPARO_FROM") or DEFAULT_FROM, "reply_to": N.DEFAULT_REPLY_TO,
+                            "subject": assunto, "html": html, "text": texto}
+                if bc is None:
+                    _, bc = r.call("POST", "/broadcasts", {"segment_id": seg["id"], "name": nome, **conteudo})
+                    if not isinstance(bc.get("id"), str) or not bc["id"]:
+                        raise SyncError("Resend criou o rascunho sem id")
+                else:
+                    _, atual = r.call("GET", f"/broadcasts/{bc['id']}")  # o Gui pode ter enviado durante a execução
+                    if _status(atual) != "draft":
+                        _gravar_enviado(c, disparo, agora)
+                        print("disparo enviado durante a execução: rascunho não alterado", file=out)
+                        counts["ja_enviado"] = 1
+                        return counts
+                    r.call("PATCH", f"/broadcasts/{bc['id']}", {"segment_id": seg["id"], **conteudo})
+                resultado = f"{agora()}: rascunho pronto no Resend; {_resumo(counts)}. O envio é feito pelo Gui no painel do Resend."
+                c.twenty("PATCH", f"/rest/disparos/{disparo['id']}", {**campos, "estado": "RASCUNHO_CRIADO", "resultado": resultado,
+                                                                      "resendRascunhoId": bc["id"]}, op="gravar disparo")
         except SyncError as e:
             if r.escreveu:
                 try:
@@ -654,7 +731,10 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
     print(f"assunto: {len(assunto)} caracteres; html: {len(html.encode('utf-8'))} bytes", file=out)
-    print("rascunho pronto no Resend (o envio é do Gui)" if apply else "simulação: nada foi gravado (use --apply)", file=out)
+    if not recebem:
+        print("ninguém para receber: segmento esvaziado" if apply else "simulação: ninguém para receber; o --apply esvazia o segmento", file=out)
+    else:
+        print("rascunho pronto no Resend (o envio é do Gui)" if apply else "simulação: nada foi gravado (use --apply)", file=out)
     return counts
 
 

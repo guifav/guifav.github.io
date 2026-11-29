@@ -71,7 +71,9 @@ class Fake:
                         "documento": {"primaryLinkUrl": doc_url if doc_url is not None else f"https://docs.google.com/document/d/{DOC_ID}/edit?usp=drive_link",
                                       "primaryLinkLabel": "", "secondaryLinks": []},
                         "resendSegmentoId": "", "resendRascunhoId": "", **(disparo_extra or {})}
-        self.links = [{"id": f"l{i}", "disparoId": DID, "pessoaId": (p or {}).get("id", f"x{i}"), "pessoa": p}
+        if self.disparo.get("deletedAt") == "__apagar__":
+            del self.disparo["deletedAt"]
+        self.links = [{"id": f"l{i}", "disparoId": DID, "pessoaId": (p or {}).get("id", f"x{i}"), "pessoa": p, "deletedAt": None}
                       for i, p in enumerate(pessoas)]
         self.contacts = copy.deepcopy(contacts or {})  # email -> {id, unsubscribed, topics: {topic_id: opt_in|opt_out}}
         self.supr = list(supr)
@@ -83,6 +85,8 @@ class Fake:
         self.fail = fail
         self.calls = []
         self.seq = 0
+        self.detail_reads = 0
+        self.on_detail = None
 
     def seed(self, *hmacs):
         for x in hmacs:
@@ -173,6 +177,12 @@ class Fake:
             self.broadcasts.append(b)
             return 200, {"id": b["id"]}
         m = re.fullmatch(r"/broadcasts/([^/]+)", path)
+        if method == "GET" and m:
+            b = next(x for x in self.broadcasts if x["id"] == m.group(1))
+            self.detail_reads += 1
+            if self.on_detail:
+                self.on_detail(self, b)
+            return 200, {"object": "broadcast", **copy.deepcopy(b)}
         if method == "PATCH" and m:
             b = next(x for x in self.broadcasts if x["id"] == m.group(1))
             b.update(data)
@@ -197,8 +207,9 @@ class Fake:
         m = re.fullmatch(r"/contacts/([^/]+)/topics", path)
         if method == "GET" and m:
             c = next(c for c in self.contacts.values() if c["id"] == m.group(1))
+            topics = {} if c.get("sem_topico") else {TOPIC: "opt_in", **c.get("topics", {})}  # o tópico aparece com o padrão opt_in
             return 200, {"object": "list", "has_more": False,
-                         "data": [{"id": t, "name": "x", "subscription": s} for t, s in c.get("topics", {}).items()]}
+                         "data": [{"id": t, "name": "x", "subscription": s} for t, s in topics.items()]}
         m = re.fullmatch(r"/contacts/([^/]+)/segments/([^/]+)", path)
         if m and method in ("POST", "DELETE"):
             s = self.members.setdefault(m.group(2), set())
@@ -307,6 +318,95 @@ class RunTest(Base):
         self.assertEqual([c[0] for c in f.resend_writes()], ["DELETE", "PATCH"])
         self.assertEqual(f.broadcasts[0]["segment_id"], seg["id"])
 
+    def test_removing_everyone_empties_the_segment_and_leaves_no_ready_draft(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        self.run_fake(f, apply=True)
+        f.links = []
+        f.calls.clear()
+        counts, out = self.run_fake(f, apply=True)
+        seg = f.segments[0]
+        self.assertEqual(f.members[seg["id"]], set())
+        self.assertEqual(counts["segmento_retirar"], 1)
+        self.assertEqual([c[0] for c in f.resend_writes()], ["DELETE"])  # nada de PATCH no rascunho
+        self.assertEqual(f.disparo["estado"], "MONTANDO")
+        self.assertIn("ninguém para receber; segmento esvaziado", f.disparo["resultado"])
+        self.assertIn("segmento esvaziado", out)
+
+    def test_email_shared_with_a_blocked_person_never_gets_in(self):
+        for ordem in (0, 1):
+            with self.subTest(ordem=ordem):
+                ps = [pessoa("p1", "Mesmo@x.com", bloqueado=True), pessoa("p2", "mesmo@x.com")]
+                f = Fake(ps if ordem == 0 else ps[::-1] + [pessoa("p3", "c@x.com")])
+                if ordem == 0:
+                    self.assertRefused(f, "ninguém para receber")
+                    continue
+                counts, _ = self.run_fake(f, apply=True)
+                self.assertEqual((counts["bloqueado"], counts["enviaveis"]), (2, 1))
+                self.assertEqual({f.by_id(c) for c in f.members[f.segments[0]["id"]]}, {"c@x.com"})
+        p = pessoa("p1", "outro@x.com", bloqueado=True)
+        p["emails"]["additionalEmails"] = ["adicional@x.com"]
+        counts, _ = self.run_fake(Fake([p, pessoa("p2", "adicional@x.com"), pessoa("p3", "c@x.com")]))
+        self.assertEqual((counts["bloqueado"], counts["enviaveis"]), (2, 1))
+
+    def test_topic_opt_out_between_reads_stops_before_the_draft(self):
+        f = Fake([pessoa("p1", "a@x.com")], contacts={"a@x.com": {"id": "ca", "unsubscribed": False}})
+
+        def sai_do_topico(fake, method, url, data, q):
+            if method == "POST" and "/segments/" in url:
+                fake.contacts["a@x.com"]["topics"] = {TOPIC: "opt_out"}
+            return None
+        f.fail = sai_do_topico
+        self.assertRefused(f, "o segmento relido não bate")
+        self.assertEqual(f.broadcasts, [])
+
+    def test_draft_sent_during_the_run_is_not_patched(self):
+        f = Fake([pessoa("p1", "a@x.com")], broadcasts=[{"id": "b1", "name": "disparo/" + DID, "status": "draft"}])
+
+        def envia_na_segunda(fake, b):
+            if fake.detail_reads == 2:
+                b["status"] = "sent"
+        f.on_detail = envia_na_segunda
+        counts, out = self.run_fake(f, apply=True)
+        self.assertEqual(counts["ja_enviado"], 1)
+        self.assertFalse(any(c[0] == "PATCH" and "broadcasts" in c[1] for c in f.calls))
+        self.assertEqual(f.disparo["estado"], "ENVIADO")
+        self.assertIn("rascunho não alterado", out)
+
+    def test_already_sent_path_only_writes_after_its_reads(self):
+        f = Fake([pessoa("p1", "a@x.com")], broadcasts=[{"id": "b1", "name": "disparo/" + DID, "status": "sent"}])
+        self.run_fake(f, apply=True)
+        seq = [(c[0], c[1].split("/")[-1] if "resend" in c[1] else c[1].rsplit("/", 2)[-2]) for c in f.calls]
+        self.assertEqual([c[0] for c in f.calls], ["GET", "GET", "GET", "PATCH"])
+        self.assertTrue(f.calls[2][1].endswith("/broadcasts/b1"))
+        self.assertTrue(f.calls[3][1].endswith(f"/rest/disparos/{DID}"))
+        del seq
+
+    def test_malformed_resend_items_refuse_without_writing(self):
+        casos = {
+            "supressao_sem_email": {"supr_raw": [{"id": "sp1", "address": "a@x.com"}]},
+            "supressao_email_nulo": {"supr_raw": [{"id": "sp1", "email": None}]},
+            "supressao_email_numero": {"supr_raw": [{"id": "sp1", "email": 7}]},
+            "broadcast_sem_status": {"broadcasts": [{"id": "b1", "name": "disparo/" + DID}]},
+            "broadcast_status_nulo": {"broadcasts": [{"id": "b1", "name": "disparo/" + DID, "status": None}]},
+            "segmento_sem_nome": {"segments": [{"id": "s-existente"}]},
+            "topico_ausente": {"contacts": {"a@x.com": {"id": "ca", "unsubscribed": False, "sem_topico": True}}},
+            "segmento_com_email_repetido": {"dup": True},
+        }
+        for nome, kw in casos.items():
+            with self.subTest(nome):
+                supr_raw = kw.pop("supr_raw", None)
+                dup = kw.pop("dup", False)
+                f = Fake([pessoa("p1", "a@x.com")], **kw)
+                if supr_raw is not None:
+                    f.fail = lambda fake, m, u, d, q, s=supr_raw: (200, {"object": "list", "has_more": False, "data": s}) if u.endswith("/suppressions") else None
+                if dup:
+                    f.segments = [{"id": "s1", "name": "disparo/" + DID}]
+                    f.contacts = {"a@x.com": {"id": "ca", "unsubscribed": False}, "A@x.com": {"id": "cA", "unsubscribed": True}}
+                    f.members = {"s1": {"ca", "cA"}}
+                with self.assertRaises(D.SyncError):
+                    self.run_fake(f, apply=True)
+                self.assertEqual(f.writes(), [])
+
     def test_disparo_by_exact_name(self):
         f = Fake([pessoa("p1", "a@x.com")])
         counts, _ = self.run_fake(f, ref="Lançamento")
@@ -406,7 +506,7 @@ class RunTest(Base):
         for nome, fail in casos.items():
             with self.subTest(nome):
                 f = Fake([pessoa("p1", "a@x.com", first="A"), pessoa("p2", "b@x.com")],
-                         contacts={"b@x.com": {"id": "cb", "unsubscribed": False, "topics": {}}}, fail=fail)
+                         contacts={"b@x.com": {"id": "cb", "unsubscribed": False}}, fail=fail)
                 with self.assertRaises(D.SyncError):
                     self.run_fake(f, apply=True)
                 self.assertEqual(f.writes(), [])
@@ -419,12 +519,29 @@ class RunTest(Base):
             "dominio_parecido": ({"doc_url": f"https://docs.google.com.evil.example/document/d/{DOC_ID}/edit"}, "não é um Google Doc"),
             "estado_vazio": ({"estado": None}, "Estado vazio"),
             "lixeira": ({"disparo_extra": {"deletedAt": "2026-11-01T00:00:00Z"}}, "disparo na lixeira"),
+            "sem_deletedat": ({"disparo_extra": {"deletedAt": "__apagar__"}}, "disparo na lixeira ou fora do formato"),
+            "outro_id": ({"disparo_extra": {"id": "99999999-2222-4333-8444-555555555555"}}, "disparo não encontrado"),
         }
         for nome, (kw, msg) in casos.items():
             with self.subTest(nome):
                 f = Fake([pessoa("p1", "a@x.com")], **kw)
                 self.assertRefused(f, msg)
                 self.assertEqual(f.writes(), [])
+
+    def test_link_in_trash_or_name_mismatch_refuses(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        f.links[0]["deletedAt"] = "2026-11-01T00:00:00.000Z"
+        self.assertRefused(f, "destinatário fora do formato")
+        f = Fake([pessoa("p1", "a@x.com")])
+        orig = f.twenty
+
+        def outro_nome(method, path, q, data):
+            st, body = orig(method, path, q, data)
+            if path == "/rest/disparos" and body["data"]["disparos"]:
+                body["data"]["disparos"][0]["name"] = "Outro"
+            return st, body
+        f.twenty = outro_nome
+        self.assertRefused(f, "outro nome", ref="Lançamento")
 
     def test_person_with_empty_bloqueado_or_bad_emails_refuses(self):
         p = pessoa("p1", "a@x.com")
@@ -443,6 +560,8 @@ class RunTest(Base):
             "link_js_com_host": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "javascript://x%0aalert(1)\">guifav"), "link fora da lista"),
             "link_js_embrulhado": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "https://www.google.com/url?q=javascript://x%250aalert(1)&amp;sa=D\">guifav"), "link fora da lista"),
             "so_assunto": ('<html><body><p><span>Assunto: x</span></p></body></html>', "sem texto depois do assunto"),
+            "assunto_com_quebra": (DOC.replace("<span>&nbsp;Juntei tudo</span>", "<span>&nbsp;Juntei tudo</span><br><span>Oi pessoal</span>"), "sozinho na primeira linha"),
+            "link_com_espaco_dentro": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "https://www.google.com/url?q=https://guifav.dev/a%0d%0aSet-Cookie:x&amp;sa=D\">guifav"), "caractere de controle"),
         }
         for nome, (doc, msg) in casos.items():
             with self.subTest(nome):
@@ -476,6 +595,20 @@ class DocTest(unittest.TestCase):
         self.assertIn("- YouTube:\n  - @canal1\n  - @canal2\n- Instagram", texto)
         self.assertNotIn("Assunto", html)
 
+    def test_mixed_lists_keep_nesting_and_numbering(self):
+        doc = ('<html><body><p><span>Assunto: a</span></p>'
+               '<ol class="lst-kix_m-0"><li><span>Primeiro</span></li></ol>'
+               '<ul class="lst-kix_n-1"><li><span>Subitem</span></li></ul>'
+               '<ol class="lst-kix_m-0"><li><span>Segundo</span></li></ol></body></html>')
+        _, blocos = D.Doc(doc).convert()
+        self.assertEqual(len(blocos), 1)
+        self.assertRegex(blocos[0][0], r"^<ol [^>]*><li [^>]*>Primeiro<ul [^>]*><li [^>]*>Subitem</li></ul></li><li [^>]*>Segundo</li></ol>$")
+        self.assertEqual(blocos[0][1], "1. Primeiro\n  - Subitem\n2. Segundo")
+
+    def test_link_spaces_at_the_ends_are_trimmed(self):
+        self.assertEqual(D._href("  https://guifav.dev/  "), "https://guifav.dev/")
+        self.assertEqual(D._href("https://www.google.com/url?q=%20https://guifav.dev/x%20&sa=D"), "https://guifav.dev/x")
+
     def test_list_level_never_jumps(self):
         doc = ('<html><body><p><span>Assunto: a</span></p><ul class="lst-kix_z-2"><li><span>fundo</span></li></ul></body></html>')
         _, blocos = D.Doc(doc).convert()
@@ -502,6 +635,17 @@ class ResendGuardTest(unittest.TestCase):
                 with self.assertRaises(D.SyncError):
                     r.call(m, p, b)
         self.assertEqual(calls, [])
+
+    def test_error_messages_never_carry_the_email(self):
+        r = D.Resend("re_x", lambda *a: (500, {}), sleep=lambda s: None)
+        with self.assertRaises(D.SyncError) as ctx:
+            r.contato("pessoa@x.com")
+        self.assertNotIn("@x.com", str(ctx.exception))
+        self.assertIn("/contacts/<email>", str(ctx.exception))
+        r = D.Resend("re_x", lambda *a: (_ for _ in ()).throw(TimeoutError()), sleep=lambda s: None)
+        with self.assertRaises(D.SyncError) as ctx:
+            r.call("POST", "/segments", {"name": "x"})
+        self.assertEqual(str(ctx.exception), "Resend sem resposta em POST /segments (TimeoutError)")
 
     def test_429_is_retried_then_fails(self):
         seq = [(429, {}), (200, {"data": [], "has_more": False})]

@@ -17,7 +17,7 @@ IMPORT = "import { CoreApiClient } from 'twenty-client-sdk/core';"
 HARNESS = r"""
 import { executar, main } from './fn.mts';
 const caso = JSON.parse(process.argv[2]);
-const st = { disparos: caso.disparos, links: caso.links.map((l, i) => ({ id: 'l' + i, ...l })), creates: [], updates: [], reads: 0, falhas: caso.falhas || {} };
+const st = { disparos: caso.disparos, links: caso.links.map((l, i) => ({ id: 'l' + i, ...l })), creates: [], singles: [], updates: [], reads: 0, falhas: caso.falhas || {} };
 let seq = 1000;
 const client = {
   async query(q) {
@@ -25,6 +25,10 @@ const client = {
       const id = q.disparos.__args.filter.id.eq;
       const d = st.disparos.find((x) => x.id === id);
       return { disparos: { edges: d ? [{ node: { ...d } }] : [] } };
+    }
+    if (q.destinatariosDisparo && q.destinatariosDisparo.__args.filter.chave) {
+      const ch = q.destinatariosDisparo.__args.filter.chave.eq;
+      return { destinatariosDisparo: { edges: st.links.filter((l) => l.chave === ch).map((l) => ({ node: { id: l.id } })) } };
     }
     if (q.destinatariosDisparo) {
       st.reads++;
@@ -39,6 +43,8 @@ const client = {
       if (st.falhas.semPageInfo) delete conn.pageInfo;
       if (st.falhas.totalErrado) conn.totalCount = todos.length + 5;
       if (st.falhas.pessoaNaoTexto) conn.edges = conn.edges.map((e) => ({ node: { ...e.node, pessoaId: 7 } }));
+      if (st.falhas.idRepetido && st.reads > 1) conn.edges = conn.edges.map((e, i) => (i === 0 ? { node: { id: 'l0', pessoaId: e.node.pessoaId } } : e));
+      if (st.falhas.cursorCiclo && st.reads === 2) conn.pageInfo.endCursor = 'c200';
       return { destinatariosDisparo: conn };
     }
     throw new Error('query inesperada ' + Object.keys(q));
@@ -48,10 +54,26 @@ const client = {
       const data = m.createDestinatariosDisparo.__args.data;
       st.creates.push(data.length);
       if (st.falhas.criacao === st.creates.length) throw new Error('boom');
+      if (st.falhas.outroClique && !st.outroFeito) {
+        // outro clique leu a mesma lista e criou antes destes pares
+        st.outroFeito = true;
+        for (const pid of st.falhas.outroClique) st.links.push({ id: 'o' + pid, disparoId: data[0].disparoId, pessoaId: pid, chave: data[0].disparoId + ':' + pid });
+      }
+      // chave única: o lote inteiro é recusado e desfeito se alguma chave já existe (sondado ao vivo em 29/11)
+      if (data.some((d) => d.chave && st.links.some((l) => l.chave === d.chave))) throw new Error('A duplicate entry was detected');
       const out = data.map((d) => { const l = { id: 'n' + (seq++), ...d }; st.links.push(l); return { id: l.id }; });
       return { createDestinatariosDisparo: st.falhas.criacaoCurta === st.creates.length ? out.slice(1) : out };
     }
+    if (m.createDestinatarioDisparo) {
+      const d = m.createDestinatarioDisparo.__args.data;
+      st.singles.push(d.pessoaId);
+      if (st.falhas.unitaria && st.falhas.unitaria === d.pessoaId) throw new Error('boom');
+      if (d.chave && st.links.some((l) => l.chave === d.chave)) throw new Error('A duplicate entry was detected');
+      const l = { id: 'n' + (seq++), ...d }; st.links.push(l);
+      return { createDestinatarioDisparo: { id: l.id } };
+    }
     if (m.updateDisparo) {
+      if (st.falhas.registroFalha) throw new Error('twenty fora');
       st.updates.push(m.updateDisparo.__args.data.ultimaAdicao);
       const d = st.disparos.find((x) => x.id === m.updateDisparo.__args.id);
       Object.assign(d, m.updateDisparo.__args.data);
@@ -62,7 +84,7 @@ const client = {
 };
 let ret = null, erro = null;
 try { ret = await executar(caso.params, client, () => new Date('2026-11-29T18:30:00Z')); } catch (e) { erro = String(e.message); }
-console.log(JSON.stringify({ ret, erro, links: st.links, creates: st.creates, updates: st.updates, mainExport: typeof main }));
+console.log(JSON.stringify({ ret, erro, links: st.links, creates: st.creates, singles: st.singles, updates: st.updates, mainExport: typeof main }));
 """
 
 
@@ -156,6 +178,8 @@ class AdicionarAoDisparoTest(unittest.TestCase):
             "total_muda": ({"falhas": {"totalMuda": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(250)]}, "o total de ligações mudou"),
             "cursor_parado": ({"falhas": {"cursorParado": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(450)]}, "paginação das ligações parada"),
             "pessoa_nao_texto": ({"falhas": {"pessoaNaoTexto": True}, "links": [{"disparoId": "d1", "pessoaId": "e1"}]}, "ligação do disparo fora do formato"),
+            "id_repetido": ({"falhas": {"idRepetido": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(250)]}, "repetida na leitura"),
+            "cursor_em_ciclo": ({"falhas": {"cursorCiclo": True}, "links": [{"disparoId": "d1", "pessoaId": "e%d" % i} for i in range(650)]}, "paginação das ligações parada"),
         }
         for nome, (kw, msg) in casos.items():
             with self.subTest(nome):
@@ -170,15 +194,33 @@ class AdicionarAoDisparoTest(unittest.TestCase):
                 self.assertEqual(len(out["updates"]), 1)
                 self.assertIn(msg, out["updates"][0])
 
-    def test_batch_failure_stops_and_says_how_many_were_left_out(self):
+    def test_batch_refused_is_redone_one_by_one_without_duplicates(self):
         for falha in ({"criacao": 2}, {"criacaoCurta": 2}):
             with self.subTest(falha=falha):
                 out = self.run_case([pessoa("p%d" % i) for i in range(120)], falhas=falha)
-                self.assertIsNotNone(out["erro"])
-                self.assertEqual(len(out["creates"]), 2)  # o terceiro lote não é tentado
-                feitas = 50 if "criacao" in falha else 99
-                self.assertIn(f"120 selecionadas, {feitas} adicionadas, 0 já estavam; ERRO", out["updates"][-1])
-                self.assertIn(f"{120 - feitas} ficaram de fora", out["updates"][-1])
+                self.assertIsNone(out["erro"])
+                self.assertEqual(self.links_de(out), sorted("p%d" % i for i in range(120)))  # todos, cada um uma vez
+                self.assertEqual(len(out["singles"]), 50)  # só o lote recusado volta uma a uma
+                self.assertEqual(out["creates"], [50, 50, 20])
+
+    def test_simultaneous_click_never_duplicates_a_pair(self):
+        out = self.run_case([pessoa("p1"), pessoa("p2"), pessoa("p3")], falhas={"outroClique": ["p2"]})
+        self.assertIsNone(out["erro"])
+        self.assertEqual(self.links_de(out), ["p1", "p2", "p3"])  # p2 só uma vez
+        self.assertEqual(out["ret"], {"ok": True, "disparo": "Teste", "selecionadas": 3, "adicionadas": 2, "jaEstavam": 1})
+        self.assertEqual(out["singles"], ["p1", "p2", "p3"])  # o lote recusado é refeito uma a uma
+        self.assertTrue(all(l["chave"] == "d1:" + l["pessoaId"] for l in out["links"]))
+
+    def test_single_create_failure_that_is_not_a_duplicate_stops(self):
+        out = self.run_case([pessoa("p1"), pessoa("p2"), pessoa("p3")], falhas={"criacao": 1, "unitaria": "p2"})
+        self.assertIn("1 adicionadas, 0 já estavam; ERRO", out["updates"][-1])
+        self.assertIn("2 ficaram de fora", out["updates"][-1])
+        self.assertEqual(out["singles"], ["p1", "p2"])  # para na primeira falha
+
+    def test_summary_survives_a_failure_to_record_it(self):
+        out = self.run_case([pessoa("p1")], estado="ENVIADO", falhas={"registroFalha": True})
+        self.assertIn("disparo já enviado", out["erro"])
+        self.assertEqual(out["updates"], [])
 
     def test_unknown_or_missing_disparo_refuses_without_writing(self):
         for disparo, msg in (("", "não trouxe o disparo"), ({"id": "zz"}, "disparo não encontrado"), ({}, "não trouxe o disparo")):

@@ -11,7 +11,10 @@ import { CoreApiClient } from 'twenty-client-sdk/core';
 // - lê o disparo e TODAS as ligações dele antes de criar qualquer linha; leitura incompleta ou fora do formato
 //   interrompe sem criar (criar com a lista parcial duplicaria quem ficou de fora da leitura);
 // - disparo "Enviado" não recebe ninguém;
-// - cria em lotes; um lote que falha interrompe (rodar de novo completa, porque o par já criado é pulado);
+// - cada ligação leva a chave única `<disparo>:<pessoa>` (campo `chave`, isUnique no Twenty): dois cliques ao mesmo
+//   tempo não criam o mesmo par duas vezes, porque o Twenty recusa a duplicada;
+// - cria em lotes; um lote recusado (o Twenty desfaz o lote inteiro) é refeito uma a uma, e a recusa de uma ligação
+//   cujo par já existe na releitura conta como "já estava"; qualquer outra falha interrompe (rodar de novo completa);
 // - grava em "Última adição" do disparo o resumo da execução, inclusive quando recusa ou falha, e a execução
 //   falha (erro no histórico do workflow) sempre que não adicionou todos.
 
@@ -65,7 +68,11 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     await client.mutation({ updateDisparo: { __args: { id: disparoId, data: { ultimaAdicao: `${quando(agora())}: ${resumo}` } }, id: true } });
   };
   const recusar = async (resumo: string): Promise<never> => {
-    await registrar(resumo);
+    try {
+      await registrar(resumo);
+    } catch (e) {
+      // o resumo segue no erro do workflow mesmo se a gravação no disparo também falhar
+    }
     throw new Error('DISPARO :: ' + resumo);
   };
 
@@ -75,6 +82,8 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
 
   // Todas as ligações atuais do disparo, com conferência de paginação e de total.
   const existentes = new Set<string>();
+  const idsVistos = new Set<string>();
+  const cursoresVistos = new Set<string>();
   let cursor: string | null = null;
   let total: number | null = null;
   let lidas = 0;
@@ -99,38 +108,68 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     if (total === null) total = conn.totalCount;
     else if (total !== conn.totalCount) return recusar('o total de ligações mudou durante a leitura; nada foi adicionado');
     for (const e of edges) {
+      const lid = e?.node?.id;
       const pid = e?.node?.pessoaId;
-      if (pid !== null && typeof pid !== 'string') return recusar('ligação do disparo fora do formato; nada foi adicionado');
+      if (typeof lid !== 'string' || !lid || idsVistos.has(lid) || (pid !== null && typeof pid !== 'string')) {
+        return recusar('ligação do disparo fora do formato ou repetida na leitura; nada foi adicionado');
+      }
+      idsVistos.add(lid);
       lidas++;
       if (pid) existentes.add(pid);
     }
     if (!info.hasNextPage) break;
     const prox = info.endCursor;
-    if (typeof prox !== 'string' || !prox || prox === cursor) return recusar('paginação das ligações parada; nada foi adicionado');
+    if (typeof prox !== 'string' || !prox || cursoresVistos.has(prox)) return recusar('paginação das ligações parada; nada foi adicionado');
+    cursoresVistos.add(prox);
     cursor = prox;
   }
   if (lidas !== total) return recusar(`li ${lidas} de ${total} ligações; nada foi adicionado`);
 
   const novas = pessoas.filter((p) => !existentes.has(p.id));
-  const jaEstavam = pessoas.length - novas.length;
+  let jaEstavam = pessoas.length - novas.length;
   let criadas = 0;
+  let concorrentes = 0; // pares criados por outro clique entre a leitura e a criação
+  const linha = (p: { id: string; nome: string }) => ({ name: `${p.nome} · ${nomeDisparo}`, disparoId, pessoaId: p.id, chave: `${disparoId}:${p.id}` });
+  const parExiste = async (pessoaId: string): Promise<boolean> => {
+    const r2: any = await client.query({
+      destinatariosDisparo: { __args: { filter: { chave: { eq: `${disparoId}:${pessoaId}` } }, first: 1 }, edges: { node: { id: true } } },
+    });
+    const ed = r2?.destinatariosDisparo?.edges;
+    if (!Array.isArray(ed)) throw new Error('releitura fora do formato');
+    return ed.length > 0;
+  };
+  const falhou = () =>
+    recusar(`${pessoas.length} selecionadas, ${criadas} adicionadas, ${jaEstavam} já estavam; ERRO ao criar ligações, ${novas.length - criadas - concorrentes} ficaram de fora: rode o botão de novo com a mesma seleção`);
   for (let i = 0; i < novas.length; i += LOTE) {
     const lote = novas.slice(i, i + LOTE);
     let ok = false;
     try {
-      const m: any = await client.mutation({
-        createDestinatariosDisparo: {
-          __args: { data: lote.map((p) => ({ name: `${p.nome} · ${nomeDisparo}`, disparoId, pessoaId: p.id })) },
-          id: true,
-        },
-      });
+      const m: any = await client.mutation({ createDestinatariosDisparo: { __args: { data: lote.map(linha) }, id: true } });
       ok = Array.isArray(m?.createDestinatariosDisparo) && m.createDestinatariosDisparo.length === lote.length;
-      if (Array.isArray(m?.createDestinatariosDisparo)) criadas += Math.min(m.createDestinatariosDisparo.length, lote.length);
     } catch (e) {
       ok = false;
     }
-    if (!ok) {
-      return recusar(`${pessoas.length} selecionadas, ${criadas} adicionadas, ${jaEstavam} já estavam; ERRO ao criar ligações, ${novas.length - criadas} ficaram de fora: rode o botão de novo com a mesma seleção`);
+    if (ok) {
+      criadas += lote.length;
+      continue;
+    }
+    // Lote recusado (o Twenty desfaz o lote inteiro): uma a uma, para separar a duplicada de um clique simultâneo.
+    for (const p of lote) {
+      try {
+        const m1: any = await client.mutation({ createDestinatarioDisparo: { __args: { data: linha(p) }, id: true } });
+        if (typeof m1?.createDestinatarioDisparo?.id !== 'string') return falhou();
+        criadas++;
+      } catch (e) {
+        let existe = false;
+        try {
+          existe = await parExiste(p.id);
+        } catch (e2) {
+          existe = false;
+        }
+        if (!existe) return falhou();
+        concorrentes++;
+        jaEstavam++;
+      }
     }
   }
   await registrar(`${pessoas.length} selecionadas, ${criadas} adicionadas, ${jaEstavam} já estavam`);
