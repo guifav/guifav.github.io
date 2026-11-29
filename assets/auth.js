@@ -620,7 +620,6 @@
   // Não muda o vínculo nem o GA4: o login daqui segue o mesmo caminho do botão Entrar.
   function gateRequire() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
-    if (popupPromise) return popupPromise;
     // Detecção da sessão salva em curso: espera por ela, com prazo (IndexedDB que não responde não prende a página).
     if (!authResolved && !firebasePromise && sessionProbe) {
       return withDeadline(sessionProbe, GATE_RESOLVE_MS, null).then(gateAfterProbe);
