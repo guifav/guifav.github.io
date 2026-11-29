@@ -1,0 +1,518 @@
+"""Testes do disparo.py (issue #214, corte 2). Rodar em qualquer pasta: python3 blog-src/scripts/test_disparo.py
+
+Falsos que repetem a semântica sondada ao vivo em 29/11:
+- Twenty: `GET /rest/disparos/<id>` -> {data: {disparo}}; listagens com {data: {<plural>}, pageInfo, totalCount}, filtro por
+  `disparoId[eq]:` e `name[eq]:"..."`, paginação por cursor; com `depth=1` cada ligação traz a Pessoa (`bloqueado`,
+  `deletedAt`, `emails`, `name`); só PATCH do disparo é aceito;
+- D1: SQLite em memória com as migrações reais do painel;
+- Google: renovação do token e export do Doc em HTML;
+- Resend: contatos (404 `not_found` para quem não existe), tópicos do contato, segmentos, ligações contato-segmento,
+  supressões e broadcasts, com paginação `limit`/`after`/`has_more`.
+"""
+import copy
+import fcntl
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import unittest
+import urllib.parse
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import disparo as D  # noqa: E402
+import twenty_sync as TS  # noqa: E402
+
+MIGRATIONS = os.path.join(HERE, "..", "..", "workers", "admin", "migrations")
+KEY = "k" * 40
+TOPIC = "77f2a0b8-16aa-4ac6-9840-c352559edb51"
+DID = "11111111-2222-4333-8444-555555555555"
+DOC_ID = "1mLCmHTO644VkrERHen3cJp8KZzzEyELXvvZg597PPJk"
+ENV = {"TWENTY_API_KEY": "tw", "TWENTY_LOCAL_URL": "http://127.0.0.1:3100", "RESEND_API_KEY": "re_x", "NEWSLETTER_TOPIC_ID": TOPIC,
+       "CLOUDFLARE_API_TOKEN": "cf", "CLOUDFLARE_ACCOUNT_ID": "acc", "D1_DATABASE_ID": "db", "FORGET_HMAC_KEY": KEY,
+       "GOOGLE_OAUTH_FILE": "", "DISPARO_FROM": ""}
+
+DOC = ('<html><head><style>p{}</style></head><body class="doc-content">'
+       '<p><span style="font-weight:700">Assunto:</span><span>&nbsp;Juntei tudo</span></p>'
+       '<p><span>Oi,</span></p><p><span></span></p>'
+       '<p><span>Esse lugar é o</span><span><a href="https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D">&nbsp;</a></span>'
+       '<span style="color:#1155cc"><a href="https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D">guifav.dev</a></span><span>. Veja:</span></p>'
+       '<ul class="lst-kix_a1-0 start"><li><span style="font-weight:700">Blog</span><span>, textos.</span></li><li><span>YouTube:</span></li></ul>'
+       '<ul class="lst-kix_a1-1 start"><li><span>@canal1</span></li><li><span>@canal2</span></li></ul>'
+       '<ul class="lst-kix_a1-0"><li><span>Instagram</span></li></ul>'
+       '<p><span style="font-style:italic">Abraço,</span><br><span>Guilherme</span></p></body></html>')
+
+
+def h(email: str) -> str:
+    """Oráculo independente: HMAC-SHA256 de `bloqueado-v1\\n` + email normalizado."""
+    return hmac.new(KEY.encode(), ("bloqueado-v1\n" + email).encode(), hashlib.sha256).hexdigest()
+
+
+def pessoa(pid, email, *, bloqueado=False, deleted=None, first="Ana", last="Lima"):
+    return {"id": pid, "bloqueado": bloqueado, "deletedAt": deleted, "name": {"firstName": first, "lastName": last},
+            "emails": {"primaryEmail": email, "additionalEmails": []}}
+
+
+class Fake:
+    def __init__(self, pessoas=(), *, contacts=None, supr=(), estado="MONTANDO", doc_url=None, doc_html=DOC, page=200,
+                 fail=None, broadcasts=None, segments=None, disparo_extra=None):
+        self.db = sqlite3.connect(":memory:")
+        for n in sorted(x for x in os.listdir(MIGRATIONS) if x.endswith(".sql")):
+            with open(os.path.join(MIGRATIONS, n), encoding="utf-8") as fh:
+                self.db.executescript(fh.read())
+        self.disparo = {"id": DID, "name": "Lançamento", "estado": estado, "deletedAt": None,
+                        "documento": {"primaryLinkUrl": doc_url if doc_url is not None else f"https://docs.google.com/document/d/{DOC_ID}/edit?usp=drive_link",
+                                      "primaryLinkLabel": "", "secondaryLinks": []},
+                        "resendSegmentoId": "", "resendRascunhoId": "", **(disparo_extra or {})}
+        self.links = [{"id": f"l{i}", "disparoId": DID, "pessoaId": (p or {}).get("id", f"x{i}"), "pessoa": p}
+                      for i, p in enumerate(pessoas)]
+        self.contacts = copy.deepcopy(contacts or {})  # email -> {id, unsubscribed, topics: {topic_id: opt_in|opt_out}}
+        self.supr = list(supr)
+        self.segments = copy.deepcopy(segments or [])  # [{id, name}]
+        self.members = {}  # segment_id -> set(contact_id)
+        self.broadcasts = copy.deepcopy(broadcasts or [])
+        self.doc_html = doc_html
+        self.page = page
+        self.fail = fail
+        self.calls = []
+        self.seq = 0
+
+    def seed(self, *hmacs):
+        for x in hmacs:
+            self.db.execute("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, '2026-11-20T10:00:00.000Z')", (x,))
+        self.db.commit()
+
+    def new_id(self, p):
+        self.seq += 1
+        return f"{p}{self.seq:04d}-0000-0000-0000-000000000000"
+
+    def writes(self):
+        return [c for c in self.calls if c[0] != "GET" and "cloudflare" not in c[1] and "oauth2" not in c[1]]
+
+    def resend_writes(self):
+        return [c for c in self.writes() if "api.resend.com" in c[1]]
+
+    def twenty_writes(self):
+        return [c for c in self.writes() if "127.0.0.1" in c[1]]
+
+    def by_id(self, cid):
+        return next(e for e, c in self.contacts.items() if c["id"] == cid)
+
+    def _paged(self, items, q):
+        lim = int(q.get("limit", ["100"])[0])
+        after = q.get("after", [""])[0]
+        i = 0 if not after else [x["id"] for x in items].index(after) + 1
+        part = items[i:i + lim]
+        return 200, {"object": "list", "has_more": i + lim < len(items), "data": copy.deepcopy(part)}
+
+    def __call__(self, method, url, headers, body):
+        u = urllib.parse.urlparse(url)
+        q = urllib.parse.parse_qs(u.query)
+        data = None
+        if body:
+            data = dict(urllib.parse.parse_qsl(body)) if "oauth2" in u.netloc else json.loads(body)
+        self.calls.append((method, u.netloc + u.path, data, u.query))
+        if self.fail:
+            r = self.fail(self, method, u.netloc + u.path, data, q)
+            if r is not None:
+                if isinstance(r, Exception):
+                    raise r
+                return r
+        if u.netloc == "oauth2.googleapis.com":
+            return 200, {"access_token": "ya29", "expires_in": 3599}
+        if u.netloc == "www.googleapis.com":
+            assert headers["Authorization"] == "Bearer ya29"
+            return (200, self.doc_html) if f"/files/{DOC_ID}/export" in u.path else (404, "{}")
+        if u.netloc == "api.cloudflare.com":
+            assert "@" not in data["sql"]
+            cur = self.db.execute(data["sql"], data.get("params", []))
+            rows = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()] if cur.description else []
+            return 200, {"success": True, "result": [{"results": rows, "success": True}]}
+        if u.netloc == "127.0.0.1:3100":
+            return self.twenty(method, u.path, q, data)
+        if u.netloc == "api.resend.com":
+            return self.resend(method, u.path, q, data)
+        raise AssertionError(url)
+
+    def twenty(self, method, path, q, data):
+        if path == f"/rest/disparos/{DID}":
+            if method == "GET":
+                return 200, {"data": {"disparo": copy.deepcopy(self.disparo)}}
+            if method == "PATCH":
+                self.disparo.update(data)
+                return 200, {"data": {"updateDisparo": {"id": DID}}}
+        if method != "GET":
+            raise AssertionError(f"escrita inesperada no Twenty: {method} {path}")
+        if path == "/rest/disparos":
+            m = re.fullmatch(r'name\[eq\]:"(.*)"', q["filter"][0])
+            items = [copy.deepcopy(self.disparo)] if m and m.group(1) == self.disparo["name"] else []
+            return 200, {"data": {"disparos": items}, "pageInfo": {"hasNextPage": False, "endCursor": None}, "totalCount": len(items)}
+        if path == "/rest/destinatariosDisparo":
+            assert q["filter"][0] == f"disparoId[eq]:{DID}" and q.get("depth") == ["1"]
+            items = self.links
+            start = int(q["starting_after"][0][1:]) if "starting_after" in q else 0
+            lim = min(int(q["limit"][0]), self.page)
+            part = items[start:start + lim]
+            end = start + len(part)
+            return 200, {"data": {"destinatariosDisparo": copy.deepcopy(part)},
+                         "pageInfo": {"hasNextPage": end < len(items), "endCursor": f"c{end}"}, "totalCount": len(items)}
+        raise AssertionError(path)
+
+    def resend(self, method, path, q, data):
+        if method == "GET" and path == "/broadcasts":
+            return self._paged(self.broadcasts, q)
+        if method == "POST" and path == "/broadcasts":
+            b = {"id": self.new_id("b"), "status": "draft", **data}
+            self.broadcasts.append(b)
+            return 200, {"id": b["id"]}
+        m = re.fullmatch(r"/broadcasts/([^/]+)", path)
+        if method == "PATCH" and m:
+            b = next(x for x in self.broadcasts if x["id"] == m.group(1))
+            b.update(data)
+            return 200, {"id": b["id"]}
+        if method == "GET" and path == "/segments":
+            return self._paged(self.segments, q)
+        if method == "POST" and path == "/segments":
+            s = {"id": self.new_id("s"), "name": data["name"]}
+            self.segments.append(s)
+            return 201, {"object": "segment", **s}
+        if method == "GET" and path == "/suppressions":
+            return self._paged([{"id": f"sp{i}", "email": e, "origin": "bounce"} for i, e in enumerate(self.supr)], q)
+        if method == "GET" and path == "/contacts" and "segment_id" in q:
+            ids = self.members.get(q["segment_id"][0], set())
+            items = [{"id": c["id"], "email": e, "unsubscribed": c["unsubscribed"]} for e, c in sorted(self.contacts.items()) if c["id"] in ids]
+            return self._paged(items, q)
+        if method == "POST" and path == "/contacts":
+            assert data["email"] not in self.contacts
+            self.contacts[data["email"]] = {"id": self.new_id("c"), "unsubscribed": data["unsubscribed"], "topics": {},
+                                            "first": data["first_name"], "last": data["last_name"]}
+            return 201, {"object": "contact", "id": self.contacts[data["email"]]["id"]}
+        m = re.fullmatch(r"/contacts/([^/]+)/topics", path)
+        if method == "GET" and m:
+            c = next(c for c in self.contacts.values() if c["id"] == m.group(1))
+            return 200, {"object": "list", "has_more": False,
+                         "data": [{"id": t, "name": "x", "subscription": s} for t, s in c.get("topics", {}).items()]}
+        m = re.fullmatch(r"/contacts/([^/]+)/segments/([^/]+)", path)
+        if m and method in ("POST", "DELETE"):
+            s = self.members.setdefault(m.group(2), set())
+            (s.add if method == "POST" else s.discard)(m.group(1))
+            return 200, {"id": m.group(2)}
+        m = re.fullmatch(r"/contacts/([^/]+)", path)
+        if method == "GET" and m:
+            e = urllib.parse.unquote(m.group(1))
+            c = self.contacts.get(e)
+            if c is None:
+                return 404, {"statusCode": 404, "name": "not_found", "message": "Contact not found"}
+            return 200, {"object": "contact", "id": c["id"], "email": e, "unsubscribed": c["unsubscribed"]}
+        raise AssertionError(f"rota inesperada no Resend: {method} {path}")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.oauth = os.path.join(self.tmp, "oauth.json")
+        with open(self.oauth, "w") as f:
+            json.dump({"client_id": "cid", "client_secret": "sec", "refresh_token": "rt"}, f)
+        self.env = {**ENV, "GOOGLE_OAUTH_FILE": self.oauth}
+
+    def run_fake(self, fake, apply=False, ref=DID, env=None):
+        out = io.StringIO()
+        c = TS.Clients(env or self.env, fake, sleep=lambda s: None)
+        r = D.Resend("re_x", fake, sleep=lambda s: None)
+        counts = D.run(c, r, env or self.env, ref, apply=apply, out=out, transport=fake, agora=lambda: "29/11/2026 18:00")
+        return counts, out.getvalue()
+
+    def assertRefused(self, fake, msg, apply=True, ref=DID):
+        with self.assertRaises(D.SyncError) as ctx:
+            self.run_fake(fake, apply=apply, ref=ref)
+        self.assertIn(msg, str(ctx.exception))
+        return str(ctx.exception)
+
+
+class RunTest(Base):
+    def full(self, **kw):
+        ps = [pessoa("p1", "gui@x.com", first="Gui", last="F"),
+              pessoa("p2", "bloq@x.com", bloqueado=True),
+              pessoa("p3", "d1@x.com"),
+              pessoa("p4", ""),
+              pessoa("p5", "nao-e-email"),
+              pessoa("p6", "bounce@x.com"),
+              pessoa("p7", "saiu@x.com"),
+              pessoa("p8", "topico@x.com"),
+              pessoa("p9", "Gui@X.com "),  # mesmo email de p1 depois de normalizar
+              pessoa("p10", "lixo@x.com", deleted="2026-11-01T00:00:00.000Z"),
+              None,
+              pessoa("p11", "novo@x.com", first="Novo", last="")]
+        contacts = {"gui@x.com": {"id": "cgui", "unsubscribed": False, "topics": {TOPIC: "opt_in"}},
+                    "saiu@x.com": {"id": "csaiu", "unsubscribed": True},
+                    "topico@x.com": {"id": "ctop", "unsubscribed": False, "topics": {TOPIC: "opt_out", "outro": "opt_in"}}}
+        f = Fake(ps, contacts=contacts, supr=["Bounce@x.com"], **kw)
+        f.seed(h("d1@x.com"))
+        return f
+
+    def test_simulation_counts_every_reason_and_writes_nothing(self):
+        f = self.full()
+        counts, out = self.run_fake(f)
+        exp = {"destinatarios": 12, "enviaveis": 2, "pessoa_ausente": 2, "bloqueado": 2, "sem_email": 1, "invalido": 2,
+               "descadastrado": 2, "repetido": 1, "contatos_criar": 1, "segmento_incluir": 2, "segmento_retirar": 0}
+        for k, v in exp.items():
+            with self.subTest(k=k):
+                self.assertEqual(counts[k], v)
+        self.assertEqual(f.writes(), [])
+        self.assertIn("simulação: nada foi gravado", out)
+        self.assertNotIn("@", out)
+
+    def test_apply_builds_segment_contacts_and_draft_and_records_on_the_disparo(self):
+        f = self.full()
+        counts, out = self.run_fake(f, apply=True)
+        seg = next(s for s in f.segments if s["name"] == "disparo/" + DID)
+        self.assertEqual({f.by_id(c) for c in f.members[seg["id"]]}, {"gui@x.com", "novo@x.com"})
+        self.assertEqual(f.contacts["novo@x.com"]["first"], "Novo")
+        self.assertFalse(f.contacts["novo@x.com"]["unsubscribed"])
+        (b,) = f.broadcasts
+        self.assertEqual((b["name"], b["segment_id"], b["topic_id"], b["status"]), ("disparo/" + DID, seg["id"], TOPIC, "draft"))
+        self.assertEqual(b["subject"], "Juntei tudo")
+        self.assertEqual(b["from"], D.DEFAULT_FROM)
+        self.assertIn("{{{RESEND_UNSUBSCRIBE_URL}}}", b["html"])
+        self.assertIn("{{{RESEND_UNSUBSCRIBE_URL}}}", b["text"])
+        self.assertNotIn("send", b)
+        d = f.disparo
+        self.assertEqual((d["estado"], d["resendSegmentoId"], d["resendRascunhoId"]), ("RASCUNHO_CRIADO", seg["id"], b["id"]))
+        self.assertEqual((d["totalDestinatarios"], d["enviaveis"], d["excluidosBloqueado"], d["excluidosSemEmail"],
+                          d["excluidosInvalido"], d["excluidosDescadastrado"]), (12, 2, 2, 1, 2, 2))
+        self.assertIn("29/11/2026 18:00: rascunho pronto no Resend; 12 destinatários, 2 vão receber", d["resultado"])
+        self.assertNotIn("@", out + d["resultado"])
+        self.assertFalse(any("/send" in c[1] or c[1].endswith("/emails") for c in f.calls))
+
+    def test_rerun_is_idempotent_and_follows_the_current_list(self):
+        f = self.full()
+        self.run_fake(f, apply=True)
+        n_contacts, (b,) = len(f.contacts), f.broadcasts
+        f.links = [l for l in f.links if (l["pessoa"] or {}).get("id") != "p11"]  # tirou o novo do disparo
+        f.calls.clear()
+        counts, _ = self.run_fake(f, apply=True)
+        self.assertEqual((counts["segmento_incluir"], counts["segmento_retirar"], counts["contatos_criar"]), (0, 1, 0))
+        self.assertEqual(len(f.segments), 1)
+        self.assertEqual(len(f.broadcasts), 1)
+        self.assertEqual(len(f.contacts), n_contacts)
+        seg = f.segments[0]
+        self.assertEqual({f.by_id(c) for c in f.members[seg["id"]]}, {"gui@x.com"})
+        self.assertEqual([c[0] for c in f.resend_writes()], ["DELETE", "PATCH"])
+        self.assertEqual(f.broadcasts[0]["segment_id"], seg["id"])
+
+    def test_disparo_by_exact_name(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        counts, _ = self.run_fake(f, ref="Lançamento")
+        self.assertEqual(counts["enviaveis"], 1)
+        self.assertRefused(Fake([pessoa("p1", "a@x.com")]), "0 disparos com esse nome", ref="Outro")
+
+    def test_reads_every_page_of_links(self):
+        ps = [pessoa(f"p{i}", f"u{i}@x.com") for i in range(5)]
+        counts, _ = self.run_fake(Fake(ps, page=2))
+        self.assertEqual((counts["destinatarios"], counts["enviaveis"]), (5, 5))
+
+    def test_sent_broadcast_is_never_touched(self):
+        bc = [{"id": "bsent", "name": "disparo/" + DID, "status": "sent"}]
+        f = Fake([pessoa("p1", "a@x.com")], broadcasts=bc)
+        counts, out = self.run_fake(f, apply=True)
+        self.assertEqual(counts["ja_enviado"], 1)
+        self.assertEqual(f.resend_writes(), [])
+        self.assertEqual(f.disparo["estado"], "ENVIADO")
+        f2 = Fake([pessoa("p1", "a@x.com")], broadcasts=bc)
+        self.run_fake(f2, apply=False)
+        self.assertEqual(f2.writes(), [])
+        f3 = Fake([pessoa("p1", "a@x.com")], estado="ENVIADO")
+        self.run_fake(f3, apply=True)
+        self.assertEqual(f3.writes(), [])
+
+    def test_nobody_left_refuses_without_writing(self):
+        f = Fake([pessoa("p1", "a@x.com", bloqueado=True)])
+        self.assertRefused(f, "ninguém para receber")
+        self.assertEqual(f.writes(), [])
+
+    def test_d1_block_is_checked_again_before_the_draft(self):
+        f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")])
+
+        def bloqueia_no_meio(fake, method, url, data, q):
+            if method == "POST" and url.endswith("/contacts") is False and "/segments/" in url and not fake.db.execute("SELECT 1 FROM email_bloqueado").fetchall():
+                fake.seed(h("b@x.com"))
+            return None
+        f.fail = bloqueia_no_meio
+        self.assertRefused(f, "lista de bloqueados: rascunho não criado")
+        self.assertEqual(f.broadcasts, [])
+        self.assertIn("ERRO depois de começar a gravar no Resend", f.disparo["resultado"])
+
+    def test_segment_reread_mismatch_stops_before_the_draft(self):
+        f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")])
+
+        def perde_um(fake, method, url, data, q):
+            if method == "POST" and "/segments/" in url and url.split("/")[-3] == fake.contacts.get("b@x.com", {}).get("id"):
+                return 200, {"id": "x"}  # responde sucesso sem incluir
+            return None
+        f.fail = perde_um
+        self.assertRefused(f, "o segmento relido não bate")
+        self.assertEqual(f.broadcasts, [])
+        self.assertIn("Rode de novo", f.disparo["resultado"])
+        self.assertNotEqual(f.disparo["estado"], "RASCUNHO_CRIADO")
+
+    def test_read_failures_write_nothing(self):
+        def resp(cond, r):
+            return lambda fake, m, url, data, q: r if cond(m, url, q) else None
+        casos = {
+            "twenty_destinatarios": resp(lambda m, u, q: "destinatariosDisparo" in u, (500, {})),
+            "twenty_total_errado": resp(lambda m, u, q: "destinatariosDisparo" in u,
+                                        (200, {"data": {"destinatariosDisparo": []}, "pageInfo": {"hasNextPage": False}, "totalCount": 3})),
+            "google_token": resp(lambda m, u, q: "oauth2" in u, (400, {"error": "invalid_grant"})),
+            "google_export": resp(lambda m, u, q: "googleapis.com/drive" in u, (403, "<html>")),
+            "d1": resp(lambda m, u, q: "cloudflare" in u, (200, {"success": True, "result": []})),
+            "supressoes": resp(lambda m, u, q: u.endswith("/suppressions"), (200, {"data": [], "has_more": None})),
+            "contato_404_estranho": resp(lambda m, u, q: "/contacts/" in u and "@" in u, (404, {})),
+            "topicos": resp(lambda m, u, q: u.endswith("/topics"), (200, {"data": [{"id": TOPIC, "subscription": "?"}], "has_more": False})),
+            "segmentos": resp(lambda m, u, q: u.endswith("/segments") and m == "GET", (500, {})),
+            "broadcasts": resp(lambda m, u, q: u.endswith("/broadcasts") and m == "GET", (200, {"data": "x", "has_more": False})),
+            "transporte": resp(lambda m, u, q: u.endswith("/suppressions"), OSError("caiu")),
+        }
+        for nome, fail in casos.items():
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com", first="A"), pessoa("p2", "b@x.com")],
+                         contacts={"b@x.com": {"id": "cb", "unsubscribed": False, "topics": {}}}, fail=fail)
+                with self.assertRaises(D.SyncError):
+                    self.run_fake(f, apply=True)
+                self.assertEqual(f.writes(), [])
+
+    def test_disparo_validation(self):
+        casos = {
+            "sem_documento": ({"doc_url": ""}, "Documento do disparo vazio"),
+            "nao_google_doc": ({"doc_url": "https://example.com/doc"}, "não é um Google Doc"),
+            "estado_vazio": ({"estado": None}, "Estado vazio"),
+            "lixeira": ({"disparo_extra": {"deletedAt": "2026-11-01T00:00:00Z"}}, "disparo na lixeira"),
+        }
+        for nome, (kw, msg) in casos.items():
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com")], **kw)
+                self.assertRefused(f, msg)
+                self.assertEqual(f.writes(), [])
+
+    def test_person_with_empty_bloqueado_or_bad_emails_refuses(self):
+        p = pessoa("p1", "a@x.com")
+        p["bloqueado"] = None
+        self.assertRefused(Fake([p]), "Bloqueado vazio")
+        p = pessoa("p1", "a@x.com")
+        p["emails"] = {"additionalEmails": []}
+        self.assertRefused(Fake([p]), "emails fora do formato")
+
+    def test_doc_problems_refuse_before_any_write(self):
+        casos = {
+            "sem_assunto": (DOC.replace("Assunto:", "Titulo:"), 'precisa ser "Assunto: ..."'),
+            "imagem": (DOC.replace("<p><span>Oi,</span></p>", '<p><span><img src="https://x/y.png"></span></p>'), "<img>"),
+            "tabela": (DOC.replace("<p><span>Oi,</span></p>", "<table><tr><td>x</td></tr></table>"), "<table>"),
+            "link_js": (DOC.replace("https://www.google.com/url?q=https://guifav.dev/?utm_source%3Dx&amp;sa=D\">guifav", "javascript:alert(1)\">guifav"), "link fora da lista"),
+            "so_assunto": ('<html><body><p><span>Assunto: x</span></p></body></html>', "sem texto depois do assunto"),
+        }
+        for nome, (doc, msg) in casos.items():
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com")], doc_html=doc)
+                self.assertRefused(f, msg)
+                self.assertEqual(f.writes(), [])
+
+    def test_preview_files_in_simulation(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        out = io.StringIO()
+        D.run(TS.Clients(self.env, f, sleep=lambda s: None), D.Resend("re_x", f, sleep=lambda s: None), self.env, DID,
+              out=out, preview_dir=os.path.join(self.tmp, "prev"), transport=f)
+        with open(os.path.join(self.tmp, "prev", "email.html"), encoding="utf-8") as fh:
+            self.assertIn("Oi,", fh.read())
+        self.assertEqual(f.writes(), [])
+
+
+class DocTest(unittest.TestCase):
+    def test_converts_google_doc(self):
+        assunto, blocos = D.Doc(DOC).convert()
+        self.assertEqual(assunto, "Juntei tudo")
+        html = "".join(b[0] for b in blocos)
+        texto = "\n\n".join(b[1] for b in blocos)
+        self.assertIn('<a href="https://guifav.dev/?utm_source=x" style="', html)
+        self.assertEqual(html.count("<a "), 1)  # o link só com espaço vira espaço
+        self.assertIn("<strong>Blog</strong>", html)
+        self.assertIn("<em>Abraço,</em><br>Guilherme", html)
+        # YouTube com sub-lista aninhada dentro do próprio <li>, e Instagram de volta no nível 0
+        self.assertRegex(html, r"YouTube:<ul [^>]*><li [^>]*>@canal1</li><li [^>]*>@canal2</li></ul></li><li [^>]*>Instagram</li></ul>")
+        self.assertIn("guifav.dev (https://guifav.dev/?utm_source=x). Veja:", texto)
+        self.assertIn("- YouTube:\n  - @canal1\n  - @canal2\n- Instagram", texto)
+        self.assertNotIn("Assunto", html)
+
+    def test_list_level_never_jumps(self):
+        doc = ('<html><body><p><span>Assunto: a</span></p><ul class="lst-kix_z-2"><li><span>fundo</span></li></ul></body></html>')
+        _, blocos = D.Doc(doc).convert()
+        self.assertEqual(blocos[0][0].count("<ul "), 1)
+        self.assertEqual(blocos[0][1], "- fundo")
+
+    def test_render_is_a_letter_with_footer(self):
+        html, texto = D.render("Assunto", [("<p>x</p>", "x" * 50)])
+        self.assertIn(D.FOOTER, html)
+        self.assertIn("Sair da lista", html)
+        self.assertIn("https://guifav.dev/privacidade/", texto)
+        with self.assertRaises(D.SyncError):
+            D.render("a", [("<p>" + "x" * 120000 + "</p>", "x")])
+
+
+class ResendGuardTest(unittest.TestCase):
+    def test_send_and_deletions_are_refused(self):
+        calls = []
+        r = D.Resend("re_x", lambda *a: calls.append(a) or (200, {}), sleep=lambda s: None)
+        for m, p, b in (("POST", "/broadcasts/b1/send", None), ("POST", "/emails", {"to": "x"}), ("DELETE", "/contacts/c1", None),
+                        ("DELETE", "/segments/s1", None), ("DELETE", "/broadcasts/b1", None),
+                        ("PATCH", "/broadcasts/b1", {"send": True}), ("POST", "/broadcasts", {"scheduled_at": "x"})):
+            with self.subTest(m=m, p=p):
+                with self.assertRaises(D.SyncError):
+                    r.call(m, p, b)
+        self.assertEqual(calls, [])
+
+    def test_429_is_retried_then_fails(self):
+        seq = [(429, {}), (200, {"data": [], "has_more": False})]
+        r = D.Resend("re_x", lambda *a: seq.pop(0), sleep=lambda s: None)
+        self.assertEqual(r.listar("/segments", "segmentos"), [])
+        r = D.Resend("re_x", lambda *a: (429, {}), sleep=lambda s: None)
+        with self.assertRaisesRegex(D.SyncError, "429 persistente"):
+            r.listar("/segments", "segmentos")
+
+
+class MainTest(Base):
+    def test_missing_env_and_busy_lock(self):
+        with mock.patch.dict(os.environ, {}, clear=True), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(D.main([DID]), 2)
+        self.assertIn("faltam variáveis", err.getvalue())
+        lock = os.path.join(self.tmp, "l.lock")
+        with mock.patch.dict(os.environ, {**self.env, "DISPARO_LOCK": lock}, clear=True), open(lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(D.main([DID], transport=Fake([pessoa("p1", "a@x.com")])), 1)
+            self.assertIn("lock ocupado", err.getvalue())
+
+    def test_main_runs_end_to_end_and_reports_errors_without_traceback(self):
+        f = Fake([pessoa("p1", "a@x.com")])
+        with mock.patch.dict(os.environ, {**self.env, "DISPARO_LOCK": os.path.join(self.tmp, "l2")}, clear=True), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(D.main([DID, "--apply"], transport=f, sleep=lambda s: None), 0)
+        self.assertIn("rascunho pronto no Resend", out.getvalue())
+        f2 = Fake([pessoa("p1", "a@x.com")], doc_url="")
+        with mock.patch.dict(os.environ, {**self.env, "DISPARO_LOCK": os.path.join(self.tmp, "l3")}, clear=True), \
+                redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
+            self.assertEqual(D.main([DID], transport=f2, sleep=lambda s: None), 1)
+        self.assertIn("ERRO: Documento do disparo vazio", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_bad_sender_refused(self):
+        with mock.patch.dict(os.environ, {**self.env, "DISPARO_FROM": "x@gmail.com"}, clear=True), redirect_stderr(io.StringIO()):
+            self.assertEqual(D.main([DID]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

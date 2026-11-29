@@ -76,6 +76,7 @@ jobs:
           python3 blog-src/scripts/test_twenty_sync.py
           python3 blog-src/scripts/test_bloqueados_sync.py
           python3 blog-src/scripts/test_adicionar_ao_disparo.py
+          python3 blog-src/scripts/test_disparo.py
           python3 blog-src/scripts/test_conversoes_sync.py
           python3 blog-src/scripts/test_heating_sync.py
           python3 blog-src/scripts/test_draft_preview.py
