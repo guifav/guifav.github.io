@@ -1,0 +1,752 @@
+[
+ {
+  "name": "agy4:attr_div_contains_script",
+  "html": "<div data-x='<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>'></div>",
+  "runs": false
+ },
+ {
+  "name": "agy4:attr_meta_contains_script",
+  "html": "<meta name='description' content='<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>'>",
+  "runs": false
+ },
+ {
+  "name": "agy4:attr_meta_contains_title_before_gtag",
+  "html": "<meta name=\"description\" content=\"Exemplo de <title> no HTML\"><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:attr_div_contains_style_before_gtag",
+  "html": "<div data-x=\"<style>\"></div><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:attr_div_contains_plaintext_before_gtag",
+  "html": "<div data-x=\"<plaintext>\"></div><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:attr_div_contains_comment_before_gtag",
+  "html": "<div data-x=\"<!--\"></div><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:custom_element_style_guide",
+  "html": "<style-guide>oi</style-guide><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:custom_element_title_bar",
+  "html": "<title-bar>oi</title-bar><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:custom_element_plaintext_box",
+  "html": "<plaintext-box>oi</plaintext-box><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:custom_element_script_card",
+  "html": "<script-card>oi</script-card><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:nested_template",
+  "html": "<template><template></template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "agy4:comment_inside_template",
+  "html": "<template><!-- </template> --><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "agy4:style_inside_template",
+  "html": "<template><style></template></style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "agy4:type_with_leading_space",
+  "html": "<script type=\" text/plain \" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy4:type_in_other_attr_before_real_type",
+  "html": "<script data-x=\"a type=text/javascript\" type=\"text/plain\" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy4:type_text_plain_in_other_attr",
+  "html": "<script data-x=\"a type=text/plain\" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:gt_inside_quoted_attr_on_script",
+  "html": "<script data-x=\"a>b\" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:abrupt_empty_comment_1",
+  "html": "<!--><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:abrupt_empty_comment_2",
+  "html": "<!---><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:bang_comment_close",
+  "html": "<!-- comentario --!><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:endtag_with_attrs_on_style",
+  "html": "<style>a</style foo><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:endtag_with_slash_on_style",
+  "html": "<style>a</style/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:script_nomodule",
+  "html": "<script nomodule async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy4:script_empty_type",
+  "html": "<script type=\"\" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:script_js_with_whitespace",
+  "html": "<script type=\" text/javascript \" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:script_src_charref_eq",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id&#61;G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:script_slash_attr_sep",
+  "html": "<script/async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy4:svg_self_closing_title",
+  "html": "<svg><title/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:svg_direct_script_src",
+  "html": "<svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:svg_after_selfclosing_title_inside_svg",
+  "html": "<svg><title/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:math_direct_script_src",
+  "html": "<math><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></math>",
+  "runs": false
+ },
+ {
+  "name": "agy5:svg_foreignObject_script_src",
+  "html": "<svg><foreignObject><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></foreignObject></svg>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_title_with_html_script_inside",
+  "html": "<svg><title><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></title></svg>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_desc_with_html_script_inside",
+  "html": "<svg><desc><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></desc></svg>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_unclosed_title_closed_by_svg",
+  "html": "<svg><title>hello</svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_title_closed_normally_then_ga",
+  "html": "<svg><title>hello</title></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_style_with_lt_then_close_then_ga",
+  "html": "<svg><style>a < b</style></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_plaintext_then_close_svg_then_ga",
+  "html": "<svg><plaintext></plaintext></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_plaintext_selfclosing_then_ga",
+  "html": "<svg><plaintext/></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_textarea_unclosed_then_close_svg_then_ga",
+  "html": "<svg><textarea>hi</svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_xmp_unclosed_then_close_svg_then_ga",
+  "html": "<svg><xmp>hi</svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_iframe_selfclosing_then_ga",
+  "html": "<svg><iframe/></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_script_selfclosing_then_ga",
+  "html": "<svg><script/></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_nested_svg_then_ga",
+  "html": "<svg><svg></svg></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_selfclosing_then_ga",
+  "html": "<svg/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_selfclosing_then_style_ga",
+  "html": "<svg/><style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></style>",
+  "runs": false
+ },
+ {
+  "name": "agy5:math_selfclosing_then_style_ga",
+  "html": "<math/><style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></style>",
+  "runs": false
+ },
+ {
+  "name": "agy5:template_svg_close_template_then_ga",
+  "html": "<template><svg></template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_template_script_inside",
+  "html": "<svg><template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:svg_div_breakout_then_style_ga",
+  "html": "<svg><div><style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></style></div></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:svg_cdata_script",
+  "html": "<svg><![CDATA[<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>]]></svg>",
+  "runs": false
+ },
+ {
+  "name": "agy5:html_cdata_bogus_comment_script",
+  "html": "<![CDATA[<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>]]>",
+  "runs": false
+ },
+ {
+  "name": "agy5:bogus_comment_question",
+  "html": "<?xml <script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>?>",
+  "runs": false
+ },
+ {
+  "name": "agy5:bogus_comment_slash",
+  "html": "</ <script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>>",
+  "runs": false
+ },
+ {
+  "name": "agy5:bogus_comment_bang",
+  "html": "<! <script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_selfclosing_with_close",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"/></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_selfclosing_without_close",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"/>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_selfclosing_unquoted_src_slash",
+  "html": "<script async src=https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8/></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:style_selfclosing_swallows_ga",
+  "html": "<style/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></style>",
+  "runs": false
+ },
+ {
+  "name": "agy5:title_selfclosing_swallows_ga",
+  "html": "<title/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></title>",
+  "runs": false
+ },
+ {
+  "name": "agy5:textarea_selfclosing_swallows_ga",
+  "html": "<textarea/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></textarea>",
+  "runs": false
+ },
+ {
+  "name": "agy5:noscript_selfclosing_swallows_ga",
+  "html": "<noscript/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noscript>",
+  "runs": false
+ },
+ {
+  "name": "agy5:iframe_selfclosing_swallows_ga",
+  "html": "<iframe/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></iframe>",
+  "runs": false
+ },
+ {
+  "name": "agy5:xmp_selfclosing_swallows_ga",
+  "html": "<xmp/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></xmp>",
+  "runs": false
+ },
+ {
+  "name": "agy5:noembed_selfclosing_swallows_ga",
+  "html": "<noembed/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noembed>",
+  "runs": false
+ },
+ {
+  "name": "agy5:noframes_selfclosing_swallows_ga",
+  "html": "<noframes/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noframes>",
+  "runs": false
+ },
+ {
+  "name": "agy5:plaintext_selfclosing_swallows_ga",
+  "html": "<plaintext/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_src_no_value_then_src_gtag",
+  "html": "<script src src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_src_empty_then_src_gtag",
+  "html": "<script src=\"\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_type_no_value",
+  "html": "<script type src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_type_no_value_then_text_plain",
+  "html": "<script type type=\"text/plain\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_type_js_with_charset_param",
+  "html": "<script type=\"text/javascript; charset=utf-8\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_type_module_uppercase",
+  "html": "<script type=\"MODULE\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_type_module_with_spaces",
+  "html": "<script type=\" module \" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_type_module_nomodule_uppercase",
+  "html": "<script type=\"MODULE\" NOMODULE src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_nomodule_empty_type",
+  "html": "<script type=\"\" nomodule src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_language_vbscript",
+  "html": "<script language=\"vbscript\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_language_javascript",
+  "html": "<script language=\"javascript\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_src_leading_trailing_space",
+  "html": "<script async src=\" https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8 \"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_src_scheme_relative",
+  "html": "<script async src=\"//www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_src_charref_eq",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id&#61;G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_src_charref_amp_not_eq",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8&amp;l=dataLayer\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_case_mixed_tag",
+  "html": "<ScRiPt async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></ScRiPt>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_endtag_with_space",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script   >",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_endtag_with_attrs",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script foo=\"bar\">",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_escaped_comment_close",
+  "html": "<script>var a='<!--';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_double_escaped",
+  "html": "<script><!-- <script>var x=1;</script> --> </script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_double_escaped_fake_ga",
+  "html": "<script><!-- <script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script> --> </script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:style_with_inner_style_close",
+  "html": "<style><style></style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:unclosed_template_then_ga",
+  "html": "<template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:extra_close_template_then_template_ga",
+  "html": "</template><template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "agy5:style_close_with_attrs",
+  "html": "<style>a</style foo=1><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:style_close_with_slash",
+  "html": "<style>a</style/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:noscript_close_with_attrs",
+  "html": "<noscript><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noscript foo=1><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_nested_inside_script",
+  "html": "<script type='text/plain'><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></script>",
+  "runs": false
+ },
+ {
+  "name": "agy5:style_inside_script_text",
+  "html": "<script>var x='<style>';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:plaintext_inside_script_text",
+  "html": "<script>var x='<plaintext>';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:template_inside_script_text",
+  "html": "<script>var x='<template>';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:svg_inside_script_text",
+  "html": "<script>var x='<svg>';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:template_style_close_template_then_ga",
+  "html": "<template><style></template></style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "agy5:script_newline_after_name",
+  "html": "<script\nasync\nsrc=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_tab_after_name",
+  "html": "<script\tsrc=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_formfeed_after_name",
+  "html": "<script\fsrc=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "agy5:script_type_module_with_leading_space_spec",
+  "html": "<script type=\" module\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "kimi4:div_title",
+  "html": "<div title='<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>'></div>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg0",
+  "html": "<!-- <script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script> -->",
+  "runs": false
+ },
+ {
+  "name": "meu:neg1",
+  "html": "<template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg2",
+  "html": "<noscript><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noscript>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg3",
+  "html": "<p>https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8</p>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg4",
+  "html": "<script type=\"text/plain\" async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg5",
+  "html": "<link rel=\"preload\" href=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "meu:neg6",
+  "html": "<script src=\"/assets/site.js\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg7",
+  "html": "<script data-x=\"src='https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8'\" async></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg8",
+  "html": "<script data-src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg9",
+  "html": "<style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></style>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg10",
+  "html": "<textarea><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></textarea>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg11",
+  "html": "<title><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></title>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg12",
+  "html": "<xmp><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></xmp>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg13",
+  "html": "<iframe><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></iframe>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg14",
+  "html": "<noembed><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noembed>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg15",
+  "html": "<noframes><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noframes>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg16",
+  "html": "<plaintext><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg17",
+  "html": "<plaintext></plaintext><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:neg18",
+  "html": "<template/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu:pos0",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos1",
+  "html": "<script async src='https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8'></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos2",
+  "html": "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\" async></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos3",
+  "html": "<script SRC=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\" async></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos4",
+  "html": "<script async src=https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos5",
+  "html": "<style>.a{}</style><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu:pos6",
+  "html": "<script>var s='<!-- <style>';</script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:neg_svg_title_ga_dentro",
+  "html": "<svg><title/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></svg>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_math",
+  "html": "<math><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></math>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_fo_template",
+  "html": "<svg><foreignObject><template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></template></foreignObject></svg>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_fo_noscript",
+  "html": "<svg><foreignObject><noscript><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noscript></foreignObject></svg>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_language_vbscript",
+  "html": "<script language=\"vbscript\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_type_module_espacos",
+  "html": "<script type=\" module \" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_src_vazio_primeiro",
+  "html": "<script src=\"\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu5:neg_sem_fechamento",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "meu5:pos_fo",
+  "html": "<svg><foreignObject><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></foreignObject></svg>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_template_svg",
+  "html": "<template><svg></template><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_language_js",
+  "html": "<script language=\"javascript\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_module_maiusculo",
+  "html": "<script type=\"MODULE\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_src_espacos",
+  "html": "<script async src=\" https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8 \"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_src_sem_esquema",
+  "html": "<script async src=\"//www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:pos_svg_title_fora",
+  "html": "<svg><title/></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:neg_template_autofechado",
+  "html": "<template/><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu5:pos_svg_title_fechado",
+  "html": "<svg><title>x</title></svg><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu5:neg_noscript_head",
+  "html": "<noscript><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></noscript>",
+  "runs": false
+ },
+ {
+  "name": "meu5:pos_depois_de_script_sem_fechar_nao",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><script>var a=1;",
+  "runs": true
+ }
+]

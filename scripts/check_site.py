@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import functools
 import json
 import os
 import re
@@ -559,88 +560,62 @@ def _valid_datetime(s: str) -> bool:
     return True
 
 
-# Tipos de <script> que o navegador executa (os "JavaScript MIME types" do HTML, mais module e o type vazio).
+# Tipos de <script> clássico que o navegador executa: os "JavaScript MIME type essence" do HTML. O type é comparado
+# sem os espaços das pontas; "module" é comparado sem tirar espaços (o Chromium não roda type=" module ").
 _JS_TYPES = frozenset((
-    "", "module", "text/javascript", "application/javascript", "application/ecmascript", "application/x-ecmascript",
+    "text/javascript", "application/javascript", "application/ecmascript", "application/x-ecmascript",
     "application/x-javascript", "text/ecmascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
     "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
     "text/x-ecmascript", "text/x-javascript",
 ))
+_HTML_NS = "{http://www.w3.org/1999/xhtml}"
+_ASCII_WS = " \t\n\f\r"
 
 
-class _LiveScripts(HTMLParser):
-    """Lê o documento com o tokenizador do HTMLParser (tags e atributos de verdade, rodada 4 do #228) e guarda os
-    <script> que rodam. Fora: comentários; o conteúdo dos elementos de texto (style, textarea, title, xmp, iframe,
-    noembed, noframes e noscript, que com scripts ligados é texto); o que está dentro de <template>, contando o
-    aninhamento; tudo depois de <plaintext>. Dentro de <svg> e <math> esses nomes não são elementos de texto."""
-
-    TEXT = frozenset(("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"))
-    FOREIGN = frozenset(("svg", "math"))
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.out: list[tuple[str, str]] = []
-        self.template = 0
-        self.foreign = 0
-        self.stop = False
-        self.script: tuple[str, bool] | None = None
-        self.body: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        if self.stop:
-            return
-        if tag == "script":
-            raw = self.get_starttag_text() or ""
-            types = [v for k, v in attrs if k == "type"]
-            t = (types[0] or "").strip(" \t\n\f\r").lower() if types else ""
-            nomodule = any(k == "nomodule" for k, _ in attrs) and t != "module"
-            live = self.template == 0 and t in _JS_TYPES and not nomodule
-            self.script, self.body = (raw[len("<script"):-1], live), []
-            self.set_cdata_mode("script")
-        elif self.foreign:
-            if tag in self.FOREIGN:
-                self.foreign += 1
-        elif tag in self.FOREIGN:
-            self.foreign = 1
-        elif tag == "plaintext":
-            self.stop = True
-        elif tag in self.TEXT:
-            self.set_cdata_mode(tag)
-        elif tag == "template":
-            self.template += 1
-
-    def handle_startendtag(self, tag, attrs):
-        # Fora de <svg>/<math>, a barra de "<x/>" não fecha elemento que não é vazio: <style/> e <script/> abrem.
-        if self.stop or self.foreign or tag in self.FOREIGN:
-            return
-        self.handle_starttag(tag, attrs)
-
-    def handle_endtag(self, tag):
-        if self.stop:
-            return
-        if tag == "script" and self.script is not None:
-            attrs, live = self.script
-            if live:
-                self.out.append((attrs, "".join(self.body)))
-            self.script = None
-        elif self.foreign:
-            if tag in self.FOREIGN:
-                self.foreign -= 1
-        elif tag == "template" and self.template:
-            self.template -= 1
-
-    def handle_data(self, data):
-        if self.script is not None:
-            self.body.append(data)
+def _script_runs(attrs: dict[str, str]) -> bool:
+    """O navegador executa este <script> do HTML? Regras do "prepare the script element": type, language e nomodule."""
+    if "type" in attrs:
+        t = attrs["type"]
+        if t == "":
+            return "nomodule" not in attrs
+        if t.lower() == "module":
+            return True
+        return t.strip(_ASCII_WS).lower() in _JS_TYPES and "nomodule" not in attrs
+    lang = attrs.get("language", "")
+    if lang and ("text/" + lang).strip(_ASCII_WS).lower() not in _JS_TYPES:
+        return False
+    return "nomodule" not in attrs
 
 
-def _live_scripts(html: str) -> list[tuple[str, str]]:
-    """(atributos, corpo) dos <script> que rodam, na ordem do documento (veja _LiveScripts). Um <script> sem
-    fechamento não conta."""
-    p = _LiveScripts()
-    p.feed(html)
-    p.close()
-    return p.out
+@functools.lru_cache(maxsize=4)
+def _live_scripts(html: str) -> tuple[tuple[dict[str, str], str], ...]:
+    """(atributos, corpo) dos <script> que rodam, na ordem do documento.
+
+    O documento é lido pelo html5lib, que monta a árvore como o navegador (HTML5, com scripts ligados): comentários,
+    elementos de texto (style, textarea, title, noscript...), conteúdo estrangeiro (svg, math e os pontos de volta ao
+    HTML), template, tags autofechadas e atributos repetidos (vale o primeiro) seguem a especificação (rodada 5 do
+    #228). Ficam de fora os <script> do svg/math, os de dentro de <template> e o <script> que o documento não fecha."""
+    try:
+        import html5lib
+    except ImportError as e:  # pragma: no cover - mensagem para quem roda sem a dependência
+        raise SystemExit("check_site: falta o html5lib (python3 -m pip install html5lib==1.1)") from e
+    parser = html5lib.HTMLParser(namespaceHTMLElements=True)
+    root = parser.parse(html, scripting=True)
+    # Um <script> sem fechamento vai até o fim do documento e o navegador não o executa: só o último pode ser esse.
+    unclosed = None
+    if any(code == "expected-named-closing-tag-but-got-eof" and (data or {}).get("name") == "script"
+           for _, code, data in parser.errors):
+        unclosed = next(reversed(list(root.iter(_HTML_NS + "script"))), None)
+    out = []
+    stack = [(root, False)]
+    while stack:
+        el, inert = stack.pop()
+        tag = el.tag if isinstance(el.tag, str) else ""
+        if tag == _HTML_NS + "script" and not inert and el is not unclosed and _script_runs(dict(el.attrib)):
+            out.append((dict(el.attrib), "".join(el.itertext())))
+        child_inert = inert or tag == _HTML_NS + "template"
+        stack.extend((c, child_inert) for c in reversed(list(el)))
+    return tuple(out)
 
 
 def _exec_scripts(html: str) -> list[str]:
@@ -935,10 +910,10 @@ def _track_loads(html: str, path: str = TRACK_PATH) -> int:
     """Quantos <script> que rodam carregam o arquivo do site em `path` (relativo ou https://guifav.dev)."""
     n = 0
     for attrs, _ in _live_scripts(html):
-        m = re.search(r"""(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", attrs, flags=re.I)
-        if not m:
+        src = attrs.get("src")
+        if src is None:
             continue
-        u = urlsplit(unescape(next(g for g in m.groups() if g is not None)).strip())
+        u = urlsplit(src.strip())
         if (u.scheme, u.netloc) in (("", ""), ("https", SITE_HOST)) and u.path == path:
             n += 1
     return n
@@ -1101,29 +1076,17 @@ def check_ga_everywhere(rel: str, html: str) -> list[str]:
 GTAG_SRC = "https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"
 
 
-class _FirstSrc(HTMLParser):
-    """O src que o navegador usa: o primeiro atributo src da tag (os repetidos são ignorados)."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.src: str | None = None
-
-    def handle_starttag(self, tag, attrs):
-        if self.src is None:
-            self.src = next((v for k, v in attrs if k == "src"), None)
-
-
-def _script_src(attrs: str) -> str | None:
-    p = _FirstSrc()
-    p.feed(f"<script{attrs}>")
-    p.close()
-    return p.src
-
-
 def _has_live_gtag(html: str) -> bool:
-    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (fora de comentário, template e noscript, sem type de dado),
-    no primeiro src da tag, como o navegador lê."""
-    return any(_script_src(attrs) == GTAG_SRC for attrs, _ in _live_scripts(html))
+    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (veja _live_scripts), com o src que o navegador busca."""
+    return any(_script_src_url(attrs) == GTAG_SRC for attrs, _ in _live_scripts(html))
+
+
+def _script_src_url(attrs: dict[str, str]) -> str | None:
+    """A URL que o navegador busca: o src sem os espaços das pontas, resolvido a partir do site; src vazio não busca."""
+    src = attrs.get("src")
+    if src is None or not src.strip(_ASCII_WS):
+        return None
+    return urljoin(f"https://{SITE_HOST}/", src.strip(_ASCII_WS))
 
 
 def check_tracking(rel: str, html: str) -> list[str]:

@@ -1566,7 +1566,17 @@ class GaEverywhereTest(unittest.TestCase):
                       f'<script type="text/plain" type="text/javascript" async src="{tag}"></script>',
                       f'<script nomodule async src="{tag}"></script>',
                       # Fora do svg, a barra de <template/> não fecha: o que vem depois está dentro do template.
-                      f"<template/>{self.GA}"):
+                      f"<template/>{self.GA}",
+                      # Rodada 5 do #228 (agy e Kimi), conferidos no Chromium: script do svg/math não é o do HTML;
+                      # template e noscript valem também nos pontos de volta ao HTML; language e type=" module ".
+                      f"<svg><title/>{self.GA}</svg>",
+                      f"<math>{self.GA}</math>",
+                      f"<svg><foreignObject><template>{self.GA}</template></foreignObject></svg>",
+                      f"<svg><foreignObject><noscript>{self.GA}</noscript></foreignObject></svg>",
+                      f'<script language="vbscript" src="{tag}"></script>',
+                      f'<script type=" module " src="{tag}"></script>',
+                      f'<script src="" src="{tag}"></script>',
+                      f'<script async src="{tag}">'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
@@ -1585,41 +1595,31 @@ class GaEverywhereTest(unittest.TestCase):
                       f"<title-bar>oi</title-bar>{self.GA}",
                       f"<template><template></template></template>{self.GA}",
                       f"<svg><title/></svg>{self.GA}",
-                      f"<svg><title/>{self.GA}</svg>",
                       f"<svg><title>x</title></svg>{self.GA}",
                       f'<script type="" async src="{tag}"></script>',
                       f'<script type=" text/javascript " async src="{tag}"></script>',
                       f'<script data-x="a type=text/plain" async src="{tag}"></script>',
                       f'<script type="module" nomodule async src="{tag}"></script>',
                       f'<script data-x="a>b" async src="{tag}"></script>',
-                      f'<script/async src="{tag}"></script>'):
+                      f'<script/async src="{tag}"></script>',
+                      f"<svg><foreignObject>{self.GA}</foreignObject></svg>",
+                      f"<template><svg></template>{self.GA}",
+                      f'<script language="javascript" src="{tag}"></script>',
+                      f'<script type="MODULE" src="{tag}"></script>',
+                      f'<script async src=" {tag} "></script>',
+                      f'<script async src="//www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
 
-    def test_text_elements_without_stdlib_help(self):
-        # Rodada 4 do #228: o HTMLParser do Python 3.12.3 do Ubuntu já trata textarea, title, xmp, iframe, noembed,
-        # noframes e plaintext como texto; versões sem esse backport só tratam script e style. O _LiveScripts marca
-        # os elementos de texto por conta própria, para a regra não depender da versão da biblioteca.
-        class Antigo(C._LiveScripts):
-            CDATA_CONTENT_ELEMENTS = ("script", "style")
-            RCDATA_CONTENT_ELEMENTS = ()
-
-            def set_cdata_mode(self, elem, **kw):
-                if elem != "plaintext":
-                    super().set_cdata_mode(elem)
-
-        def vivos(html):
-            p = Antigo()
-            p.feed(html)
-            p.close()
-            return p.out
-
-        self.assertEqual(len(vivos(self.GA)), 1)
-        for tag in ("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"):
-            with self.subTest(tag=tag):
-                self.assertEqual(vivos(f"<{tag}>{self.GA}</{tag}>"), [])
-                self.assertEqual(len(vivos(f"<{tag}>x</{tag}>{self.GA}")), 1)
-        self.assertEqual(vivos(f"<plaintext></plaintext>{self.GA}"), [])
+    def test_matches_chromium(self):
+        # Rodada 5 do #228: os casos dos revisores das rodadas 4 e 5 e os desta classe, rodados no Chromium
+        # (chrome-headless-shell 1248, 29/11/2026): página https://guifav.dev/... com o caso no <body> e o gtag.js
+        # respondendo um script que marca a execução. "runs" é o que o Chromium executou.
+        casos = json.loads((Path(__file__).parent / "fixtures" / "ga-live-chromium.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(casos), 150)
+        for caso in casos:
+            with self.subTest(caso=caso["name"]):
+                self.assertEqual(C._has_live_gtag(caso["html"]), caso["runs"])
 
     def test_ga_tag_in_text_only_counts_as_the_tag_string(self):
         # A regra procura a tag do gtag.js de G-K7Y87QNCX8, como as outras regras de GA4: outro id não vale.
