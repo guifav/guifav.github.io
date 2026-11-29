@@ -122,13 +122,14 @@ def ler_destinatarios(c: TS.Clients, disparo_id: str) -> list[dict]:
     out = []
     for rec in B._paged(c, "destinatariosDisparo", f"disparoId[eq]:{disparo_id}", "destinatários", extra="&depth=1"):
         pid = rec.get("pessoaId")
-        if (rec.get("disparoId") != disparo_id or not (pid is None or isinstance(pid, str))
+        if (rec.get("disparoId") != disparo_id or "pessoaId" not in rec or not (pid is None or _rid(pid))
                 or "deletedAt" not in rec or rec["deletedAt"] is not None):  # a listagem padrão esconde a lixeira
             raise SyncError("destinatário fora do formato")
         if "pessoa" not in rec:  # sem depth=1 ou relação renomeada: não vira "pessoa ausente"
             raise SyncError("destinatário com Pessoa fora do formato")
         p = rec["pessoa"]
-        if p is not None and (not isinstance(p, dict) or p.get("id") != pid):
+        # Pessoa presente precisa do próprio id igual ao da ligação: dois nulos não passam por "pessoa ausente".
+        if p is not None and (not isinstance(p, dict) or pid is None or p.get("id") != pid):
             raise SyncError("destinatário com Pessoa fora do formato")
         out.append({"pessoa_id": pid, "pessoa": p})
     return out

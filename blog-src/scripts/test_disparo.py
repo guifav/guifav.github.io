@@ -442,6 +442,33 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_link_without_person_id_or_person_without_id_refuses(self):
+        # r7 (Kimi P2): pessoaId ausente e Pessoa presente sem id não viram "pessoa ausente" (que tiraria do segmento).
+        def sem_chave(f):
+            del f.links[0]["pessoaId"]
+            del f.links[0]["pessoa"]["id"]
+
+        def pessoa_sem_id(f):
+            f.links[0]["pessoaId"] = None
+            del f.links[0]["pessoa"]["id"]
+
+        def pid_nulo_com_pessoa(f):
+            f.links[0]["pessoaId"] = None
+
+        def pid_malformado(f):
+            f.links[0]["pessoaId"] = f.links[0]["pessoa"]["id"] = "a b"
+        for nome, muda in (("sem_chave_pessoaId", sem_chave), ("pessoa_sem_id", pessoa_sem_id),
+                           ("pessoaId_nulo_com_pessoa", pid_nulo_com_pessoa), ("pessoaId_malformado", pid_malformado)):
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com"), pessoa("p2", "b@x.com")],
+                         contacts={"a@x.com": {"id": "ca", "unsubscribed": False}, "b@x.com": {"id": "cb", "unsubscribed": False}},
+                         segments=[{"id": "s1", "name": "disparo/" + DID}])
+                f.members = {"s1": {"ca", "cb"}}
+                muda(f)
+                self.assertRefused(f, "destinat")
+                self.assertEqual(f.writes(), [])
+                self.assertEqual(f.members["s1"], {"ca", "cb"})
+
     def test_malformed_resend_ids_refuse_before_any_write(self):
         # r6 (Kimi P2): todo id do Resend precisa caber nas rotas permitidas já na leitura, antes da primeira escrita.
         for ruim in ("bad/id", "", "a b", "x?y", 7):
