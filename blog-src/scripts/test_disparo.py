@@ -442,6 +442,42 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_person_with_odd_deletedat_is_a_format_error(self):
+        # r3 (agy P4): deletedAt só pode ser nulo ou texto não vazio.
+        for v in ("", False, 0, 5):
+            with self.subTest(v=v):
+                f = Fake([pessoa("p1", "a@x.com", deleted=v), pessoa("p2", "b@x.com")])
+                self.assertRefused(f, "Pessoa do disparo fora do formato")
+                self.assertEqual(f.writes(), [])
+
+    def test_blocked_person_in_the_trash_still_blocks_its_emails(self):
+        # r3 (Kimi P1): Pessoa bloqueada na lixeira continua barrando os emails dela (principal e adicional) em outra Pessoa.
+        lixo = pessoa("p1", "Mesmo@x.com", bloqueado=True, deleted="2026-11-01T00:00:00.000Z")
+        lixo["emails"]["additionalEmails"] = ["adicional@x.com"]
+        f = Fake([lixo, pessoa("p2", "mesmo@x.com"), pessoa("p3", "adicional@x.com"), pessoa("p4", "c@x.com")])
+        counts, _ = self.run_fake(f, apply=True)
+        self.assertEqual((counts["pessoa_ausente"], counts["bloqueado"], counts["enviaveis"]), (1, 2, 1))
+        self.assertEqual({f.by_id(c) for c in f.members[f.segments[0]["id"]]}, {"c@x.com"})
+        # Na lixeira sem bloqueio, não barra ninguém.
+        livre = pessoa("p1", "mesmo@x.com", deleted="2026-11-01T00:00:00.000Z")
+        counts, _ = self.run_fake(Fake([livre, pessoa("p2", "mesmo@x.com")]))
+        self.assertEqual((counts["pessoa_ausente"], counts["bloqueado"], counts["enviaveis"]), (1, 0, 1))
+
+    def test_contact_that_appears_before_its_creation_is_not_reactivated(self):
+        # r3 (Kimi P1): o POST /contacts é upsert; quem apareceu no Resend (e saiu) entre as leituras não é reativado.
+        f = Fake([pessoa("p1", "a@x.com")])
+
+        def aparece(fake, method, url, data, q):
+            if method == "POST" and url.endswith("/segments") and "a@x.com" not in fake.contacts:
+                fake.contacts["a@x.com"] = {"id": "ca", "unsubscribed": True}
+            return None
+        f.fail = aparece
+        self.assertRefused(f, "apareceu no Resend durante a execução")
+        self.assertFalse(any(c[0] == "POST" and c[1].endswith("/contacts") for c in f.calls))
+        self.assertTrue(f.contacts["a@x.com"]["unsubscribed"])
+        self.assertEqual(f.broadcasts, [])
+        self.assertIn("ERRO depois de começar a gravar no Resend", f.disparo["resultado"])
+
     def test_topic_listed_twice_refuses(self):
         # r2 (Kimi P1): o tópico repetido na resposta, mesmo com o mesmo estado, é formato inesperado.
         for estados in (("opt_in", "opt_out"), ("opt_in", "opt_in")):

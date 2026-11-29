@@ -152,6 +152,7 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
     disparo tem o mesmo endereço: o campo Bloqueado vale na hora, antes de a cópia do D1 alcançá-lo."""
     vistos_p: set[str] = set()
     ativas = []
+    bloqueados_fora: set[str] = set()  # emails de Pessoas bloqueadas que estão na lixeira
     for d in destinatarios:
         pid, p = d["pessoa_id"], d["pessoa"]
         if pid and pid in vistos_p:
@@ -159,16 +160,19 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
             continue
         if pid:
             vistos_p.add(pid)
-        if p is not None and (not isinstance(p, dict) or "deletedAt" not in p):
+        if p is not None and (not isinstance(p, dict) or "deletedAt" not in p
+                              or not (p["deletedAt"] is None or (isinstance(p["deletedAt"], str) and p["deletedAt"]))):
             raise SyncError("Pessoa do disparo fora do formato")
         if not pid or p is None or p["deletedAt"] is not None:
             counts["pessoa_ausente"] += 1
+            if p is not None and p.get("bloqueado") is True:  # na lixeira, mas o bloqueio continua valendo para o email
+                bloqueados_fora.update(_emails_da_pessoa(p)[1])
             continue
         if not isinstance(p.get("bloqueado"), bool):
             raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
         primary, validos = _emails_da_pessoa(p)
         ativas.append((p, primary, validos))
-    bloqueados = {e for p, _, validos in ativas if p["bloqueado"] for e in validos}
+    bloqueados = bloqueados_fora | {e for p, _, validos in ativas if p["bloqueado"] for e in validos}
     vistos_e: set[str] = set()
     out = []
     for p, primary, _ in ativas:
@@ -694,6 +698,9 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
                 if not isinstance(seg.get("id"), str) or not seg["id"]:
                     raise SyncError("Resend criou o segmento sem id")
             for p in criar:
+                # O POST é upsert: quem apareceu no Resend depois da primeira leitura (e pode ter saído) não é reativado.
+                if r.contato(p["email"]) is not None:
+                    raise SyncError("um contato novo apareceu no Resend durante a execução: rode de novo para reclassificar")
                 _, ct = r.call("POST", "/contacts", {"email": p["email"], "first_name": p["first"], "last_name": p["last"], "unsubscribed": False})
                 if not isinstance(ct.get("id"), str) or not ct["id"]:
                     raise SyncError("Resend criou o contato sem id")
