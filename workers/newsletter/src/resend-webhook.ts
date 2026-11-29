@@ -216,16 +216,9 @@ export function clickDestino(link: string): string | null {
     return null;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  let decoded = url.pathname;
-  try {
-    decoded = decodeURIComponent(url.pathname);
-  } catch {
-    // mantém o caminho cru quando a codificação percentual é inválida
-  }
-  // `decodeURIComponent` nunca remove um `@`; na decodificação inválida, `decoded` é o caminho cru. O `%40` também é
-  // procurado no caminho cru, inclusive codificado de novo (`%2540`, `%252540`), porque um `%` inválido em outro trecho
-  // impede a decodificação do caminho inteiro.
-  if (decoded.includes('@') || /%(?:25)*40/i.test(url.pathname)) return null;
+  // `@` cru ou codificado (`%40`, inclusive codificado de novo: `%2540`, `%252540`), procurado no caminho cru: sem
+  // decodificar, um `%` inválido em outro trecho do caminho não esconde o `@`.
+  if (url.pathname.includes('@') || /%(?:25)*40/i.test(url.pathname)) return null;
   const out = `${url.protocol}//${url.host}${url.pathname}`;
   // Defesa igual ao CHECK da 0017: o `new URL` já serializa em ASCII sem `?`/`#` no caminho, mas uma linha recusada pelo
   // D1 viraria 500 e reentrega do Resend; aqui vira link nulo.
