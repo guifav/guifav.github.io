@@ -348,6 +348,12 @@ class RunTest(Base):
         counts, _ = self.run_fake(Fake([p, pessoa("p2", "adicional@x.com"), pessoa("p3", "c@x.com")]))
         self.assertEqual((counts["bloqueado"], counts["enviaveis"]), (2, 1))
 
+    def test_blocked_person_counts_as_blocked_even_without_a_valid_email(self):
+        sem = pessoa("p1", "", bloqueado=True)
+        sem["emails"]["additionalEmails"] = ["extra@x.com"]
+        counts, _ = self.run_fake(Fake([sem, pessoa("p2", "nao-e-email", bloqueado=True), pessoa("p3", "c@x.com")]))
+        self.assertEqual((counts["bloqueado"], counts["sem_email"], counts["invalido"], counts["enviaveis"]), (2, 0, 0, 1))
+
     def test_topic_opt_out_between_reads_stops_before_the_draft(self):
         f = Fake([pessoa("p1", "a@x.com")], contacts={"a@x.com": {"id": "ca", "unsubscribed": False}})
 
@@ -604,6 +610,14 @@ class DocTest(unittest.TestCase):
         self.assertEqual(len(blocos), 1)
         self.assertRegex(blocos[0][0], r"^<ol [^>]*><li [^>]*>Primeiro<ul [^>]*><li [^>]*>Subitem</li></ul></li><li [^>]*>Segundo</li></ol>$")
         self.assertEqual(blocos[0][1], "1. Primeiro\n  - Subitem\n2. Segundo")
+
+    def test_list_type_change_at_the_same_level_opens_a_new_list(self):
+        doc = ('<html><body><p><span>Assunto: a</span></p>'
+               '<ul class="lst-kix_m-0"><li><span>Marcador</span></li></ul>'
+               '<ol class="lst-kix_n-0"><li><span>Numerado</span></li></ol></body></html>')
+        _, blocos = D.Doc(doc).convert()
+        self.assertRegex(blocos[0][0], r"^<ul [^>]*><li [^>]*>Marcador</li></ul><ol [^>]*><li [^>]*>Numerado</li></ol>$")
+        self.assertEqual(blocos[0][1], "- Marcador\n1. Numerado")
 
     def test_link_spaces_at_the_ends_are_trimmed(self):
         self.assertEqual(D._href("  https://guifav.dev/  "), "https://guifav.dev/")

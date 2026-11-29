@@ -44,7 +44,7 @@ const client = {
       if (st.falhas.totalErrado) conn.totalCount = todos.length + 5;
       if (st.falhas.pessoaNaoTexto) conn.edges = conn.edges.map((e) => ({ node: { ...e.node, pessoaId: 7 } }));
       if (st.falhas.idRepetido && st.reads > 1) conn.edges = conn.edges.map((e, i) => (i === 0 ? { node: { id: 'l0', pessoaId: e.node.pessoaId } } : e));
-      if (st.falhas.cursorCiclo && st.reads === 2) conn.pageInfo.endCursor = 'c200';
+      if (st.falhas.cursorCiclo && st.reads === 3) conn.pageInfo.endCursor = 'c200'; // volta a um cursor já visto, não ao atual
       return { destinatariosDisparo: conn };
     }
     throw new Error('query inesperada ' + Object.keys(q));
