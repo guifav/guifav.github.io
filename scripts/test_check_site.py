@@ -1531,6 +1531,22 @@ class GaEverywhereTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_ga_everywhere(rel, page("<p>x</p>")), [])
 
+    def test_inactive_tag_does_not_count(self):
+        # Rodada 1 do #228 (Kimi): a tag tem que estar num <script> que roda, com o src do gtag.js de G-K7Y87QNCX8.
+        tag = "https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"
+        for corpo in (f"<!-- {self.GA} -->",
+                      f"<template>{self.GA}</template>",
+                      f"<noscript>{self.GA}</noscript>",
+                      f"<p>{tag}</p>",
+                      f'<script type="text/plain" async src="{tag}"></script>',
+                      f'<link rel="preload" href="{tag}">'):
+            with self.subTest(corpo=corpo):
+                self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
+                                 ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
+        for corpo in (self.GA, f"<script async src='{tag}'></script>", f'<script src="{tag}" async></script>'):
+            with self.subTest(corpo=corpo):
+                self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
+
     def test_ga_tag_in_text_only_counts_as_the_tag_string(self):
         # A regra procura a tag do gtag.js de G-K7Y87QNCX8, como as outras regras de GA4: outro id não vale.
         self.assertTrue(C.check_ga_everywhere(
@@ -1588,6 +1604,20 @@ class FrameworkMeasurementSourceTest(unittest.TestCase):
                     ".dark .consent a{"):
             with self.subTest(sel=sel):
                 self.assertIn(sel, style)
+
+    def test_theme_reaches_track_js(self):
+        # Rodada 1 do #228: o track.js lê o tema em body[data-theme] (site_theme e theme_change); a página alterna
+        # html.dark e precisa espelhar o tema no body, nos dois ramos, antes do track.js.
+        m = re.search(r"function applyTheme\(theme\) \{(.*?)\n        \}\n", self.t, flags=re.S)
+        self.assertTrue(m)
+        self.assertIn("document.body.setAttribute('data-theme', theme);", m.group(1))
+        self.assertLess(self.t.index("applyTheme(getThemePreference());"), self.t.index('<script src="/assets/track.js'))
+
+    def test_account_button_styled(self):
+        # Rodada 1 do #228: o auth.js põe o botão Entrar (classe nav-btn) ao lado do botão de tema; sem o site.css, a
+        # página traz a regra do nav-btn no <style>.
+        style = re.search(r"<style>(.*?)</style>", self.t, flags=re.S).group(1)
+        self.assertRegex(style, r"\.nav-btn\{[^}]*border:1px solid[^}]*\}")
 
 
 class TrackingSourcesTest(unittest.TestCase):
@@ -1648,7 +1678,10 @@ class TrackingSourcesTest(unittest.TestCase):
                      "e no login com a conta Google e na inscrição num curso, quando você aceitou os cookies.",
                      "para o registro das visitas ao curso, o registro no CRM e a nota do curso.",
                      "apago a inscrição, o progresso, as visitas registradas pelo curso e, se você pedir, a sua conta "
-                     "de login."):
+                     "de login.",
+                     # Rodada 1 do #228: a origem da inscrição num curso ainda não vai ao CRM (#224).
+                     "A origem vai junto com o registro para o meu CRM e é apagada com ele, a pedido; a da inscrição num "
+                     "curso fica no banco de dados do curso e é apagada com a inscrição."):
             with self.subTest(must=must):
                 self.assertIn(must, t)
 
@@ -5690,8 +5723,9 @@ class PrioritySourcesTest(unittest.TestCase):
             "Guardo o seu email, o nome que vem da conta Google, a data de entrada e as aulas concluídas num banco de "
             "dados do Google (Firestore), com a origem da visita da inscrição, se você aceitou os cookies (veja De onde "
             "você chegou). O curso também registra as suas visitas às páginas dele nesse banco de dados, com ou sem o "
-            "aceite dos cookies: um código aleatório guardado no navegador (não é cookie) liga as páginas e aulas "
-            "abertas, sem nome nem email; quando você entra com a conta Google ou se inscreve, essas visitas ficam "
+            "aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
+            "ligam as páginas e aulas abertas; um fica até você limpar os dados do site, e o outro some ao fechar a aba "
+            "e separa uma visita da outra. Quando você entra com a conta Google ou se inscreve, essas visitas ficam "
             "ligadas à sua inscrição. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
             "com a nota de engajamento, fica no meu CRM, ligada ao seu contato.",

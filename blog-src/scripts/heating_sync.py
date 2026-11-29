@@ -703,6 +703,7 @@ def ga4_day_query_sql(dia: date) -> str:
         f"    (SELECT value.int_value FROM UNNEST(event_params) WHERE key = 'ga_session_id') AS ga_session_id,\n"
         f"    event_name,\n"
         f"    event_timestamp,\n"
+        f"    (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'page_location') AS page_location,\n"
         f"    COALESCE(\n"
         f"      (SELECT value.int_value FROM UNNEST(event_params) WHERE key = 'engagement_time_msec'),\n"
         f"      0\n"
@@ -731,7 +732,8 @@ def ga4_day_query_sql(dia: date) -> str:
         f"    b.ga_session_id,\n"
         f"    b.event_name,\n"
         f"    b.event_timestamp,\n"
-        f"    b.engagement_time_msec\n"
+        f"    b.engagement_time_msec,\n"
+        f"    b.page_location\n"
         f"  FROM base AS b\n"
         f"  LEFT JOIN sessoes_uid AS s\n"
         f"    ON b.user_pseudo_id = s.user_pseudo_id\n"
@@ -751,6 +753,9 @@ def ga4_day_query_sql(dia: date) -> str:
         f"  MIN(IF(event_name = 'schedule_click', event_timestamp, NULL)) AS min_ts_agenda\n"
         f"FROM ligados\n"
         f"WHERE uid IS NOT NULL AND uid != ''\n"
+        # Páginas de curso (/cursos/<curso>/...) não contam na nota do site: cada curso tem a sua (política, #223).
+        # Ficam na ligação da sessão (sessoes_uid) e fora da contagem. O índice /cursos/ é página do site.
+        f"  AND NOT REGEXP_CONTAINS(COALESCE(page_location, ''), r'^https?://[^/]+/cursos/[^/?#]+')\n"
         f"GROUP BY uid"
     )
 

@@ -3238,7 +3238,10 @@ class Ga4EBigQueryTest(unittest.TestCase):
                 "ON b.user_pseudo_id = s.user_pseudo_id AND b.ga_session_id = s.ga_session_id",
                 nsql,
             )
-            self.assertIn("FROM ligados WHERE uid IS NOT NULL AND uid != '' GROUP BY uid", nsql)
+            self.assertIn("FROM ligados WHERE uid IS NOT NULL AND uid != '' "
+                          "AND NOT REGEXP_CONTAINS(COALESCE(page_location, ''), r'^https?://[^/]+/cursos/[^/?#]+') GROUP BY uid", nsql)
+            # #223: as páginas de curso ficam fora da contagem, mas a ligação da sessão (sessoes_uid) não filtra.
+            self.assertNotIn("page_location", nsql[nsql.index("sessoes_uid AS ("):nsql.index("ligados AS (")])
             self.assertEqual([(p.name, p.value) for p in cfg.query_parameters], [("stream_id", "13120304692")])
             self.assertEqual(loc, "southamerica-east1")
 
@@ -3281,17 +3284,19 @@ class Ga4EBigQueryTest(unittest.TestCase):
               user_pseudo_id VARCHAR,
               event_name VARCHAR,
               event_timestamp BIGINT,
-              event_params STRUCT(key VARCHAR, value STRUCT(int_value BIGINT))[]
+              event_params STRUCT(key VARCHAR, value STRUCT(int_value BIGINT, string_value VARCHAR))[]
             )
             """
         )
 
-        def ep(sid, eng=None):
+        def ep(sid, eng=None, pagina=None):
             arr = []
             if sid is not None:
-                arr.append({"key": "ga_session_id", "value": {"int_value": sid}})
+                arr.append({"key": "ga_session_id", "value": {"int_value": sid, "string_value": None}})
             if eng is not None:
-                arr.append({"key": "engagement_time_msec", "value": {"int_value": eng}})
+                arr.append({"key": "engagement_time_msec", "value": {"int_value": eng, "string_value": None}})
+            if pagina is not None:
+                arr.append({"key": "page_location", "value": {"int_value": None, "string_value": pagina}})
             return arr
 
         # - Sessão (ps1, 100): page_view anônimo antes do login (eng 65s) + auth_identified com UidA -> liga retroativo!
@@ -3311,6 +3316,13 @@ class Ga4EBigQueryTest(unittest.TestCase):
                 (H.GA4_STREAM_ID, "No", "UidSemCons", "ps3", "page_view", 7000, ep(400, 70000)),
                 ("9999999999", "Yes", "UidOutroStream", "ps4", "page_view", 8000, ep(500, 70000)),
                 (H.GA4_STREAM_ID, "Yes", None, "ps1", "schedule_click", 9000, ep(None, 0)),
+                # #223 (rodada 1 do #228): páginas de curso não contam na nota do site, nem logadas nem ligadas pela
+                # sessão; o índice /cursos/ é página do site e conta.
+                (H.GA4_STREAM_ID, "Yes", None, "ps1", "page_view", 1500,
+                 ep(100, 40000, "https://guifav.dev/cursos/chatgpt-no-dia-a-dia/dia/1?utm_source=x")),
+                (H.GA4_STREAM_ID, "Yes", "UidA", "ps1", "scroll", 1600, ep(100, 0, "https://guifav.dev/cursos/sutskever-30/02-alexnet/")),
+                (H.GA4_STREAM_ID, "Yes", "UidCurso", "ps5", "page_view", 1700, ep(600, 90000, "https://guifav.dev/cursos/sutskever-30/")),
+                (H.GA4_STREAM_ID, "Yes", "UidCursos", "ps6", "page_view", 1800, ep(700, 1000, "https://guifav.dev/cursos/")),
             ],
         )
 
@@ -3320,6 +3332,9 @@ class Ga4EBigQueryTest(unittest.TestCase):
             .replace("@stream_id", f"'{H.GA4_STREAM_ID}'")
             .replace("UNNEST(event_params)", "UNNEST(event_params) AS _p(ep)")
             .replace("SELECT value.int_value FROM UNNEST(event_params) AS _p(ep) WHERE key =", "SELECT ep.value.int_value FROM UNNEST(event_params) AS _p(ep) WHERE ep.key =")
+            .replace("SELECT value.string_value FROM UNNEST(event_params) AS _p(ep) WHERE key =", "SELECT ep.value.string_value FROM UNNEST(event_params) AS _p(ep) WHERE ep.key =")
+            .replace("REGEXP_CONTAINS(", "regexp_matches(")
+            .replace("r'^https", "'^https")
             .replace("CAST(ga_session_id AS STRING)", "CAST(ga_session_id AS VARCHAR)")
             .replace("COUNTIF(", "COUNT(*) FILTER (WHERE ")
             .replace("IF(engagement_time_msec > 0 OR event_name = 'scroll', event_timestamp, NULL)", "CASE WHEN engagement_time_msec > 0 OR event_name = 'scroll' THEN event_timestamp ELSE NULL END")
@@ -3328,10 +3343,11 @@ class Ga4EBigQueryTest(unittest.TestCase):
         )
         cols = [d[0] for d in con.execute(duck_sql).description]
         by_uid = {r[0]: dict(zip(cols, r)) for r in con.execute(duck_sql).fetchall()}
-        self.assertEqual(set(by_uid), {"UidA", "UidB", "UidC"})
+        self.assertEqual(set(by_uid), {"UidA", "UidB", "UidC", "UidCursos"})
         # UidA recebeu o page_view + 65000ms anônimo da sessão 100, mas NÃO recebeu scroll da sessão 200 nem schedule_click sem sessão.
         self.assertEqual((by_uid["UidA"]["page_views"], by_uid["UidA"]["engagement_time_msec"], by_uid["UidA"]["scrolls"], by_uid["UidA"]["cliques_agenda"]), (1, 65000, 0, 0))
         self.assertEqual(by_uid["UidA"]["min_ts_visita"], 1000)
+        self.assertEqual((by_uid["UidCursos"]["page_views"], by_uid["UidCursos"]["engagement_time_msec"]), (1, 1000))
         # Sessão mista: scroll anônimo não foi para UidB nem UidC.
         self.assertEqual((by_uid["UidB"]["scrolls"], by_uid["UidC"]["scrolls"], by_uid["UidC"]["cliques_contato"]), (0, 0, 1))
 

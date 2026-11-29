@@ -1022,9 +1022,17 @@ def check_ga_everywhere(rel: str, html: str) -> list[str]:
     """#223: página do site sem o GA4 (fora da 404 e das telas de exemplo do portfólio)."""
     if rel in GA_EXEMPT_PAGES or rel.startswith(TITLE_EXEMPT_PREFIXES):
         return []
-    if GA4_TAG not in html:
+    if not _has_live_gtag(html):
         return [f"{rel}: página sem o GA4 (toda página do site mede a visita, #223)"]
     return []
+
+
+_GTAG_SRC_RE = re.compile(r"""(?:^|\s)src\s*=\s*(["'])https://www\.googletagmanager\.com/gtag/js\?id=G-K7Y87QNCX8\1""", re.I)
+
+
+def _has_live_gtag(html: str) -> bool:
+    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (fora de comentário, template e noscript, sem type de dado)."""
+    return any(_GTAG_SRC_RE.search(attrs) for attrs, _ in _live_scripts(html))
 
 
 def check_tracking(rel: str, html: str) -> list[str]:
