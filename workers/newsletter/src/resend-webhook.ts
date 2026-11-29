@@ -206,8 +206,8 @@ function clickIgnoredReason(link: string): string | null {
 }
 
 /** Destino do clique para `engagement_events.link` (issue #226): `esquema://host/caminho`, sem consulta, fragmento nem
- * usuário e senha. Nulo se o caminho (cru ou decodificado) tem `@`, se a URL não é http(s) ou se passa de 2048
- * caracteres. A URL serializada pelo `new URL` já é ASCII (host em punycode, caminho codificado). */
+ * usuário e senha. Nulo se o caminho (cru ou decodificado) tem `@`, se a URL não é http(s) ou se fica fora de 10 a 2048
+ * caracteres (os limites do CHECK da 0017). A URL serializada pelo `new URL` já é ASCII (host em punycode, caminho codificado). */
 export function clickDestino(link: string): string | null {
   let url: URL;
   try {
@@ -222,12 +222,14 @@ export function clickDestino(link: string): string | null {
   } catch {
     // mantém o caminho cru quando a codificação percentual é inválida
   }
-  // `decodeURIComponent` nunca remove um `@`; na decodificação inválida, `decoded` é o caminho cru.
-  if (decoded.includes('@')) return null;
+  // `decodeURIComponent` nunca remove um `@`; na decodificação inválida, `decoded` é o caminho cru. O `%40` também é
+  // procurado no caminho cru, inclusive codificado de novo (`%2540`, `%252540`), porque um `%` inválido em outro trecho
+  // impede a decodificação do caminho inteiro.
+  if (decoded.includes('@') || /%(?:25)*40/i.test(url.pathname)) return null;
   const out = `${url.protocol}//${url.host}${url.pathname}`;
   // Defesa igual ao CHECK da 0017: o `new URL` já serializa em ASCII sem `?`/`#` no caminho, mas uma linha recusada pelo
   // D1 viraria 500 e reentrega do Resend; aqui vira link nulo.
-  if (out.length > 2048 || /[^!-~]/.test(out) || /[?#@]/.test(out)) return null;
+  if (out.length < 10 || out.length > 2048 || /[^!-~]/.test(out) || /[?#@]/.test(out)) return null;
   return out;
 }
 

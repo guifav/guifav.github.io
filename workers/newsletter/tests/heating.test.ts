@@ -407,6 +407,14 @@ test('W21: destino do clique (#226): esquema, host e caminho, sem consulta, frag
     ['mailto:contato@guifav.dev', null],
     ['ftp://exemplo.com/x', null],
     ['nao-e-url', null],
+    // r1 do #227: abaixo do mínimo do CHECK da 0017 (10) e @ codificado junto de % inválido ou codificado de novo.
+    ['http://a', null],
+    ['http://ab', 'http://ab/'],
+    ['https://exemplo.com/50%/perfil/leitor%40exemplo.com', null],
+    ['https://exemplo.com/%E0%A4%A/leitor%40exemplo.com', null],
+    ['https://exemplo.com/perfil/leitor%2540exemplo.com', null],
+    ['https://exemplo.com/perfil/leitor%252540exemplo.com', null],
+    ['https://exemplo.com/perfil/leitor%2a40exemplo.com', 'https://exemplo.com/perfil/leitor%2a40exemplo.com'],
   ];
   for (const [link, esperado] of casos) assert.equal(clickDestino(link), esperado, link);
 });
@@ -423,6 +431,19 @@ test('W22: clique com destino nulo (caminho com @) ainda grava o sinal, com link
   assert.equal(linha.signal, 'email_clicado');
   assert.equal(linha.link, null);
   assert.ok(!JSON.stringify(linha).includes('exemplo.com/u'));
+});
+
+test('W23: clique com destino curto demais para o CHECK da 0017 responde 200 e grava o sinal com link nulo', async () => {
+  const s = setup();
+  const r = await s.run(webhookReq({
+    type: 'email.clicked',
+    created_at: '2026-11-27T12:00:00.000Z',
+    data: { email_id: 'em_click_curto', from: FROM_EXPERT, to: ['leitor@exemplo.com'], click: { link: 'http://a' } },
+  }, { id: 'msg_curto_1' }));
+  assert.equal(r.status, 200);
+  const [linha] = s.rows('engagement_events');
+  assert.equal(linha.signal, 'email_clicado');
+  assert.equal(linha.link, null);
 });
 
 test('M4: migração 0017 adiciona engagement_events.link nula e o CHECK recusa consulta, fragmento, @, não ASCII e outro esquema', () => {
