@@ -130,7 +130,7 @@ def list_bloqueados(c: TS.Clients) -> list[str]:
                 raise SyncError("listagem de emails bloqueados incompleta")
             return out
         nxt = info.get("endCursor") or ""
-        if not isinstance(nxt, str) or not nxt or nxt == cursor or nxt in seen_cursors:
+        if not isinstance(nxt, str) or not nxt or nxt in seen_cursors:  # o cursor atual já está em seen_cursors
             raise SyncError("paginação de emails bloqueados sem progresso")
         seen_cursors.add(nxt)
         cursor = nxt

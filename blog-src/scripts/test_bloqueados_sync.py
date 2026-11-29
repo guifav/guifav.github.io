@@ -514,6 +514,19 @@ class RoundOneTest(unittest.TestCase):
                          "pageInfo": {"hasNextPage": True, "endCursor": cursors[cur]}}
         self.assertNoWrites(Fake(fail=fail), "sem progresso")
 
+    def test_repeated_record_with_fresh_cursors_is_refused(self):
+        # Cursores sempre novos, mas a segunda página repete r2 e o total bate (4 linhas lidas, r4 nunca veio).
+        pages = {"": (["r1", "r2"], "c1", True), "c1": (["r2", "r3"], "c2", False)}
+
+        def fail(m, url, d):
+            if "127.0.0.1" not in url:
+                return None
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            ids, nxt, more = pages[q.get("starting_after", [""])[0]]
+            return 200, {"data": {"emailsBloqueados": [{"id": i, "name": f"{i}@x.com"} for i in ids]}, "totalCount": 4,
+                         "pageInfo": {"hasNextPage": more, "endCursor": nxt}}
+        self.assertNoWrites(Fake(fail=fail), "repetido")
+
     def test_record_without_id_is_refused(self):
         body = {"data": {"emailsBloqueados": [{"name": "a@x.com"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "sem id")
