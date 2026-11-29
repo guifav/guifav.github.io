@@ -103,8 +103,14 @@ class ValidarTest(unittest.TestCase):
             s = snapshot(); s["verificado_em"] = v
             with self.subTest(v=v):
                 self.bad(s, "verificado_em")
+        # Revisão automática do PR #217 (P1, head dfe9dc3): a publicação pode estar um dia à frente do dia de Brasília
+        # (a mesma folga de fuso que a validação da publicação aceita), e a conferência desse dia não pode ser recusada.
+        s = snapshot(); s["publicacao"] = "2026-11-25"; s["verificado_em"] = "2026-11-24"
+        self.ok(s)
         s = snapshot(); s["verificado_em"] = "2026-11-21"
-        self.bad(s, "antes da publicacao")
+        self.ok(s)
+        s = snapshot(); s["verificado_em"] = "2026-11-20"
+        self.bad(s, "verificado_em 2026-11-20 mais de 1 dia antes da publicacao 2026-11-22")
         s = snapshot(); s["verificado_em"] = "2026-11-26"
         self.bad(s, "verificado_em 2026-11-26 no futuro")
 

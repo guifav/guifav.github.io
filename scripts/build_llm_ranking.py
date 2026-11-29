@@ -162,8 +162,10 @@ def validar(snap, hoje: date | None = None) -> dict:
         raise RankingError(f"publicacao {pub} no futuro")
     if "verificado_em" in snap:
         ver = _dia(snap["verificado_em"], "verificado_em")
-        if ver < pub:
-            raise RankingError(f"verificado_em {ver} antes da publicacao {pub}")
+        # A mesma folga de 1 dia da publicação: a data da fonte não é a de Brasília, e uma publicação com a data de
+        # amanhã (aceita acima) não pode fazer a conferência de hoje ser recusada.
+        if ver < pub - timedelta(days=1):
+            raise RankingError(f"verificado_em {ver} mais de 1 dia antes da publicacao {pub}")
         if ver > hoje + timedelta(days=1):
             raise RankingError(f"verificado_em {ver} no futuro")
     validar_linhas(snap["modelos"], "modelos", TOP)

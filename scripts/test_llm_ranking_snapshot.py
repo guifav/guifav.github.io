@@ -491,6 +491,16 @@ class MainTest(GitTest):
         self.assertEqual(out.strip().splitlines()[-3:][0], "sem mudança")
         self.assertEqual(out.strip().splitlines()[-1], f"sem deploy: a página no ar já tem a versão {self.versao(hoje=dia2)}")
 
+    def test_publication_one_day_ahead_of_brasilia(self):
+        # Revisão automática do PR #217 (P1, head dfe9dc3): publicação com a data de amanhã em Brasília (aceita pela
+        # validação da publicação) não pode derrubar a rodada por causa da conferência de hoje.
+        d = dataset(latest="2026-11-25")
+        code, out, err = self.main("--apply", data=d, no_ar="b" * 64)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.strip().splitlines()[-3:], ["gravado", "no ar: versão " + "b" * 64, "deploy"])
+        snap = json.loads((self.dados / S.ARQUIVO).read_text(encoding="utf-8"))
+        self.assertEqual((snap["publicacao"], snap["verificado_em"]), ("2026-11-25", "2026-11-24"))
+
     def test_failed_source_keeps_the_last_check_date(self):
         # Conferência que falhou não grava nada: a página continua com o último dia em que a fonte respondeu.
         self.main("--apply")
