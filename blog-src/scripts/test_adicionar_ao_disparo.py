@@ -23,8 +23,11 @@ const a0 = (q) => q.destinatariosDisparo.__args.filter.disparoId.eq;
 const client = {
   async query(q) {
     if (q.disparos) {
+      st.dreads = (st.dreads || 0) + 1;
       const id = q.disparos.__args.filter.id.eq;
       const d = st.disparos.find((x) => x.id === id);
+      if (st.falhas.relidoSemEstado && st.dreads === 2) return { disparos: { edges: d ? [{ node: { id: d.id } }] : [] } };
+      if (st.falhas.relidoFalha && st.dreads === 2) throw new Error('boom');
       return { disparos: { edges: d ? [{ node: { ...d } }] : [] } };
     }
     if (q.destinatariosDisparo && q.destinatariosDisparo.__args.filter.chave) {
@@ -86,7 +89,7 @@ const client = {
 };
 let ret = null, erro = null;
 try { ret = await executar(caso.params, client, () => new Date('2026-11-29T18:30:00Z')); } catch (e) { erro = String(e.message); }
-console.log(JSON.stringify({ ret, erro, links: st.links, creates: st.creates, singles: st.singles, updates: st.updates, mainExport: typeof main }));
+console.log(JSON.stringify({ ret, erro, reads: st.reads, links: st.links, creates: st.creates, singles: st.singles, updates: st.updates, mainExport: typeof main }));
 """
 
 
@@ -135,6 +138,19 @@ class AdicionarAoDisparoTest(unittest.TestCase):
         self.assertEqual(nomes, ["Ana Lima · Teste", "Bia · Teste"])
         self.assertEqual(out["updates"], ["29/11/2026, 15:30: 2 selecionadas, 2 adicionadas, 0 já estavam"])
         self.assertEqual(out["mainExport"], "function")
+
+    def test_sent_disparo_is_refused_before_reading_links(self):
+        out = self.run_case([pessoa("p1")], estado="ENVIADO")
+        self.assertIn("disparo já enviado", out["erro"])
+        self.assertEqual(out["reads"], 0)
+
+    def test_reread_of_the_disparo_out_of_format_or_failing_adds_nobody(self):
+        for falha, msg in (("relidoSemEstado", "disparo relido fora do formato"), ("relidoFalha", "falha ao reler o disparo")):
+            with self.subTest(falha):
+                out = self.run_case([pessoa("p1")], falhas={falha: True})
+                self.assertIn(msg, out["erro"])
+                self.assertEqual(out["creates"], [])
+                self.assertEqual(self.links_de(out), [])
 
     def test_disparo_sent_while_reading_links_adds_nobody(self):
         # r5 (Kimi P2): o estado é relido depois da paginação e antes da primeira criação.
