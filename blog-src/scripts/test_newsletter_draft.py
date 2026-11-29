@@ -758,7 +758,9 @@ class BloqueioTest(unittest.TestCase):
         for name, resp in (("500", lambda: (500, {"success": False})), ("success_false", lambda: (200, {"success": False, "result": [{"results": []}]})),
                            ("sem_result", lambda: (200, {"success": True})), ("result_vazio", lambda: (200, {"success": True, "result": []})),
                            ("linha_ruim", lambda: (200, {"success": True, "result": [{"results": [{"email_hmac": "zz"}]}]})),
-                           ("results_nao_lista", lambda: (200, {"success": True, "result": [{"results": None}]}))):
+                           ("results_nao_lista", lambda: (200, {"success": True, "result": [{"results": None}]})),
+                           ("success_string", lambda: (200, {"success": "true", "result": [{"results": []}]})),
+                           ("dois_results", lambda: (200, {"success": True, "result": [{"results": []}, {"results": []}]}))):
             with self.subTest(name):
                 self.assertRefused(Paged([[contato("a@x.com")]], d1=resp), "lista de emails bloqueados")
 

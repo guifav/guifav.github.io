@@ -599,7 +599,8 @@ class Api:
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise DraftError(f"lista de emails bloqueados não lida ({type(e).__name__}): nada foi criado") from None
         res = data.get("result") if isinstance(data, dict) else None
-        if status != 200 or not data.get("success") or not isinstance(res, list) or not res or not isinstance(res[0], dict):
+        if (status != 200 or data.get("success") is not True or not isinstance(res, list) or len(res) != 1
+                or not isinstance(res[0], dict)):
             raise DraftError(f"lista de emails bloqueados não lida (D1 respondeu {status}): nada foi criado")
         rows = res[0].get("results")
         if not isinstance(rows, list):
