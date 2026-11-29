@@ -807,6 +807,12 @@ test('track.js carrega auth.js com ?v= em idle só em guifav.dev e nunca em pré
   assert.equal(prod.appended.length, 1);
   assert.match(prod.appended[0].attrs.src, /^\/assets\/auth\.js\?v=\d{12}$/);
 
+  // Só o curso: /cursos/, os outros cursos e um caminho que só começa igual continuam com o login do site.
+  for (const path of ['/cursos/', '/cursos/sutskever-30/', '/cursos/chatgpt-no-dia-a-dia-2', '/administrativo']) {
+    const r = runTrack('guifav.dev', path, true);
+    assert.equal(r.idleCalls.length, 1, `${path} carrega auth.js`);
+  }
+
   const fallback = runTrack('guifav.dev', '/blog/', false);
   assert.equal(fallback.timers.length, 1);
   assert.equal(fallback.timers[0].ms, 1500);
@@ -819,6 +825,10 @@ test('track.js carrega auth.js com ?v= em idle só em guifav.dev e nunca em pré
     ['preview.guifav.dev', '/'],
     ['guifav.dev', '/admin'],
     ['guifav.dev', '/admin/contatos'],
+    // #223: o curso tem login próprio e carrega o track.js só pela origem da visita.
+    ['guifav.dev', '/cursos/chatgpt-no-dia-a-dia'],
+    ['guifav.dev', '/cursos/chatgpt-no-dia-a-dia/'],
+    ['guifav.dev', '/cursos/chatgpt-no-dia-a-dia/dia/week-1-day-1'],
   ]) {
     const r = runTrack(host, path, true);
     assert.equal(r.idleCalls.length, 0, `${host}${path} não deve carregar auth.js`);

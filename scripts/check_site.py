@@ -424,6 +424,7 @@ def check(site: Path, posts: Path, pre_cutover: bool) -> list[str]:
         if GA4_TAG in text and not _has_clarity(text):
             problems.append(f"{f.relative_to(site).as_posix()}: tem o GA4 mas não o Microsoft Clarity")
         problems += check_titles_and_groups(f.relative_to(site).as_posix(), text)
+        problems += check_ga_everywhere(f.relative_to(site).as_posix(), text)
         problems += check_tracking(f.relative_to(site).as_posix(), text)
         problems += check_ga_host_guard(f.relative_to(site).as_posix(), text)
         problems += check_consent(f.relative_to(site).as_posix(), text)
@@ -655,7 +656,7 @@ def expected_content_group(rel: str) -> str | None:
         return "expert-insights"
     if rel in MATERIAL_PAGES:
         return "materiais"
-    if rel in TOOLS_PAGES:
+    if rel in TOOLS_PAGES or rel == FRAMEWORK_PAGE:
         return "ferramentas"
     if rel == COURSES_PAGE or COURSE_SUBPAGE_RE.fullmatch(rel):
         return "cursos"
@@ -1008,6 +1009,21 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
         return [f"{rel}: página com GA4 precisa de {GA_HOST_GUARD} uma vez (ga-disable fora de {GA_HOST}), tem {len(guards)}"]
     if first_config is not None and guards[0] > first_config:
         return [f"{rel}: o ga-disable fora de {GA_HOST} precisa vir antes do primeiro gtag('config', ...)"]
+    return []
+
+
+# Medição em toda página (#223): toda página HTML do site montado leva o GA4 (e, pelas regras acima, o consent.js, o
+# track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
+# a 404 (noindex, fora de grupo de conteúdo) e as telas de exemplo do portfólio, que aparecem dentro do portfólio.
+GA_EXEMPT_PAGES = frozenset({"404.html"})
+
+
+def check_ga_everywhere(rel: str, html: str) -> list[str]:
+    """#223: página do site sem o GA4 (fora da 404 e das telas de exemplo do portfólio)."""
+    if rel in GA_EXEMPT_PAGES or rel.startswith(TITLE_EXEMPT_PREFIXES):
+        return []
+    if GA4_TAG not in html:
+        return [f"{rel}: página sem o GA4 (toda página do site mede a visita, #223)"]
     return []
 
 

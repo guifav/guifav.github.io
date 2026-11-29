@@ -47,6 +47,11 @@ RSS = '<?xml version="1.0"?><rss version="2.0"><channel><title>t</title></channe
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # As páginas mínimas destes testes não têm GA4; a regra "toda página mede" (#223) tem os próprios testes em
+        # GaEverywhereWiredTest, que desfaz este patch. Testes fora de Base (site real) rodam a regra de verdade.
+        patcher = mock.patch.object(C, "check_ga_everywhere", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.tmp = tempfile.TemporaryDirectory()
         r = Path(self.tmp.name)
         self.site = r / "_site"
@@ -1504,6 +1509,85 @@ class TrackingWiredTest(Base):
         self.w("portfolio/index.html", page(ga + '<a href="/">home</a>', robots=""))
         self.assertTrue(any("portfolio/index.html: página com GA4 precisa de window['ga-disable" in p
                             for p in self.problems(pre_cutover=False)))
+
+
+class GaEverywhereTest(unittest.TestCase):
+    """#223: toda página do site montado leva o GA4, fora a 404 e as telas de exemplo do portfólio."""
+
+    GA = TrackingTest.GA
+
+    def test_page_without_ga_is_flagged(self):
+        for rel in ("ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html", "blog/um-post/index.html",
+                    "pagina-nova/index.html", "portfolio/index.html", "portfolio/mockups.html", "405.html"):
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_ga_everywhere(rel, page("<p>x</p>")),
+                                 [f"{rel}: página sem o GA4 (toda página do site mede a visita, #223)"])
+
+    def test_page_with_ga_passes(self):
+        self.assertEqual(C.check_ga_everywhere("pagina-nova/index.html", page(self.GA)), [])
+
+    def test_exempt_pages(self):
+        for rel in ("404.html", "portfolio/mockups/crm.html", "portfolio/mockups/crm.en.html"):
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_ga_everywhere(rel, page("<p>x</p>")), [])
+
+    def test_ga_tag_in_text_only_counts_as_the_tag_string(self):
+        # A regra procura a tag do gtag.js de G-K7Y87QNCX8, como as outras regras de GA4: outro id não vale.
+        self.assertTrue(C.check_ga_everywhere(
+            "x/index.html", page('<script async src="https://www.googletagmanager.com/gtag/js?id=G-OUTRO"></script>')))
+
+
+class GaEverywhereWiredTest(Base):
+    def test_check_runs_the_rule(self):
+        mock.patch.stopall()
+        self.w("pagina-nova/index.html", page("<p>x</p>"))
+        got = self.problems(pre_cutover=False)
+        self.assertIn("pagina-nova/index.html: página sem o GA4 (toda página do site mede a visita, #223)", got)
+        # A 404 da fixture não tem GA4 e fica fora.
+        self.assertFalse(any(p.startswith("404.html: página sem o GA4") for p in got))
+
+
+class FrameworkMeasurementSourceTest(unittest.TestCase):
+    """#223: a página do framework de SEO, AEO e GEO mede como as outras páginas de ferramenta."""
+
+    REPO = Path(__file__).resolve().parent.parent
+    REL = "ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html"
+
+    def setUp(self):
+        self.t = (self.REPO / self.REL).read_text(encoding="utf-8")
+
+    def test_passes_every_measurement_rule(self):
+        self.assertEqual(C.FRAMEWORK_PAGE, self.REL)
+        self.assertEqual(C.expected_content_group(self.REL), "ferramentas")
+        for rule in (C.check_ga_everywhere, C.check_titles_and_groups, C.check_tracking, C.check_ga_host_guard,
+                     C.check_consent, C.check_ga_uid_snippet):
+            with self.subTest(rule=rule.__name__):
+                self.assertEqual(rule(self.REL, self.t), [])
+
+    def test_same_scripts_as_the_other_pages(self):
+        consts = (self.REPO / "blog-src/src/consts.ts").read_text(encoding="utf-8")
+        track = re.search(r"export const TRACK_SRC = '([^']+)';", consts).group(1)
+        consent = re.search(r"CONSENT_SRC = '([^']+)'", consts).group(1)
+        self.assertEqual(self.t.count(f'<script src="{track}"></script>'), 1)
+        self.assertEqual(self.t.count(f'<script src="{consent}"></script>'), 1)
+        self.assertEqual(self.t.count(C.GA4_TAG), 1)
+        # O mesmo bloco inline do GA4 e do Clarity da página do LLM ranking (mesmo grupo de conteúdo).
+        llm = (self.REPO / C.LLM_RANKING_PAGE).read_text(encoding="utf-8")
+        for marker in ("window['ga-disable-G-K7Y87QNCX8']", "window.guifavClarity=function"):
+            line = next(l.strip() for l in llm.splitlines() if marker in l)
+            self.assertEqual(self.t.count(line), 1, marker)
+        # O GA4 vem antes do Tailwind e o track.js depois do script de tema da própria página.
+        self.assertLess(self.t.index(C.GA4_TAG), self.t.index("cdn.tailwindcss.com"))
+        self.assertLess(self.t.index("localStorage.setItem('theme', theme)"), self.t.index(track))
+
+    def test_banner_styles_in_both_themes(self):
+        # A página não carrega o site.css: as regras do banner moram no <style> dela, com o tema escuro.
+        self.assertNotIn("/assets/site.css", self.t)
+        style = re.search(r"<style>(.*?)</style>", self.t, flags=re.S).group(1)
+        for sel in (".consent{", ".consent[hidden]{display:none}", ".consent-yes{", ".consent-no{", ".dark .consent{",
+                    ".dark .consent a{"):
+            with self.subTest(sel=sel):
+                self.assertIn(sel, style)
 
 
 class TrackingSourcesTest(unittest.TestCase):
@@ -4599,7 +4683,9 @@ class CoursesTest(unittest.TestCase):
         self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=""))
         self.w("404.html", page('<a href="/">home</a>', robots='<meta name="robots" content="noindex">'))
         (self.site / "portfolio/mockups/crm.html").unlink()
-        with mock.patch.object(C, "resolve_urls", fake_resolve):
+        # Páginas mínimas sem GA4: a regra "toda página mede" (#223) tem testes próprios.
+        with mock.patch.object(C, "resolve_urls", fake_resolve), \
+                mock.patch.object(C, "check_ga_everywhere", return_value=[]):
             self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
             for bad in ("/cursos/chatgpt-no-dia-a-dia-errado", "/cursos/chatgpt-no-dia-a-dia/",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
