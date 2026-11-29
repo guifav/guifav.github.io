@@ -1,40 +1,30 @@
-"""Bloqueio de emails do guifav.dev a partir do Twenty: cópia no D1, descadastro no Resend e lista no CRM (issue #214, corte 1).
+"""Bloqueio de emails do guifav.dev a partir do Twenty: cópia no D1 e descadastro no Resend (issue #214, corte 1).
 
-Duas fontes no Twenty decidem quem nunca recebe nada enviado pelo guifav.dev (decisão do Gui, 29/11/2026):
-- o campo sim/não `bloqueado` da Pessoa: marcado na tela de People, bloqueia TODOS os emails atuais dela (principal e
-  adicionais), inclusive os que ela ganhar depois;
-- os registros manuais do objeto `emailBloqueado` (item "Emails bloqueados" no menu, `origem` MANUAL), para email que não
-  é Pessoa no CRM.
+O bloqueio mora num único lugar: o campo sim/não `bloqueado` da Pessoa no Twenty (decisão do Gui, 29/11/2026; todo email
+bloqueado pertence a uma Pessoa do CRM). Marcado na tela de People, bloqueia TODOS os emails atuais dela (principal e
+adicionais), inclusive os que ela ganhar depois. Nenhuma lista é mantida no CRM.
 
 Este script, a cada 15 minutos na KVM:
-1. lê a lista inteira de "Emails bloqueados" (com a lixeira) e as Pessoas com `bloqueado` marcado (fora da lixeira), e
-   normaliza cada email com a mesma regra do `normalizeEmail` do Worker (`workers/newsletter/src/email.ts`): o conjunto
-   do `trim()` do JavaScript nas pontas e minúsculas; entrada fora do formato é contada em `email_invalido` (o wrapper
-   alerta) e não entra. O conjunto bloqueado é: emails dos registros manuais fora da lixeira + emails das Pessoas marcadas;
+1. lê as Pessoas com `bloqueado` marcado (a listagem padrão esconde a lixeira) e normaliza cada email com a mesma regra
+   do `normalizeEmail` do Worker (`workers/newsletter/src/email.ts`): o conjunto do `trim()` do JavaScript nas pontas e
+   minúsculas; entrada fora do formato é contada em `email_invalido` (o wrapper alerta) e não entra;
 2. lê a cópia no D1 `blog-admin` (tabela `email_bloqueado`, migração 0016), que guarda só o HMAC-SHA256 em hex minúsculo
    de `bloqueado-v1\\n` + email normalizado, com FORGET_HMAC_KEY (o mesmo segredo de `forgotten` e `heating_optout`);
 3. consulta no Resend o contato de cada bloqueado;
-4. com --apply: inclui no D1 os HMACs que faltam e retira os que saíram; mantém no Twenty os registros de `origem` PESSOA
-   (um por email de Pessoa marcada, com a relação `pessoa`): apaga de vez os que não correspondem mais e cria os que
-   faltam; por fim marca no Resend `unsubscribed: true` (descadastro da conta inteira, que barra qualquer broadcast) em
-   cada contato bloqueado que ainda não está assim.
+4. com --apply: inclui no D1 os HMACs que faltam e retira os que saíram; depois marca no Resend `unsubscribed: true`
+   (descadastro da conta inteira, que barra qualquer broadcast) em cada contato bloqueado que ainda não está assim.
 
 Garantias:
 - toda leitura (Twenty, D1 e Resend) termina antes da primeira escrita; uma leitura incompleta ou fora do formato
-  (página sem lista, `hasNextPage` ausente, Origem vazia, Pessoa sem `deletedAt` nulo ou sem as duas chaves de `emails`, cursor vazio ou já visto, registro repetido ou sem id, total lido diferente
-  de `totalCount`, objeto ausente, campo de tipo inesperado, envelope do D1 incompleto, 404 do Resend que não é o
-  `not_found` dele) interrompe sem gravar nada, e a cópia anterior do D1 continua valendo para os Workers;
+  (página sem lista ou `data` que não é objeto, `hasNextPage` ausente, cursor vazio ou já visto, Pessoa repetida ou sem
+  id, total lido diferente de `totalCount`, Pessoa sem `bloqueado: true`, sem `deletedAt` nulo ou sem as duas chaves de
+  `emails`, envelope do D1 incompleto, 404 do Resend que não é o `not_found` dele) interrompe sem gravar nada, e a cópia
+  anterior do D1 continua valendo para os Workers;
 - a cópia do D1 nunca é esvaziada de uma vez: inclui o que falta (INSERT que ignora repetidos) antes de retirar o que
-  saiu; uma falha no meio deixa no D1 no máximo emails a mais, nunca a menos do que o Twenty manda bloquear. O D1 é
-  gravado antes do Twenty: a lista no CRM é a visão, o D1 é a trava;
-- o script só cria e apaga registros de `origem` PESSOA; registros manuais nunca são tocados. Um email que já está na
-  lista como registro manual fora da lixeira não ganha registro de Pessoa. Um registro manual na LIXEIRA com o mesmo
-  texto impede a criação (o campo Email é único também contra a lixeira): conta em `email_na_lixeira` (o wrapper alerta),
-  e o email continua bloqueado pelo D1;
-- desmarcar `bloqueado` na Pessoa (ou ela ir para a lixeira) tira os emails dela do D1 e apaga os registros de Pessoa;
-  apagar só o registro faz o script recriá-lo enquanto o campo estiver marcado;
-- retirar um email do bloqueio só o tira do D1: o Resend não é tocado, porque não dá para saber se a pessoa já estava
-  descadastrada por conta própria antes do bloqueio (o descadastro fica);
+  saiu; uma falha no meio deixa no D1 no máximo emails a mais, nunca a menos do que o Twenty manda bloquear;
+- o script não escreve no Twenty;
+- desmarcar `bloqueado` na Pessoa (ou ela ir para a lixeira) tira os emails dela do D1 no ciclo seguinte; o Resend não
+  é tocado, porque não dá para saber se a pessoa já estava descadastrada por conta própria antes do bloqueio;
 - contato inexistente no Resend não é criado (sem contato não há broadcast; os envios do Worker leem o D1);
 - o email só vai ao D1 como HMAC e às consultas por parâmetro; a saída tem só contagens, nunca emails;
 - um lock próprio (BLOQUEADOS_SYNC_LOCK, padrão /tmp/guifav-bloqueados-sync.lock) impede duas execuções juntas.
@@ -65,11 +55,7 @@ import twenty_sync as TS  # noqa: E402
 
 SyncError = TS.SyncError
 
-OBJ_PLURAL = "emailsBloqueados"  # objeto `emailBloqueado` criado no Twenty em 28/11 (issue #214)
-# Filtro da REST do Twenty que devolve ativos e lixeira juntos (sondado ao vivo na 2.32).
-WITH_TRASH = "or(deletedAt[is]:NULL,deletedAt[is]:NOT_NULL)"
 PEOPLE_FILTER = "bloqueado[eq]:true"  # campo `bloqueado` da Pessoa (criado em 29/11); a listagem padrão esconde a lixeira
-ORIGENS = ("MANUAL", "PESSOA")
 PAGE = 200
 MAX_PAGES = 100
 # A mesma regra do normalizeEmail de workers/newsletter/src/email.ts. Classes só ASCII: o \d e o \w do Python aceitam
@@ -155,22 +141,6 @@ def _paged(c: TS.Clients, plural: str, flt: str, what: str) -> list[dict]:
 
 def _opt_str(v) -> bool:
     return v is None or isinstance(v, str)
-
-
-def list_registros(c: TS.Clients) -> list[dict]:
-    """Registros de "Emails bloqueados", com a lixeira: {id, name, origem, pessoa_id, lixeira}."""
-    out = []
-    for rec in _paged(c, OBJ_PLURAL, WITH_TRASH, "emails bloqueados"):
-        if not all(k in rec for k in ("name", "origem", "pessoaId", "deletedAt")):
-            raise SyncError("registro de email bloqueado com campo fora do formato")
-        name, origem, pid, deleted = rec["name"], rec["origem"], rec["pessoaId"], rec["deletedAt"]
-        if origem is None:  # o Twenty não aceita tornar o SELECT obrigatório; vazio só se alguém limpar o campo na tela
-            raise SyncError("registro de email bloqueado com Origem vazia (preencha Manual ou Pessoa no Twenty)")
-        if not _opt_str(name) or not _opt_str(pid) or not _opt_str(deleted) or origem not in ORIGENS:
-            raise SyncError("registro de email bloqueado com campo fora do formato")
-        out.append({"id": rec["id"], "name": name or "", "origem": origem, "pessoa_id": pid or "",
-                    "lixeira": bool(deleted)})
-    return out
 
 
 def list_pessoas_bloqueadas(c: TS.Clients) -> list[dict]:
@@ -270,31 +240,18 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
     counts: Counter = Counter()
     if not isinstance(key, str) or len(key) < MIN_KEY:
         raise SyncError("FORGET_HMAC_KEY ausente ou curta demais")
-    # 1) Leituras: lista e Pessoas no Twenty, cópia do D1 e o estado de cada bloqueado no Resend. Nada é gravado antes.
-    registros = list_registros(c)
+    # 1) Leituras: Pessoas marcadas no Twenty, cópia do D1 e o estado de cada bloqueado no Resend. Nada é gravado antes.
     pessoas = list_pessoas_bloqueadas(c)
     emails: set[str] = set()
-    manual_ativos: set[str] = set()  # emails normalizados dos registros manuais fora da lixeira
-    for rec in registros:
-        if rec["lixeira"] or rec["origem"] != "MANUAL" or not rec["name"].strip(JS_TRIM):
-            continue
-        e = normalize(rec["name"])
-        if e is None:
-            counts["email_invalido"] += 1
-        elif e in manual_ativos:
-            counts["email_repetido"] += 1
-        else:
-            manual_ativos.add(e)
-    emails |= manual_ativos
-    desejado: dict[str, str] = {}  # email normalizado da Pessoa marcada -> id da Pessoa (a de menor id, se houver duas)
-    for p in sorted(pessoas, key=lambda p: p["id"]):
+    for p in pessoas:
         for raw in p["emails"]:
             e = normalize(raw)
             if e is None:
                 counts["email_invalido"] += 1
+            elif e in emails:
+                counts["email_repetido"] += 1
             else:
-                desejado.setdefault(e, p["id"])
-    emails |= set(desejado)
+                emails.add(e)
     wanted = {bloqueado_hmac(e, key): e for e in emails}
     rows = d1(c, "SELECT email_hmac FROM email_bloqueado")
     have: set[str] = set()
@@ -305,25 +262,6 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
         have.add(h)
     to_add = sorted(h for h in wanted if h not in have)
     to_remove = sorted(h for h in have if h not in wanted)
-    # Registros de origem PESSOA: fica um por email desejado, ligado à Pessoa certa e fora da lixeira; o resto sai.
-    mantidos: set[str] = set()
-    apagar: list[str] = []
-    for rec in sorted((x for x in registros if x["origem"] == "PESSOA"), key=lambda x: x["id"]):
-        e = normalize(rec["name"])
-        if (not rec["lixeira"] and e is not None and desejado.get(e) == rec["pessoa_id"] and e not in mantidos
-                and e not in manual_ativos):  # o registro manual prevalece: fica um só na lista
-            mantidos.add(e)
-        else:
-            apagar.append(rec["id"])
-    nomes_lixeira_manual = {x["name"] for x in registros if x["lixeira"] and x["origem"] == "MANUAL"}
-    criar: list[tuple[str, str]] = []
-    for e in sorted(desejado):
-        if e in mantidos or e in manual_ativos:
-            continue
-        if e in nomes_lixeira_manual:  # o campo Email é único também contra a lixeira: criar daria 400
-            counts["email_na_lixeira"] += 1
-            continue
-        criar.append((e, desejado[e]))
     to_unsub: list[str] = []
     for e in sorted(emails):
         contact = r.contact(e)
@@ -336,23 +274,17 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
     counts["bloqueados"] = len(emails)
     counts["pessoas_bloqueadas"] = len(pessoas)
     counts["d1_incluir"], counts["d1_retirar"] = len(to_add), len(to_remove)
-    counts["twenty_criar"], counts["twenty_apagar"] = len(criar), len(apagar)
     counts["resend_descadastrar"] = len(to_unsub)
-    for k in ("email_invalido", "email_repetido", "email_na_lixeira", "resend_sem_contato", "resend_ja_descadastrado"):
-        counts[k] += 0  # sempre visível na saída (o wrapper lê email_invalido e email_na_lixeira)
+    for k in ("email_invalido", "email_repetido", "resend_sem_contato", "resend_ja_descadastrado"):
+        counts[k] += 0  # sempre visível na saída (o wrapper lê email_invalido)
 
-    # 2) Escritas, só com --apply. Primeiro a trava (D1: inclui antes de retirar), depois a lista no Twenty (apaga antes
-    # de criar, para liberar o campo único), por fim o descadastro no Resend.
+    # 2) Escritas, só com --apply: primeiro a trava (D1: inclui antes de retirar), depois o descadastro no Resend.
     if apply:
         for part in _chunks(to_add, D1_CHUNK):
             values = ", ".join(f"(?, {_D1_NOW_SQL})" for _ in part)
             d1(c, f"INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES {values} ON CONFLICT (email_hmac) DO NOTHING", part)
         for part in _chunks(to_remove, D1_CHUNK):
             d1(c, f"DELETE FROM email_bloqueado WHERE email_hmac IN ({', '.join('?' for _ in part)})", part)
-        for rid in apagar:
-            c.twenty("DELETE", f"/rest/{OBJ_PLURAL}/{urllib.parse.quote(rid, safe='')}", op="apagar registro de pessoa")
-        for e, pid in criar:
-            c.twenty("POST", f"/rest/{OBJ_PLURAL}", {"name": e, "origem": "PESSOA", "pessoaId": pid}, op="criar registro de pessoa")
         for e in to_unsub:
             r.unsubscribe(e)
     for k in sorted(counts):
@@ -372,8 +304,8 @@ REQUIRED_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID
 
 
 def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
-    ap = _Parser(description="Bloqueio de emails a partir do Twenty: D1, lista no CRM e Resend (simulação por padrão).")
-    ap.add_argument("--apply", action="store_true", help="grava no D1, no Twenty e no Resend")
+    ap = _Parser(description="Bloqueio de emails a partir do campo Bloqueado da Pessoa no Twenty: D1 e Resend (simulação por padrão).")
+    ap.add_argument("--apply", action="store_true", help="grava no D1 e no Resend")
     a = ap.parse_args(argv)
     env = {k: os.environ.get(k, "") for k in REQUIRED_ENV}
     if not all(env.values()):

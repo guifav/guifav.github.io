@@ -1,8 +1,8 @@
 """Testes do sync dos emails bloqueados (issue #214, corte 1). Rodar em qualquer pasta: python3 blog-src/scripts/test_bloqueados_sync.py
 
-O D1 falso é um SQLite em memória com as migrações reais do painel; o Twenty falso guarda estado como o servidor (a lista
-de "Emails bloqueados" lida com a lixeira pelo filtro WITH_TRASH, as Pessoas pelo PEOPLE_FILTER sem a lixeira, campo Email
-único também contra a lixeira, DELETE que apaga de vez, totalCount, paginação por cursor, cópias como HTTP), e o Resend falso guarda o contato com `unsubscribed`, como sondado ao vivo em 28/11 (GET 200 com o campo
+O D1 falso é um SQLite em memória com as migrações reais do painel; o Twenty falso guarda as Pessoas como o servidor (listagem
+pelo PEOPLE_FILTER que esconde a lixeira, emails {primaryEmail, additionalEmails}, totalCount, paginação por cursor, cópias
+como HTTP) e recusa qualquer escrita (o sync não escreve no Twenty), e o Resend falso guarda o contato com `unsubscribed`, como sondado ao vivo em 28/11 (GET 200 com o campo
 booleano, 404 `not_found` para quem não existe).
 """
 import copy
@@ -40,20 +40,20 @@ def h(email: str) -> str:
 
 
 class Fake:
-    def __init__(self, names=(), trash=(), contacts=None, page=200, fail=None, mutate=None, people=(), records=()):
+    """Twenty, D1 e Resend falsos. `names` são Pessoas marcadas com aquele email principal; `trash`, Pessoas marcadas que
+    estão na lixeira (a listagem padrão da REST esconde); `people`, Pessoas completas como a REST devolve."""
+
+    def __init__(self, names=(), trash=(), contacts=None, page=200, fail=None, mutate=None, people=()):
         self.db = sqlite3.connect(":memory:")
         self.db.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 50)  # mesmo limite do D1 de produção
         self.db.row_factory = sqlite3.Row
         for n in sorted(x for x in os.listdir(MIGRATIONS) if x.endswith(".sql")):
             with open(os.path.join(MIGRATIONS, n), encoding="utf-8") as fh:
                 self.db.executescript(fh.read())
-        rec = lambda i, n, d: {"id": i, "name": n, "origem": "MANUAL", "pessoaId": None, "deletedAt": d, "motivo": ""}
-        self.records = [rec(f"r{i}", n, None) for i, n in enumerate(names)]
-        self.records += [rec(f"t{i}", n, "2026-11-28T10:00:00.000Z") for i, n in enumerate(trash)]
-        self.records += [{"motivo": "", "deletedAt": None, "pessoaId": None, "origem": "MANUAL", **r} for r in records]
-        # Pessoas como a REST do Twenty devolve: emails {primaryEmail, additionalEmails}, `bloqueado` e lixeira.
-        self.people = [{"bloqueado": False, "deletedAt": None, **copy.deepcopy(p)} for p in people]
-        self.n = 0
+        p = lambda i, n, d: {"id": i, "bloqueado": True, "deletedAt": d, "emails": {"primaryEmail": n, "additionalEmails": []}}
+        self.people = [p(f"r{i}", n, None) for i, n in enumerate(names)]
+        self.people += [p(f"t{i}", n, "2026-11-28T10:00:00.000Z") for i, n in enumerate(trash)]
+        self.people += [{"bloqueado": False, "deletedAt": None, **copy.deepcopy(x)} for x in people]
         self.contacts = copy.deepcopy(contacts or {})
         self.page = page
         self.fail = fail  # f(method, url, data) -> (status, corpo) ou None
@@ -69,10 +69,7 @@ class Fake:
         self.db.commit()
 
     def writes(self):
-        return [c for c in self.calls if c[0] in ("PATCH", "POST_D1_WRITE", "DELETE") or (c[0] == "POST" and "127.0.0.1" in c[1])]
-
-    def pessoa_recs(self):
-        return sorted((r["name"], r["pessoaId"]) for r in self.records if r["origem"] == "PESSOA" and r["deletedAt"] is None)
+        return [c for c in self.calls if c[0] in ("PATCH", "POST_D1_WRITE") or (c[0] != "GET" and "127.0.0.1" in c[1])]
 
     def __call__(self, method, url, headers, body):
         data = json.loads(body) if body else None
@@ -106,35 +103,16 @@ class Fake:
                 return 200, {"object": "contact", "id": c["id"]}
             return 200, json.loads(json.dumps({"object": "contact", "email": email, **c}))
         assert headers["Authorization"] == "Bearer tw" and u.netloc == "127.0.0.1:3100"
-        if method == "POST":
-            assert u.path == "/rest/emailsBloqueados" and set(data) == {"name", "origem", "pessoaId"}, data
-            if any(r["name"] == data["name"] for r in self.records):  # único também contra a lixeira (sondado na 2.32)
-                return 400, {"messages": ["A duplicate entry was detected"]}
-            self.n += 1
-            r = {"id": f"novo{self.n:03d}", "deletedAt": None, "motivo": "", **data}
-            self.records.append(r)
-            return 201, {"data": {"createEmailBloqueado": copy.deepcopy(r)}}
-        if method == "DELETE":
-            rid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
-            assert u.path.startswith("/rest/emailsBloqueados/")
-            before = len(self.records)
-            self.records = [r for r in self.records if r["id"] != rid]
-            return (200, {"data": {"deleteEmailBloqueado": {"id": rid}}}) if len(self.records) < before else (404, {})
-        assert method == "GET", (method, u.path)
+        assert method == "GET", f"o sync não escreve no Twenty ({method} {u.path})"
         q = urllib.parse.parse_qs(u.query)
-        assert q["limit"] == ["200"]
-        if u.path == "/rest/people":
-            assert q["filter"] == ["bloqueado[eq]:true"]
-            visible, key = [p for p in self.people if p["bloqueado"] is True and p["deletedAt"] is None], "people"
-        else:
-            assert u.path == "/rest/emailsBloqueados" and q["filter"] == ["or(deletedAt[is]:NULL,deletedAt[is]:NOT_NULL)"]
-            visible, key = self.records, "emailsBloqueados"
+        assert u.path == "/rest/people" and q["filter"] == ["bloqueado[eq]:true"] and q["limit"] == ["200"], url
+        visible = [p for p in self.people if p["bloqueado"] is True and p["deletedAt"] is None]
         start = 0
         if "starting_after" in q:
             start = next(i for i, r in enumerate(visible) if r["id"] == q["starting_after"][0]) + 1
         chunk = visible[start:start + self.page]
         more = start + self.page < len(visible)
-        return 200, json.loads(json.dumps({"data": {key: chunk}, "totalCount": len(visible),
+        return 200, json.loads(json.dumps({"data": {"people": chunk}, "totalCount": len(visible),
                                            "pageInfo": {"hasNextPage": more, "endCursor": chunk[-1]["id"] if chunk else None}}))
 
 
@@ -226,8 +204,7 @@ class RunTest(unittest.TestCase):
 
     def test_zero_counters_are_always_printed(self):
         _, out = run(Fake(["a@x.com"], contacts={"a@x.com": {"id": "c", "unsubscribed": True}}))
-        for k in ("email_invalido: 0", "email_repetido: 0", "email_na_lixeira: 0", "resend_sem_contato: 0", "d1_retirar: 0",
-                  "resend_descadastrar: 0", "twenty_criar: 0", "twenty_apagar: 0"):
+        for k in ("email_invalido: 0", "email_repetido: 0", "resend_sem_contato: 0", "d1_retirar: 0", "resend_descadastrar: 0"):
             self.assertIn(k, out)
 
     def test_second_run_is_noop(self):
@@ -245,7 +222,7 @@ class RunTest(unittest.TestCase):
         counts, _ = run(f, apply=True)
         self.assertEqual(f.d1_rows(), sorted(h(n) for n in names))
         self.assertEqual((counts["d1_incluir"], counts["d1_retirar"]), (130, 60))
-        twenty_gets = [c for c in f.calls if c[1].endswith("/rest/emailsBloqueados")]
+        twenty_gets = [c for c in f.calls if c[1].endswith("/rest/people")]
         self.assertEqual(len(twenty_gets), 3)
         d1_writes = [c for c in f.calls if c[0] == "POST_D1_WRITE"]
         self.assertEqual(len(d1_writes), 3 + 2)  # 130 em lotes de 50 + 60 em lotes de 50
@@ -284,38 +261,26 @@ class FailClosedTest(unittest.TestCase):
 
     def test_listing_without_list(self):
         self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, {"data": {}, "totalCount": 1, "pageInfo": {"hasNextPage": False}})),
-                            "listagem de emails bloqueados inválida")
+                            "listagem de pessoas bloqueadas inválida")
 
     def test_listing_without_has_next_page(self):
-        body = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {}}
-        self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+        body = {"data": {"people": []}, "totalCount": 0, "pageInfo": {}}
+        self.assertNoWrites(Fake(["a@x.com"], fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_listing_without_total(self):
-        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "pageInfo": {"hasNextPage": False}}
-        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_total_bool_is_not_a_count(self):
-        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": True, "pageInfo": {"hasNextPage": False}}
-        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de emails bloqueados inválida")
+        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": True, "pageInfo": {"hasNextPage": False}}
+        self.assertNoWrites(Fake(fail=self._twenty(200, body)), "listagem de pessoas bloqueadas inválida")
 
     def test_short_read_against_total(self):
-        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "incompleta")
 
-    def test_record_without_name(self):
-        base = {"id": "r", "name": "a@x.com", "origem": "MANUAL", "pessoaId": None, "deletedAt": None}
-        for falta in ("name", "origem", "pessoaId", "deletedAt"):
-            rec = {k: v for k, v in base.items() if k != falta}
-            body = {"data": {"emailsBloqueados": [rec]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
-            with self.subTest(falta=falta):
-                self.assertNoWrites(Fake(fail=self._twenty(200, body)), "fora do formato")
-        for campo, valor in (("name", 3), ("origem", "OUTRA"), ("pessoaId", 7), ("deletedAt", True)):
-            body = {"data": {"emailsBloqueados": [{**base, campo: valor}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
-            with self.subTest(campo=campo):
-                self.assertNoWrites(Fake(fail=self._twenty(200, body)), "fora do formato")
-
     def test_cursor_without_progress(self):
-        body = {"data": {"emailsBloqueados": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 5,
+        body = {"data": {"people": [{"id": "r", "name": "a@x.com"}]}, "totalCount": 5,
                 "pageInfo": {"hasNextPage": True, "endCursor": ""}}
         self.assertNoWrites(Fake(fail=self._twenty(200, body)), "sem progresso")
 
@@ -325,7 +290,7 @@ class FailClosedTest(unittest.TestCase):
         def fail(m, url, d):
             if "127.0.0.1" in url:  # toda página diz que há mais e devolve o mesmo cursor (registros diferentes)
                 n["i"] += 1
-                return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": "a@x.com"}]}, "totalCount": 500,
+                return 200, {"data": {"people": [{"id": f"r{n['i']}", "name": "a@x.com"}]}, "totalCount": 500,
                              "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
             return None
         f = Fake(fail=fail)
@@ -334,8 +299,9 @@ class FailClosedTest(unittest.TestCase):
 
     def test_total_changes_mid_read(self):
         def mutate(fake, url):
-            if "starting_after" in url and len(fake.records) == 3:
-                fake.records.append({"id": "novo", "name": "novo@x.com", "deletedAt": None})
+            if "starting_after" in url and len(fake.people) == 3:
+                fake.people.append({"id": "novo", "bloqueado": True, "deletedAt": None,
+                                    "emails": {"primaryEmail": "novo@x.com", "additionalEmails": []}})
         self.assertNoWrites(Fake(["a@x.com", "b@x.com", "c@x.com"], page=2, mutate=mutate), "mudou durante a leitura")
 
     def test_d1_read_fails_before_resend(self):
@@ -533,7 +499,7 @@ class RoundOneTest(unittest.TestCase):
                 return None
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             ids, nxt = pages[q.get("starting_after", [""])[0]]
-            return 200, {"data": {"emailsBloqueados": [{"id": i, "name": names[i]} for i in ids]}, "totalCount": 6,
+            return 200, {"data": {"people": [{"id": i, "name": names[i]} for i in ids]}, "totalCount": 6,
                          "pageInfo": {"hasNextPage": True, "endCursor": nxt}}
         self.assertNoWrites(Fake(fail=fail), "repetido|sem progresso")
 
@@ -547,7 +513,7 @@ class RoundOneTest(unittest.TestCase):
             n["i"] += 1
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             cur = q.get("starting_after", [""])[0]
-            return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": f"p{n['i']}@x.com"}]}, "totalCount": 9,
+            return 200, {"data": {"people": [{"id": f"r{n['i']}", "name": f"p{n['i']}@x.com"}]}, "totalCount": 9,
                          "pageInfo": {"hasNextPage": True, "endCursor": cursors[cur]}}
         self.assertNoWrites(Fake(fail=fail), "sem progresso")
 
@@ -560,22 +526,22 @@ class RoundOneTest(unittest.TestCase):
                 return None
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             ids, nxt, more = pages[q.get("starting_after", [""])[0]]
-            return 200, {"data": {"emailsBloqueados": [{"id": i, "name": f"{i}@x.com"} for i in ids]}, "totalCount": 4,
+            return 200, {"data": {"people": [{"id": i, "name": f"{i}@x.com"} for i in ids]}, "totalCount": 4,
                          "pageInfo": {"hasNextPage": more, "endCursor": nxt}}
         self.assertNoWrites(Fake(fail=fail), "repetido")
 
     def test_record_without_id_is_refused(self):
-        body = {"data": {"emailsBloqueados": [{"name": "a@x.com"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        body = {"data": {"people": [{"name": "a@x.com"}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "sem id")
 
     def test_more_records_than_total_is_refused(self):
-        body = {"data": {"emailsBloqueados": [{"id": "r1", "name": "a@x.com"}, {"id": "r2", "name": "b@x.com"}]}, "totalCount": 1,
+        body = {"data": {"people": [{"id": "r1", "name": "a@x.com"}, {"id": "r2", "name": "b@x.com"}]}, "totalCount": 1,
                 "pageInfo": {"hasNextPage": False}}
         self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "incompleta")
 
     def test_has_next_page_must_be_boolean(self):
         for v in ("false", 0, None):
-            body = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {"hasNextPage": v}}
+            body = {"data": {"people": []}, "totalCount": 0, "pageInfo": {"hasNextPage": v}}
             with self.subTest(v=v):
                 self.assertNoWrites(Fake(fail=lambda m, url, d: (200, body) if "127.0.0.1" in url else None), "inválida")
 
@@ -671,35 +637,27 @@ def pessoa(pid, primary, extra=(), bloqueado=True, deleted=None):
     return {"id": pid, "emails": {"primaryEmail": primary, "additionalEmails": list(extra)}, "bloqueado": bloqueado, "deletedAt": deleted}
 
 
-def precs(*items):
-    """Registros de origem PESSOA já existentes: (id, name, pessoaId[, deletedAt])."""
-    return [{"id": i[0], "name": i[1], "origem": "PESSOA", "pessoaId": i[2], "deletedAt": i[3] if len(i) > 3 else None} for i in items]
-
-
 class PessoaBloqueadaTest(unittest.TestCase):
-    """Decisão do Gui (29/11): campo `bloqueado` na Pessoa; todos os emails atuais dela ficam bloqueados e aparecem na lista."""
+    """Decisão do Gui (29/11): o bloqueio é só o campo `bloqueado` da Pessoa; vale para todos os emails atuais dela."""
 
-    def test_marked_person_blocks_all_her_emails_and_appears_in_the_list(self):
+    def test_marked_person_blocks_all_her_emails(self):
         f = Fake(people=[pessoa("p1", "Ana@X.com", ["ana.pessoal@y.com"]), pessoa("p2", "nao@x.com", bloqueado=False)],
                  contacts={"ana@x.com": dict(SUB), "ana.pessoal@y.com": {"id": "c2", "unsubscribed": False}})
         counts, out = run(f, apply=True)
         self.assertEqual(f.d1_rows(), sorted([h("ana@x.com"), h("ana.pessoal@y.com")]))
-        self.assertEqual(f.pessoa_recs(), [("ana.pessoal@y.com", "p1"), ("ana@x.com", "p1")])
         self.assertTrue(f.contacts["ana@x.com"]["unsubscribed"] and f.contacts["ana.pessoal@y.com"]["unsubscribed"])
-        self.assertEqual((counts["pessoas_bloqueadas"], counts["bloqueados"], counts["twenty_criar"]), (1, 2, 2))
+        self.assertEqual((counts["pessoas_bloqueadas"], counts["bloqueados"]), (1, 2))
         self.assertNotIn("@", out)
 
-    def test_unmarking_removes_d1_and_person_records_but_keeps_manual_and_resend(self):
-        f = Fake(["manual@x.com"], people=[pessoa("p1", "ana@x.com", bloqueado=False)],
-                 records=precs(("q1", "ana@x.com", "p1")), contacts={"ana@x.com": {"id": "c", "unsubscribed": True}})
-        f.seed(h("ana@x.com"), h("manual@x.com"))
+    def test_unmarking_removes_from_d1_but_keeps_resend(self):
+        f = Fake(people=[pessoa("p1", "ana@x.com", bloqueado=False), pessoa("p2", "outra@x.com")],
+                 contacts={"ana@x.com": {"id": "c", "unsubscribed": True}})
+        f.seed(h("ana@x.com"))
         counts, _ = run(f, apply=True)
-        self.assertEqual(f.d1_rows(), [h("manual@x.com")])
-        self.assertEqual(f.pessoa_recs(), [])
-        self.assertEqual([r["name"] for r in f.records], ["manual@x.com"])
+        self.assertEqual(f.d1_rows(), [h("outra@x.com")])
         self.assertTrue(f.contacts["ana@x.com"]["unsubscribed"])
         self.assertEqual([c for c in f.calls if c[0] == "PATCH"], [])
-        self.assertEqual(counts["twenty_apagar"], 1)
+        self.assertEqual(counts["d1_retirar"], 1)
 
     def test_new_email_on_the_person_is_blocked_next_cycle_and_removed_email_leaves(self):
         f = Fake(people=[pessoa("p1", "ana@x.com", ["velho@x.com"])])
@@ -707,47 +665,19 @@ class PessoaBloqueadaTest(unittest.TestCase):
         f.people[0]["emails"]["additionalEmails"] = ["novo@x.com"]
         counts, _ = run(f, apply=True)
         self.assertEqual(f.d1_rows(), sorted([h("ana@x.com"), h("novo@x.com")]))
-        self.assertEqual(f.pessoa_recs(), [("ana@x.com", "p1"), ("novo@x.com", "p1")])
-        self.assertEqual((counts["twenty_criar"], counts["twenty_apagar"], counts["d1_retirar"]), (1, 1, 1))
+        self.assertEqual((counts["d1_incluir"], counts["d1_retirar"]), (1, 1))
 
-    def test_manual_record_with_same_email_gets_no_person_record(self):
-        f = Fake([" ANA@x.com"], people=[pessoa("p1", "ana@x.com")])
+    def test_email_shared_by_two_marked_people_counts_once(self):
+        f = Fake(people=[pessoa("p2", "b@x.com", ["comum@x.com"]), pessoa("p1", "a@x.com", ["Comum@x.com"])])
         counts, _ = run(f, apply=True)
-        self.assertEqual(f.d1_rows(), [h("ana@x.com")])
-        self.assertEqual(f.pessoa_recs(), [])
-        self.assertEqual((counts["twenty_criar"], counts["bloqueados"]), (0, 1))
+        self.assertEqual((counts["bloqueados"], counts["email_repetido"]), (3, 1))
+        self.assertEqual(f.d1_rows(), sorted([h("a@x.com"), h("b@x.com"), h("comum@x.com")]))
 
-    def test_trashed_manual_record_with_the_same_text_is_counted_and_d1_still_blocks(self):
-        f = Fake(trash=["ana@x.com"], people=[pessoa("p1", "ana@x.com")])
-        counts, out = run(f, apply=True)
-        self.assertEqual(f.d1_rows(), [h("ana@x.com")])
-        self.assertEqual(counts["email_na_lixeira"], 1)
-        self.assertEqual([c for c in f.calls if c[0] == "POST" and "127.0.0.1" in c[1]], [])
-        self.assertIn("email_na_lixeira: 1", out)
-
-    def test_trashed_person_record_is_deleted_and_recreated(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "ana@x.com", "p1", "2026-11-28T10:00:00.000Z")))
-        counts, _ = run(f, apply=True)
-        self.assertEqual(f.pessoa_recs(), [("ana@x.com", "p1")])
-        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"], counts["email_na_lixeira"]), (1, 1, 0))
-        kinds = [c[0] for c in f.calls if "127.0.0.1" in c[1] and c[0] != "GET"]
-        self.assertEqual(kinds, ["DELETE", "POST"])  # apaga antes de criar, para liberar o campo único
-
-    def test_record_linked_to_the_wrong_person_is_replaced(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "ana@x.com", "p9")))
+    def test_never_writes_to_twenty(self):
+        f = Fake(["a@x.com"], people=[pessoa("p1", "b@x.com", ["c@x.com"])], contacts={"a@x.com": dict(SUB)})
+        f.seed(h("velho@x.com"))
         run(f, apply=True)
-        self.assertEqual(f.pessoa_recs(), [("ana@x.com", "p1")])
-
-    def test_duplicate_person_records_keep_one(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "ana@x.com", "p1"), ("q2", "Ana@x.com", "p1")))
-        counts, _ = run(f, apply=True)
-        self.assertEqual([r["id"] for r in f.records if r["origem"] == "PESSOA"], ["q1"])
-        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"]), (1, 0))
-
-    def test_email_shared_by_two_marked_people_gets_one_record(self):
-        f = Fake(people=[pessoa("p2", "b@x.com", ["comum@x.com"]), pessoa("p1", "a@x.com", ["comum@x.com"])])
-        run(f, apply=True)
-        self.assertEqual(f.pessoa_recs(), [("a@x.com", "p1"), ("b@x.com", "p2"), ("comum@x.com", "p1")])
+        self.assertEqual([c for c in f.calls if "127.0.0.1" in c[1] and c[0] != "GET"], [])
 
     def test_trashed_person_does_not_block(self):
         f = Fake(people=[pessoa("p1", "ana@x.com", deleted="2026-11-28T10:00:00.000Z")])
@@ -762,39 +692,26 @@ class PessoaBloqueadaTest(unittest.TestCase):
     def test_person_without_primary_email(self):
         f = Fake(people=[pessoa("p1", "", ["extra@x.com"])])
         counts, _ = run(f, apply=True)
-        self.assertEqual((f.pessoa_recs(), counts["email_invalido"]), ([("extra@x.com", "p1")], 0))
+        self.assertEqual((f.d1_rows(), counts["email_invalido"]), ([h("extra@x.com")], 0))
 
-    def test_order_d1_then_twenty_then_resend(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "velho@x.com", "p1")), contacts={"ana@x.com": dict(SUB)})
+    def test_order_d1_then_resend(self):
+        f = Fake(people=[pessoa("p1", "ana@x.com")], contacts={"ana@x.com": dict(SUB)})
         f.seed(h("velho@x.com"))
         run(f, apply=True)
-        seq = [("D1:" + c[2]["sql"].split()[0]) if c[0] == "POST_D1_WRITE" else ("TW:" + c[0]) if "127.0.0.1" in c[1] else "RS:" + c[0]
-               for c in f.writes()]
-        self.assertEqual(seq, ["D1:INSERT", "D1:DELETE", "TW:DELETE", "TW:POST", "RS:PATCH"])
-
-    def test_twenty_create_failure_after_d1_is_an_error(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")], fail=lambda m, url, d: (500, {}) if m == "POST" and "127.0.0.1" in url else None)
-        with self.assertRaisesRegex(B.SyncError, "Twenty respondeu 500 em POST \\(criar registro de pessoa\\)"):
-            run(f, apply=True)
-        self.assertEqual(f.d1_rows(), [h("ana@x.com")])
+        seq = [("D1:" + c[2]["sql"].split()[0]) if c[0] == "POST_D1_WRITE" else "RS:" + c[0] for c in f.writes()]
+        self.assertEqual(seq, ["D1:INSERT", "D1:DELETE", "RS:PATCH"])
 
     def test_simulation_and_idempotence(self):
         f = Fake(people=[pessoa("p1", "ana@x.com")])
         counts, _ = run(f)
-        self.assertEqual((f.writes(), counts["twenty_criar"]), ([], 1))
+        self.assertEqual((f.writes(), counts["d1_incluir"]), ([], 1))
         run(f, apply=True)
         f.calls.clear()
         counts, _ = run(f, apply=True)
         self.assertEqual(f.writes(), [])
-        self.assertEqual((counts["twenty_criar"], counts["twenty_apagar"], counts["d1_incluir"]), (0, 0, 0))
-
-    def test_manual_records_are_never_deleted(self):
-        f = Fake(["a@x.com", "nao e email"], trash=["b@x.com"], people=[pessoa("p1", "a@x.com", bloqueado=False)])
-        run(f, apply=True)
-        self.assertEqual(sorted(r["id"] for r in f.records), ["r0", "r1", "t0"])
+        self.assertEqual((counts["d1_incluir"], counts["d1_retirar"]), (0, 0))
 
     def test_people_listing_failures_refuse_without_writes(self):
-        ok_rec = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {"hasNextPage": False}}
         casos = {
             "sem_bloqueado": [{"id": "p1", "deletedAt": None, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
             "bloqueado_falso": [{"id": "p1", "deletedAt": None, "bloqueado": False, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
@@ -813,8 +730,6 @@ class PessoaBloqueadaTest(unittest.TestCase):
             def fail(m, url, d, ppl=ppl):
                 if "/rest/people" in url:
                     return 200, {"data": {"people": ppl}, "totalCount": len(ppl), "pageInfo": {"hasNextPage": False}}
-                if "/rest/emailsBloqueados" in url:
-                    return 200, ok_rec
                 return None
             with self.subTest(nome):
                 f = Fake(fail=fail)
@@ -884,7 +799,7 @@ class RoundTwoTest(unittest.TestCase):
             body = {"data": inner, "totalCount": 0, "pageInfo": {"hasNextPage": False}}
             with self.subTest(inner=inner):
                 f = Fake(fail=lambda m, url, d, body=body: (200, body) if "127.0.0.1" in url else None)
-                with self.assertRaisesRegex(B.SyncError, "listagem de emails bloqueados inválida"):
+                with self.assertRaisesRegex(B.SyncError, "listagem de pessoas bloqueadas inválida"):
                     run(f, apply=True)
 
     def test_email_length_boundary(self):
@@ -911,8 +826,8 @@ class RoundTwoTest(unittest.TestCase):
             if "127.0.0.1" not in url:
                 return None
             n["i"] += 1
-            return 200, {"data": {"emailsBloqueados": [{"id": f"r{n['i']}", "name": "a@x.com", "origem": "MANUAL", "pessoaId": None,
-                                                        "deletedAt": None}]}, "totalCount": 10_000,
+            return 200, {"data": {"people": [{"id": f"r{n['i']}", "bloqueado": True, "deletedAt": None,
+                                                    "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}]}, "totalCount": 10_000,
                          "pageInfo": {"hasNextPage": True, "endCursor": f"c{n['i']}"}}
         f = Fake(fail=fail)
         with self.assertRaisesRegex(B.SyncError, "paginação sem fim"):
@@ -925,41 +840,21 @@ class RoundTwoTest(unittest.TestCase):
 class RoundThreeTest(unittest.TestCase):
     """Achados da rodada 3 do PR #216 (Kimi P1/P2 e agy P3/P4)."""
 
-    def test_person_with_incomplete_emails_keeps_d1_and_records_intact(self):
+    def test_person_with_incomplete_emails_keeps_d1_intact(self):
         for emails in ({"primaryEmail": "ana@x.com"}, {}):
             with self.subTest(emails=emails):
-                f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "ana@x.com", "p1")))
+                f = Fake(people=[pessoa("p1", "ana@x.com")])
                 f.seed(h("ana@x.com"))
                 f.people[0]["emails"] = emails
                 with self.assertRaisesRegex(B.SyncError, "pessoa com emails fora do formato"):
                     run(f, apply=True)
-                self.assertEqual((f.writes(), f.d1_rows(), f.pessoa_recs()), ([], [h("ana@x.com")], [("ana@x.com", "p1")]))
+                self.assertEqual((f.writes(), f.d1_rows()), ([], [h("ana@x.com")]))
 
     def test_null_emails_of_a_person_are_empty(self):
         f = Fake(people=[pessoa("p1", "ana@x.com")])
         f.people[0]["emails"] = {"primaryEmail": None, "additionalEmails": None}
         counts, _ = run(f, apply=True)
         self.assertEqual((counts["bloqueados"], counts["email_invalido"], f.d1_rows()), (0, 0, []))
-
-    def test_null_origem_refuses_with_a_specific_message(self):
-        f = Fake(["a@x.com"], people=[pessoa("p1", "b@x.com")])
-        f.records[0]["origem"] = None
-        f.seed(h("velho@x.com"))
-        with self.assertRaisesRegex(B.SyncError, "Origem vazia"):
-            run(f, apply=True)
-        self.assertEqual((f.writes(), f.d1_rows()), ([], [h("velho@x.com")]))
-
-    def test_existing_person_record_yields_to_a_new_manual_record(self):
-        f = Fake(people=[pessoa("p1", "ana@x.com")])
-        run(f, apply=True)
-        self.assertEqual(f.pessoa_recs(), [("ana@x.com", "p1")])
-        f.records.append({"id": "m1", "name": " Ana@x.com ", "origem": "MANUAL", "pessoaId": None, "deletedAt": None, "motivo": ""})
-        counts, _ = run(f, apply=True)
-        self.assertEqual(f.pessoa_recs(), [])
-        self.assertEqual([r["id"] for r in f.records], ["m1"])
-        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"], f.d1_rows()), (1, 0, [h("ana@x.com")]))
-        counts, _ = run(f, apply=True)
-        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"]), (0, 0))
 
     def test_inner_success_must_be_literally_true(self):
         for v in ("true", 1):
@@ -973,15 +868,8 @@ class RoundThreeTest(unittest.TestCase):
     def test_whitespace_only_entries_are_ignored(self):
         f = Fake(["   ", "\u00a0\t"], people=[pessoa("p1", " \u2028 ", ["  ", "ana@x.com"])])
         counts, _ = run(f, apply=True)
-        self.assertEqual((counts["bloqueados"], counts["email_invalido"], f.pessoa_recs()), (1, 0, [("ana@x.com", "p1")]))
+        self.assertEqual((counts["bloqueados"], counts["email_invalido"], f.d1_rows()), (1, 0, [h("ana@x.com")]))
 
-    def test_delete_escapes_the_record_id(self):
-        f = Fake(people=[], records=precs(("a/b c", "ana@x.com", "p1")))
-        run(f, apply=True)
-        dels = [c[1] for c in f.calls if c[0] == "DELETE"]
-        self.assertEqual(len(dels), 1)
-        self.assertTrue(dels[0].endswith("/rest/emailsBloqueados/a%2Fb%20c"), dels[0])
-        self.assertEqual(f.records, [])
 
 
 class MigrationTest(unittest.TestCase):
