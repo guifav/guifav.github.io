@@ -991,11 +991,12 @@ class TitleAndGroupTest(unittest.TestCase):
     def test_courses_page_is_cursos(self):
         html = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'cursos'}"))
         self.assertEqual(self.check("cursos/index.html", html), [])
-        for rel in ("cursos/sutskever-30/index.html", "cursos/sutskever-30/14-transformer/index.html", "cursos/outro-curso/index.html"):
+        for rel in ("cursos/sutskever-30/index.html", "cursos/sutskever-30/14-transformer/index.html"):
             self.assertEqual(self.check(rel, html), [], rel)
             bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
             self.assertTrue(any("esperado ['cursos']" in p for p in self.check(rel, bad)), rel)
-        for rel in ("cursos/sutskever-30/14-transformer/extra/index.html", "cursos/Sutskever/index.html", "cursos/sutskever-30/x.html"):
+        for rel in ("cursos/sutskever-30/14-transformer/extra/index.html", "cursos/Sutskever/index.html", "cursos/sutskever-30/x.html",
+                    "cursos/outro-curso/index.html", "cursos/sutskever-30/transformer/index.html"):
             self.assertTrue(any("sem grupo de conteúdo" in p for p in self.check(rel, html)), rel)
         bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
         self.assertTrue(any("esperado ['cursos']" in p for p in self.check("cursos/index.html", bad)))
@@ -5783,13 +5784,14 @@ class AuthCheckTest(unittest.TestCase):
                 got = C.check_ga_uid_snippet("index.html", f"<html><head>{ga_tag}<script>{js}</script></head></html>")
                 self.assertEqual(len(got), 1, (name, got))
 
-        # Todas as 14 páginas HTML raiz e Base.astro do repositório precisam passar na verificação exata.
+        # Todas as 45 páginas HTML raiz (14 escritas à mão e as 31 do curso Sutskever 30, #221) e Base.astro do
+        # repositório precisam passar na verificação exata.
         root_pages = (
             "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
             *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
             C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
         )
-        self.assertEqual(len(root_pages), 14)
+        self.assertEqual(len(root_pages), 45)
         for rel in root_pages:
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_ga_uid_snippet(rel, (self.REPO / rel).read_text(encoding="utf-8")), [])

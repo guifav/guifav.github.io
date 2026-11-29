@@ -615,7 +615,7 @@ SUTSKEVER_URL = "/cursos/sutskever-30/"
 SUTSKEVER_DIR = "cursos/sutskever-30"
 SUTSKEVER_SNAPSHOT = Path(__file__).resolve().parent.parent / "dados" / "sutskever-30.json"
 COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL)
-COURSE_SUBPAGE_RE = re.compile(r"cursos/[a-z0-9][a-z0-9-]*/(?:[a-z0-9][a-z0-9-]*/)?index\.html")
+COURSE_SUBPAGE_RE = re.compile(r"cursos/sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
 YOUTUBE_FOOTER_URL = "https://www.youtube.com/@ia-para-leigos"
 YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
