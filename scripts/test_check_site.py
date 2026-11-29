@@ -1554,7 +1554,17 @@ class GaEverywhereTest(unittest.TestCase):
                       f"<noframes>{self.GA}</noframes>",
                       f"<plaintext>{self.GA}",
                       # O <plaintext> não fecha: tudo depois dele é texto, até um </plaintext> escrito.
-                      f"<plaintext></plaintext>{self.GA}"):
+                      f"<plaintext></plaintext>{self.GA}",
+                      # Rodada 4 do #228 (Kimi e agy): tag e atributo lidos pelo tokenizador, não por regex.
+                      f"<div title='{self.GA}'></div>",
+                      f"<meta name='description' content='{self.GA}'>",
+                      f"<template><template></template>{self.GA}</template>",
+                      f"<template><!-- </template> -->{self.GA}</template>",
+                      f"<template><style></template></style>{self.GA}</template>",
+                      f'<script type=" text/plain " async src="{tag}"></script>',
+                      f'<script data-x="a type=text/javascript" type="text/plain" async src="{tag}"></script>',
+                      f'<script type="text/plain" type="text/javascript" async src="{tag}"></script>',
+                      f'<script nomodule async src="{tag}"></script>'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
@@ -1562,7 +1572,25 @@ class GaEverywhereTest(unittest.TestCase):
                       f'<script SRC="{tag}" async></script>', f'<script async src={tag}></script>',
                       # Depois de um <style> fechado e de um script cujo corpo cita "<!--" e "<style>", a tag conta.
                       f"<style>.a{{}}</style>{self.GA}",
-                      f"<script>var s='<!-- <style>';</script>{self.GA}"):
+                      f"<script>var s='<!-- <style>';</script>{self.GA}",
+                      # Rodada 4 do #228: nomes de elemento de texto em atributo, em custom element ou no svg não
+                      # escondem a tag que vem depois; type vazio, com espaços ou só citado em outro atributo vale.
+                      f'<meta name="description" content="Exemplo de <title> no HTML">{self.GA}',
+                      f'<div data-x="<style>"></div>{self.GA}',
+                      f'<div data-x="<plaintext>"></div>{self.GA}',
+                      f'<div data-x="<!--"></div>{self.GA}',
+                      f"<style-guide>oi</style-guide>{self.GA}",
+                      f"<title-bar>oi</title-bar>{self.GA}",
+                      f"<template><template></template></template>{self.GA}",
+                      f"<svg><title/></svg>{self.GA}",
+                      f"<svg><title/>{self.GA}</svg>",
+                      f"<svg><title>x</title></svg>{self.GA}",
+                      f'<script type="" async src="{tag}"></script>',
+                      f'<script type=" text/javascript " async src="{tag}"></script>',
+                      f'<script data-x="a type=text/plain" async src="{tag}"></script>',
+                      f'<script type="module" nomodule async src="{tag}"></script>',
+                      f'<script data-x="a>b" async src="{tag}"></script>',
+                      f'<script/async src="{tag}"></script>'):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
 

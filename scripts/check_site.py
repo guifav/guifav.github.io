@@ -559,38 +559,88 @@ def _valid_datetime(s: str) -> bool:
     return True
 
 
-# Elementos cujo conteúdo o navegador não lê como tags (RAWTEXT/RCDATA) ou que não rodam (template, noscript):
-# um <script> dentro deles não existe (rodada 3 do #228). `plaintext` vai até o fim do documento.
-_INERT_CONTENT = ("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "template", "noscript", "plaintext")
-_LIVE_TOKEN = re.compile(r"<!--|<(script|" + "|".join(_INERT_CONTENT) + r")\b([^>]*)>", re.I)
+# Tipos de <script> que o navegador executa (os "JavaScript MIME types" do HTML, mais module e o type vazio).
+_JS_TYPES = frozenset((
+    "", "module", "text/javascript", "application/javascript", "application/ecmascript", "application/x-ecmascript",
+    "application/x-javascript", "text/ecmascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+    "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
+    "text/x-ecmascript", "text/x-javascript",
+))
+
+
+class _LiveScripts(HTMLParser):
+    """Lê o documento com o tokenizador do HTMLParser (tags e atributos de verdade, rodada 4 do #228) e guarda os
+    <script> que rodam. Fora: comentários; o conteúdo dos elementos de texto (style, textarea, title, xmp, iframe,
+    noembed, noframes e noscript, que com scripts ligados é texto); o que está dentro de <template>, contando o
+    aninhamento; tudo depois de <plaintext>. Dentro de <svg> e <math> esses nomes não são elementos de texto."""
+
+    TEXT = frozenset(("style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"))
+    FOREIGN = frozenset(("svg", "math"))
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[tuple[str, str]] = []
+        self.template = 0
+        self.foreign = 0
+        self.stop = False
+        self.script: tuple[str, bool] | None = None
+        self.body: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.stop:
+            return
+        if tag == "script":
+            raw = self.get_starttag_text() or ""
+            types = [v for k, v in attrs if k == "type"]
+            t = (types[0] or "").strip(" \t\n\f\r").lower() if types else ""
+            nomodule = any(k == "nomodule" for k, _ in attrs) and t != "module"
+            live = self.template == 0 and t in _JS_TYPES and not nomodule
+            self.script, self.body = (raw[len("<script"):-1], live), []
+            self.set_cdata_mode("script")
+        elif self.foreign:
+            if tag in self.FOREIGN:
+                self.foreign += 1
+        elif tag in self.FOREIGN:
+            self.foreign = 1
+        elif tag == "plaintext":
+            self.stop = True
+        elif tag in self.TEXT:
+            self.set_cdata_mode(tag)
+        elif tag == "template":
+            self.template += 1
+
+    def handle_startendtag(self, tag, attrs):
+        # Fora de <svg>/<math>, a barra de "<x/>" não fecha elemento que não é vazio: <style/> e <script/> abrem.
+        if self.stop or self.foreign or tag in self.FOREIGN:
+            return
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if self.stop:
+            return
+        if tag == "script" and self.script is not None:
+            attrs, live = self.script
+            if live:
+                self.out.append((attrs, "".join(self.body)))
+            self.script = None
+        elif self.foreign:
+            if tag in self.FOREIGN:
+                self.foreign -= 1
+        elif tag == "template" and self.template:
+            self.template -= 1
+
+    def handle_data(self, data):
+        if self.script is not None:
+            self.body.append(data)
 
 
 def _live_scripts(html: str) -> list[tuple[str, str]]:
-    """(atributos, corpo) dos <script> que rodam: lidos em ordem, como o navegador, fora de comentário, dos elementos
-    de texto (style, textarea, title...), de template/noscript e sem type de dado (JSON-LD)."""
-    out = []
-    pos = 0
-    while True:
-        m = _LIVE_TOKEN.search(html, pos)
-        if not m:
-            break
-        if m.group(0) == "<!--":
-            end = html.find("-->", m.end())
-            pos = len(html) if end < 0 else end + 3
-            continue
-        tag = m.group(1).lower()
-        if tag == "plaintext":
-            break
-        close = re.compile(rf"</{tag}\s*>", re.I).search(html, m.end())
-        if tag == "script":
-            if not close:
-                break
-            attrs, body = m.group(2), html[m.end():close.start()]
-            t = re.search(r"""(?:^|\s)type\s*=\s*["']?([^"'\s>]+)""", attrs, flags=re.I)
-            if not (t and t.group(1).lower() not in ("text/javascript", "module", "application/javascript")):
-                out.append((attrs, body))
-        pos = close.end() if close else len(html)
-    return out
+    """(atributos, corpo) dos <script> que rodam, na ordem do documento (veja _LiveScripts). Um <script> sem
+    fechamento não conta."""
+    p = _LiveScripts()
+    p.feed(html)
+    p.close()
+    return p.out
 
 
 def _exec_scripts(html: str) -> list[str]:
