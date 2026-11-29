@@ -252,6 +252,11 @@ test('material com href fora de https não navega', async () => {
   await flush();
   assert.deepEqual(s.assigns, []);
   assert.deepEqual(s.requireCalls, []);
+  const meio = s.mat.fire('auxclick', { button: 1 });
+  assert.equal(meio.defaultPrevented, true);
+  await flush();
+  assert.deepEqual(s.assigns, [], 'clique do meio também não navega');
+  assert.deepEqual(s.requireCalls, [], 'nem pede login para um link inválido');
 });
 
 test('cliques repetidos com o login aberto não abrem outro pedido', async () => {
