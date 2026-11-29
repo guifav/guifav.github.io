@@ -15,7 +15,8 @@ import { CoreApiClient } from 'twenty-client-sdk/core';
 // - cada ligação leva a chave única `<disparo>:<pessoa>` (campo `chave`, isUnique no Twenty): dois cliques ao mesmo
 //   tempo não criam o mesmo par duas vezes, porque o Twenty recusa a duplicada;
 // - cria em lotes; um lote recusado (o Twenty desfaz o lote inteiro) é refeito uma a uma, e a recusa de uma ligação
-//   cujo par já existe na releitura conta como "já estava"; qualquer outra falha interrompe (rodar de novo completa);
+//   cujo par já existe na releitura conta como "já estava"; uma criação unitária respondida sem id válido também
+//   consulta o par, e conta como adicionada se ele existe; qualquer outra falha interrompe (rodar de novo completa);
 // - grava em "Última adição" do disparo o resumo da execução, inclusive quando recusa ou falha, e a execução
 //   falha (erro no histórico do workflow) sempre que não adicionou todos.
 
@@ -193,18 +194,27 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
     }
     // Lote recusado (o Twenty desfaz o lote inteiro): uma a uma, para separar a duplicada de um clique simultâneo.
     for (const p of lote) {
+      let semId = false; // 2xx sem id válido: pode ter gravado; a releitura decide
       try {
         const m1: any = await client.mutation({ createDestinatarioDisparo: { __args: { data: linha(p) }, id: true } });
-        if (!idValido(m1?.createDestinatarioDisparo?.id)) return falhou();
-        criadas++;
-      } catch (e) {
-        let existe = false;
-        try {
-          existe = await parExiste(p.id);
-        } catch (e2) {
-          existe = false;
+        if (idValido(m1?.createDestinatarioDisparo?.id)) {
+          criadas++;
+          continue;
         }
-        if (!existe) return falhou();
+        semId = true;
+      } catch (e) {
+        semId = false; // recusa: o par pode ter sido criado por outro clique
+      }
+      let existe = false;
+      try {
+        existe = await parExiste(p.id);
+      } catch (e2) {
+        existe = false;
+      }
+      if (!existe) return falhou();
+      if (semId) {
+        criadas++; // a ligação gravada é desta execução
+      } else {
         concorrentes++;
         jaEstavam++;
       }

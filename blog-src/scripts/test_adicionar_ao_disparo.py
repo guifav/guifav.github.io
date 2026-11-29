@@ -81,7 +81,9 @@ const client = {
       st.singles.push(d.pessoaId);
       if (st.falhas.unitaria && st.falhas.unitaria === d.pessoaId) throw new Error('boom');
       if (d.chave && st.links.some((l) => l.chave === d.chave)) throw new Error('A duplicate entry was detected');
+      if (st.falhas.unitariaSemIdSemGravar === d.pessoaId) return { createDestinatarioDisparo: { id: null } };
       const l = { id: 'n' + (seq++), ...d }; st.links.push(l);
+      if (st.falhas.unitariaSemId === d.pessoaId) return { createDestinatarioDisparo: { id: null } };
       return { createDestinatarioDisparo: { id: l.id } };
     }
     if (m.updateDisparo) {
@@ -145,6 +147,18 @@ class AdicionarAoDisparoTest(unittest.TestCase):
         self.assertEqual(nomes, ["Ana Lima · Teste", "Bia · Teste"])
         self.assertEqual(out["updates"], ["29/11/2026, 15:30: 2 selecionadas, 2 adicionadas, 0 já estavam"])
         self.assertEqual(out["mainExport"], "function")
+
+    def test_single_create_answer_without_id_is_reconciled(self):
+        # r9 (Kimi P1): 2xx sem id válido na criação unitária consulta o par antes de contar quem ficou de fora.
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"criacao": 1, "unitariaSemId": "p1"})
+        self.assertIsNone(out["erro"])
+        self.assertEqual(out["ret"], {"ok": True, "disparo": "Teste", "selecionadas": 2, "adicionadas": 2, "jaEstavam": 0})
+        self.assertEqual(self.links_de(out), ["p1", "p2"])
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"criacao": 1, "unitariaSemIdSemGravar": "p1"})
+        self.assertIn("0 adicionadas, 0 já estavam; ERRO ao criar ligações, 2 ficaram de fora", out["erro"])
+        self.assertEqual(self.links_de(out), [])
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"criacao": 1, "unitariaSemId": "p2", "unitaria": "p3"})
+        self.assertEqual(out["ret"]["adicionadas"], 2)
 
     def test_link_of_another_disparo_in_the_listing_refuses(self):
         # r6 (Kimi P2): ligação fora do filtro não vira "já estava".
