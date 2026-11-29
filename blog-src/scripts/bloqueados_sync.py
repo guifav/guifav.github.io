@@ -21,7 +21,7 @@ Este script, a cada 15 minutos na KVM:
 
 Garantias:
 - toda leitura (Twenty, D1 e Resend) termina antes da primeira escrita; uma leitura incompleta ou fora do formato
-  (página sem lista, `hasNextPage` ausente, cursor vazio ou já visto, registro repetido ou sem id, total lido diferente
+  (página sem lista, `hasNextPage` ausente, Origem vazia, Pessoa sem `deletedAt` nulo ou sem as duas chaves de `emails`, cursor vazio ou já visto, registro repetido ou sem id, total lido diferente
   de `totalCount`, objeto ausente, campo de tipo inesperado, envelope do D1 incompleto, 404 do Resend que não é o
   `not_found` dele) interrompe sem gravar nada, e a cópia anterior do D1 continua valendo para os Workers;
 - a cópia do D1 nunca é esvaziada de uma vez: inclui o que falta (INSERT que ignora repetidos) antes de retirar o que
@@ -164,9 +164,11 @@ def list_registros(c: TS.Clients) -> list[dict]:
         if not all(k in rec for k in ("name", "origem", "pessoaId", "deletedAt")):
             raise SyncError("registro de email bloqueado com campo fora do formato")
         name, origem, pid, deleted = rec["name"], rec["origem"], rec["pessoaId"], rec["deletedAt"]
-        if not _opt_str(name) or not _opt_str(pid) or not _opt_str(deleted) or not (origem is None or origem in ORIGENS):
+        if origem is None:  # o Twenty não aceita tornar o SELECT obrigatório; vazio só se alguém limpar o campo na tela
+            raise SyncError("registro de email bloqueado com Origem vazia (preencha Manual ou Pessoa no Twenty)")
+        if not _opt_str(name) or not _opt_str(pid) or not _opt_str(deleted) or origem not in ORIGENS:
             raise SyncError("registro de email bloqueado com campo fora do formato")
-        out.append({"id": rec["id"], "name": name or "", "origem": origem or "MANUAL", "pessoa_id": pid or "",
+        out.append({"id": rec["id"], "name": name or "", "origem": origem, "pessoa_id": pid or "",
                     "lixeira": bool(deleted)})
     return out
 
@@ -177,10 +179,12 @@ def list_pessoas_bloqueadas(c: TS.Clients) -> list[dict]:
     for p in _paged(c, "people", PEOPLE_FILTER, "pessoas bloqueadas"):
         if p.get("bloqueado") is not True:
             raise SyncError("pessoa sem o campo bloqueado marcado na listagem filtrada")
+        if "deletedAt" not in p or p["deletedAt"] is not None:  # a listagem padrão esconde a lixeira; outra coisa é formato novo
+            raise SyncError("pessoa da lixeira ou sem deletedAt na listagem")
         em = p.get("emails")
-        if not isinstance(em, dict):
+        if not isinstance(em, dict) or not all(k in em for k in ("primaryEmail", "additionalEmails")):
             raise SyncError("pessoa com emails fora do formato")
-        primary, extra = em.get("primaryEmail"), em.get("additionalEmails")
+        primary, extra = em["primaryEmail"], em["additionalEmails"]
         if not _opt_str(primary) or not (extra is None or (isinstance(extra, list) and all(isinstance(x, str) for x in extra))):
             raise SyncError("pessoa com emails fora do formato")
         out.append({"id": p["id"], "emails": [x for x in [primary or "", *(extra or [])] if x.strip(JS_TRIM)]})
@@ -306,7 +310,8 @@ def run(c: TS.Clients, r: Resend, key: str, *, apply: bool = False, out=None) ->
     apagar: list[str] = []
     for rec in sorted((x for x in registros if x["origem"] == "PESSOA"), key=lambda x: x["id"]):
         e = normalize(rec["name"])
-        if not rec["lixeira"] and e is not None and desejado.get(e) == rec["pessoa_id"] and e not in mantidos:
+        if (not rec["lixeira"] and e is not None and desejado.get(e) == rec["pessoa_id"] and e not in mantidos
+                and e not in manual_ativos):  # o registro manual prevalece: fica um só na lista
             mantidos.add(e)
         else:
             apagar.append(rec["id"])

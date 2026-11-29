@@ -1,8 +1,8 @@
 """Testes do sync dos emails bloqueados (issue #214, corte 1). Rodar em qualquer pasta: python3 blog-src/scripts/test_bloqueados_sync.py
 
-O D1 falso é um SQLite em memória com as migrações reais do painel; o Twenty falso guarda estado como o servidor (lixeira
-escondida da listagem padrão, registro com Email vazio fora do filtro NOT_NULL, totalCount, paginação por cursor, cópias
-como HTTP), e o Resend falso guarda o contato com `unsubscribed`, como sondado ao vivo em 28/11 (GET 200 com o campo
+O D1 falso é um SQLite em memória com as migrações reais do painel; o Twenty falso guarda estado como o servidor (a lista
+de "Emails bloqueados" lida com a lixeira pelo filtro WITH_TRASH, as Pessoas pelo PEOPLE_FILTER sem a lixeira, campo Email
+único também contra a lixeira, DELETE que apaga de vez, totalCount, paginação por cursor, cópias como HTTP), e o Resend falso guarda o contato com `unsubscribed`, como sondado ao vivo em 28/11 (GET 200 com o campo
 booleano, 404 `not_found` para quem não existe).
 """
 import copy
@@ -226,7 +226,8 @@ class RunTest(unittest.TestCase):
 
     def test_zero_counters_are_always_printed(self):
         _, out = run(Fake(["a@x.com"], contacts={"a@x.com": {"id": "c", "unsubscribed": True}}))
-        for k in ("email_invalido: 0", "email_repetido: 0", "resend_sem_contato: 0", "d1_retirar: 0", "resend_descadastrar: 0"):
+        for k in ("email_invalido: 0", "email_repetido: 0", "email_na_lixeira: 0", "resend_sem_contato: 0", "d1_retirar: 0",
+                  "resend_descadastrar: 0", "twenty_criar: 0", "twenty_apagar: 0"):
             self.assertIn(k, out)
 
     def test_second_run_is_noop(self):
@@ -795,12 +796,18 @@ class PessoaBloqueadaTest(unittest.TestCase):
     def test_people_listing_failures_refuse_without_writes(self):
         ok_rec = {"data": {"emailsBloqueados": []}, "totalCount": 0, "pageInfo": {"hasNextPage": False}}
         casos = {
-            "sem_bloqueado": [{"id": "p1", "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
-            "bloqueado_falso": [{"id": "p1", "bloqueado": False, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
-            "emails_nao_dict": [{"id": "p1", "bloqueado": True, "emails": "a@x.com"}],
-            "adicionais_nao_lista": [{"id": "p1", "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": "b@x.com"}}],
-            "adicional_nao_texto": [{"id": "p1", "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": [3]}}],
-            "principal_nao_texto": [{"id": "p1", "bloqueado": True, "emails": {"primaryEmail": 3, "additionalEmails": []}}],
+            "sem_bloqueado": [{"id": "p1", "deletedAt": None, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "bloqueado_falso": [{"id": "p1", "deletedAt": None, "bloqueado": False, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "emails_nao_dict": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": "a@x.com"}],
+            "adicionais_nao_lista": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": "b@x.com"}}],
+            "adicional_nao_texto": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": [3]}}],
+            "sem_principal": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"additionalEmails": ["b@x.com"]}}],
+            "sem_adicionais": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"primaryEmail": "a@x.com"}}],
+            "emails_vazio": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {}}],
+            "sem_deletedAt": [{"id": "p1", "bloqueado": True, "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "na_lixeira": [{"id": "p1", "deletedAt": "2026-11-28T10:00:00.000Z", "bloqueado": True,
+                            "emails": {"primaryEmail": "a@x.com", "additionalEmails": []}}],
+            "principal_nao_texto": [{"id": "p1", "deletedAt": None, "bloqueado": True, "emails": {"primaryEmail": 3, "additionalEmails": []}}],
         }
         for nome, ppl in casos.items():
             def fail(m, url, d, ppl=ppl):
@@ -913,6 +920,68 @@ class RoundTwoTest(unittest.TestCase):
         self.assertEqual(n["i"], 100)
         self.assertEqual(B.MAX_PAGES, 100)
         self.assertEqual(f.writes(), [])
+
+
+class RoundThreeTest(unittest.TestCase):
+    """Achados da rodada 3 do PR #216 (Kimi P1/P2 e agy P3/P4)."""
+
+    def test_person_with_incomplete_emails_keeps_d1_and_records_intact(self):
+        for emails in ({"primaryEmail": "ana@x.com"}, {}):
+            with self.subTest(emails=emails):
+                f = Fake(people=[pessoa("p1", "ana@x.com")], records=precs(("q1", "ana@x.com", "p1")))
+                f.seed(h("ana@x.com"))
+                f.people[0]["emails"] = emails
+                with self.assertRaisesRegex(B.SyncError, "pessoa com emails fora do formato"):
+                    run(f, apply=True)
+                self.assertEqual((f.writes(), f.d1_rows(), f.pessoa_recs()), ([], [h("ana@x.com")], [("ana@x.com", "p1")]))
+
+    def test_null_emails_of_a_person_are_empty(self):
+        f = Fake(people=[pessoa("p1", "ana@x.com")])
+        f.people[0]["emails"] = {"primaryEmail": None, "additionalEmails": None}
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["bloqueados"], counts["email_invalido"], f.d1_rows()), (0, 0, []))
+
+    def test_null_origem_refuses_with_a_specific_message(self):
+        f = Fake(["a@x.com"], people=[pessoa("p1", "b@x.com")])
+        f.records[0]["origem"] = None
+        f.seed(h("velho@x.com"))
+        with self.assertRaisesRegex(B.SyncError, "Origem vazia"):
+            run(f, apply=True)
+        self.assertEqual((f.writes(), f.d1_rows()), ([], [h("velho@x.com")]))
+
+    def test_existing_person_record_yields_to_a_new_manual_record(self):
+        f = Fake(people=[pessoa("p1", "ana@x.com")])
+        run(f, apply=True)
+        self.assertEqual(f.pessoa_recs(), [("ana@x.com", "p1")])
+        f.records.append({"id": "m1", "name": " Ana@x.com ", "origem": "MANUAL", "pessoaId": None, "deletedAt": None, "motivo": ""})
+        counts, _ = run(f, apply=True)
+        self.assertEqual(f.pessoa_recs(), [])
+        self.assertEqual([r["id"] for r in f.records], ["m1"])
+        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"], f.d1_rows()), (1, 0, [h("ana@x.com")]))
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["twenty_apagar"], counts["twenty_criar"]), (0, 0))
+
+    def test_inner_success_must_be_literally_true(self):
+        for v in ("true", 1):
+            with self.subTest(v=v):
+                f = Fake(["a@x.com"], fail=lambda m, url, d, v=v: (200, {"success": True, "result": [{"results": [], "success": v}]})
+                         if "cloudflare" in url else None)
+                with self.assertRaisesRegex(B.SyncError, "instrução em falha"):
+                    run(f, apply=True)
+                self.assertEqual(f.writes(), [])
+
+    def test_whitespace_only_entries_are_ignored(self):
+        f = Fake(["   ", "\u00a0\t"], people=[pessoa("p1", " \u2028 ", ["  ", "ana@x.com"])])
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["bloqueados"], counts["email_invalido"], f.pessoa_recs()), (1, 0, [("ana@x.com", "p1")]))
+
+    def test_delete_escapes_the_record_id(self):
+        f = Fake(people=[], records=precs(("a/b c", "ana@x.com", "p1")))
+        run(f, apply=True)
+        dels = [c[1] for c in f.calls if c[0] == "DELETE"]
+        self.assertEqual(len(dels), 1)
+        self.assertTrue(dels[0].endswith("/rest/emailsBloqueados/a%2Fb%20c"), dels[0])
+        self.assertEqual(f.records, [])
 
 
 class MigrationTest(unittest.TestCase):
