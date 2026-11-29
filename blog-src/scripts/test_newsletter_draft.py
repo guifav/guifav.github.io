@@ -791,12 +791,38 @@ class BloqueioTest(unittest.TestCase):
                 self.assertRefused(Paged([[contato("a@x.com")]], contacts_resp=resp), "Resend")
 
     def test_cli_returns_controlled_error_on_malformed_d1_body(self):
-        f = Paged([[contato("a@x.com")]], d1=lambda: (200, []))
-        self.assertRefused(f, "lista de emails bloqueados não lida")
+        f, real_api = Paged([[contato("a@x.com")]], d1=lambda: (200, [])), N.Api
+        env = {"RESEND_API_KEY": "re_test", "NEWSLETTER_SEGMENT_ID": SEG, "NEWSLETTER_TOPIC_ID": "top", **ENV_BLOQ}
+        with tempfile.TemporaryDirectory() as lock, mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(N, "DEFAULT_LOCK_DIR", lock), \
+                mock.patch.object(N, "fetch_page", return_value=page("<p>Corpo.</p>")), \
+                mock.patch.object(N, "Api", lambda cfg: real_api(cfg, f)), \
+                mock.patch("sys.stderr", new=io.StringIO()) as err:
+            self.assertEqual(N.main(["um-post"]), 1)
+        self.assertIn("lista de emails bloqueados não lida", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertEqual(broadcasts_only(f.calls), [])
+
+    def test_failure_message_after_a_write_does_not_claim_nothing_was_created(self):
+        def boom(m, url, h, b):
+            if m in ("POST", "PATCH"):
+                raise http.client.RemoteDisconnected("caiu")
+            return 200, {"object": "list", "has_more": False, "data": []}
+        api = N.Api(CFG, boom)
+        for m, path, body in (("POST", "/broadcasts", {"name": "x"}), ("PATCH", "/broadcasts/b1", {"name": "x"})):
+            with self.subTest(m=m):
+                with self.assertRaises(N.DraftError) as ctx:
+                    api.request(m, path, body)
+                self.assertNotIn("nada foi criado", str(ctx.exception))
+                self.assertIn("confira no painel do Resend", str(ctx.exception))
+        with self.assertRaisesRegex(N.DraftError, "nada foi criado"):
+            N.Api(CFG, lambda *a: (_ for _ in ()).throw(OSError("x"))).request("GET", "/broadcasts")
 
     def test_short_key_refuses_even_with_no_active_contact(self):
         cfg = N.Config(**{**CFG.__dict__, "bloqueio": {**CFG.bloqueio, "FORGET_HMAC_KEY": "k" * 31}})
-        self.assertRefused(Paged([[contato("a@x.com", unsub=True)]]), "curta demais", cfg=cfg)
+        f = Paged([[contato("a@x.com", unsub=True)]])
+        self.assertRefused(f, "curta demais", cfg=cfg)
+        self.assertEqual(f.calls, [])  # recusa antes de qualquer leitura (D1 ou Resend)
 
     def test_d1_inner_success_true_or_absent_is_accepted(self):
         for inner in ({"results": [{"email_hmac": VETOR_BLOQ}], "success": True}, {"results": [{"email_hmac": VETOR_BLOQ}]}):
