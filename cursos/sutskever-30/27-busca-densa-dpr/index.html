@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem..."/>
+  <title>Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras | Sutskever 30 | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras | Sutskever 30 | Guilherme Favaron">
+  <meta property="og:description" content="Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem...">
+  <meta property="og:url" content="https://guifav.dev/cursos/sutskever-30/27-busca-densa-dpr/"/>
+  <meta property="og:image" content="https://i.ytimg.com/vi/ZsmCnYURzGM/maxresdefault.jpg"/>
+  <meta property="og:image:width" content="1280"/>
+  <meta property="og:image:height" content="720"/>
+  <meta property="og:type" content="video.other">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras | Sutskever 30 | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem..."/>
+  <meta name="twitter:image" content="https://i.ytimg.com/vi/ZsmCnYURzGM/maxresdefault.jpg"/>
+  <link rel="canonical" href="https://guifav.dev/cursos/sutskever-30/27-busca-densa-dpr/">
+  <link rel="stylesheet" href="/assets/site.css?v=202611232330">
+  <style>
+    .container.wide{max-width:1180px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .course-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px 24px;padding:10px 0 20px;border-bottom:1px solid var(--border);margin-bottom:24px}
+    .course-name{font-size:28px;font-weight:800;letter-spacing:-.8px;line-height:1.2}
+    .course-name a{color:var(--text);text-decoration:none}
+    .course-head .sub{font-size:14px;color:var(--text-secondary);max-width:640px;margin-top:4px}
+    .course-chips{display:flex;flex-wrap:wrap;gap:6px}.course-chips .pill{margin:0}
+    .course-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start;padding-bottom:64px}
+    .player{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;box-shadow:var(--shadow)}
+    .player img,.player iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+    .player button{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:0;cursor:pointer}
+    .player .play{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:var(--hl);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .15s}
+    .player button:hover .play,.player button:focus-visible .play{transform:scale(1.06)}
+    .player .play svg{width:30px;height:30px;margin-left:5px;fill:#171717}
+    .aula-login,.aula-status{font-size:13px;color:var(--text-secondary);margin-top:10px}
+    .aula-status{color:var(--text);font-weight:600}
+    .lesson-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--hl-text);margin:22px 0 8px}
+    .lesson-title{font-size:26px;font-weight:750;letter-spacing:-.6px;line-height:1.25;margin-bottom:10px}
+    .lesson-title a{color:var(--text);text-decoration:none}.lesson-title a:hover{color:var(--hl-text)}
+    .lesson-meta{font-size:14px;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:20px}
+    .material{border:1px solid var(--border);border-left:4px solid var(--hl);border-radius:10px;background:var(--bg-card);padding:18px 20px;margin-bottom:28px;display:grid;grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"doc k btns" "doc ref btns" "doc src btns";gap:2px 16px;align-items:center}
+    .material .doc{grid-area:doc;align-self:start;width:44px;height:52px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-size:10px;font-weight:800;color:var(--hl-text);background:var(--tag-bg)}
+    .material .k{grid-area:k;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-secondary)}
+    .material .ref{grid-area:ref;font-size:15px;line-height:1.45}
+    .material .ref strong{font-weight:650}
+    .material .btns{grid-area:btns;display:flex;flex-direction:column;gap:8px}
+    .material .src{grid-area:src;font-size:12px;color:var(--text-secondary)}
+    .desc h2{font-size:17px;font-weight:700;margin:26px 0 10px}
+    .desc p{font-size:16px;line-height:1.7;margin-bottom:12px}
+    .desc ul{padding-left:20px}.desc li{font-size:15px;line-height:1.6;margin-bottom:6px}
+    .desc .btn{margin-top:8px}
+    .chapters{list-style:none;padding:0!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}
+    .chapters li{margin:0}
+    .chapters button{background:none;border:0;padding:6px 0;font:inherit;font-size:14px;color:var(--text);cursor:pointer;text-align:left;display:flex;gap:10px}
+    .chapters button span{font-variant-numeric:tabular-nums;color:var(--hl-text);font-weight:650;min-width:44px}
+    .chapters button:hover{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:32px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    .aula-lista{position:sticky;top:16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);overflow:hidden}
+    .aula-lista summary{list-style:none;cursor:default;padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+    .aula-lista summary::-webkit-details-marker{display:none}
+    .aula-lista summary b{font-size:15px}.aula-lista summary span{font-size:12px;color:var(--text-secondary)}
+    .aula-scroll{max-height:calc(100vh - 120px);overflow:auto}
+    .act{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-secondary);padding:14px 16px 6px}
+    .ep{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:8px 16px;text-decoration:none;color:var(--text);font-size:14px;border-left:3px solid transparent}
+    .ep:hover{background:var(--tag-bg)}
+    .ep .num{font-variant-numeric:tabular-nums;color:var(--text-secondary);font-size:13px}
+    .ep .dur{font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+    .ep[aria-current="page"]{background:var(--tag-bg);border-left-color:var(--hl);font-weight:650}
+    .ep[aria-current="page"] .num{color:var(--hl-text)}
+    .about{font-size:13px;color:var(--text-secondary);padding:14px 16px;border-top:1px solid var(--border);line-height:1.55}
+    .about a{color:var(--hl-text)}
+    @media (max-width:900px){
+      .course-layout{grid-template-columns:minmax(0,1fr)}
+      .aula-lista{position:static}.aula-lista summary{cursor:pointer}
+      .aula-lista summary b::after{content:" \25BE";color:var(--hl-text)}.aula-lista[open] summary b::after{content:" \25B4"}
+      .aula-scroll{max-height:none}
+      .material{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"doc k" "doc ref" "src src" "btns btns"}
+      .material .btns{margin-top:12px}.material .btns .btn{justify-content:center}
+      .course-name{font-size:24px}.lesson-title{font-size:22px}
+      .player{border-radius:0;margin:0 -24px}
+    }
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoObject","@id":"https://guifav.dev/cursos/sutskever-30/27-busca-densa-dpr/#video","name":"Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras","description":"Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem a uma pergunta com vetores aprendidos para essa tarefa, mesmo quando pergunta e trecho usam palavras diferentes. No Natural Questions, ele põe a resposta entre os 20 primeiros trechos em 78,4% das perguntas, contra 59,1% do BM25, e com só mil exemplos de treino já passa a busca por palavras. Este episódio explica o codificador duplo, o produto interno, os negativos no lote e por que, no SQuAD, o BM25 ainda vence o buscador denso isolado.","thumbnailUrl":["https://i.ytimg.com/vi/ZsmCnYURzGM/maxresdefault.jpg","https://i.ytimg.com/vi/ZsmCnYURzGM/hqdefault.jpg"],"uploadDate":"2026-11-07T15:00:12Z","duration":"PT31M54S","embedUrl":"https://www.youtube-nocookie.com/embed/ZsmCnYURzGM","inLanguage":"pt-BR","url":"https://guifav.dev/cursos/sutskever-30/27-busca-densa-dpr/","author":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/cursos/sutskever-30/#curso"},"learningResourceType":"Aula em vídeo","position":27}</script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'cursos'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container wide">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main>
+      <div class="crumbs"><a href="/cursos/">Cursos</a> / <a href="/cursos/sutskever-30/">Sutskever 30</a></div>
+      <header class="course-head">
+        <div>
+          <p class="course-name"><a href="/cursos/sutskever-30/">Sutskever 30</a></p>
+          <p class="sub">Os 30 artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, na ordem dos pré-requisitos.</p>
+        </div>
+        <div class="course-chips"><span class="pill">Avançado</span><span class="pill">Gratuito</span><span class="pill">30 aulas</span><span class="pill">16 h 10 min</span></div>
+      </header>
+      <div class="course-layout">
+        <article>
+          <div class="player" id="aula-player" data-video="ZsmCnYURzGM" data-titulo="Aula 27: Busca densa (DPR)">
+            <img src="https://i.ytimg.com/vi/ZsmCnYURzGM/hqdefault.jpg" srcset="https://i.ytimg.com/vi/ZsmCnYURzGM/hqdefault.jpg 480w, https://i.ytimg.com/vi/ZsmCnYURzGM/maxresdefault.jpg 1280w" sizes="(max-width: 900px) 100vw, 800px" alt="" width="1280" height="720">
+            <button type="button" aria-label="Assistir à aula 27: Busca densa (DPR)"><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l15 8-15 8z"/></svg></span></button>
+          </div>
+          <p class="aula-login" id="aula-login">Para assistir e baixar o material, entre com sua conta Google.</p>
+          <p class="aula-status" id="aula-status" role="status" hidden></p>
+          <div class="lesson-eyebrow">Aula 27 de 30 · VII. Conhecimento e contexto</div>
+          <h1 class="lesson-title">Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras</h1>
+          <div class="lesson-meta"><span>32 min</span><span>Original de 2020</span></div>
+          <section class="material" aria-label="Material da aula">
+            <div class="doc" aria-hidden="true">PDF</div>
+            <div class="k">Material da aula</div>
+            <div class="btns"><a class="btn btn-primary" href="https://arxiv.org/pdf/2004.04906" target="_blank" rel="noopener" data-aula-material>Baixar o artigo (PDF) &#8595;</a></div>
+            <div class="ref"><strong>Dense Passage Retrieval for Open-Domain Question Answering</strong>. Vladimir Karpukhin, Barlas Oğuz, Sewon Min et al. (Facebook AI), 2020.</div>
+            <div class="src">Arquivo original em arxiv.org</div>
+          </section>
+          <div class="desc">
+            <p>Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem a uma pergunta com vetores aprendidos para essa tarefa, mesmo quando pergunta e trecho usam palavras diferentes. No Natural Questions, ele põe a resposta entre os 20 primeiros trechos em 78,4% das perguntas, contra 59,1% do BM25, e com só mil exemplos de treino já passa a busca por palavras. Este episódio explica o codificador duplo, o produto interno, os negativos no lote e por que, no SQuAD, o BM25 ainda vence o buscador denso isolado.</p>
+            <h2>Nesta aula</h2>
+            <ul><li>O que são perguntas de domínio aberto e por que o buscador vira o gargalo do sistema</li><li>Como funcionam a busca esparsa, o índice invertido e o BM25, e onde tropeçam com sinônimos e paráfrases</li><li>O codificador duplo: dois BERT, o vetor do token [CLS] e a nota por produto interno</li><li>Por que a nota decomponível permite calcular 21 milhões de vetores uma vez e buscar com a FAISS</li><li>A perda com softmax, os três tipos de negativo e o truque dos negativos no lote (B perguntas, B² pares)</li><li>Os resultados das Tabelas 2, 3 e 4, a curva de exemplos da Figura 1 e a exceção do SQuAD</li><li>Os limites reconhecidos pelos autores e a ligação com o RAG</li></ul>
+            <h2>Capítulos</h2>
+            <ul class="chapters"><li><button type="button" data-aula-capitulo data-t="0"><span>00:00</span>Abertura</button></li><li><button type="button" data-aula-capitulo data-t="178"><span>02:58</span>O que você precisa saber</button></li><li><button type="button" data-aula-capitulo data-t="304"><span>05:04</span>O problema</button></li><li><button type="button" data-aula-capitulo data-t="609"><span>10:09</span>A ideia</button></li><li><button type="button" data-aula-capitulo data-t="850"><span>14:10</span>O treino</button></li><li><button type="button" data-aula-capitulo data-t="1201"><span>20:01</span>Resultados</button></li><li><button type="button" data-aula-capitulo data-t="1639"><span>27:19</span>Limitações</button></li><li><button type="button" data-aula-capitulo data-t="1711"><span>28:31</span>Impacto</button></li><li><button type="button" data-aula-capitulo data-t="1819"><span>30:19</span>Para levar</button></li></ul>
+          </div>
+          <nav class="pager" aria-label="Aulas"><a href="/cursos/sutskever-30/26-multiplos-tokens/"><small>&#8592; Aula anterior</small>26 Múltiplos tokens</a><a class="next" href="/cursos/sutskever-30/28-rag/"><small>Próxima aula &#8594;</small>28 RAG</a></nav>
+        </article>
+        <aside>
+          <details class="aula-lista" open>
+            <summary><b>Todas as aulas</b><span>30 aulas · 16 h 10 min</span></summary>
+            <div class="aula-scroll"><div class="act">I. Como uma rede aprende a ver</div><a class="ep" href="/cursos/sutskever-30/01-cs231n/"><span class="num">01</span><span>CS231n</span><span class="dur">43 min</span></a><a class="ep" href="/cursos/sutskever-30/02-alexnet/"><span class="num">02</span><span>AlexNet</span><span class="dur">28 min</span></a><a class="ep" href="/cursos/sutskever-30/03-resnet/"><span class="num">03</span><span>ResNet</span><span class="dur">17 min</span></a><a class="ep" href="/cursos/sutskever-30/04-identity-mappings/"><span class="num">04</span><span>Identity Mappings</span><span class="dur">23 min</span></a><a class="ep" href="/cursos/sutskever-30/05-convolucoes-dilatadas/"><span class="num">05</span><span>Convoluções dilatadas</span><span class="dur">22 min</span></a><div class="act">II. Memória e sequência</div><a class="ep" href="/cursos/sutskever-30/06-rnn-de-caracteres/"><span class="num">06</span><span>RNN de caracteres</span><span class="dur">28 min</span></a><a class="ep" href="/cursos/sutskever-30/07-lstm/"><span class="num">07</span><span>LSTM</span><span class="dur">26 min</span></a><a class="ep" href="/cursos/sutskever-30/08-regularizacao-de-rnn/"><span class="num">08</span><span>Regularização de RNN</span><span class="dur">29 min</span></a><a class="ep" href="/cursos/sutskever-30/09-deep-speech-2/"><span class="num">09</span><span>Deep Speech 2</span><span class="dur">36 min</span></a><div class="act">III. Atenção</div><a class="ep" href="/cursos/sutskever-30/10-atencao-de-bahdanau/"><span class="num">10</span><span>Atenção de Bahdanau</span><span class="dur">28 min</span></a><a class="ep" href="/cursos/sutskever-30/11-pointer-networks/"><span class="num">11</span><span>Pointer Networks</span><span class="dur">28 min</span></a><a class="ep" href="/cursos/sutskever-30/12-order-matters/"><span class="num">12</span><span>Order Matters</span><span class="dur">30 min</span></a><a class="ep" href="/cursos/sutskever-30/13-neural-turing-machines/"><span class="num">13</span><span>Neural Turing Machines</span><span class="dur">35 min</span></a><a class="ep" href="/cursos/sutskever-30/14-transformer/"><span class="num">14</span><span>Transformer</span><span class="dur">48 min</span></a><div class="act">IV. Relações e grafos</div><a class="ep" href="/cursos/sutskever-30/15-raciocinio-relacional/"><span class="num">15</span><span>Raciocínio relacional</span><span class="dur">32 min</span></a><a class="ep" href="/cursos/sutskever-30/16-rnn-relacional/"><span class="num">16</span><span>RNN relacional</span><span class="dur">29 min</span></a><a class="ep" href="/cursos/sutskever-30/17-passagem-de-mensagens/"><span class="num">17</span><span>Passagem de mensagens</span><span class="dur">37 min</span></a><div class="act">V. Compressão e complexidade</div><a class="ep" href="/cursos/sutskever-30/18-complexidade-de-kolmogorov/"><span class="num">18</span><span>Complexidade de Kolmogorov</span><span class="dur">33 min</span></a><a class="ep" href="/cursos/sutskever-30/19-principio-mdl/"><span class="num">19</span><span>Princípio MDL</span><span class="dur">35 min</span></a><a class="ep" href="/cursos/sutskever-30/20-redes-simples/"><span class="num">20</span><span>Redes simples</span><span class="dur">38 min</span></a><a class="ep" href="/cursos/sutskever-30/21-vae-com-perdas/"><span class="num">21</span><span>VAE com perdas</span><span class="dur">41 min</span></a><a class="ep" href="/cursos/sutskever-30/22-complexodinamica/"><span class="num">22</span><span>Complexodinâmica</span><span class="dur">35 min</span></a><a class="ep" href="/cursos/sutskever-30/23-automato-do-cafe/"><span class="num">23</span><span>Autômato do café</span><span class="dur">31 min</span></a><div class="act">VI. Escala</div><a class="ep" href="/cursos/sutskever-30/24-gpipe/"><span class="num">24</span><span>GPipe</span><span class="dur">34 min</span></a><a class="ep" href="/cursos/sutskever-30/25-leis-de-escala/"><span class="num">25</span><span>Leis de escala</span><span class="dur">33 min</span></a><a class="ep" href="/cursos/sutskever-30/26-multiplos-tokens/"><span class="num">26</span><span>Múltiplos tokens</span><span class="dur">28 min</span></a><div class="act">VII. Conhecimento e contexto</div><a class="ep" href="/cursos/sutskever-30/27-busca-densa-dpr/" aria-current="page"><span class="num">27</span><span>Busca densa (DPR)</span><span class="dur">32 min</span></a><a class="ep" href="/cursos/sutskever-30/28-rag/"><span class="num">28</span><span>RAG</span><span class="dur">38 min</span></a><a class="ep" href="/cursos/sutskever-30/29-perdidos-no-meio/"><span class="num">29</span><span>Perdidos no meio</span><span class="dur">32 min</span></a><div class="act">Final. O que é inteligência</div><a class="ep" href="/cursos/sutskever-30/30-superinteligencia/"><span class="num">30</span><span>Superinteligência</span><span class="dur">41 min</span></a></div>
+            <p class="about">Narração em voz sintética (ElevenLabs). Animações geradas por código a partir do roteiro, com revisão factual contra o texto original. Implementações em NumPy de todos os artigos, por Paul Pajo: <a href="https://github.com/pageman/sutskever-30-implementations" target="_blank" rel="noopener">repositório no GitHub &#8599;</a></p>
+          </details>
+        </aside>
+      </div>
+    </main>
+
+    <footer><p><a href="/">Início</a> &middot; <a href="/ferramentas/">Ferramentas</a> &middot; <a href="/cursos/">Cursos</a> &middot; <a href="/consultoria/">Consultoria</a> &middot; <a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a> &middot; <a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a> &middot; <a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a> &middot; <a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a> &middot; <a href="mailto:contact@guifav.dev">Contato</a> &middot; <a href="/blog/assinar/">Expert Insights</a> &middot; <a href="/privacidade/">Privacidade</a> &middot; <a href="/termos/">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p></footer>
+  </div>
+  <script src="/assets/site.js?v=202611241500"></script>
+  <script src="/assets/track.js?v=202611282000"></script>
+  <script src="/assets/consent.js?v=202611271230"></script>
+  <script src="/assets/curso.js?v=605889fcbfb2"></script>
+</body>
+</html>

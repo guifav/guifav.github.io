@@ -214,7 +214,7 @@ def build_snapshot(playlist: dict, items: list[dict], videos: list[dict]) -> dic
             "ano": info["ano"],
             "ato": act,
             "duracao_s": duration_seconds(v["contentDetails"]["duration"]),
-            "publicado_em": sn["publishedAt"][:10],
+            "publicado_em": sn["publishedAt"],
         }
         try:
             aula.update(parse_video_description(sn["description"]))

@@ -149,7 +149,7 @@
    },
    "n": 1,
    "nome_curto": "CS231n",
-   "publicado_em": "2026-10-02",
+   "publicado_em": "2026-10-02T15:00:09Z",
    "referencia": {
     "ano": 2015,
     "autores": "Fei-Fei Li, Andrej Karpathy, Justin Johnson et al. (Stanford)",
@@ -251,7 +251,7 @@
    },
    "n": 2,
    "nome_curto": "AlexNet",
-   "publicado_em": "2026-10-03",
+   "publicado_em": "2026-10-03T15:00:09Z",
    "referencia": {
     "ano": 2012,
     "autores": "Alex Krizhevsky, Ilya Sutskever, Geoffrey Hinton",
@@ -329,7 +329,7 @@
    },
    "n": 3,
    "nome_curto": "ResNet",
-   "publicado_em": "2026-10-04",
+   "publicado_em": "2026-10-04T15:00:27Z",
    "referencia": {
     "ano": 2015,
     "autores": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun",
@@ -421,7 +421,7 @@
    },
    "n": 4,
    "nome_curto": "Identity Mappings",
-   "publicado_em": "2026-10-05",
+   "publicado_em": "2026-10-05T15:00:31Z",
    "referencia": {
     "ano": 2016,
     "autores": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun",
@@ -509,7 +509,7 @@
    },
    "n": 5,
    "nome_curto": "Convoluções dilatadas",
-   "publicado_em": "2026-10-06",
+   "publicado_em": "2026-10-06T15:00:07Z",
    "referencia": {
     "ano": 2015,
     "autores": "Fisher Yu, Vladlen Koltun",
@@ -606,7 +606,7 @@
    },
    "n": 6,
    "nome_curto": "RNN de caracteres",
-   "publicado_em": "2026-10-07",
+   "publicado_em": "2026-10-07T15:00:14Z",
    "referencia": {
     "ano": 2015,
     "autores": "Andrej Karpathy",
@@ -693,7 +693,7 @@
    },
    "n": 7,
    "nome_curto": "LSTM",
-   "publicado_em": "2026-10-08",
+   "publicado_em": "2026-10-08T15:00:23Z",
    "referencia": {
     "ano": 2015,
     "autores": "Christopher Olah",
@@ -786,7 +786,7 @@
    },
    "n": 8,
    "nome_curto": "Regularização de RNN",
-   "publicado_em": "2026-10-09",
+   "publicado_em": "2026-10-09T15:00:37Z",
    "referencia": {
     "ano": 2014,
     "autores": "Wojciech Zaremba, Ilya Sutskever, Oriol Vinyals",
@@ -894,7 +894,7 @@
    },
    "n": 9,
    "nome_curto": "Deep Speech 2",
-   "publicado_em": "2026-10-10",
+   "publicado_em": "2026-10-10T15:00:23Z",
    "referencia": {
     "ano": 2015,
     "autores": "Dario Amodei et al. (Baidu Research)",
@@ -987,7 +987,7 @@
    },
    "n": 10,
    "nome_curto": "Atenção de Bahdanau",
-   "publicado_em": "2026-10-11",
+   "publicado_em": "2026-10-11T15:00:27Z",
    "referencia": {
     "ano": 2014,
     "autores": "Dzmitry Bahdanau, Kyunghyun Cho, Yoshua Bengio",
@@ -1075,7 +1075,7 @@
    },
    "n": 11,
    "nome_curto": "Pointer Networks",
-   "publicado_em": "2026-10-12",
+   "publicado_em": "2026-10-12T15:00:26Z",
    "referencia": {
     "ano": 2015,
     "autores": "Oriol Vinyals, Meire Fortunato, Navdeep Jaitly",
@@ -1168,7 +1168,7 @@
    },
    "n": 12,
    "nome_curto": "Order Matters",
-   "publicado_em": "2026-10-13",
+   "publicado_em": "2026-10-13T15:00:18Z",
    "referencia": {
     "ano": 2015,
     "autores": "Oriol Vinyals, Samy Bengio, Manjunath Kudlur",
@@ -1256,7 +1256,7 @@
    },
    "n": 13,
    "nome_curto": "Neural Turing Machines",
-   "publicado_em": "2026-10-14",
+   "publicado_em": "2026-10-14T15:00:34Z",
    "referencia": {
     "ano": 2014,
     "autores": "Alex Graves, Greg Wayne, Ivo Danihelka",
@@ -1359,7 +1359,7 @@
    },
    "n": 14,
    "nome_curto": "Transformer",
-   "publicado_em": "2026-10-15",
+   "publicado_em": "2026-10-15T15:00:05Z",
    "referencia": {
     "ano": 2017,
     "autores": "Ashish Vaswani, Noam Shazeer, Niki Parmar et al. (Google)",
@@ -1447,7 +1447,7 @@
    },
    "n": 15,
    "nome_curto": "Raciocínio relacional",
-   "publicado_em": "2026-10-16",
+   "publicado_em": "2026-10-16T15:00:07Z",
    "referencia": {
     "ano": 2017,
     "autores": "Adam Santoro, David Raposo, David Barrett et al. (DeepMind)",
@@ -1530,7 +1530,7 @@
    },
    "n": 16,
    "nome_curto": "RNN relacional",
-   "publicado_em": "2026-10-17",
+   "publicado_em": "2026-10-17T15:00:38Z",
    "referencia": {
     "ano": 2018,
     "autores": "Adam Santoro, Ryan Faulkner, David Raposo et al. (DeepMind)",
@@ -1618,7 +1618,7 @@
    },
    "n": 17,
    "nome_curto": "Passagem de mensagens",
-   "publicado_em": "2026-10-18",
+   "publicado_em": "2026-10-18T15:00:35Z",
    "referencia": {
     "ano": 2017,
     "autores": "Justin Gilmer, Samuel Schoenholz, Patrick Riley et al. (Google)",
@@ -1715,7 +1715,7 @@
    },
    "n": 18,
    "nome_curto": "Complexidade de Kolmogorov",
-   "publicado_em": "2026-10-19",
+   "publicado_em": "2026-10-19T15:00:12Z",
    "referencia": {
     "ano": 2017,
     "autores": "Alexander Shen, Vladimir Uspensky, Nikolai Vereshchagin",
@@ -1808,7 +1808,7 @@
    },
    "n": 19,
    "nome_curto": "Princípio MDL",
-   "publicado_em": "2026-10-20",
+   "publicado_em": "2026-10-20T15:00:20Z",
    "referencia": {
     "ano": 2004,
     "autores": "Peter Grünwald",
@@ -1915,7 +1915,7 @@
    },
    "n": 20,
    "nome_curto": "Redes simples",
-   "publicado_em": "2026-10-21",
+   "publicado_em": "2026-10-21T15:00:15Z",
    "referencia": {
     "ano": 1993,
     "autores": "Geoffrey Hinton, Drew van Camp",
@@ -2013,7 +2013,7 @@
    },
    "n": 21,
    "nome_curto": "VAE com perdas",
-   "publicado_em": "2026-10-22",
+   "publicado_em": "2026-10-22T15:00:21Z",
    "referencia": {
     "ano": 2016,
     "autores": "Xi Chen, Diederik Kingma, Tim Salimans et al.",
@@ -2110,7 +2110,7 @@
    },
    "n": 22,
    "nome_curto": "Complexodinâmica",
-   "publicado_em": "2026-10-24",
+   "publicado_em": "2026-10-24T15:00:13Z",
    "referencia": {
     "ano": 2011,
     "autores": "Scott Aaronson",
@@ -2208,7 +2208,7 @@
    },
    "n": 23,
    "nome_curto": "Autômato do café",
-   "publicado_em": "2026-10-25",
+   "publicado_em": "2026-10-25T15:00:34Z",
    "referencia": {
     "ano": 2014,
     "autores": "Scott Aaronson, Sean Carroll, Lauren Ouellette",
@@ -2291,7 +2291,7 @@
    },
    "n": 24,
    "nome_curto": "GPipe",
-   "publicado_em": "2026-11-01",
+   "publicado_em": "2026-11-01T15:00:36Z",
    "referencia": {
     "ano": 2018,
     "autores": "Yanping Huang, Youlong Cheng, Ankur Bapna et al. (Google)",
@@ -2393,7 +2393,7 @@
    },
    "n": 25,
    "nome_curto": "Leis de escala",
-   "publicado_em": "2026-11-05",
+   "publicado_em": "2026-11-05T15:00:35Z",
    "referencia": {
     "ano": 2020,
     "autores": "Jared Kaplan, Sam McCandlish, Tom Henighan et al. (OpenAI)",
@@ -2481,7 +2481,7 @@
    },
    "n": 26,
    "nome_curto": "Múltiplos tokens",
-   "publicado_em": "2026-11-06",
+   "publicado_em": "2026-11-06T15:00:21Z",
    "referencia": {
     "ano": 2024,
     "autores": "Fabian Gloeckle, Badr Youbi Idrissi, Baptiste Rozière et al. (Meta)",
@@ -2564,7 +2564,7 @@
    },
    "n": 27,
    "nome_curto": "Busca densa (DPR)",
-   "publicado_em": "2026-11-07",
+   "publicado_em": "2026-11-07T15:00:12Z",
    "referencia": {
     "ano": 2020,
     "autores": "Vladimir Karpukhin, Barlas Oğuz, Sewon Min et al. (Facebook AI)",
@@ -2647,7 +2647,7 @@
    },
    "n": 28,
    "nome_curto": "RAG",
-   "publicado_em": "2026-11-08",
+   "publicado_em": "2026-11-08T15:00:04Z",
    "referencia": {
     "ano": 2020,
     "autores": "Patrick Lewis, Ethan Perez, Aleksandra Piktus et al. (Facebook AI)",
@@ -2740,7 +2740,7 @@
    },
    "n": 29,
    "nome_curto": "Perdidos no meio",
-   "publicado_em": "2026-11-09",
+   "publicado_em": "2026-11-09T15:00:23Z",
    "referencia": {
     "ano": 2023,
     "autores": "Nelson Liu, Kevin Lin, John Hewitt et al. (Stanford)",
@@ -2827,7 +2827,7 @@
    },
    "n": 30,
    "nome_curto": "Superinteligência",
-   "publicado_em": "2026-11-10",
+   "publicado_em": "2026-11-10T15:00:02Z",
    "referencia": {
     "ano": 2008,
     "autores": "Shane Legg",

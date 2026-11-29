@@ -605,11 +605,17 @@ MATERIAL_PAGES = {f"{path}/{p}index.html" for path in MATERIALS.values() for p i
 TOOLS_INDEX_PAGE = "ferramentas/index.html"
 LLM_RANKING_PAGE = "ferramentas/llm-ranking/index.html"
 TOOLS_PAGES = {TOOLS_INDEX_PAGE, LLM_RANKING_PAGE}
-# Página de cursos (#166): publicada com noindex e fora do sitemap enquanto o curso ChatGPT no dia a dia está em atualização.
+# Página de cursos (#166): indexável e no sitemap desde a #221 (decisão 3A do Gui, 29/11), com o card de cada curso.
 COURSES_PAGE = "cursos/index.html"
 COURSES_URL = "/cursos/"
 COURSES_TITLE = "Cursos" + TITLE_SEP + SITE_NAME
 CHATGPT_COURSE_URL = "/cursos/chatgpt-no-dia-a-dia"
+# Curso Sutskever 30 (#221): páginas geradas por scripts/build_sutskever30.py a partir de dados/sutskever-30.json.
+SUTSKEVER_URL = "/cursos/sutskever-30/"
+SUTSKEVER_DIR = "cursos/sutskever-30"
+SUTSKEVER_SNAPSHOT = Path(__file__).resolve().parent.parent / "dados" / "sutskever-30.json"
+COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL)
+COURSE_SUBPAGE_RE = re.compile(r"cursos/[a-z0-9][a-z0-9-]*/(?:[a-z0-9][a-z0-9-]*/)?index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
 YOUTUBE_FOOTER_URL = "https://www.youtube.com/@ia-para-leigos"
 YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
@@ -651,7 +657,7 @@ def expected_content_group(rel: str) -> str | None:
         return "materiais"
     if rel in TOOLS_PAGES:
         return "ferramentas"
-    if rel == COURSES_PAGE:
+    if rel == COURSES_PAGE or COURSE_SUBPAGE_RE.fullmatch(rel):
         return "cursos"
     if re.fullmatch(r"blog/[a-z0-9][a-z0-9-]*/index\.html", rel):
         return "insights-artigo"
@@ -3271,13 +3277,13 @@ def check_courses_footer(rel: str, html: str) -> list[str]:
 
 
 def check_courses(site: Path) -> list[str]:
-    """#166: /cursos/ existe com noindex, canonical próprio, título e link para /cursos/chatgpt-no-dia-a-dia, fora do sitemap;
-    /cursos/ está nos rodapés do site e fora do menu principal."""
+    """#166 e #221: /cursos/ existe, indexável e no sitemap, com canonical próprio, título e um link (sem nofollow) para
+    cada curso em <main>; /cursos/ está nos rodapés do site e fora do menu principal."""
     problems: list[str] = []
     entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
     sitemap_locs = {loc for loc, _ in entries} if entries is not None else None
-    if sitemap_locs is not None and SITE_ORIGIN + COURSES_URL in sitemap_locs:
-        problems.append(f"sitemap-site.xml: {SITE_ORIGIN}{COURSES_URL} tem noindex e não entra no sitemap")
+    if sitemap_locs is not None and SITE_ORIGIN + COURSES_URL not in sitemap_locs:
+        problems.append(f"sitemap-site.xml: {SITE_ORIGIN}{COURSES_URL} é indexável e precisa estar no sitemap")
     page = site / COURSES_PAGE
     if not page.is_file():
         problems.append(f"{COURSES_PAGE}: página de cursos ausente no site montado (site-manifest.txt)")
@@ -3286,8 +3292,8 @@ def check_courses(site: Path) -> list[str]:
         p = _Page()
         p.feed(html)
         p.close()
-        if not any(_robots_noindex(r) for r in p.robots):
-            problems.append(f"{COURSES_PAGE}: página de cursos precisa de noindex enquanto o curso está em atualização")
+        if any(_robots_noindex(r) for r in p.robots):
+            problems.append(f"{COURSES_PAGE}: página de cursos não pode ter noindex (decisão 3A da #221)")
         if not p.canonicals or not canonical_is_self(p.canonicals, COURSES_URL):
             problems.append(f"{COURSES_PAGE}: página de cursos precisa de canonical próprio "
                             f"({SITE_ORIGIN}{COURSES_URL}), tem {p.canonicals}")
@@ -3299,15 +3305,129 @@ def check_courses(site: Path) -> list[str]:
         links = _CoursesLinks()
         links.feed(html)
         links.close()
-        course = [r for h, r in links.found["main"] if h == CHATGPT_COURSE_URL]
-        if len(course) != 1:
-            problems.append(f"{COURSES_PAGE}: página de cursos precisa do link {CHATGPT_COURSE_URL} uma vez em <main>, "
-                            f"tem {len(course)}")
-        elif "nofollow" in course[0]:
-            problems.append(f"{COURSES_PAGE}: link {CHATGPT_COURSE_URL} em rel=nofollow")
+        for url in COURSE_LINKS:
+            course = [r for h, r in links.found["main"] if h == url]
+            if len(course) != 1:
+                problems.append(f"{COURSES_PAGE}: página de cursos precisa do link {url} uma vez em <main>, "
+                                f"tem {len(course)}")
+            elif "nofollow" in course[0]:
+                problems.append(f"{COURSES_PAGE}: link {url} em rel=nofollow")
     for f in html_files(site):
         rel = f.relative_to(site).as_posix()
         problems += check_courses_footer(rel, f.read_text(encoding="utf-8"))
+    return problems
+
+
+def sutskever_pages(snapshot: Path = SUTSKEVER_SNAPSHOT) -> dict[str, dict | None]:
+    """{caminho no site: aula do snapshot (None na abertura)} das páginas do curso Sutskever 30 (#221)."""
+    snap = json.loads(snapshot.read_text(encoding="utf-8"))
+    pages: dict[str, dict | None] = {f"{SUTSKEVER_DIR}/index.html": None}
+    for a in snap["aulas"]:
+        pages[f"{SUTSKEVER_DIR}/{a['slug']}/index.html"] = a
+    return pages
+
+
+class _CoursePage(HTMLParser):
+    """Player, material e scripts de uma página do curso (#221), fora de comentário, <template> e <noscript>."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.inert = 0
+        self.players: list[dict[str, str]] = []
+        self.materials: list[dict[str, str]] = []
+        self.scripts: list[str] = []
+        self.iframes: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a: dict[str, str] = {}
+        for k, v in attrs:
+            a.setdefault(k, v or "")
+        if tag in ("template", "noscript"):
+            self.inert += 1
+        if self.inert:
+            return
+        if a.get("id") == "aula-player":
+            self.players.append(a)
+        if tag == "a" and "data-aula-material" in a:
+            self.materials.append(a)
+        if tag == "script" and "src" in a:
+            self.scripts.append(a["src"])
+        if tag == "iframe":
+            self.iframes.append(a.get("src", ""))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("template", "noscript") and self.inert:
+            self.inert -= 1
+
+
+def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> list[str]:
+    """#221: as páginas do curso Sutskever 30 batem com o snapshot e seguem as decisões do Gui.
+
+    Cada página (abertura + uma por aula, nem mais nem menos) existe, é indexável, tem canonical próprio, está no
+    sitemap, carrega /assets/curso.js uma vez com ?v= de 12 hex e tem um único player com o id do vídeo do snapshot,
+    sem iframe no HTML (fachada: o vídeo só entra depois do clique e do login). Cada aula tem um único material com o
+    link do snapshot (https, aba nova, noopener) e JSON-LD VideoObject com a URL da página; a abertura tem o Course.
+    Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira contra HTML
+    forjado."""
+    problems: list[str] = []
+    try:
+        pages = sutskever_pages(snapshot)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f"{snapshot.name}: snapshot do curso ilegível: {e}"]
+    built = {f.relative_to(site).as_posix() for f in (site / SUTSKEVER_DIR).rglob("*.html")} if (site / SUTSKEVER_DIR).is_dir() else set()
+    for rel in sorted(built - set(pages)):
+        problems.append(f"{rel}: página do curso fora do snapshot (rode scripts/build_sutskever30.py)")
+    entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
+    sitemap_locs = {loc for loc, _ in entries} if entries is not None else None
+    first = next((a for a in pages.values() if a and a["n"] == 1), None)
+    for rel, aula in pages.items():
+        url = "/" + rel[: -len("index.html")]
+        f = site / rel
+        if not f.is_file():
+            problems.append(f"{rel}: página do curso ausente no site montado")
+            continue
+        html = f.read_text(encoding="utf-8")
+        p = _Page()
+        p.feed(html)
+        p.close()
+        if any(_robots_noindex(r) for r in p.robots):
+            problems.append(f"{rel}: página do curso não pode ter noindex (decisão 3A da #221)")
+        if not p.canonicals or not canonical_is_self(p.canonicals, url):
+            problems.append(f"{rel}: precisa de canonical próprio ({SITE_ORIGIN}{url}), tem {p.canonicals}")
+        if sitemap_locs is not None and SITE_ORIGIN + url not in sitemap_locs:
+            problems.append(f"sitemap-site.xml: falta {SITE_ORIGIN}{url}")
+        c = _CoursePage()
+        c.feed(re.sub(r"<!--.*?-->", "", html, flags=re.S))
+        c.close()
+        js = [s for s in c.scripts if s.split("?")[0] == "/assets/curso.js"]
+        if len(js) != 1 or not re.fullmatch(r"/assets/curso\.js\?v=[0-9a-f]{12}", js[0]):
+            problems.append(f"{rel}: precisa carregar /assets/curso.js uma vez com ?v= de 12 hex, tem {js}")
+        if c.iframes:
+            problems.append(f"{rel}: iframe no HTML ({c.iframes[0]}); o vídeo só entra depois do clique e do login")
+        shown = aula or first
+        vids = [a.get("data-video") for a in c.players]
+        if shown is None or vids != [shown["video_id"]]:
+            problems.append(f"{rel}: precisa de um player com data-video={shown['video_id'] if shown else '?'}, tem {vids}")
+        nodes = _ld_nodes(html)
+        if aula is None:
+            if c.materials:
+                problems.append(f"{rel}: a abertura do curso não tem material de aula")
+            if not any(_has_ld_type(n, "Course") and n.get("url") == SITE_ORIGIN + url for n in nodes):
+                problems.append(f"{rel}: falta o JSON-LD Course com url {SITE_ORIGIN}{url}")
+            continue
+        mats = c.materials
+        want = aula["material"]["url"]
+        if len(mats) != 1 or mats[0].get("href") != want:
+            problems.append(f"{rel}: precisa de um material com href {want}, tem {[m.get('href') for m in mats]}")
+        elif (not want.startswith("https://") or mats[0].get("target") != "_blank"
+              or "noopener" not in mats[0].get("rel", "").split()):
+            problems.append(f"{rel}: material precisa de https, target=_blank e rel=noopener")
+        if not any(_has_ld_type(n, "VideoObject") and n.get("url") == SITE_ORIGIN + url
+                   and n.get("embedUrl") == f"https://www.youtube-nocookie.com/embed/{aula['video_id']}" for n in nodes):
+            problems.append(f"{rel}: falta o JSON-LD VideoObject com url {SITE_ORIGIN}{url} e o embedUrl do vídeo")
     return problems
 
 
@@ -3723,6 +3843,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_date_placeholder(Path(args.site))
         problems += check_llms_txt(Path(args.site), Path(args.posts))
         problems += check_courses(Path(args.site))
+        problems += check_course_sutskever(Path(args.site))
         problems += check_youtube(Path(args.site))
         problems += check_old_youtube_handle(Path(args.site))
         problems += check_series(Path(args.site))
