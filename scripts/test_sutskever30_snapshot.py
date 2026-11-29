@@ -2,6 +2,7 @@
 """Testes do scripts/sutskever30_snapshot.py (issue #221). Sem rede: as respostas da API são montadas aqui."""
 import copy
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -98,6 +99,10 @@ class Parsing(unittest.TestCase):
         blob = json.dumps(d, ensure_ascii=False)
         for gone in ("Sutskever 30 ·", "#CS231n", "Próximo episódio", "Autor: guifav.dev"):
             self.assertNotIn(gone, blob)
+        # O rodapé encerra a leitura: um horário dentro dele não vira capítulo.
+        d2 = S.parse_video_description(video_desc("Fonte original: https://x.org/a.pdf", 'A. "T". 2017. V.')
+                                       .replace("Próximo episódio: #02 AlexNet", "03:00 Próximo episódio"))
+        self.assertEqual([c["t"] for c in d2["capitulos"]], [0, 129, 3723])
         self.assertEqual(d["material"], {"tipo": "pdf", "url": "https://arxiv.org/pdf/1706.03762", "host": "arxiv.org", "arxiv": "1706.03762"})
 
     def test_video_description_requirements(self):
@@ -111,6 +116,7 @@ class Parsing(unittest.TestCase):
             "capítulo repetido": ok.replace("02:09 Como", "00:00 Como"),
             "sem fonte": ok.replace("Fonte original: https://x.org/a.pdf\n", ""),
             "sem referência": ok.replace('Referência: A. "T". 2017. V.\n', ""),
+            "linha estranha nos capítulos": ok.replace("02:09 Como a série funciona\n", "02:09 Como a série funciona\nVeja também o post\n"),
         }
         for name, desc in cases.items():
             with self.subTest(name), self.assertRaises(S.SnapshotError):
@@ -125,6 +131,9 @@ class Parsing(unittest.TestCase):
         self.assertEqual(S.parse_reference('Shane Legg. "Machine Super Intelligence". 2008. Tese (USI, 2008).'),
                          {"autores": "Shane Legg", "titulo": "Machine Super Intelligence", "ano": 2008, "veiculo": "Tese (USI, 2008)"})
         self.assertEqual(S.parse_reference('Scott Aaronson. "The First Law". 2011.')["veiculo"], "")
+        # "et al." com um ponto só antes do título: o ponto é da abreviação e fica.
+        self.assertEqual(S.parse_reference('Ashish Vaswani et al. "Attention Is All You Need". 2017. arXiv:1706.03762.')["autores"],
+                         "Ashish Vaswani et al.")
         with self.assertRaises(S.SnapshotError):
             S.parse_reference("Sem aspas nem ano")
 
@@ -183,20 +192,21 @@ class Build(unittest.TestCase):
             fn(pl, items, videos)
             return pl, items, videos
         cases = {
-            "privado": lambda pl, it, v: v[0]["status"].update(privacyStatus="unlisted"),
-            "não incorporável": lambda pl, it, v: v[0]["status"].update(embeddable=False),
-            "sem dados do vídeo": lambda pl, it, v: v.pop(0),
-            "título fora do formato": lambda pl, it, v: v[0]["snippet"].update(title="CS231n sem número"),
-            "episódio repetido": lambda pl, it, v: v[1]["snippet"].update(title="AlexNet | Sutskever 30 #01"),
-            "episódio fora dos atos": lambda pl, it, v: v[2]["snippet"].update(title="X | Sutskever 30 #09"),
-            "falta episódio": lambda pl, it, v: (it.pop(), v.pop()),
-            "ano da referência diferente": lambda pl, it, v: v[0]["snippet"].update(
-                description=video_desc("Fonte original: https://cs231n.github.io/", 'F. "C". 2016. N.')),
-            "descrição quebrada": lambda pl, it, v: v[1]["snippet"].update(description="sem nada"),
+            "privado": (lambda pl, it, v: v[0]["status"].update(privacyStatus="unlisted"), "não é público e incorporável"),
+            "não incorporável": (lambda pl, it, v: v[0]["status"].update(embeddable=False), "não é público e incorporável"),
+            "sem dados do vídeo": (lambda pl, it, v: v.pop(0), "vídeo da playlist sem dados"),
+            "título fora do formato": (lambda pl, it, v: v[0]["snippet"].update(title="CS231n sem número"), "título fora do formato"),
+            "episódio repetido": (lambda pl, it, v: v[1]["snippet"].update(title="AlexNet | Sutskever 30 #01"), "episódio 1 repetido"),
+            "episódio fora dos atos": (lambda pl, it, v: v[2]["snippet"].update(title="X | Sutskever 30 #09"), "episódio 9 fora da lista dos atos"),
+            "falta episódio": (lambda pl, it, v: (it.pop(), v.pop()), "não batem com a lista dos atos"),
+            "ano da referência diferente": (lambda pl, it, v: v[0]["snippet"].update(
+                description=video_desc("Fonte original: https://cs231n.github.io/", 'F. "C". 2016. N.')), "ano da referência 2016"),
+            "descrição quebrada": (lambda pl, it, v: v[1]["snippet"].update(description="sem nada"), "episódio 2: "),
         }
-        for name, fn in cases.items():
-            with self.subTest(name), self.assertRaises(S.SnapshotError):
+        for name, (fn, reason) in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(S.SnapshotError, re.escape(reason)):
                 S.build_snapshot(*mutate(fn))
+
 
     def test_error_names_the_episode(self):
         pl, items, videos = fixture()

@@ -161,10 +161,12 @@ def parse_video_description(desc: str) -> dict:
             topics.append(line.lstrip("•").strip())
         elif mode == "chapters":
             m = CHAPTER_RE.match(line)
-            if m:
-                a, b, c, name = m.groups()
-                t = int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
-                chapters.append({"t": t, "rotulo": line.split(" ", 1)[0], "nome": name.strip()})
+            if not m:
+                # Depois de "Capítulos:" só vêm capítulos até o rodapé da série; outra linha é formato novo, não lixo a ignorar.
+                raise SnapshotError(f"linha fora do formato de capítulo antes do rodapé da série: {line!r}")
+            a, b, c, name = m.groups()
+            t = int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
+            chapters.append({"t": t, "rotulo": line.split(" ", 1)[0], "nome": name.strip()})
     if not intro:
         raise SnapshotError("descrição sem parágrafo de abertura")
     if not topics:

@@ -568,26 +568,21 @@
     return popupPromise;
   }
 
-  // Resolve quando o Firebase dá a primeira resposta nesta página (ou na hora, se já deu); false se o SDK não carregar.
-  // Sem resposta em GATE_RESOLVE_MS, resolve true mesmo assim: quem chamou segue para o popup em vez de ficar parado.
+  // Resolve quando o Firebase dá a primeira resposta nesta página (ou na hora, se já deu), ou em GATE_RESOLVE_MS sem
+  // resposta: quem chamou segue para o popup em vez de ficar parado. Só é chamada depois de o SDK carregar (gateRequire),
+  // então não há caso de falha aqui: SDK que não carrega já resolve false no firebasePromise.
   function whenAuthResolved() {
-    if (authResolved) return Promise.resolve(true);
+    if (authResolved) return Promise.resolve();
     return new Promise(function (resolve) {
-      var done = false;
-      function finish(ok) {
-        if (done) return;
-        done = true;
-        resolve(ok);
-      }
-      resolvedWaiters.push(finish);
-      setTimeout(function () { finish(true); }, GATE_RESOLVE_MS);
+      resolvedWaiters.push(resolve);
+      setTimeout(resolve, GATE_RESOLVE_MS);
     });
   }
 
-  function notifyResolved(ok) {
+  function notifyResolved() {
     var waiters = resolvedWaiters;
     resolvedWaiters = [];
-    for (var i = 0; i < waiters.length; i++) waiters[i](ok);
+    for (var i = 0; i < waiters.length; i++) waiters[i]();
   }
 
   // Gatilho do curso (#221): o player e o material de cada aula só abrem com a conta Google do site.
@@ -601,8 +596,7 @@
     if (authResolved || !firebasePromise) return signInPopup();
     return firebasePromise.then(function (ok) {
       if (!ok) return false;
-      return whenAuthResolved().then(function (resolved) {
-        if (!resolved) return false;
+      return whenAuthResolved().then(function () {
         if (validTenantUser(currentUser)) return true;
         return signInPopup();
       });
@@ -922,7 +916,7 @@
       fbAuth.onAuthStateChanged(authInstance, function (user) {
         authResolved = true;
         // Notifica no fim deste turno, depois de currentUser e do menu refletirem a resposta.
-        Promise.resolve().then(function () { notifyResolved(true); });
+        Promise.resolve().then(notifyResolved);
         if (validTenantUser(user)) {
           var wasLoggedIn = validTenantUser(currentUser);
           currentUser = user;
@@ -955,7 +949,6 @@
     }).catch(function () {
       firebasePromise = null;
       logWarn('Firebase indisponivel');
-      notifyResolved(false);
       return false;
     });
     return firebasePromise;
