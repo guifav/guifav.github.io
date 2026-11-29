@@ -98,6 +98,9 @@
   var menuFocusIdx = -1;
   // Espera máxima pela primeira resposta do Firebase antes de o gatilho do curso abrir o popup (#221).
   var GATE_RESOLVE_MS = 4000;
+  // Prazo para o SDK do Firebase carregar quando um login espera por ele (botão Entrar ou gatilho do curso). Não vale para
+  // o popup: com o SDK carregado, o tempo de login (senha, 2FA) é da pessoa.
+  var GATE_SDK_MS = 15000;
   // Login pelo popup em andamento (botão Entrar ou gatilho do curso): um só por vez, os pedidos seguintes esperam o mesmo.
   var popupPromise = null;
   // Quem espera a primeira resposta do Firebase nesta página (gatilho do curso, #221).
@@ -556,7 +559,7 @@
         }
       }
       if (!authInstance || !fbAuth) {
-        loadFirebase().then(function (ok) {
+        withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
           if (!ok) return resolve(false);
           if (validTenantUser(currentUser)) return resolve(true);
           run();
@@ -582,6 +585,20 @@
     });
   }
 
+  // A Promise p ou, se ela não terminar em ms, o valor de quem desistiu de esperar (p continua e termina sozinha).
+  function withDeadline(p, ms, value) {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () { resolve(value); }, ms);
+      Promise.resolve(p).then(function (v) {
+        clearTimeout(timer);
+        resolve(v);
+      }, function () {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
+  }
+
   // Avisa a página (ex.: o curso.js, para a dica do login e o link do material) a cada resposta do Firebase.
   function emitWindowEvent(name) {
     if (typeof w.dispatchEvent !== 'function' || typeof w.CustomEvent !== 'function') return;
@@ -604,9 +621,18 @@
   function gateRequire() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
     if (popupPromise) return popupPromise;
-    if (!authResolved && !firebasePromise && sessionProbe) return sessionProbe.then(gateRequire);
+    // Detecção da sessão salva em curso: espera por ela, com prazo (IndexedDB que não responde não prende a página).
+    if (!authResolved && !firebasePromise && sessionProbe) {
+      return withDeadline(sessionProbe, GATE_RESOLVE_MS, null).then(gateAfterProbe);
+    }
+    return gateAfterProbe();
+  }
+
+  function gateAfterProbe() {
+    if (validTenantUser(currentUser)) return Promise.resolve(true);
+    if (popupPromise) return popupPromise;
     if (authResolved || !firebasePromise) return signInPopup();
-    return firebasePromise.then(function (ok) {
+    return withDeadline(firebasePromise, GATE_SDK_MS, false).then(function (ok) {
       if (!ok) return false;
       return whenAuthResolved().then(function () {
         if (validTenantUser(currentUser)) return true;
@@ -1005,6 +1031,10 @@
         if (!loginMarkedInBrowser()) {
           sessionSet(ONE_TAP_SUPPRESSED_KEY, '1');
           cancelOneTap();
+        } else if (!firebasePromise) {
+          // Outra aba entrou na conta: agora há sessão salva neste navegador (como numa página aberta depois do login),
+          // então esta aba carrega o Firebase para refletir a conta, mesmo sem o aviso de cookies respondido.
+          loadFirebase();
         }
         return;
       }

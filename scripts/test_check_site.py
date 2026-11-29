@@ -6077,14 +6077,13 @@ class CourseSutskeverTest(unittest.TestCase):
         cls.pages = {f"{C.SUTSKEVER_DIR}/{k}": v for k, v in B.build().items()}
 
     def setUp(self):
+        # addCleanup em vez de tearDown: os testes que chamam setUp() de novo no meio não deixam diretório para trás.
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.site = Path(self.tmp.name)
         for rel, html in self.pages.items():
             self.w(rel, html)
         self.w("sitemap-site.xml", self.sitemap(self.pages))
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def w(self, rel, content):
         p = self.site / rel

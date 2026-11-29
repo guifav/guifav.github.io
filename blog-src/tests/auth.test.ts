@@ -224,7 +224,9 @@ type FakeIdbMode =
   | 'no-store'
   | 'empty'
   | 'session'
-  | 'session-null-value';
+  | 'session-null-value'
+  // IndexedDB que nunca responde (nem sucesso nem erro).
+  | 'hang';
 
 interface SetupOpts {
   hostname?: string;
@@ -295,6 +297,7 @@ function makeFakeIndexedDb(mode: FakeIdbMode) {
         onblocked: null,
       };
       Promise.resolve().then(() => {
+        if (mode === 'hang') return;
         if (mode === 'upgrade') {
           if (typeof req.onupgradeneeded === 'function') (req.onupgradeneeded as () => void)();
           if (typeof req.onerror === 'function') (req.onerror as () => void)();
@@ -2977,6 +2980,47 @@ test('#221: clique feito antes de o auth.js chegar, com sessão salva no Indexed
   await flush();
   assert.equal(vazio.signInPopupCalls.length, 1);
   assert.equal(res2, true);
+});
+
+test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para o popup', async () => {
+  const s = await setupAuth({ idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
+  let res: boolean | null = null;
+  void gateOf(s).require().then((v) => { res = v; });
+  await flush();
+  await s.advance(3999);
+  assert.equal(s.signInPopupCalls.length, 0);
+  assert.equal(res, null);
+  await s.advance(1);
+  assert.equal(s.signInPopupCalls.length, 1);
+  assert.equal(res, true);
+});
+
+test('#221: SDK que nunca termina de carregar resolve false em 15 s (pelo popup e pelo Firebase do banner), sem abrir popup', async () => {
+  for (const opts of [{ idbMode: 'empty' as FakeIdbMode }, { consent: { v: 'denied', t: NOW - 1000 } }]) {
+    const s = await setupAuth({ ...opts, firebaseImportGate: new Promise<void>(() => {}), signInPopupFn: async () => ({ user: makeUser() }) });
+    let res: boolean | null = null;
+    void gateOf(s).require().then((v) => { res = v; });
+    await flush();
+    await s.advance(14999);
+    assert.equal(res, null, JSON.stringify(opts));
+    await s.advance(1);
+    assert.equal(res, false, JSON.stringify(opts));
+    assert.equal(s.signInPopupCalls.length, 0);
+  }
+});
+
+test('#221: login feito em outra aba, sem o aviso de cookies respondido: esta aba carrega o Firebase e reflete a conta', async () => {
+  const s = await setupAuth({ idbMode: 'empty' });
+  assert.equal(s.firebaseImports.length, 0);
+  await s.emitStorage('heating-login-v1', JSON.stringify({ t: NOW }));
+  assert.equal(s.firebaseImports.length, 2, 'a sessão salva por outra aba carrega o Firebase aqui');
+  await s.emitAuth(makeUser());
+  assert.equal(gateOf(s).logged(), true);
+
+  // Marca apagada (saída em outra aba) sem Firebase carregado não carrega nada.
+  const saida = await setupAuth({ idbMode: 'empty' });
+  await saida.emitStorage('heating-login-v1', null);
+  assert.equal(saida.firebaseImports.length, 0);
 });
 
 test('#221: cada resposta do Firebase avisa a página com guifav-auth-change (login e saída nesta aba)', async () => {
