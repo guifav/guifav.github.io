@@ -238,6 +238,8 @@ interface SetupOpts {
   session?: Storage;
   initialUser?: FakeUser | null;
   firebaseFail?: boolean;
+  // O import do Firebase só termina (com sucesso ou falha) quando esta Promise resolve: simula o SDK ainda carregando.
+  firebaseImportGate?: Promise<void>;
   gisAvailable?: boolean;
   gisThrowOn?: 'initialize' | 'prompt';
   identityStatus?: number;
@@ -545,6 +547,7 @@ async function setupAuth(opts: SetupOpts = {}) {
     },
     __loadModule: async (url: string) => {
       firebaseImports.push(url);
+      if (opts.firebaseImportGate) await opts.firebaseImportGate;
       if (opts.firebaseFail) throw new Error('import failed');
       const mod = fakeModules[url];
       if (!mod) throw new Error(`unexpected module: ${url}`);
@@ -2922,6 +2925,23 @@ test('#221: Firebase que não carrega resolve false, com o log curto de sempre',
   const carregando = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, firebaseFail: true });
   assert.equal(await gateOf(carregando).require(), false);
   assert.equal(carregando.signInPopupCalls.length, 0);
+
+  // O require() chega com o import ainda em curso e o import falha depois: resolve false sem popup e sem novo import.
+  let soltar: () => void = () => {};
+  const portao = new Promise<void>((r) => { soltar = r; });
+  const emCurso = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, firebaseFail: true, firebaseImportGate: portao });
+  const importsAntes = emCurso.firebaseImports.length;
+  assert.ok(importsAntes >= 1, 'o banner respondido já pediu o Firebase');
+  let res: boolean | null = null;
+  void gateOf(emCurso).require().then((v) => { res = v; });
+  await flush();
+  assert.equal(res, null, 'espera o import em curso');
+  soltar();
+  await flush();
+  await flush();
+  assert.equal(res, false);
+  assert.equal(emCurso.signInPopupCalls.length, 0);
+  assert.equal(emCurso.firebaseImports.length, importsAntes, 'não tenta carregar de novo no mesmo pedido');
 });
 
 test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, e o botão Entrar no meio também não abre outro', async () => {
