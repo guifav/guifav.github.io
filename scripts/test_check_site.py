@@ -1552,7 +1552,9 @@ class GaEverywhereTest(unittest.TestCase):
                       f"<iframe>{self.GA}</iframe>",
                       f"<noembed>{self.GA}</noembed>",
                       f"<noframes>{self.GA}</noframes>",
-                      f"<plaintext>{self.GA}"):
+                      f"<plaintext>{self.GA}",
+                      # O <plaintext> não fecha: tudo depois dele é texto, até um </plaintext> escrito.
+                      f"<plaintext></plaintext>{self.GA}"):
             with self.subTest(corpo=corpo):
                 self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
                                  ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
