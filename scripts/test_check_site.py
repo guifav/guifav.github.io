@@ -991,6 +991,12 @@ class TitleAndGroupTest(unittest.TestCase):
     def test_courses_page_is_cursos(self):
         html = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'cursos'}"))
         self.assertEqual(self.check("cursos/index.html", html), [])
+        for rel in ("cursos/sutskever-30/index.html", "cursos/sutskever-30/14-transformer/index.html", "cursos/outro-curso/index.html"):
+            self.assertEqual(self.check(rel, html), [], rel)
+            bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
+            self.assertTrue(any("esperado ['cursos']" in p for p in self.check(rel, bad)), rel)
+        for rel in ("cursos/sutskever-30/14-transformer/extra/index.html", "cursos/Sutskever/index.html", "cursos/sutskever-30/x.html"):
+            self.assertTrue(any("sem grupo de conteúdo" in p for p in self.check(rel, html)), rel)
         bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
         self.assertTrue(any("esperado ['cursos']" in p for p in self.check("cursos/index.html", bad)))
 
@@ -1047,7 +1053,7 @@ class ClaritySourcesTest(unittest.TestCase):
         return (self.REPO / rel).read_text(encoding="utf-8")
 
     def test_root_pages(self):
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertIn(C.GA4_TAG, t)
@@ -1466,7 +1472,7 @@ class ConsentSourcesTest(unittest.TestCase):
     def test_consent_js_same_version_everywhere(self):
         src = re.search(r"CONSENT_SRC = '([^']+)'", self.read("blog-src/src/consts.ts")).group(1)
         self.assertRegex(src, r"^/assets/consent\.js\?v=\d{12}$")
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 self.assertEqual(self.read(rel).count(f'<script src="{src}"></script>'), 1)
         self.assertEqual(self.read("blog-src/src/layouts/Base.astro").count(
@@ -1512,7 +1518,7 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertTrue(m)
         src = m.group(1)
         self.assertTrue(src.startswith(C.TRACK_PATH + "?v="))
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertEqual(t.count(f'<script src="{src}"></script>'), 1)
@@ -1564,7 +1570,12 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 28 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão
+        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221)
+        # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
+        self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
+        self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
+        self.assertLess(t.index('"Sutskever 30"'), t.index('id="quem-processa"'))
+        self.assertIn("Nas aulas, a imagem de capa do vídeo vem de <code>i.ytimg.com</code> ao abrir a página, e o player só é pedido depois do clique no vídeo e do login.", t)
 
     def test_privacy_says_material_record_goes_to_the_crm(self):
         # #97 fase 2 e #134: o registro dos materiais vai ao Twenty. O download cria o contato; o pedido sem download só
@@ -4440,8 +4451,15 @@ class LegalSourcesTest(unittest.TestCase):
 
 
 class CoursesTest(unittest.TestCase):
-    """#166: /cursos/ existe com noindex, canonical próprio, título e link para /cursos/chatgpt-no-dia-a-dia, fora do sitemap;
-    /cursos/ aparece em todos os rodapés (fora /cursos/ e mockups) e nunca no menu principal."""
+    """#166 e #221: /cursos/ existe indexável, no sitemap, com canonical próprio, título e um link para cada curso
+    (/cursos/chatgpt-no-dia-a-dia e /cursos/sutskever-30/); /cursos/ aparece em todos os rodapés (fora /cursos/ e
+    mockups) e nunca no menu principal."""
+
+    BODY = '<a href="/cursos/chatgpt-no-dia-a-dia">Abrir</a><a href="/cursos/sutskever-30/">Abrir</a>'
+    SITEMAP = ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
+               '<url><loc>https://guifav.dev/cursos/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
+               "</urlset>")
 
     GA = TrackingTest.GA
     FOOT_COURSES = '<footer><p><a href="/cursos/">Cursos</a></p></footer>'
@@ -4460,11 +4478,12 @@ class CoursesTest(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
 
-    def courses_doc(self, title: str = "Cursos | Guilherme Favaron", robots: str = ROBOTS_NOINDEX,
+    def courses_doc(self, title: str = "Cursos | Guilherme Favaron", robots: str = "",
                     canonical: str | None = "https://guifav.dev/cursos/",
-                    body: str = '<a href="/cursos/chatgpt-no-dia-a-dia">Abrir</a>',
+                    body: str | None = None,
                     nav: str | None = None, foot: str = '<footer><p><a href="/">Início</a></p></footer>') -> str:
         c = "" if canonical is None else f'<link rel="canonical" href="{canonical}">'
+        body = self.BODY if body is None else body
         return (f'<!DOCTYPE html><html lang="pt-BR"><head><title>{title}</title>{robots}{c}{self.GA}</head>'
                 f'<body>{self.NAV if nav is None else nav}<main>{body}</main>{foot}</body></html>')
 
@@ -4473,41 +4492,46 @@ class CoursesTest(unittest.TestCase):
         self.w("index.html", f"<!DOCTYPE html><html><head>{self.GA}</head><body>{self.NAV}{self.FOOT_COURSES}</body></html>")
         self.w("404.html", f"<!DOCTYPE html><html><head></head><body>{self.NAV}{self.FOOT_COURSES}</body></html>")
         self.w("portfolio/mockups/crm.html", "<!DOCTYPE html><html><head></head><body>mockup</body></html>")
-        self.w("sitemap-site.xml",
-               '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-               '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
-               "</urlset>")
+        self.w("sitemap-site.xml", self.SITEMAP)
 
     def test_complete_site_passes(self):
         self.build_valid_site()
         self.assertEqual(C.check_courses(self.site), [])
 
-    def test_missing_page_or_listed_in_sitemap_fails(self):
+    def test_missing_page_or_missing_from_sitemap_fails(self):
         self.build_valid_site()
         (self.site / "cursos/index.html").unlink()
         self.assertTrue(any("cursos/index.html" in p and "ausente" in p for p in C.check_courses(self.site)))
 
         self.build_valid_site()
-        self.w("sitemap-site.xml",
-               '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-               '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
-               '<url><loc>https://guifav.dev/cursos/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
-               "</urlset>")
-        self.assertTrue(any("sitemap-site.xml" in p and "/cursos/" in p for p in C.check_courses(self.site)))
+        self.w("sitemap-site.xml", self.SITEMAP.replace(
+            '<url><loc>https://guifav.dev/cursos/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>', ""))
+        self.assertEqual(C.check_courses(self.site),
+                         ["sitemap-site.xml: https://guifav.dev/cursos/ é indexável e precisa estar no sitemap"])
 
-    def test_page_requirements_noindex_canonical_title_and_course_link(self):
+    def test_page_requirements_indexable_canonical_title_and_course_links(self):
+        self.build_valid_site()
+        self.w("cursos/index.html", self.courses_doc(robots=ROBOTS_INDEX))
+        self.assertEqual(C.check_courses(self.site), [], "index, follow explícito também vale")
+        sk = "/cursos/sutskever-30/"
+        chat = '<a href="/cursos/chatgpt-no-dia-a-dia">1</a>'
         for name, kw, needle in (
-            ("sem noindex", {"robots": ROBOTS_INDEX}, "noindex"),
-            ("sem meta robots", {"robots": ""}, "noindex"),
+            ("noindex", {"robots": ROBOTS_NOINDEX}, "não pode ter noindex"),
+            ("noindex só para robôs", {"robots": '<meta name="robots" content="noindex">'}, "não pode ter noindex"),
+            ("sem link do Sutskever 30", {"body": chat}, f"precisa do link {sk} uma vez em <main>, tem 0"),
+            ("Sutskever 30 duplicado", {"body": chat + f'<a href="{sk}">1</a><a href="{sk}">2</a>'}, f"precisa do link {sk} uma vez"),
+            ("Sutskever 30 sem a barra", {"body": chat + '<a href="/cursos/sutskever-30">1</a>'}, f"precisa do link {sk} uma vez"),
+            ("Sutskever 30 nofollow", {"body": chat + f'<a href="{sk}" rel="nofollow">1</a>'}, f"link {sk} em rel=nofollow"),
+            ("Sutskever 30 fora do main", {"body": chat, "foot": f'<footer><p><a href="{sk}">x</a></p></footer>'}, f"precisa do link {sk} uma vez"),
             ("sem canonical", {"canonical": None}, "canonical"),
             ("canonical errado", {"canonical": "https://guifav.dev/cursos"}, "canonical"),
             ("título errado", {"title": "Cursos de IA | Guilherme Favaron"}, "o título precisa ser"),
-            ("sem link do curso", {"body": "<p>vazio</p>"}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link antigo da academia", {"body": '<a href="/cursos/academia-ia">1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso duplicado", {"body": '<a href="/cursos/chatgpt-no-dia-a-dia">1</a><a href="/cursos/chatgpt-no-dia-a-dia">2</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso comentado", {"body": '<!-- <a href="/cursos/chatgpt-no-dia-a-dia">1</a> -->'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso hidden", {"body": '<a href="/cursos/chatgpt-no-dia-a-dia" hidden>1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso nofollow", {"body": '<a href="/cursos/chatgpt-no-dia-a-dia" rel="nofollow">1</a>'}, "rel=nofollow"),
+            ("sem link do curso", {"body": f'<a href="{sk}">s</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link antigo da academia", {"body": f'<a href="{sk}">s</a><a href="/cursos/academia-ia">1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso duplicado", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia">1</a><a href="/cursos/chatgpt-no-dia-a-dia">2</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso comentado", {"body": f'<a href="{sk}">s</a><!-- <a href="/cursos/chatgpt-no-dia-a-dia">1</a> -->'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso hidden", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia" hidden>1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso nofollow", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia" rel="nofollow">1</a>'}, "rel=nofollow"),
         ):
             with self.subTest(case=name):
                 self.build_valid_site()
@@ -4571,7 +4595,7 @@ class CoursesTest(unittest.TestCase):
             "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
             "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"))
         self.w("index.html", page('<a href="/cursos/">Cursos</a>', robots="", title=HOME_FIXTURE_TITLE))
-        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=ROBOTS_NOINDEX))
+        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=""))
         self.w("404.html", page('<a href="/">home</a>', robots='<meta name="robots" content="noindex">'))
         (self.site / "portfolio/mockups/crm.html").unlink()
         with mock.patch.object(C, "resolve_urls", fake_resolve):
@@ -4579,7 +4603,7 @@ class CoursesTest(unittest.TestCase):
             for bad in ("/cursos/chatgpt-no-dia-a-dia-errado", "/cursos/chatgpt-no-dia-a-dia/",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
                 with self.subTest(bad=bad):
-                    self.w("cursos/index.html", page(f'<a href="{bad}">Curso</a>', robots=ROBOTS_NOINDEX))
+                    self.w("cursos/index.html", page(f'<a href="{bad}">Curso</a>', robots=""))
                     got = C.check(self.site, posts, pre_cutover=False)
                     self.assertTrue(any(f"link interno quebrado: {bad}" in p for p in got), got)
 
@@ -4637,10 +4661,7 @@ class CoursesSourcesTest(unittest.TestCase):
             dst = site / C.COURSES_PAGE
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(html, encoding="utf-8")
-            (site / "sitemap-site.xml").write_text(
-                '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
-                "</urlset>", encoding="utf-8")
+            (site / "sitemap-site.xml").write_text(CoursesTest.SITEMAP, encoding="utf-8")
             self.assertEqual(C.check_courses(site), [])
 
     def test_every_root_page_and_blog_layout_has_courses_footer_and_english_label(self):
@@ -5548,7 +5569,7 @@ class PrioritySourcesTest(unittest.TestCase):
             site = Path(d)
             for rel in (
                 "index.html", "404.html", "portfolio/index.html", C.CONSULTING_PAGE,
-                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.LEGAL_PAGES,
+                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -5766,7 +5787,7 @@ class AuthCheckTest(unittest.TestCase):
         root_pages = (
             "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
             *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-            C.COURSES_PAGE, *C.LEGAL_PAGES,
+            C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
         )
         self.assertEqual(len(root_pages), 14)
         for rel in root_pages:
@@ -5785,7 +5806,7 @@ class AuthCheckTest(unittest.TestCase):
                 "assets/track.js", "assets/auth.js", "404.html",
                 "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
                 *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-                C.COURSES_PAGE, *C.LEGAL_PAGES,
+                C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -5874,6 +5895,7 @@ MAIN_RULES = {
     "check_date_placeholder": lambda *a, **k: [],
     "check_llms_txt": lambda *a, **k: [],
     "check_courses": lambda *a, **k: [],
+    "check_course_sutskever": lambda *a, **k: [],
     "check_youtube": lambda *a, **k: [],
     "check_old_youtube_handle": lambda *a, **k: [],
     "check_series": lambda *a, **k: [],
@@ -6037,6 +6059,156 @@ class MainRuleIsolationTest(unittest.TestCase):
         self.assertEqual(got["T.test_outside_with"], rules)
         self.assertEqual(got["T.test_deferred_lambda"], rules)
 
+
+
+class CourseSutskeverTest(unittest.TestCase):
+    """#221: páginas do curso Sutskever 30 (scripts/build_sutskever30.py) contra o snapshot dados/sutskever-30.json."""
+
+    REPO = Path(__file__).resolve().parent.parent
+    T = "cursos/sutskever-30/14-transformer/index.html"
+    L = "cursos/sutskever-30/index.html"
+
+    @classmethod
+    def setUpClass(cls):
+        import build_sutskever30 as B
+        cls.pages = {f"{C.SUTSKEVER_DIR}/{k}": v for k, v in B.build().items()}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name)
+        for rel, html in self.pages.items():
+            self.w(rel, html)
+        self.w("sitemap-site.xml", self.sitemap(self.pages))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def w(self, rel, content):
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    @staticmethod
+    def sitemap(rels):
+        urls = "".join(f"<url><loc>https://guifav.dev/{r[:-len('index.html')]}</loc><lastmod>2026-11-29T12:00:00-03:00</lastmod></url>"
+                       for r in rels)
+        return ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                f"{urls}</urlset>")
+
+    def edit(self, rel, old, new, count=1):
+        """Volta o site ao gerado e aplica uma única mudança em rel."""
+        for r, h in self.pages.items():
+            self.w(r, h)
+        html = self.pages[rel]
+        self.assertEqual(html.count(old), count, old)
+        self.w(rel, html.replace(old, new))
+        return C.check_course_sutskever(self.site)
+
+    def test_generated_site_passes_and_page_set_follows_the_snapshot(self):
+        self.assertEqual(C.check_course_sutskever(self.site), [])
+        self.assertEqual(len(C.sutskever_pages()), 31)
+        self.assertEqual(set(C.sutskever_pages()), set(self.pages))
+
+    def test_missing_extra_and_sitemap(self):
+        (self.site / self.T).unlink()
+        self.assertEqual(C.check_course_sutskever(self.site), [f"{self.T}: página do curso ausente no site montado"])
+        self.setUp()
+        self.w("cursos/sutskever-30/31-extra/index.html", "<!DOCTYPE html><html></html>")
+        self.assertEqual(C.check_course_sutskever(self.site),
+                         ["cursos/sutskever-30/31-extra/index.html: página do curso fora do snapshot (rode scripts/build_sutskever30.py)"])
+        self.setUp()
+        self.w("sitemap-site.xml", self.sitemap([r for r in self.pages if r != self.T]))
+        self.assertEqual(C.check_course_sutskever(self.site), ["sitemap-site.xml: falta https://guifav.dev/cursos/sutskever-30/14-transformer/"])
+
+    def test_indexable_and_canonical(self):
+        got = self.edit(self.T, "<head>", '<head><meta name="robots" content="noindex, follow">')
+        self.assertEqual(got, [f"{self.T}: página do curso não pode ter noindex (decisão 3A da #221)"])
+        got = self.edit(self.T, 'href="https://guifav.dev/cursos/sutskever-30/14-transformer/">',
+                        'href="https://guifav.dev/cursos/sutskever-30/">')
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de canonical próprio", got[0])
+
+    def test_curso_js(self):
+        html = self.pages[self.T]
+        tag = re.search(r'  <script src="/assets/curso\.js\?v=[0-9a-f]{12}"></script>\n', html).group(0)
+        for name, new in (("sem script", ""), ("duplicado", tag + tag), ("sem versão", '  <script src="/assets/curso.js"></script>\n'),
+                          ("versão curta", '  <script src="/assets/curso.js?v=abc"></script>\n'),
+                          ("comentado", "  <!-- " + tag.strip() + " -->\n")):
+            with self.subTest(name):
+                got = self.edit(self.T, tag, new)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn("precisa carregar /assets/curso.js uma vez", got[0])
+
+    def test_facade_player_and_video(self):
+        got = self.edit(self.T, '<div class="player" id="aula-player"', '<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe><div class="player" id="aula-player"')
+        self.assertEqual(len(got), 1)
+        self.assertIn("iframe no HTML", got[0])
+        got = self.edit(self.T, 'data-video="vAB59XLDCe0"', 'data-video="NXp7gy91xhY"')
+        self.assertEqual(got, [f"{self.T}: precisa de um player com data-video=vAB59XLDCe0, tem ['NXp7gy91xhY']"])
+        got = self.edit(self.T, 'id="aula-player"', 'id="outro"')
+        self.assertIn("tem []", got[0])
+        # a abertura mostra a aula 01 no player
+        got = self.edit(self.L, 'data-video="Yf740gruRr8"', 'data-video="vAB59XLDCe0"')
+        self.assertEqual(got, [f"{self.L}: precisa de um player com data-video=Yf740gruRr8, tem ['vAB59XLDCe0']"])
+
+    def test_material(self):
+        got = self.edit(self.T, 'href="https://arxiv.org/pdf/1706.03762"', 'href="https://guifav.dev/copia.pdf"')
+        self.assertEqual(got, [f"{self.T}: precisa de um material com href https://arxiv.org/pdf/1706.03762, tem ['https://guifav.dev/copia.pdf']"])
+        for old, new in (('target="_blank" rel="noopener" data-aula-material', 'rel="noopener" data-aula-material'),
+                         ('target="_blank" rel="noopener" data-aula-material', 'target="_blank" data-aula-material')):
+            got = self.edit(self.T, old, new)
+            self.assertEqual(got, [f"{self.T}: material precisa de https, target=_blank e rel=noopener"])
+        got = self.edit(self.T, " data-aula-material>", ">")
+        self.assertIn("tem []", got[0])
+        got = self.edit(self.L, '<div class="desc">', '<div class="desc"><a href="https://arxiv.org/pdf/1" data-aula-material>x</a>')
+        self.assertEqual(got, [f"{self.L}: a abertura do curso não tem material de aula"])
+
+    def test_json_ld(self):
+        got = self.edit(self.T, '"@type":"VideoObject"', '"@type":"WebPage"')
+        self.assertEqual(got, [f"{self.T}: falta o JSON-LD VideoObject com url https://guifav.dev/cursos/sutskever-30/14-transformer/ e o embedUrl do vídeo"])
+        got = self.edit(self.T, '"embedUrl":"https://www.youtube-nocookie.com/embed/vAB59XLDCe0"', '"embedUrl":"https://www.youtube.com/embed/vAB59XLDCe0"')
+        self.assertEqual(len(got), 1)
+        got = self.edit(self.L, '"@type":"Course"', '"@type":"WebPage"')
+        self.assertEqual(got, [f"{self.L}: falta o JSON-LD Course com url https://guifav.dev/cursos/sutskever-30/"])
+
+    def test_unreadable_snapshot(self):
+        bad = Path(self.tmp.name) / "s.json"
+        bad.write_text("{", encoding="utf-8")
+        got = C.check_course_sutskever(self.site, bad)
+        self.assertEqual(len(got), 1)
+        self.assertIn("snapshot do curso ilegível", got[0])
+
+    def test_generated_pages_pass_the_page_rules(self):
+        site_css = (self.REPO / "assets/site.css").read_text(encoding="utf-8")
+        for rel in (self.L, self.T, "cursos/sutskever-30/22-complexodinamica/index.html"):
+            html = self.pages[rel]
+            with self.subTest(rel):
+                self.assertEqual(C.check_titles_and_groups(rel, html), [])
+                self.assertEqual(C.check_tracking(rel, html), [])
+                self.assertEqual(C.check_ga_host_guard(rel, html), [])
+                self.assertEqual(C.check_consent(rel, html), [])
+                self.assertEqual(C.check_legal_footer(rel, html), [])
+                self.assertEqual(C.check_courses_footer(rel, html), [])
+                self.assertEqual(C.check_youtube_footer(rel, html), [])
+                styles = re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I)
+                self.assertEqual(C.contrast_problems([site_css, *styles]), [])
+
+    def test_committed_pages_equal_the_generator(self):
+        for rel, html in self.pages.items():
+            self.assertEqual((self.REPO / rel).read_text(encoding="utf-8"), html, rel)
+
+    def test_main_runs_the_rule(self):
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        args = ["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)]
+        with isolate_main_rule("check_course_sutskever"), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 0)
+        (self.site / self.T).unlink()
+        err = io.StringIO()
+        with isolate_main_rule("check_course_sutskever"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 1)
+        self.assertIn(f"{self.T}: página do curso ausente", err.getvalue())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
