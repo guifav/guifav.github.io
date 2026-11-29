@@ -2848,7 +2848,7 @@ test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento gui
 });
 
 test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase só no pedido e abre o popup; ok -> true, fechado -> false', async () => {
-  const s = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser() }) });
+  const s = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser() }) });
   assert.equal(s.firebaseImports.length, 0, 'nada do Google antes do clique');
   const ok = await gateOf(s).require();
   assert.equal(ok, true);
@@ -2857,7 +2857,7 @@ test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase 
   assert.equal(s.signInPopupCalls[0].tenantId, TENANT_ID);
   assert.equal(s.signInPopupCalls[0].resolver, BROWSER_POPUP_RESOLVER);
 
-  const fechado = await setupAuth({
+  const fechado = await setupAuth({ initialUser: null,
     idbMode: 'empty',
     signInPopupFn: async () => {
       throw Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
@@ -2867,14 +2867,14 @@ test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase 
   assert.equal(fechado.signInPopupCalls.length, 1);
   assert.deepEqual(fechado.warns, [], 'popup fechado pela pessoa não é falha');
 
-  const erro = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => { throw new Error('boom'); } });
+  const erro = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => { throw new Error('boom'); } });
   assert.equal(await gateOf(erro).require(), false);
   assert.deepEqual(erro.warns.length, 1);
   assert.ok(!erro.warns[0].includes('@'), 'log sem email');
 });
 
 test('#221: conta de outro tenant no retorno do popup não abre a aula', async () => {
-  const s = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser({ tenantId: 'outro-tenant' }) }) });
+  const s = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser({ tenantId: 'outro-tenant' }) }) });
   assert.equal(await gateOf(s).require(), false);
 });
 
@@ -2972,7 +2972,7 @@ test('#221: clique feito antes de o auth.js chegar, com sessão salva no Indexed
 
   // Sem sessão salva: a detecção termina vazia e o mesmo require() segue para o popup.
   let res2: boolean | null = null;
-  const vazio = await setupAuth({
+  const vazio = await setupAuth({ initialUser: null,
     idbMode: 'empty',
     signInPopupFn: async () => ({ user: makeUser() }),
     onGate: (win) => { void (win.guifavAuthGate as Gate).require().then((v) => { res2 = v; }); },
@@ -2982,8 +2982,31 @@ test('#221: clique feito antes de o auth.js chegar, com sessão salva no Indexed
   assert.equal(res2, true);
 });
 
+test('#221: sem IndexedDB e com a sessão no localStorage, o gatilho espera o Firebase restaurar e não abre popup', async () => {
+  const s = await setupAuth({ idbMode: 'missing', signInPopupFn: async () => ({ user: makeUser() }) });
+  assert.equal(s.firebaseImports.length, 0, 'sem IndexedDB, nada carrega antes do clique');
+  let res: boolean | null = null;
+  void gateOf(s).require().then((v) => { res = v; });
+  await flush();
+  assert.equal(s.firebaseImports.length, 2, 'o clique carrega o Firebase');
+  assert.equal(s.signInPopupCalls.length, 0, 'nenhum popup antes da primeira resposta');
+  assert.equal(res, null);
+  await s.emitAuth(makeUser());
+  assert.equal(res, true);
+  assert.equal(s.signInPopupCalls.length, 0);
+
+  // Primeira resposta sem conta: aí sim o popup.
+  const sem = await setupAuth({ idbMode: 'missing', signInPopupFn: async () => ({ user: makeUser() }) });
+  let res2: boolean | null = null;
+  void gateOf(sem).require().then((v) => { res2 = v; });
+  await flush();
+  await sem.emitAuth(null);
+  assert.equal(sem.signInPopupCalls.length, 1);
+  assert.equal(res2, true);
+});
+
 test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para o popup', async () => {
-  const s = await setupAuth({ idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
+  const s = await setupAuth({ initialUser: null, idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
   let res: boolean | null = null;
   void gateOf(s).require().then((v) => { res = v; });
   await flush();
@@ -3040,6 +3063,7 @@ test('#221: cada resposta do Firebase avisa a página com guifav-auth-change (lo
 test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, e o botão Entrar no meio também não abre outro', async () => {
   let liberar: (v: unknown) => void = () => {};
   const s = await setupAuth({
+    initialUser: null,
     idbMode: 'empty',
     signInPopupFn: () => new Promise((r) => { liberar = r; }),
   });

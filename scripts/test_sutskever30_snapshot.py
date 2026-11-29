@@ -153,6 +153,9 @@ class Parsing(unittest.TestCase):
     def test_playlist_description_requirements(self):
         about, acts = S.parse_playlist_description(PL_DESC)
         self.assertTrue(about and acts)
+        # Parágrafo colado no primeiro ato, sem linha em branco: entra na abertura em vez de sumir.
+        colado = PL_DESC.replace("Os episódios, em dois atos:\n\n", "Último parágrafo da abertura.\n")
+        self.assertEqual(S.parse_playlist_description(colado)[0][-1], "Último parágrafo da abertura.")
         first_act = next(l for l in PL_DESC.splitlines() if S.ACT_RE.match(l.strip()))
         first_ep = next(l for l in PL_DESC.splitlines() if S.EPISODE_LINE_RE.match(l.strip()))
         final = "Final. O que é inteligência\n"

@@ -82,6 +82,9 @@ def parse_playlist_description(desc: str) -> tuple[list[str], list[dict]]:
                 raise SnapshotError(f"ato ou episódio depois do fim da lista dos atos: {line!r}")
             continue
         if ACT_RE.match(line):
+            if para:
+                about.append(" ".join(para))  # parágrafo colado no primeiro ato, sem linha em branco
+                para = []
             in_list = True
             acts.append({"nome": line, "aulas": []})
             continue
@@ -101,8 +104,6 @@ def parse_playlist_description(desc: str) -> tuple[list[str], list[dict]]:
         elif para:
             about.append(" ".join(para))
             para = []
-    if para and not in_list:
-        about.append(" ".join(para))
     # A frase que anuncia a lista ("Os episódios, em oito atos:") não é parágrafo de abertura.
     about = [p for p in about if not p.endswith(":")]
     if not acts:

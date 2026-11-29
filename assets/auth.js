@@ -627,11 +627,14 @@
     return gateAfterProbe();
   }
 
+  // Antes do popup, o gatilho sempre carrega o Firebase e espera a primeira resposta dele: uma sessão que o IndexedDB não
+  // mostrou (navegador sem IndexedDB, sessão no localStorage) é restaurada e não pede login de novo. O botão Entrar
+  // segue direto para o popup, como antes.
   function gateAfterProbe() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
     if (popupPromise) return popupPromise;
-    if (authResolved || !firebasePromise) return signInPopup();
-    return withDeadline(firebasePromise, GATE_SDK_MS, false).then(function (ok) {
+    if (authResolved) return signInPopup();
+    return withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
       if (!ok) return false;
       return whenAuthResolved().then(function () {
         if (validTenantUser(currentUser)) return true;
