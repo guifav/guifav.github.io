@@ -1,0 +1,2857 @@
+{
+ "atos": [
+  {
+   "aulas": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "nome": "I. Como uma rede aprende a ver"
+  },
+  {
+   "aulas": [
+    6,
+    7,
+    8,
+    9
+   ],
+   "nome": "II. Memória e sequência"
+  },
+  {
+   "aulas": [
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "nome": "III. Atenção"
+  },
+  {
+   "aulas": [
+    15,
+    16,
+    17
+   ],
+   "nome": "IV. Relações e grafos"
+  },
+  {
+   "aulas": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+   ],
+   "nome": "V. Compressão e complexidade"
+  },
+  {
+   "aulas": [
+    24,
+    25,
+    26
+   ],
+   "nome": "VI. Escala"
+  },
+  {
+   "aulas": [
+    27,
+    28,
+    29
+   ],
+   "nome": "VII. Conhecimento e contexto"
+  },
+  {
+   "aulas": [
+    30
+   ],
+   "nome": "Final. O que é inteligência"
+  }
+ ],
+ "aulas": [
+  {
+   "abertura": [
+    "Em 2023, John Carmack contou que pediu a Ilya Sutskever uma lista de leitura e recebeu cerca de 40 artigos, com a promessa de que quem aprendesse todos saberia 90% do que importava. Esta série explica, em 30 episódios, uma versão dessa lista atribuída a Sutskever. O primeiro episódio é o alicerce: as notas do curso CS231n, de Stanford, com os 24 conceitos de que todos os outros episódios dependem."
+   ],
+   "ano": 2015,
+   "ato": "I. Como uma rede aprende a ver",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "Como a série funciona",
+     "rotulo": "02:09",
+     "t": 129
+    },
+    {
+     "nome": "Imagem como números",
+     "rotulo": "03:20",
+     "t": 200
+    },
+    {
+     "nome": "Classificadores",
+     "rotulo": "05:56",
+     "t": 356
+    },
+    {
+     "nome": "Função de perda",
+     "rotulo": "10:55",
+     "t": 655
+    },
+    {
+     "nome": "Otimização",
+     "rotulo": "14:02",
+     "t": 842
+    },
+    {
+     "nome": "Backpropagation e regra da cadeia",
+     "rotulo": "19:53",
+     "t": 1193
+    },
+    {
+     "nome": "Redes neurais",
+     "rotulo": "23:40",
+     "t": 1420
+    },
+    {
+     "nome": "Generalização",
+     "rotulo": "27:40",
+     "t": 1660
+    },
+    {
+     "nome": "Redes convolucionais",
+     "rotulo": "31:35",
+     "t": 1895
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "39:40",
+     "t": 2380
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "41:14",
+     "t": 2474
+    }
+   ],
+   "duracao_s": 2588,
+   "fonte": "https://cs231n.github.io/",
+   "material": {
+    "host": "cs231n.github.io",
+    "tipo": "web",
+    "url": "https://cs231n.github.io/"
+   },
+   "n": 1,
+   "nome_curto": "CS231n",
+   "publicado_em": "2026-10-02",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Fei-Fei Li, Andrej Karpathy, Justin Johnson et al. (Stanford)",
+    "titulo": "CS231n: Convolutional Neural Networks for Visual Recognition",
+    "veiculo": "Notas do curso CS231n (Stanford)"
+   },
+   "slug": "01-cs231n",
+   "titulo": "CS231n: como uma rede neural aprende a ver",
+   "topicos": [
+    "Como uma imagem vira um bloco de números e o que é um classificador, do vizinho mais próximo (kNN) ao classificador linear",
+    "Função de perda, softmax e entropia cruzada, com as contas das notas feitas na tela",
+    "Gradiente descendente, taxa de aprendizado, mini-batch e SGD, com a analogia do caminhante de olhos vendados",
+    "Backpropagation e regra da cadeia como contas locais num circuito de portas",
+    "Redes neurais, camadas e ReLU, e por que a não linearidade é indispensável",
+    "Overfitting, regularização e a divisão entre treino, validação e teste",
+    "Convolução, filtros, mapas de características, pooling e a arquitetura de uma CNN"
+   ],
+   "video_id": "Yf740gruRr8"
+  },
+  {
+   "abertura": [
+    "Em 2012, redes convolucionais construídas sobre uma arquitetura de oito camadas erraram 15,3% no ImageNet, contra 26,2% do segundo lugar. O artigo de Krizhevsky, Sutskever e Hinton mostra de onde veio o salto: 1,2 milhão de fotos rotuladas, duas placas de vídeo, a ReLU e duas defesas contra o overfitting, o aumento de dados e o dropout. Este episódio explica cada peça com os números medidos no próprio artigo."
+   ],
+   "ano": 2012,
+   "ato": "I. Como uma rede aprende a ver",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:06",
+     "t": 126
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "03:52",
+     "t": 232
+    },
+    {
+     "nome": "Quatro pilares",
+     "rotulo": "07:09",
+     "t": 429
+    },
+    {
+     "nome": "A arquitetura",
+     "rotulo": "07:59",
+     "t": 479
+    },
+    {
+     "nome": "Treinar mais rápido",
+     "rotulo": "09:02",
+     "t": 542
+    },
+    {
+     "nome": "Dois ajustes finos",
+     "rotulo": "12:39",
+     "t": 759
+    },
+    {
+     "nome": "Contra o overfitting",
+     "rotulo": "14:27",
+     "t": 867
+    },
+    {
+     "nome": "A receita de treino",
+     "rotulo": "19:22",
+     "t": 1162
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "20:25",
+     "t": 1225
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:43",
+     "t": 1483
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:41",
+     "t": 1541
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "27:16",
+     "t": 1636
+    }
+   ],
+   "duracao_s": 1708,
+   "fonte": "https://papers.nips.cc/paper/4824-imagenet-classification-with-deep-convolutional-neural-networks",
+   "material": {
+    "host": "papers.nips.cc",
+    "tipo": "pdf",
+    "url": "https://papers.nips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf"
+   },
+   "n": 2,
+   "nome_curto": "AlexNet",
+   "publicado_em": "2026-10-03",
+   "referencia": {
+    "ano": 2012,
+    "autores": "Alex Krizhevsky, Ilya Sutskever, Geoffrey Hinton",
+    "titulo": "ImageNet Classification with Deep Convolutional Neural Networks",
+    "veiculo": "NeurIPS 2012"
+   },
+   "slug": "02-alexnet",
+   "titulo": "AlexNet: o salto de 2012 que tornou a visão computacional profunda",
+   "topicos": [
+    "O que são o ImageNet, o ILSVRC e o erro top-5",
+    "Por que a ReLU treina várias vezes mais rápido que a tangente hiperbólica (Figura 1)",
+    "Como a rede foi dividida entre duas GPUs GTX 580 de 3 GB, e o que isso rendeu",
+    "Normalização de resposta local e pooling sobreposto, com o ganho medido de cada um",
+    "Aumento de dados com recortes, espelhos e cores, e o dropout como combinação barata de modelos",
+    "Os resultados no ILSVRC-2010 e no ILSVRC-2012, e o que as Figuras 3 e 4 mostram sobre o que a rede aprendeu",
+    "Por que tirar uma camada piorava o resultado, e a pergunta que leva à ResNet"
+   ],
+   "video_id": "D1lZSauuHLg"
+  },
+  {
+   "abertura": [
+    "Em 2015, uma rede de 152 camadas venceu o ImageNet com 3,57% de erro, abaixo da estimativa de erro de um anotador humano treinado. Até ali, empilhar mais camadas deixava a rede pior, até nos dados de treino. Este episódio explica o problema da degradação e a ideia que o resolveu: cada bloco aprende só a correção, F(x), e um atalho soma a entrada de volta."
+   ],
+   "ano": 2015,
+   "ato": "I. Como uma rede aprende a ver",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:37",
+     "t": 97
+    },
+    {
+     "nome": "O problema da degradação",
+     "rotulo": "03:30",
+     "t": 210
+    },
+    {
+     "nome": "Aprender só a diferença",
+     "rotulo": "06:32",
+     "t": 392
+    },
+    {
+     "nome": "A arquitetura",
+     "rotulo": "10:23",
+     "t": 623
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "11:52",
+     "t": 712
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "14:24",
+     "t": 864
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "15:39",
+     "t": 939
+    }
+   ],
+   "duracao_s": 996,
+   "fonte": "https://arxiv.org/abs/1512.03385",
+   "material": {
+    "arxiv": "1512.03385",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1512.03385"
+   },
+   "n": 3,
+   "nome_curto": "ResNet",
+   "publicado_em": "2026-10-04",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun",
+    "titulo": "Deep Residual Learning for Image Recognition",
+    "veiculo": "arXiv:1512.03385"
+   },
+   "slug": "03-resnet",
+   "titulo": "ResNet: o atalho que destravou as redes profundas",
+   "topicos": [
+    "Por que redes planas muito profundas erram mais até no treino, e por que o overfitting explica pouco disso",
+    "O que é o resíduo F(x) = H(x) − x e por que zerar pesos dá a identidade de graça",
+    "Como o atalho facilita a volta do gradiente durante o treino, e onde essa leitura precisa de cuidado",
+    "O bloco gargalo 1×1, 3×3, 1×1 que levou a ResNet a 50, 101 e 152 camadas",
+    "Os resultados no ImageNet, no COCO e o experimento com 1202 camadas no CIFAR-10",
+    "Por que a conexão residual está hoje em cada camada do Transformer"
+   ],
+   "video_id": "YnrxiJr8K58"
+  },
+  {
+   "abertura": [
+    "Em 2016, a equipe da ResNet treinou uma rede de 1001 camadas e derrubou o erro no CIFAR-10 de 7,61% para 4,92% sem acrescentar um único parâmetro: mudou só a ordem das peças de cada bloco. Este episódio refaz a conta do artigo, mostra por que o atalho precisa ser uma identidade limpa e por que a ReLU depois da soma atrapalhava. No fim, a unidade de pré-ativação, que põe normalização e ReLU antes dos pesos."
+   ],
+   "ano": 2016,
+   "ato": "I. Como uma rede aprende a ver",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:30",
+     "t": 90
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "02:54",
+     "t": 174
+    },
+    {
+     "nome": "A conta do canal limpo",
+     "rotulo": "04:07",
+     "t": 247
+    },
+    {
+     "nome": "O atalho precisa ser identidade",
+     "rotulo": "07:27",
+     "t": 447
+    },
+    {
+     "nome": "Onde fica a ativação",
+     "rotulo": "11:09",
+     "t": 669
+    },
+    {
+     "nome": "Por que funciona",
+     "rotulo": "14:50",
+     "t": 890
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "16:30",
+     "t": 990
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "18:52",
+     "t": 1132
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "20:01",
+     "t": 1201
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "21:40",
+     "t": 1300
+    }
+   ],
+   "duracao_s": 1373,
+   "fonte": "https://arxiv.org/abs/1603.05027",
+   "material": {
+    "arxiv": "1603.05027",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1603.05027"
+   },
+   "n": 4,
+   "nome_curto": "Identity Mappings",
+   "publicado_em": "2026-10-05",
+   "referencia": {
+    "ano": 2016,
+    "autores": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun",
+    "titulo": "Identity Mappings in Deep Residual Networks",
+    "veiculo": "arXiv:1603.05027"
+   },
+   "slug": "04-identity-mappings",
+   "titulo": "Identity Mappings: o atalho limpo que levou a ResNet a 1001 camadas",
+   "topicos": [
+    "A conta do canal limpo: a saída de qualquer unidade é a entrada de qualquer unidade anterior mais a soma das correções",
+    "Por que o termo 1 no gradiente leva o sinal de ajuste direto a qualquer profundidade",
+    "Por que escalar, pôr portões, convoluções 1×1 ou dropout no atalho piora o treino, mesmo com mais parâmetros",
+    "O estudo das cinco posições de normalização e ReLU, e por que a ReLU antes da soma limita a correção",
+    "A unidade de pré-ativação e seus dois efeitos: otimização mais fácil e regularização",
+    "Os resultados: ResNet-1001 com 4,62% no CIFAR-10, 22,71% no CIFAR-100 e ResNet-200 no ImageNet",
+    "Como a mesma ideia chegou aos Transformers com normalização antes de cada subcamada"
+   ],
+   "video_id": "FOCBWVjVtBE"
+  },
+  {
+   "abertura": [
+    "Segmentar uma imagem é dar uma classe a cada pixel, e isso exige ao mesmo tempo olhar a cena inteira e manter a resolução total. As redes de classificação resolviam o contexto encolhendo a imagem com pooling. Em 2015, Fisher Yu e Vladlen Koltun mostraram outra saída: a convolução dilatada, que lê a entrada com espaçamento e faz o campo receptivo crescer exponencialmente sem perder resolução nem acrescentar parâmetros."
+   ],
+   "ano": 2015,
+   "ato": "I. Como uma rede aprende a ver",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:31",
+     "t": 91
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "03:33",
+     "t": 213
+    },
+    {
+     "nome": "A convolução dilatada",
+     "rotulo": "05:31",
+     "t": 331
+    },
+    {
+     "nome": "O módulo de contexto",
+     "rotulo": "09:28",
+     "t": 568
+    },
+    {
+     "nome": "Uma rede de base mais simples",
+     "rotulo": "12:05",
+     "t": 725
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "13:35",
+     "t": 815
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "18:26",
+     "t": 1106
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "19:08",
+     "t": 1148
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "20:42",
+     "t": 1242
+    }
+   ],
+   "duracao_s": 1307,
+   "fonte": "https://arxiv.org/abs/1511.07122",
+   "material": {
+    "arxiv": "1511.07122",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1511.07122"
+   },
+   "n": 5,
+   "nome_curto": "Convoluções dilatadas",
+   "publicado_em": "2026-10-06",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Fisher Yu, Vladlen Koltun",
+    "titulo": "Multi-Scale Context Aggregation by Dilated Convolutions",
+    "veiculo": "arXiv:1511.07122"
+   },
+   "slug": "05-convolucoes-dilatadas",
+   "titulo": "Convoluções dilatadas: ver longe sem perder o pixel",
+   "topicos": [
+    "Por que a segmentação semântica exige contexto amplo e resolução total ao mesmo tempo, e onde o pooling atrapalha",
+    "A definição da convolução dilatada com fator l, a partir da equação do artigo",
+    "Como dilatações que dobram fazem o campo receptivo crescer exponencialmente, sem buracos e com o mesmo número de parâmetros por camada (Figura 1)",
+    "O módulo de contexto da Tabela 1: dilatações 1, 1, 2, 4, 8, 16, 1, campo de 67 × 67 e inicialização como identidade",
+    "Por que remover o pooling das últimas camadas da VGG-16 deixou a rede de base mais simples e mais precisa",
+    "O que é a média de interseção sobre união (mIoU) e os resultados no Pascal VOC 2012, com e sem CRF",
+    "Onde a ideia reaparece: WaveNet, Deep Speech 2 e a comparação com a autoatenção no Transformer"
+   ],
+   "video_id": "YXajs7aPT0Y"
+  },
+  {
+   "abertura": [
+    "Em maio de 2015, Andrej Karpathy publicou no blog um post sobre redes neurais recorrentes que liam texto um caractere por vez e, sem nenhuma regra de língua, passavam a escrever cenas no formato de Shakespeare, artigos com marcação da Wikipedia e código C com cara de kernel do Linux. Este episódio explica a peça que torna isso possível, o estado oculto que funciona como memória, e mostra como a rede é treinada, como gera texto e o que aparece quando se olha para os neurônios dela."
+   ],
+   "ano": 2015,
+   "ato": "II. Memória e sequência",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:44",
+     "t": 104
+    },
+    {
+     "nome": "Sequências",
+     "rotulo": "03:32",
+     "t": 212
+    },
+    {
+     "nome": "A rede recorrente",
+     "rotulo": "05:32",
+     "t": 332
+    },
+    {
+     "nome": "Modelo de linguagem por caractere",
+     "rotulo": "08:22",
+     "t": 502
+    },
+    {
+     "nome": "Treino através do tempo",
+     "rotulo": "11:58",
+     "t": 718
+    },
+    {
+     "nome": "Gerar texto",
+     "rotulo": "14:39",
+     "t": 879
+    },
+    {
+     "nome": "Seis experimentos",
+     "rotulo": "16:23",
+     "t": 983
+    },
+    {
+     "nome": "Por dentro da rede",
+     "rotulo": "21:24",
+     "t": 1284
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:37",
+     "t": 1477
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:21",
+     "t": 1521
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "26:44",
+     "t": 1604
+    }
+   ],
+   "duracao_s": 1679,
+   "fonte": "https://karpathy.github.io/2015/05/21/rnn-effectiveness/",
+   "material": {
+    "host": "karpathy.github.io",
+    "tipo": "web",
+    "url": "https://karpathy.github.io/2015/05/21/rnn-effectiveness/"
+   },
+   "n": 6,
+   "nome_curto": "RNN de caracteres",
+   "publicado_em": "2026-10-07",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Andrej Karpathy",
+    "titulo": "The Unreasonable Effectiveness of Recurrent Neural Networks",
+    "veiculo": "Post do blog de Andrej Karpathy"
+   },
+   "slug": "06-rnn-de-caracteres",
+   "titulo": "RNN de caracteres: a rede que aprendeu a escrever letra por letra",
+   "topicos": [
+    "Por que sequências pedem outro tipo de rede, e os cinco padrões de entrada e saída do post",
+    "A equação da RNN: o estado oculto, as três matrizes de pesos e a tangente hiperbólica",
+    "O modelo de linguagem por caractere no exemplo hello: vocabulário, one-hot, pontuações e softmax",
+    "Backpropagation através do tempo, e por que o gradiente que desaparece volta ao longo da sequência",
+    "Amostragem e temperatura: como a rede gera texto novo e como regular a ousadia",
+    "Os experimentos do post: Paul Graham, Shakespeare, Wikipedia, LaTeX, Linux e nomes de bebê",
+    "Neurônios interpretáveis: a célula que acompanha aspas e a que marca a posição na linha"
+   ],
+   "video_id": "lno7NsiQEdE"
+  },
+  {
+   "abertura": [
+    "Em agosto de 2015, Christopher Olah publicou um post sem nenhum experimento novo, só desenhos, e eles passaram a ser reproduzidos em muitas aulas e livros sobre redes recorrentes. Este episódio monta a célula peça por peça: a esteira do estado da célula, o portão de esquecimento, o de entrada com o candidato e o de saída, com cada equação traduzida. Depois mostra por que esse caminho aditivo facilita o gradiente, onde essa facilidade acaba, e compara as variantes, da LSTM com olho mágico à GRU."
+   ],
+   "ano": 2015,
+   "ato": "II. Memória e sequência",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:54",
+     "t": 114
+    },
+    {
+     "nome": "O problema das dependências longas",
+     "rotulo": "03:43",
+     "t": 223
+    },
+    {
+     "nome": "A ideia: uma esteira com portões",
+     "rotulo": "05:32",
+     "t": 332
+    },
+    {
+     "nome": "Passo a passo",
+     "rotulo": "09:00",
+     "t": 540
+    },
+    {
+     "nome": "Por que a esteira ajuda o gradiente",
+     "rotulo": "13:28",
+     "t": 808
+    },
+    {
+     "nome": "Variantes",
+     "rotulo": "18:26",
+     "t": 1106
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "22:34",
+     "t": 1354
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "23:16",
+     "t": 1396
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "25:06",
+     "t": 1506
+    }
+   ],
+   "duracao_s": 1585,
+   "fonte": "https://colah.github.io/posts/2015-08-Understanding-LSTMs/",
+   "material": {
+    "host": "colah.github.io",
+    "tipo": "web",
+    "url": "https://colah.github.io/posts/2015-08-Understanding-LSTMs/"
+   },
+   "n": 7,
+   "nome_curto": "LSTM",
+   "publicado_em": "2026-10-08",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Christopher Olah",
+    "titulo": "Understanding LSTM Networks",
+    "veiculo": "Post do blog de Christopher Olah"
+   },
+   "slug": "07-lstm",
+   "titulo": "LSTM: a esteira com portões que ensinou as RNNs a lembrar",
+   "topicos": [
+    "Por que as RNNs simples falham em dependências de longo prazo, como ligar \"cresci na França\" a \"falo francês\"",
+    "O estado da célula como esteira, e o portão como sigmoide seguida de multiplicação ponto a ponto",
+    "As seis equações da LSTM, passo a passo, com um exemplo numérico da atualização",
+    "Por que a esteira ajuda o gradiente (o caminho aditivo controlado pelo portão de esquecimento) e por que isso atenua o problema sem eliminá-lo",
+    "Do carrossel de erro constante de 1997 ao portão de esquecimento e ao viés +1",
+    "O parentesco com a ResNet: o caminho aditivo em comum e as diferenças de arquitetura",
+    "Olho mágico, portões acoplados e GRU, e o que Greff et al. e Jozefowicz et al. concluíram ao compará-las"
+   ],
+   "video_id": "McWPB9XdadY"
+  },
+  {
+   "abertura": [
+    "Em 2014, o dropout era a regularização mais poderosa das redes neurais comuns e funcionava mal nas redes recorrentes, que por isso ficavam pequenas para não decorar o treino. Wojciech Zaremba, Ilya Sutskever e Oriol Vinyals mostraram onde aplicá-lo numa LSTM: só nas conexões entre camadas, nunca no caminho de um passo de tempo para o seguinte. Este episódio explica por que essa escolha preserva a memória, o que é perplexidade, o que é um embedding e o que mudou em linguagem, fala, tradução e legendas de imagens."
+   ],
+   "ano": 2014,
+   "ato": "II. Memória e sequência",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:51",
+     "t": 111
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "05:01",
+     "t": 301
+    },
+    {
+     "nome": "A ideia",
+     "rotulo": "07:54",
+     "t": 474
+    },
+    {
+     "nome": "A mecânica",
+     "rotulo": "10:21",
+     "t": 621
+    },
+    {
+     "nome": "Como medir",
+     "rotulo": "14:28",
+     "t": 868
+    },
+    {
+     "nome": "Resultados: linguagem",
+     "rotulo": "15:51",
+     "t": 951
+    },
+    {
+     "nome": "Resultados: fala, tradução e legendas",
+     "rotulo": "20:06",
+     "t": 1206
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:44",
+     "t": 1484
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:54",
+     "t": 1554
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "27:46",
+     "t": 1666
+    }
+   ],
+   "duracao_s": 1753,
+   "fonte": "https://arxiv.org/abs/1409.2329",
+   "material": {
+    "arxiv": "1409.2329",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1409.2329"
+   },
+   "n": 8,
+   "nome_curto": "Regularização de RNN",
+   "publicado_em": "2026-10-09",
+   "referencia": {
+    "ano": 2014,
+    "autores": "Wojciech Zaremba, Ilya Sutskever, Oriol Vinyals",
+    "titulo": "Recurrent Neural Network Regularization",
+    "veiculo": "arXiv:1409.2329"
+   },
+   "slug": "08-regularizacao-de-rnn",
+   "titulo": "Dropout em RNN: onde o ruído ajuda e onde apaga a memória",
+   "topicos": [
+    "Por que redes recorrentes grandes decoram o treino e por que o dropout ingênuo atrapalha a memória",
+    "Conexões recorrentes e não recorrentes, e a receita do artigo: dropout só entre camadas (Figura 2)",
+    "Por que uma informação passa pelo dropout exatamente L + 1 vezes, por mais longe que viaje no tempo (Figura 3)",
+    "As equações da LSTM como o artigo as escreve, e o operador D",
+    "Embedding: a tabela de vetores de palavra que a rede aprende junto com o resto",
+    "Perplexidade: o que o número mede e como ler 114,5 contra 78,4 no Penn Tree Bank",
+    "Os resultados em fala, tradução (BLEU de 25,9 para 29,03) e legendas de imagens"
+   ],
+   "video_id": "fk9lKhcd2WM"
+  },
+  {
+   "abertura": [
+    "Em dezembro de 2015, 34 pesquisadores da Baidu publicaram um reconhecedor de fala construído em torno de uma rede neural treinada de ponta a ponta, do espectrograma aos caracteres, com a mesma arquitetura em inglês e em mandarim. Num teste de notícias lidas, o sistema errou 3,6% das palavras, contra 5,03% de pessoas contratadas para transcrever o mesmo áudio. Este episódio mostra como o som vira imagem, como a função de custo CTC treina a rede sem dizer em que instante cada letra começa, e o que foi preciso em dados e computação, com os resultados e as ressalvas do próprio artigo."
+   ],
+   "ano": 2015,
+   "ato": "II. Memória e sequência",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:52",
+     "t": 112
+    },
+    {
+     "nome": "O problema: uma linha de montagem",
+     "rotulo": "03:46",
+     "t": 226
+    },
+    {
+     "nome": "A ideia: de ponta a ponta",
+     "rotulo": "06:04",
+     "t": 364
+    },
+    {
+     "nome": "Do som à imagem",
+     "rotulo": "07:10",
+     "t": 430
+    },
+    {
+     "nome": "A arquitetura",
+     "rotulo": "08:50",
+     "t": 530
+    },
+    {
+     "nome": "CTC: aprender sem alinhamento",
+     "rotulo": "13:14",
+     "t": 794
+    },
+    {
+     "nome": "Como treinar uma rede funda",
+     "rotulo": "18:59",
+     "t": 1139
+    },
+    {
+     "nome": "Escala: dados e computação",
+     "rotulo": "21:51",
+     "t": 1311
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "25:42",
+     "t": 1542
+    },
+    {
+     "nome": "Do laboratório à produção",
+     "rotulo": "30:16",
+     "t": 1816
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "31:48",
+     "t": 1908
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "32:49",
+     "t": 1969
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "34:42",
+     "t": 2082
+    }
+   ],
+   "duracao_s": 2168,
+   "fonte": "https://arxiv.org/abs/1512.02595",
+   "material": {
+    "arxiv": "1512.02595",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1512.02595"
+   },
+   "n": 9,
+   "nome_curto": "Deep Speech 2",
+   "publicado_em": "2026-10-10",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Dario Amodei et al. (Baidu Research)",
+    "titulo": "Deep Speech 2: End-to-End Speech Recognition in English and Mandarin",
+    "veiculo": "arXiv:1512.02595"
+   },
+   "slug": "09-deep-speech-2",
+   "titulo": "Deep Speech 2: a rede que transcreve fala sem saber onde cada letra começa",
+   "topicos": [
+    "Como funcionava o reconhecedor de fala clássico, com fonemas, dicionário de pronúncia e rótulos por quadro, e o que muda com o aprendizado de ponta a ponta",
+    "O espectrograma: como uma onda sonora vira uma imagem de tempo por frequência",
+    "A arquitetura do Deep Speech 2: convoluções, camadas recorrentes bidirecionais, softmax sobre caracteres e cerca de seis mil símbolos de saída em mandarim",
+    "O CTC passo a passo: o símbolo branco, a regra de colapso e a soma sobre todos os alinhamentos, com um exemplo de 15 caminhos",
+    "Normalização em lote por sequência e SortaGrad, as duas técnicas que fizeram a rede funda treinar",
+    "Quase 12 mil horas de fala, 16 GPUs e o erro caindo como uma lei de potência dos dados",
+    "Onde o sistema supera e onde ainda perde para transcritores humanos, e a convolução de linha que o levou à produção"
+   ],
+   "video_id": "spp6I7LC_CM"
+  },
+  {
+   "abertura": [
+    "Em setembro de 2014, Bahdanau, Cho e Bengio mostraram que as redes neurais de tradução da época perdiam qualidade conforme a frase crescia, e propuseram um decodificador que, a cada palavra traduzida, volta à frase de origem e decide onde olhar. O artigo chama isso, quase de passagem, de mecanismo de atenção. Este episódio explica o gargalo do vetor de tamanho fixo, o codificador bidirecional, as notas, os pesos e o vetor de contexto passo a passo, e mostra os resultados e as matrizes de alinhamento que a rede aprendeu sozinha."
+   ],
+   "ano": 2014,
+   "ato": "III. Atenção",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:36",
+     "t": 96
+    },
+    {
+     "nome": "Tradução automática",
+     "rotulo": "03:56",
+     "t": 236
+    },
+    {
+     "nome": "O problema: um vetor só",
+     "rotulo": "05:34",
+     "t": 334
+    },
+    {
+     "nome": "A ideia: voltar à frase",
+     "rotulo": "09:41",
+     "t": 581
+    },
+    {
+     "nome": "A mecânica da atenção",
+     "rotulo": "11:38",
+     "t": 698
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "17:37",
+     "t": 1057
+    },
+    {
+     "nome": "O que a rede aprendeu a olhar",
+     "rotulo": "21:22",
+     "t": 1282
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "23:31",
+     "t": 1411
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "24:19",
+     "t": 1459
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "26:07",
+     "t": 1567
+    }
+   ],
+   "duracao_s": 1651,
+   "fonte": "https://arxiv.org/abs/1409.0473",
+   "material": {
+    "arxiv": "1409.0473",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1409.0473"
+   },
+   "n": 10,
+   "nome_curto": "Atenção de Bahdanau",
+   "publicado_em": "2026-10-11",
+   "referencia": {
+    "ano": 2014,
+    "autores": "Dzmitry Bahdanau, Kyunghyun Cho, Yoshua Bengio",
+    "titulo": "Neural Machine Translation by Jointly Learning to Align and Translate",
+    "veiculo": "arXiv:1409.0473"
+   },
+   "slug": "10-atencao-de-bahdanau",
+   "titulo": "Atenção de Bahdanau: a rede que aprendeu onde olhar",
+   "topicos": [
+    "Como funciona o codificador-decodificador (seq2seq) e por que um único vetor de tamanho fixo vira gargalo em frases longas",
+    "O que o BLEU mede numa tradução e o que ele não mede",
+    "O codificador bidirecional e as anotações, um vetor por palavra da frase de origem",
+    "A mecânica da atenção: a nota do modelo de alinhamento, os pesos pela softmax e o vetor de contexto como média ponderada, recalculado a cada palavra",
+    "Por que o alinhamento suave é aprendido junto com a tradução, sem nenhum gabarito",
+    "Os resultados da Tabela 1 e da Figura 2, com as ressalvas do artigo sobre palavras desconhecidas e sobre o Moses",
+    "Como a matriz de alinhamento revela a reordenação de zone économique européenne"
+   ],
+   "video_id": "R3CFWxUbibM"
+  },
+  {
+   "abertura": [
+    "Em 2015, Vinyals, Fortunato e Jaitly mostraram uma rede neural que desenha fechos convexos, triangulações e rotas do caixeiro-viajante aprendendo só com exemplos resolvidos. O truque é uma mudança pequena na atenção: em vez de misturar as posições da entrada, os pesos viram a própria saída e apontam para uma delas. Assim, o número de respostas possíveis acompanha o tamanho da entrada, e um modelo treinado com até 50 pontos ainda cobre mais de 99% da área do fecho com 500."
+   ],
+   "ano": 2015,
+   "ato": "III. Atenção",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:50",
+     "t": 110
+    },
+    {
+     "nome": "O problema: respostas que são posições",
+     "rotulo": "03:33",
+     "t": 213
+    },
+    {
+     "nome": "A ideia: a atenção como saída",
+     "rotulo": "06:20",
+     "t": 380
+    },
+    {
+     "nome": "A mecânica",
+     "rotulo": "09:36",
+     "t": 576
+    },
+    {
+     "nome": "Três problemas de geometria",
+     "rotulo": "11:38",
+     "t": 698
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "17:31",
+     "t": 1051
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:02",
+     "t": 1442
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:23",
+     "t": 1523
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "27:09",
+     "t": 1629
+    }
+   ],
+   "duracao_s": 1708,
+   "fonte": "https://arxiv.org/abs/1506.03134",
+   "material": {
+    "arxiv": "1506.03134",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1506.03134"
+   },
+   "n": 11,
+   "nome_curto": "Pointer Networks",
+   "publicado_em": "2026-10-12",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Oriol Vinyals, Meire Fortunato, Navdeep Jaitly",
+    "titulo": "Pointer Networks",
+    "veiculo": "arXiv:1506.03134"
+   },
+   "slug": "11-pointer-networks",
+   "titulo": "Pointer Networks: quando a resposta é apontar para a entrada",
+   "topicos": [
+    "Por que problemas cuja resposta é uma posição da entrada têm um dicionário de saída que muda de tamanho, e por que a softmax fixa do seq2seq não resolve isso",
+    "A equação do ponteiro: as notas uⁱⱼ = vᵀ tanh(W₁eⱼ + W₂dᵢ) e a softmax sobre as posições como saída, comparadas à média ponderada da atenção do episódio 10",
+    "Como funcionam o codificador e o decodificador LSTM, a cópia das coordenadas escolhidas e a busca em feixe",
+    "O que são otimização combinatória, fecho convexo, triangulação de Delaunay e o caixeiro-viajante, e por que este último é NP-difícil",
+    "Os números das Tabelas 1 e 2: 72,6% contra 38,9% e 1,9% no fecho com 50 pontos, a generalização até 500 pontos e a comparação com Held-Karp, A1, A2 e Christofides",
+    "Onde a rede falha: Delaunay com 50 pontos, caixeiro-viajante a partir de 40 cidades e a dependência de ordem e de respostas-alvo",
+    "Como o ponteiro reaparece em otimização combinatória por reforço, em resumos com cópia e no Order Matters, o próximo episódio"
+   ],
+   "video_id": "0k0lZ60ZZns"
+  },
+  {
+   "abertura": [
+    "Ler a frase de origem de trás para frente levou o BLEU de 25,9 para 30,6. Escrever a mesma árvore sintática com outro percurso derrubou o F1 de 89,5 para 81,5. Em 2015, Vinyals, Bengio e Kudlur mostraram que a ordem dos dados pesa no aprendizado de um seq2seq, mesmo quando a informação é a mesma, e propuseram uma arquitetura que lê conjuntos sem depender da ordem e um treino que procura a melhor ordem para a saída."
+   ],
+   "ano": 2015,
+   "ato": "III. Atenção",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:36",
+     "t": 96
+    },
+    {
+     "nome": "O problema: conjuntos em fila",
+     "rotulo": "03:27",
+     "t": 207
+    },
+    {
+     "nome": "A ordem da entrada importa",
+     "rotulo": "05:19",
+     "t": 319
+    },
+    {
+     "nome": "Ler um conjunto",
+     "rotulo": "08:21",
+     "t": 501
+    },
+    {
+     "nome": "Resultado: ordenar números",
+     "rotulo": "14:56",
+     "t": 896
+    },
+    {
+     "nome": "A ordem da saída importa",
+     "rotulo": "17:07",
+     "t": 1027
+    },
+    {
+     "nome": "Deixar o modelo escolher a ordem",
+     "rotulo": "22:43",
+     "t": 1363
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "25:59",
+     "t": 1559
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "26:52",
+     "t": 1612
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "28:58",
+     "t": 1738
+    }
+   ],
+   "duracao_s": 1821,
+   "fonte": "https://arxiv.org/abs/1511.06391",
+   "material": {
+    "arxiv": "1511.06391",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1511.06391"
+   },
+   "n": 12,
+   "nome_curto": "Order Matters",
+   "publicado_em": "2026-10-13",
+   "referencia": {
+    "ano": 2015,
+    "autores": "Oriol Vinyals, Samy Bengio, Manjunath Kudlur",
+    "titulo": "Order Matters: Sequence to sequence for sets",
+    "veiculo": "arXiv:1511.06391"
+   },
+   "slug": "12-order-matters",
+   "titulo": "Order Matters: por que a ordem dos dados muda o que a rede aprende",
+   "topicos": [
+    "Por que um seq2seq precisa de uma ordem e o que muda quando os dados são conjuntos",
+    "Os experimentos de ordem da entrada: frase invertida na tradução e pontos ordenados por ângulo no fecho convexo",
+    "Invariância a permutação, com um exemplo em que embaralhar a entrada não muda a leitura",
+    "A arquitetura read, process, write e as equações do bloco de processamento com atenção repetida",
+    "Os resultados de ordenação de números da Tabela 1, com e sem glimpse",
+    "Por que a ordem da saída pesa no treino: modelo de linguagem, árvore sintática, problemas combinatórios e variáveis em estrela",
+    "Como o modelo pode procurar a melhor ordem durante o treino, e o experimento com cinco-gramas"
+   ],
+   "video_id": "p3GcxuHNo-8"
+  },
+  {
+   "abertura": [
+    "Em outubro de 2014, Alex Graves, Greg Wayne e Ivo Danihelka, da Google DeepMind, acoplaram uma rede neural a uma memória externa que ela lê e escreve por atenção, com tudo derivável e treinável por gradiente descendente. Treinada para copiar sequências de até 20 vetores, a Máquina de Turing Neural copiou sequências de 120, e nos pesos dela os autores leram um algoritmo de cópia parecido com o de um programador. Este episódio explica a leitura e a escrita borradas, o endereçamento em quatro etapas e os cinco experimentos do artigo, sempre comparando com a LSTM sem memória externa."
+   ],
+   "ano": 2014,
+   "ato": "III. Atenção",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:46",
+     "t": 106
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "03:36",
+     "t": 216
+    },
+    {
+     "nome": "A arquitetura",
+     "rotulo": "07:20",
+     "t": 440
+    },
+    {
+     "nome": "Leitura e escrita",
+     "rotulo": "09:56",
+     "t": 596
+    },
+    {
+     "nome": "Endereçamento",
+     "rotulo": "12:49",
+     "t": 769
+    },
+    {
+     "nome": "Experimentos",
+     "rotulo": "21:02",
+     "t": 1262
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "31:03",
+     "t": 1863
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "32:00",
+     "t": 1920
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "34:11",
+     "t": 2051
+    }
+   ],
+   "duracao_s": 2123,
+   "fonte": "https://arxiv.org/abs/1410.5401",
+   "material": {
+    "arxiv": "1410.5401",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1410.5401"
+   },
+   "n": 13,
+   "nome_curto": "Neural Turing Machines",
+   "publicado_em": "2026-10-14",
+   "referencia": {
+    "ano": 2014,
+    "autores": "Alex Graves, Greg Wayne, Ivo Danihelka",
+    "titulo": "Neural Turing Machines",
+    "veiculo": "arXiv:1410.5401"
+   },
+   "slug": "13-neural-turing-machines",
+   "titulo": "Neural Turing Machines: a rede que aprendeu a usar memória",
+   "topicos": [
+    "Por que a memória de uma LSTM fica presa num vetor de tamanho fixo e o que a máquina de Turing e a arquitetura de von Neumann inspiraram no artigo",
+    "A arquitetura da NTM: controlador, matriz de memória N × M e cabeças de leitura e escrita",
+    "Leitura como média ponderada e escrita em duas etapas, apagar e acrescentar, inspirada nos portões da LSTM",
+    "O que é similaridade de cosseno e como a força β transforma semelhanças em pesos",
+    "O endereçamento em quatro etapas da Figura 2: conteúdo, interpolação com o portão g, deslocamento circular e afiamento",
+    "Os cinco experimentos (cópia, cópia repetida, recuperação associativa, N-gramas dinâmicos e ordenação) e a generalização para sequências mais longas",
+    "Como os autores leram nos pesos o algoritmo de cópia e o ponteiro da recuperação associativa"
+   ],
+   "video_id": "NXp7gy91xhY"
+  },
+  {
+   "abertura": [
+    "Em junho de 2017, oito pesquisadores do Google e da Universidade de Toronto publicaram \"Attention Is All You Need\". O Transformer traduziu do inglês para o alemão melhor que todos os sistemas publicados, com uma fração do custo de treino, e sem nenhuma rede recorrente. Este episódio explica a autoatenção com um exemplo numérico completo, a atenção multi-cabeça, a arquitetura peça por peça e os resultados do artigo."
+   ],
+   "ano": 2017,
+   "ato": "III. Atenção",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:44",
+     "t": 104
+    },
+    {
+     "nome": "O problema: a fila da recorrência",
+     "rotulo": "04:16",
+     "t": 256
+    },
+    {
+     "nome": "A ideia: autoatenção",
+     "rotulo": "08:58",
+     "t": 538
+    },
+    {
+     "nome": "A mecânica: produto escalar escalado",
+     "rotulo": "12:57",
+     "t": 777
+    },
+    {
+     "nome": "Atenção multi-cabeça",
+     "rotulo": "18:49",
+     "t": 1129
+    },
+    {
+     "nome": "A arquitetura completa",
+     "rotulo": "22:41",
+     "t": 1361
+    },
+    {
+     "nome": "Codificação posicional",
+     "rotulo": "30:34",
+     "t": 1834
+    },
+    {
+     "nome": "Treino",
+     "rotulo": "34:19",
+     "t": 2059
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "37:49",
+     "t": 2269
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "43:10",
+     "t": 2590
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "44:03",
+     "t": 2643
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "46:08",
+     "t": 2768
+    }
+   ],
+   "duracao_s": 2867,
+   "fonte": "https://arxiv.org/abs/1706.03762",
+   "material": {
+    "arxiv": "1706.03762",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1706.03762"
+   },
+   "n": 14,
+   "nome_curto": "Transformer",
+   "publicado_em": "2026-10-15",
+   "referencia": {
+    "ano": 2017,
+    "autores": "Ashish Vaswani, Noam Shazeer, Niki Parmar et al. (Google)",
+    "titulo": "Attention Is All You Need",
+    "veiculo": "arXiv:1706.03762"
+   },
+   "slug": "14-transformer",
+   "titulo": "Transformer: atenção no lugar da recorrência",
+   "topicos": [
+    "Por que a recorrência impede o paralelismo dentro de uma frase e alonga o caminho entre palavras distantes (Tabela 1)",
+    "Consulta, chave e valor: a atenção por produto escalar escalado, softmax(QKᵀ/√dₖ)V, calculada passo a passo",
+    "Por que dividir por √dₖ: a variância do produto escalar e a saturação da softmax",
+    "Atenção multi-cabeça (8 cabeças de 64) e o que as cabeças treinadas parecem fazer",
+    "A arquitetura da Figura 1: feed-forward por posição, conexão residual, normalização de camada, máscara causal e codificação posicional senoidal",
+    "Treino com Adam e aquecimento, dropout e suavização de rótulos; BLEU de 28,4 e 41,8 e o custo de treino comparado",
+    "Como GPT e BERT seguiram cada metade da arquitetura"
+   ],
+   "video_id": "vAB59XLDCe0"
+  },
+  {
+   "abertura": [
+    "Em 2017, uma equipe da DeepMind encaixou um módulo simples numa rede comum e levou o acerto no CLEVR, um teste de perguntas sobre imagens, de 68,5% para 95,5%, acima dos 92,6% das pessoas. O módulo aplica a mesma pequena rede a todos os pares de objetos, soma os resultados e passa a soma para outra rede, que responde. Este episódio explica o que é raciocínio relacional, como os objetos saem de uma CNN e onde estão os limites da ideia."
+   ],
+   "ano": 2017,
+   "ato": "IV. Relações e grafos",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:41",
+     "t": 101
+    },
+    {
+     "nome": "O problema: relações",
+     "rotulo": "04:01",
+     "t": 241
+    },
+    {
+     "nome": "CLEVR, um teste de relações",
+     "rotulo": "07:27",
+     "t": 447
+    },
+    {
+     "nome": "A Relation Network",
+     "rotulo": "10:11",
+     "t": 611
+    },
+    {
+     "nome": "Objetos a partir de pixels",
+     "rotulo": "15:00",
+     "t": 900
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "19:08",
+     "t": 1148
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "27:18",
+     "t": 1638
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "28:39",
+     "t": 1719
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "30:59",
+     "t": 1859
+    }
+   ],
+   "duracao_s": 1929,
+   "fonte": "https://arxiv.org/abs/1706.01427",
+   "material": {
+    "arxiv": "1706.01427",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1706.01427"
+   },
+   "n": 15,
+   "nome_curto": "Raciocínio relacional",
+   "publicado_em": "2026-10-16",
+   "referencia": {
+    "ano": 2017,
+    "autores": "Adam Santoro, David Raposo, David Barrett et al. (DeepMind)",
+    "titulo": "A simple neural network module for relational reasoning",
+    "veiculo": "arXiv:1706.01427"
+   },
+   "slug": "15-raciocinio-relacional",
+   "titulo": "Relation Networks: a rede que compara objetos em pares",
+   "topicos": [
+    "O que diferencia uma pergunta relacional de uma pergunta sobre um objeto isolado",
+    "A equação da Relation Network, RN(O) = f(Σ g(oᵢ, oⱼ)), peça por peça",
+    "Por que a soma torna a rede invariante à ordem dos objetos, e por que o custo é quadrático",
+    "Como cada célula do mapa de características de uma CNN vira um objeto, com uma coordenada anexada",
+    "Como a pergunta, lida por uma LSTM, entra em cada par",
+    "Os resultados no CLEVR, no Sort-of-CLEVR, no bAbI e em sistemas físicos com molas",
+    "A ligação com a autoatenção do Transformer e com as redes em grafos"
+   ],
+   "video_id": "1olWpvoh8y4"
+  },
+  {
+   "abertura": [
+    "Em 2018, uma equipe da DeepMind deu a redes com memória uma tarefa curta: dizer qual de oito vetores é o N-ésimo mais distante de outro. Uma LSTM e um DNC não passaram de 30% de acerto; o Relational Memory Core chegou a 91%. Este episódio monta essa memória peça por peça, com slots que se consultam por atenção multi-cabeça a cada passo e portões no estilo da LSTM, e confere os resultados em programas, Mini Pacman e modelagem de linguagem, com os limites que o próprio artigo reconhece."
+   ],
+   "ano": 2018,
+   "ato": "IV. Relações e grafos",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:50",
+     "t": 110
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "05:05",
+     "t": 305
+    },
+    {
+     "nome": "A ideia: memórias que conversam",
+     "rotulo": "07:51",
+     "t": 471
+    },
+    {
+     "nome": "A mecânica, peça por peça",
+     "rotulo": "09:40",
+     "t": 580
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "16:33",
+     "t": 993
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:25",
+     "t": 1465
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:56",
+     "t": 1556
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "27:46",
+     "t": 1666
+    }
+   ],
+   "duracao_s": 1742,
+   "fonte": "https://arxiv.org/abs/1806.01822",
+   "material": {
+    "arxiv": "1806.01822",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1806.01822"
+   },
+   "n": 16,
+   "nome_curto": "RNN relacional",
+   "publicado_em": "2026-10-17",
+   "referencia": {
+    "ano": 2018,
+    "autores": "Adam Santoro, Ryan Faulkner, David Raposo et al. (DeepMind)",
+    "titulo": "Relational recurrent neural networks",
+    "veiculo": "arXiv:1806.01822"
+   },
+   "slug": "16-rnn-relacional",
+   "titulo": "RNN relacional: memórias que conversam entre si",
+   "topicos": [
+    "Por que guardar e recuperar informação não basta quando a tarefa pede comparar o que foi guardado",
+    "A tarefa do N-ésimo vetor mais distante e por que LSTM e DNC travaram abaixo de 30%",
+    "Como os slots de memória se consultam por atenção multi-cabeça e como a entrada nova entra nas chaves e nos valores",
+    "O MLP por linha, as conexões residuais e os portões por slot que tornam o núcleo recorrente",
+    "Os resultados em Learning to Execute, Mini Pacman, BoxWorld e WikiText-103, Gutenberg e GigaWord",
+    "O que a análise das atenções mostra e por que os autores evitam afirmar causalidade",
+    "Onde o RMC se encaixa entre a LSTM, a NTM, o Transformer e a Relation Network"
+   ],
+   "video_id": "sVFCa5o4Buo"
+  },
+  {
+   "abertura": [
+    "Em 2017, uma equipe do Google treinou uma rede neural que prevê propriedades de moléculas cerca de 300 mil vezes mais depressa que o cálculo quântico de referência, a DFT, e fica dentro da precisão química em 11 de 13 propriedades do QM9, medidas contra os próprios valores da DFT. A molécula vira um grafo, e cada átomo troca mensagens com os vizinhos ligados por alguns passos, até uma leitura invariante resumir o todo. Este episódio explica o esquema que unificou oito modelos de redes em grafos, as escolhas do artigo e os limites que os números mostram."
+   ],
+   "ano": 2017,
+   "ato": "IV. Relações e grafos",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:47",
+     "t": 107
+    },
+    {
+     "nome": "O problema: química cara",
+     "rotulo": "04:43",
+     "t": 283
+    },
+    {
+     "nome": "A ideia: passar mensagens",
+     "rotulo": "09:42",
+     "t": 582
+    },
+    {
+     "nome": "Uma família de modelos",
+     "rotulo": "14:16",
+     "t": 856
+    },
+    {
+     "nome": "As escolhas do artigo",
+     "rotulo": "18:10",
+     "t": 1090
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "24:40",
+     "t": 1480
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "32:56",
+     "t": 1976
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "34:16",
+     "t": 2056
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "36:06",
+     "t": 2166
+    }
+   ],
+   "duracao_s": 2243,
+   "fonte": "https://arxiv.org/abs/1704.01212",
+   "material": {
+    "arxiv": "1704.01212",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1704.01212"
+   },
+   "n": 17,
+   "nome_curto": "Passagem de mensagens",
+   "publicado_em": "2026-10-18",
+   "referencia": {
+    "ano": 2017,
+    "autores": "Justin Gilmer, Samuel Schoenholz, Patrick Riley et al. (Google)",
+    "titulo": "Neural Message Passing for Quantum Chemistry",
+    "veiculo": "arXiv:1704.01212"
+   },
+   "slug": "17-passagem-de-mensagens",
+   "titulo": "Passagem de mensagens: redes neurais que leem moléculas",
+   "topicos": [
+    "O que são grafo, nó e aresta, e por que uma molécula é um grafo natural",
+    "Por que o modelo precisa ser invariante à numeração dos átomos",
+    "As três equações da passagem de mensagens: mensagem, atualização e leitura",
+    "Como oito modelos anteriores cabem no mesmo esquema, incluindo as Interaction Networks",
+    "A rede de aresta, a GRU como atualização, o set2set como leitura, nós virtuais e torres",
+    "Os resultados no QM9, a precisão química e os estudos de ablação das entradas",
+    "Os limites: rótulos de DFT, carga parcial nos testes sem geometria e grafos maiores"
+   ],
+   "video_id": "cRkxXPKZ_TI"
+  },
+  {
+   "abertura": [
+    "Vinte lances independentes de uma moeda honesta dão 20 zeros com a mesma probabilidade de qualquer outra sequência específica, e mesmo assim só alguns resultados parecem suspeitos. Em 1965, Kolmogorov propôs medir a informação de um objeto individual pelo tamanho da menor descrição dele. Este episódio ensina o núcleo do livro de Shen, Uspensky e Vereshchagin (AMS, 2017): a definição, a invariância, por que quase nada se comprime, por que nenhum algoritmo calcula a complexidade, o que é uma sequência aleatória e a probabilidade a priori que liga tudo à previsão e aos modelos de linguagem."
+   ],
+   "ano": 2017,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:15",
+     "t": 135
+    },
+    {
+     "nome": "O problema: a informação de um objeto",
+     "rotulo": "04:27",
+     "t": 267
+    },
+    {
+     "nome": "A ideia: a menor descrição",
+     "rotulo": "06:37",
+     "t": 397
+    },
+    {
+     "nome": "Contar descrições",
+     "rotulo": "11:24",
+     "t": 684
+    },
+    {
+     "nome": "Aleatoriedade algorítmica",
+     "rotulo": "14:02",
+     "t": 842
+    },
+    {
+     "nome": "Incomputabilidade",
+     "rotulo": "17:20",
+     "t": 1040
+    },
+    {
+     "nome": "Prefixo e probabilidade a priori",
+     "rotulo": "22:08",
+     "t": 1328
+    },
+    {
+     "nome": "Compressão como fio da série",
+     "rotulo": "26:26",
+     "t": 1586
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "29:22",
+     "t": 1762
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "30:17",
+     "t": 1817
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "31:27",
+     "t": 1887
+    }
+   ],
+   "duracao_s": 1989,
+   "fonte": "https://www.lirmm.fr/~ashen/kolmbook-eng-scan.pdf",
+   "material": {
+    "host": "www.lirmm.fr",
+    "tipo": "pdf",
+    "url": "https://www.lirmm.fr/~ashen/kolmbook-eng-scan.pdf"
+   },
+   "n": 18,
+   "nome_curto": "Complexidade de Kolmogorov",
+   "publicado_em": "2026-10-19",
+   "referencia": {
+    "ano": 2017,
+    "autores": "Alexander Shen, Vladimir Uspensky, Nikolai Vereshchagin",
+    "titulo": "Kolmogorov Complexity and Algorithmic Randomness",
+    "veiculo": "Livro (American Mathematical Society, 2017)"
+   },
+   "slug": "18-complexidade-de-kolmogorov",
+   "titulo": "Complexidade de Kolmogorov: quanta informação cabe num objeto",
+   "topicos": [
+    "O que é a complexidade de Kolmogorov: o tamanho da menor descrição de uma cadeia para um descompressor ótimo",
+    "Por que a escolha da linguagem muda a complexidade no máximo por uma constante, e onde isso deixa de ajudar",
+    "O argumento de contagem: menos de 2^n cadeias têm complexidade menor que n, e quase nenhuma se comprime muitos bits",
+    "Aleatoriedade algorítmica para cadeias finitas e a definição de Martin-Löf para sequências infinitas",
+    "Por que nenhum algoritmo calcula a complexidade, com o paradoxo de Berry e a prova do livro",
+    "Complexidade de prefixo e a probabilidade a priori universal discreta, m(x) = Θ(2^−K(x)), que a série chama de prior universal",
+    "Por que um modelo de linguagem que prevê bem é um bom compressor"
+   ],
+   "video_id": "anLmTQU13NE"
+  },
+  {
+   "abertura": [
+    "Uma sequência de dez mil bits que repete 0001 cabe num programa curtíssimo; para uma sequência de moeda honesta, o programa mais curto quase sempre tem o tamanho da própria sequência. O tutorial de Peter Grünwald, de 2004, transforma essa diferença num método de escolher modelos: toda regularidade permite comprimir, e a melhor explicação é a que leva à descrição mais curta dos dados. Este episódio explica o código em duas partes, a ligação entre comprimento de código e probabilidade, o MDL refinado com o código NML e o que a navalha de Occam tem a ver com tudo isso."
+   ],
+   "ano": 2004,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:53",
+     "t": 113
+    },
+    {
+     "nome": "O problema: escolher um modelo",
+     "rotulo": "03:51",
+     "t": 231
+    },
+    {
+     "nome": "Aprender é comprimir",
+     "rotulo": "05:49",
+     "t": 349
+    },
+    {
+     "nome": "Código e probabilidade",
+     "rotulo": "08:28",
+     "t": 508
+    },
+    {
+     "nome": "O código em duas partes",
+     "rotulo": "13:29",
+     "t": 809
+    },
+    {
+     "nome": "MDL refinado",
+     "rotulo": "18:05",
+     "t": 1085
+    },
+    {
+     "nome": "A navalha de Occam",
+     "rotulo": "25:36",
+     "t": 1536
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "29:40",
+     "t": 1780
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "31:10",
+     "t": 1870
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "33:42",
+     "t": 2022
+    }
+   ],
+   "duracao_s": 2097,
+   "fonte": "https://arxiv.org/abs/math/0406077",
+   "material": {
+    "arxiv": "math/0406077",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/math/0406077"
+   },
+   "n": 19,
+   "nome_curto": "Princípio MDL",
+   "publicado_em": "2026-10-20",
+   "referencia": {
+    "ano": 2004,
+    "autores": "Peter Grünwald",
+    "titulo": "A Tutorial Introduction to the Minimum Description Length Principle",
+    "veiculo": "arXiv:math/0406077"
+   },
+   "slug": "19-principio-mdl",
+   "titulo": "Princípio MDL: aprender é comprimir",
+   "topicos": [
+    "Por que regularidade e compressão são a mesma coisa, e onde a complexidade de Kolmogorov deixa de ser prática",
+    "Códigos de prefixo, a desigualdade de Kraft e a regra L = −log P",
+    "O código em duas partes, L(H) + L(D|H), e o equilíbrio entre ajuste e complexidade no ajuste de polinômios",
+    "Por que o código das hipóteses era arbitrário e como os códigos universais reduzem essa arbitrariedade",
+    "O NML, a complexidade paramétrica e a complexidade estocástica, com um exemplo de dois lançamentos de moeda",
+    "A navalha de Occam como estratégia para amostras pequenas, e as quatro leituras do MDL refinado",
+    "As limitações que o próprio tutorial aponta, como o mau desempenho quando nenhum modelo descreve bem os dados"
+   ],
+   "video_id": "UjIPESJsy-w"
+  },
+  {
+   "abertura": [
+    "Em 1993, Geoffrey Hinton e Drew van Camp treinaram uma rede de 521 pesos com só 105 exemplos e chegaram a menos de um terço do erro da mesma rede treinada do jeito comum. A ideia foi medir, em bits, quanta informação os pesos carregam e cobrar essa conta durante o treino. Este episódio explica os pesos ruidosos, o argumento dos bits de volta, que faz o custo de um peso virar a divergência KL entre duas gaussianas, e por que essa conta é um precursor da inferência variacional em redes neurais e antecipa a estrutura do objetivo do autoencoder variacional."
+   ],
+   "ano": 1993,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:51",
+     "t": 111
+    },
+    {
+     "nome": "O problema: quanta informação cabe num peso",
+     "rotulo": "04:06",
+     "t": 246
+    },
+    {
+     "nome": "Codificar erros e pesos",
+     "rotulo": "06:39",
+     "t": 399
+    },
+    {
+     "nome": "Pesos ruidosos",
+     "rotulo": "09:28",
+     "t": 568
+    },
+    {
+     "nome": "Os bits de volta",
+     "rotulo": "12:19",
+     "t": 739
+    },
+    {
+     "nome": "Derivadas exatas, sem Monte Carlo",
+     "rotulo": "17:38",
+     "t": 1058
+    },
+    {
+     "nome": "Uma priori que aprende",
+     "rotulo": "20:38",
+     "t": 1238
+    },
+    {
+     "nome": "O experimento",
+     "rotulo": "23:54",
+     "t": 1434
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "27:54",
+     "t": 1674
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "29:48",
+     "t": 1788
+    },
+    {
+     "nome": "Inferência variacional",
+     "rotulo": "31:21",
+     "t": 1881
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "33:47",
+     "t": 2027
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "36:11",
+     "t": 2171
+    }
+   ],
+   "duracao_s": 2259,
+   "fonte": "https://www.cs.toronto.edu/~hinton/absps/colt93.pdf",
+   "material": {
+    "host": "www.cs.toronto.edu",
+    "tipo": "pdf",
+    "url": "https://www.cs.toronto.edu/~hinton/absps/colt93.pdf"
+   },
+   "n": 20,
+   "nome_curto": "Redes simples",
+   "publicado_em": "2026-10-21",
+   "referencia": {
+    "ano": 1993,
+    "autores": "Geoffrey Hinton, Drew van Camp",
+    "titulo": "Keeping Neural Networks Simple by Minimizing the Description Length of the Weights",
+    "veiculo": "COLT 1993"
+   },
+   "slug": "20-redes-simples",
+   "titulo": "Pesos ruidosos e bits de volta: o MDL dentro da rede",
+   "topicos": [
+    "A tese do artigo: uma rede generaliza bem quando os pesos carregam muito menos informação que as saídas de treino",
+    "Como o MDL com gaussianas de desvio fixo vira exatamente o weight decay",
+    "O que são pesos ruidosos e por que o nível de ruído de cada peso é aprendido",
+    "O argumento dos bits de volta, com uma analogia de poltronas de cinema, e o custo KL(Q‖P)",
+    "Como o artigo calcula o erro esperado e as derivadas exatas com tabelas, sem Monte Carlo no treino",
+    "A priori de mistura adaptativa, o experimento com peptídeos e as limitações que o próprio artigo admite",
+    "Por que minimizar esse custo é inferência variacional, e a ligação com o autoencoder variacional"
+   ],
+   "video_id": "s7lXceNxkOg"
+  },
+  {
+   "abertura": [
+    "Em 2016, uma equipe da OpenAI e de Berkeley, com Ilya Sutskever entre os autores, mostrou por que um autoencoder variacional com decodificador autorregressivo poderoso tende a ignorar o próprio código, e transformou esse defeito num controle. Com um decodificador que só enxerga uma janela pequena, o detalhe local tende a ficar no decodificador, e a forma global dos dígitos vai para um código de cerca de 19 bits por imagem do MNIST binarizado estaticamente. Este episódio constrói do zero autoencoder, espaço latente, VAE, ELBO e truque da reparametrização, e explica o argumento de bits-back e os resultados no MNIST, OMNIGLOT, Caltech-101 e CIFAR-10."
+   ],
+   "ano": 2016,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:57",
+     "t": 117
+    },
+    {
+     "nome": "Autoencoder e VAE",
+     "rotulo": "05:22",
+     "t": 322
+    },
+    {
+     "nome": "Modelos autorregressivos",
+     "rotulo": "12:25",
+     "t": 745
+    },
+    {
+     "nome": "O problema: o código ignorado",
+     "rotulo": "14:51",
+     "t": 891
+    },
+    {
+     "nome": "A conta em bits",
+     "rotulo": "17:27",
+     "t": 1047
+    },
+    {
+     "nome": "A ideia: escolher o que perder",
+     "rotulo": "22:40",
+     "t": 1360
+    },
+    {
+     "nome": "O prior com fluxo autorregressivo",
+     "rotulo": "25:20",
+     "t": 1520
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "27:54",
+     "t": 1674
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "36:00",
+     "t": 2160
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "37:09",
+     "t": 2229
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "39:18",
+     "t": 2358
+    }
+   ],
+   "duracao_s": 2471,
+   "fonte": "https://arxiv.org/abs/1611.02731",
+   "material": {
+    "arxiv": "1611.02731",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1611.02731"
+   },
+   "n": 21,
+   "nome_curto": "VAE com perdas",
+   "publicado_em": "2026-10-22",
+   "referencia": {
+    "ano": 2016,
+    "autores": "Xi Chen, Diederik Kingma, Tim Salimans et al.",
+    "titulo": "Variational Lossy Autoencoder",
+    "veiculo": "arXiv:1611.02731"
+   },
+   "slug": "21-vae-com-perdas",
+   "titulo": "VAE com perdas: o código que escolhe o que esquecer",
+   "topicos": [
+    "O que são autoencoder, espaço latente e autoencoder variacional, com codificador probabilístico e distribuição a priori",
+    "A ELBO como reconstrução menos KL e o truque da reparametrização z = μ + σε",
+    "Modelos autorregressivos como a PixelCNN, e por que, ligados a um VAE, eles levam o código a ser ignorado",
+    "A leitura bits-back do VAE: −ELBO como comprimento de código e o sobrecusto KL(q ‖ p(z|x)) que torna o código caro",
+    "Como restringir o campo receptivo do decodificador para decidir o que o código guarda: compressão com perda",
+    "A distribuição a priori com fluxo autorregressivo e por que ela equivale a uma nuvem IAF com gerador mais profundo",
+    "Os resultados das tabelas 1 a 5, as descompressões que regeneram o detalhe local e as limitações do método"
+   ],
+   "video_id": "J32jsrO0ZQQ"
+  },
+  {
+   "abertura": [
+    "Em setembro de 2011, Scott Aaronson respondeu no blog a uma pergunta de Sean Carroll: por que a complexidade de uma xícara de café com leite parece subir e depois cair, enquanto a entropia tende a aumentar? Este episódio explica entropia, segunda lei e seta do tempo do zero, mostra por que a complexidade de Kolmogorov não serve como medida de interesse, e separa com cuidado o que o post define (sofisticação, complextropia), o que conjectura (a Primeira Lei da Complexodinâmica) e o que o autor admite que não sabe provar."
+   ],
+   "ano": 2011,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:35",
+     "t": 155
+    },
+    {
+     "nome": "Entropia e a seta do tempo",
+     "rotulo": "04:52",
+     "t": 292
+    },
+    {
+     "nome": "O problema: medir o interessante",
+     "rotulo": "09:40",
+     "t": 580
+    },
+    {
+     "nome": "Kolmogorov como entropia",
+     "rotulo": "11:03",
+     "t": 663
+    },
+    {
+     "nome": "Sofisticação",
+     "rotulo": "14:27",
+     "t": 867
+    },
+    {
+     "nome": "Complextropia",
+     "rotulo": "18:47",
+     "t": 1127
+    },
+    {
+     "nome": "A xícara discreta",
+     "rotulo": "23:05",
+     "t": 1385
+    },
+    {
+     "nome": "Complexidade aparente",
+     "rotulo": "25:03",
+     "t": 1503
+    },
+    {
+     "nome": "Limitações e debate",
+     "rotulo": "28:53",
+     "t": 1733
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "32:13",
+     "t": 1933
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "32:52",
+     "t": 1972
+    }
+   ],
+   "duracao_s": 2073,
+   "fonte": "https://scottaaronson.blog/?p=762",
+   "material": {
+    "host": "scottaaronson.blog",
+    "tipo": "web",
+    "url": "https://scottaaronson.blog/?p=762"
+   },
+   "n": 22,
+   "nome_curto": "Complexodinâmica",
+   "publicado_em": "2026-10-24",
+   "referencia": {
+    "ano": 2011,
+    "autores": "Scott Aaronson",
+    "titulo": "The First Law of Complexodynamics",
+    "veiculo": "Post do blog Shtetl-Optimized"
+   },
+   "slug": "22-complexodinamica",
+   "titulo": "Complexodinâmica: por que o café com leite fica interessante e depois não",
+   "topicos": [
+    "O que são microestado, macroestado e entropia, contados numa xícara de 8 por 8 casas",
+    "A segunda lei da termodinâmica e a seta do tempo, e por que a pergunta difícil é por que a entropia começou baixa",
+    "Por que a complexidade de Kolmogorov de um estado típico, usada como entropia, tende a subir e fica alta, e não mede o interesse",
+    "Sofisticação: só a parte do modelo de um código em duas partes, e por que, sem limite de tempo, ela fica pequena para estados gerados por uma dinâmica simples após t passos",
+    "A complextropia, com limites de eficiência no amostrador e no reconstrutor, e a conjectura da Primeira Lei",
+    "Complexidade aparente: borrar e comprimir, a aproximação prática discutida nos comentários, e seus limites",
+    "O debate nos comentários com Sean Carroll e Charles Bennett, e o caminho até o artigo do autômato do café"
+   ],
+   "video_id": "eRjOEhFDSZ4"
+  },
+  {
+   "abertura": [
+    "Numa xícara de café com creme, a entropia cresce, mas o interesse parece subir e depois cair. Em 2014, Scott Aaronson, Sean Carroll e Lauren Ouellette tentaram medir isso num autômato celular, borrando cada estado e comprimindo o resultado com o gzip, e publicaram uma curva com pico. Dias depois, Brent Werness mostrou que esse autômato não produz um pico significativo, e Aaronson atribuiu o pico medido, provavelmente, aos artefatos de borda. O episódio explica a medida, a prova para o modelo não interagente e o que a errata ensinou."
+   ],
+   "ano": 2014,
+   "ato": "V. Compressão e complexidade",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:04",
+     "t": 124
+    },
+    {
+     "nome": "O problema: medir o interessante",
+     "rotulo": "05:00",
+     "t": 300
+    },
+    {
+     "nome": "O autômato do café",
+     "rotulo": "08:24",
+     "t": 504
+    },
+    {
+     "nome": "A medida: borrar e comprimir",
+     "rotulo": "10:47",
+     "t": 647
+    },
+    {
+     "nome": "Resultados: a curva que sobe e desce",
+     "rotulo": "14:42",
+     "t": 882
+    },
+    {
+     "nome": "O artefato de borda",
+     "rotulo": "18:34",
+     "t": 1114
+    },
+    {
+     "nome": "Por que o modelo livre fica simples",
+     "rotulo": "21:17",
+     "t": 1277
+    },
+    {
+     "nome": "A errata",
+     "rotulo": "23:45",
+     "t": 1425
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "26:03",
+     "t": 1563
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "27:12",
+     "t": 1632
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "29:13",
+     "t": 1753
+    }
+   ],
+   "duracao_s": 1842,
+   "fonte": "https://arxiv.org/abs/1405.6903",
+   "material": {
+    "arxiv": "1405.6903",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1405.6903"
+   },
+   "n": 23,
+   "nome_curto": "Autômato do café",
+   "publicado_em": "2026-10-25",
+   "referencia": {
+    "ano": 2014,
+    "autores": "Scott Aaronson, Sean Carroll, Lauren Ouellette",
+    "titulo": "Quantifying the Rise and Fall of Complexity in Closed Systems: The Coffee Automaton",
+    "veiculo": "arXiv:1405.6903"
+   },
+   "slug": "23-automato-do-cafe",
+   "titulo": "Coffee Automaton: medir a complexidade de um café, e o pico que não resistiu",
+   "topicos": [
+    "Por que entropia e complexidade de Kolmogorov chegam ao máximo no aleatório, e o que se pede de uma medida de complexidade",
+    "Por que, com probabilidade esmagadora, a sofisticação fica pequena para programas curtos com sorteio, como o autômato do café",
+    "O que é um autômato celular e a diferença entre os modelos interagente e não interagente",
+    "Granulação grossa: médias num quadrado g × g, faixas e o tamanho depois do gzip como estimativa",
+    "O artefato de borda dos limiares e o ajuste com sete faixas e maioria por linha",
+    "O argumento com a cota de Chernoff para o modelo não interagente",
+    "A errata de 2014: o modelo interagente também não produz pico significativo, e a regra de cisalhamento proposta depois"
+   ],
+   "video_id": "ObNoFZuLQoU"
+  },
+  {
+   "abertura": [
+    "Em novembro de 2018, uma equipe do Google apresentou o GPipe, um sistema para treinar redes grandes demais para um único acelerador. Na versão de julho de 2019 do artigo, a AmoebaNet de 557 milhões de parâmetros treinada com ele chega a 84,4% de acerto no ImageNet, e entra um segundo modelo: um único Transformer de 6 bilhões de parâmetros e 128 camadas que traduz 102 idiomas para o inglês. Este episódio explica o GPipe: partições de camadas, micro-batches que atravessam os aceleradores como numa linha de montagem, a bolha ociosa e a rematerialização."
+   ],
+   "ano": 2018,
+   "ato": "VI. Escala",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "03:10",
+     "t": 190
+    },
+    {
+     "nome": "O problema: a parede da memória",
+     "rotulo": "06:06",
+     "t": 366
+    },
+    {
+     "nome": "A ideia: uma linha de montagem",
+     "rotulo": "09:59",
+     "t": 599
+    },
+    {
+     "nome": "A mecânica",
+     "rotulo": "10:50",
+     "t": 650
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "19:39",
+     "t": 1179
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "29:10",
+     "t": 1750
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "30:07",
+     "t": 1807
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "31:54",
+     "t": 1914
+    }
+   ],
+   "duracao_s": 2027,
+   "fonte": "https://arxiv.org/abs/1811.06965",
+   "material": {
+    "arxiv": "1811.06965",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/1811.06965"
+   },
+   "n": 24,
+   "nome_curto": "GPipe",
+   "publicado_em": "2026-11-01",
+   "referencia": {
+    "ano": 2018,
+    "autores": "Yanping Huang, Youlong Cheng, Ankur Bapna et al. (Google)",
+    "titulo": "GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism",
+    "veiculo": "arXiv:1811.06965"
+   },
+   "slug": "24-gpipe",
+   "titulo": "GPipe: como treinar uma rede que não cabe num chip",
+   "topicos": [
+    "Por que o paralelismo de dados acelera o treino mas não resolve a falta de memória",
+    "Como o paralelismo de modelo ingênuo deixa três de quatro aceleradores parados",
+    "O cronograma do pipeline com micro-batches e a fração de bolha (K − 1)/(M + K − 1)",
+    "Por que acumular os gradientes dos micro-batches dá a mesma atualização do treino sem pipeline, e por que a normalização em lote é a exceção",
+    "Como a rematerialização troca computação por memória",
+    "Os resultados: até 83,9 bilhões de parâmetros no teste de capacidade, aceleração quase linear e a tradução em 102 idiomas"
+   ],
+   "video_id": "lfNUk-_6_3w"
+  },
+  {
+   "abertura": [
+    "Em janeiro de 2020, uma equipe da OpenAI mostrou que a perda de modelos de linguagem cai como uma lei de potência no número de parâmetros, no tamanho dos dados e na computação, com algumas tendências cobrindo mais de sete ordens de grandeza. Numa escala log-log, cada lei vira uma reta, e a reta medida em modelos pequenos permite estimar os grandes. Este episódio explica as leis de Kaplan e colegas, o que elas dizem sobre overfitting e lote, e por que, com um orçamento fixo, o artigo manda treinar modelos grandes e parar bem antes da convergência."
+   ],
+   "ano": 2020,
+   "ato": "VI. Escala",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:39",
+     "t": 159
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "05:38",
+     "t": 338
+    },
+    {
+     "nome": "A ideia: uma reta na régua certa",
+     "rotulo": "06:44",
+     "t": 404
+    },
+    {
+     "nome": "O que o artigo mede",
+     "rotulo": "09:37",
+     "t": 577
+    },
+    {
+     "nome": "As três leis",
+     "rotulo": "13:30",
+     "t": 810
+    },
+    {
+     "nome": "O que pouco importa",
+     "rotulo": "16:35",
+     "t": 995
+    },
+    {
+     "nome": "Modelo e dados juntos",
+     "rotulo": "18:45",
+     "t": 1125
+    },
+    {
+     "nome": "Tempo de treino e lote",
+     "rotulo": "21:14",
+     "t": 1274
+    },
+    {
+     "nome": "O orçamento ótimo",
+     "rotulo": "23:39",
+     "t": 1419
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "27:08",
+     "t": 1628
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "29:29",
+     "t": 1769
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "31:28",
+     "t": 1888
+    }
+   ],
+   "duracao_s": 1970,
+   "fonte": "https://arxiv.org/abs/2001.08361",
+   "material": {
+    "arxiv": "2001.08361",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/2001.08361"
+   },
+   "n": 25,
+   "nome_curto": "Leis de escala",
+   "publicado_em": "2026-11-05",
+   "referencia": {
+    "ano": 2020,
+    "autores": "Jared Kaplan, Sam McCandlish, Tom Henighan et al. (OpenAI)",
+    "titulo": "Scaling Laws for Neural Language Models",
+    "veiculo": "arXiv:2001.08361"
+   },
+   "slug": "25-leis-de-escala",
+   "titulo": "Leis de escala: prever a perda antes de treinar",
+   "topicos": [
+    "O que é uma lei de potência e por que ela vira uma reta numa escala log-log",
+    "Como o artigo mede parâmetros sem embeddings, dados em tokens e computação em PF-dias, com C ≈ 6NBS",
+    "As leis L(N), L(D) e L(C_min), com expoentes de 0,076, 0,095 e 0,050",
+    "Por que a forma do Transformer pesa pouco e como o overfitting depende de N^0,74/D",
+    "As curvas de treino L(N, S) e o lote crítico, que dobra a cada queda de 13% na perda",
+    "A divisão ótima do orçamento: N ∝ C_min^0,73, B ∝ C_min^0,24, S_min ∝ C_min^0,03, D ∝ C_min^0,27, e parar perto de 10% acima da convergência",
+    "A contradição perto de 10⁴ PF-dias, as ressalvas do artigo e a revisão do Chinchilla em 2022"
+   ],
+   "video_id": "EFn0sNEtzso"
+  },
+  {
+   "abertura": [
+    "Em abril de 2024, uma equipe da Meta treinou modelos de linguagem para prever, em cada posição do texto, os próximos quatro tokens de uma vez, em vez de só o próximo. Com o mesmo tamanho e os mesmos dados, o modelo de 13 bilhões de parâmetros resolveu 17% mais problemas no MBPP e 12% mais no HumanEval, e as cabeças extras permitem gerar até três vezes mais rápido. Este episódio explica o tronco compartilhado com várias cabeças de saída, o truque de memória, a decodificação especulativa e por que, em código, o ganho aparece nos modelos grandes."
+   ],
+   "ano": 2024,
+   "ato": "VI. Escala",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:15",
+     "t": 135
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "04:35",
+     "t": 275
+    },
+    {
+     "nome": "A ideia: olhar mais adiante",
+     "rotulo": "06:20",
+     "t": 380
+    },
+    {
+     "nome": "A mecânica",
+     "rotulo": "08:20",
+     "t": 500
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "12:23",
+     "t": 743
+    },
+    {
+     "nome": "Por que funciona",
+     "rotulo": "19:47",
+     "t": 1187
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "24:13",
+     "t": 1453
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "25:08",
+     "t": 1508
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "26:40",
+     "t": 1600
+    }
+   ],
+   "duracao_s": 1687,
+   "fonte": "https://arxiv.org/abs/2404.19737",
+   "material": {
+    "arxiv": "2404.19737",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/2404.19737"
+   },
+   "n": 26,
+   "nome_curto": "Múltiplos tokens",
+   "publicado_em": "2026-11-06",
+   "referencia": {
+    "ano": 2024,
+    "autores": "Fabian Gloeckle, Badr Youbi Idrissi, Baptiste Rozière et al. (Meta)",
+    "titulo": "Better & Faster Large Language Models via Multi-token Prediction",
+    "veiculo": "arXiv:2404.19737"
+   },
+   "slug": "26-multiplos-tokens",
+   "titulo": "Previsão de múltiplos tokens: quatro alvos por posição",
+   "topicos": [
+    "Como funciona o treino de próximo token com teacher forcing e por que ele favorece padrões locais",
+    "A perda de múltiplos tokens: tronco compartilhado, n cabeças independentes e soma de n entropias cruzadas",
+    "O truque de memória que calcula ida e volta de uma cabeça por vez e baixa o pico de O(nV + d) para O(V + d)",
+    "Decodificação autoespeculativa: as cabeças propõem, a cabeça do próximo token confere, e o texto sai idêntico ao da escolha gulosa",
+    "Os resultados: piora em modelos pequenos, +4,5 pontos no MBPP com 13B, n = 4 no MBPP e no HumanEval, n = 8 nos bytes e até 3× mais velocidade",
+    "O que acontece em linguagem natural, nos testes de indução e de aritmética de polinômios",
+    "A intuição dos pontos de escolha e o argumento da informação mútua, que os autores chamam de especulação"
+   ],
+   "video_id": "HTEIf-6uKTM"
+  },
+  {
+   "abertura": [
+    "Num trabalho de 2020, uma equipe do Facebook AI dividiu a Wikipedia em 21 milhões de trechos e treinou um buscador que acha os poucos trechos que respondem a uma pergunta com vetores aprendidos para essa tarefa, mesmo quando pergunta e trecho usam palavras diferentes. No Natural Questions, ele põe a resposta entre os 20 primeiros trechos em 78,4% das perguntas, contra 59,1% do BM25, e com só mil exemplos de treino já passa a busca por palavras. Este episódio explica o codificador duplo, o produto interno, os negativos no lote e por que, no SQuAD, o BM25 ainda vence o buscador denso isolado."
+   ],
+   "ano": 2020,
+   "ato": "VII. Conhecimento e contexto",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "02:58",
+     "t": 178
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "05:04",
+     "t": 304
+    },
+    {
+     "nome": "A ideia",
+     "rotulo": "10:09",
+     "t": 609
+    },
+    {
+     "nome": "O treino",
+     "rotulo": "14:10",
+     "t": 850
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "20:01",
+     "t": 1201
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "27:19",
+     "t": 1639
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "28:31",
+     "t": 1711
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "30:19",
+     "t": 1819
+    }
+   ],
+   "duracao_s": 1914,
+   "fonte": "https://arxiv.org/abs/2004.04906",
+   "material": {
+    "arxiv": "2004.04906",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/2004.04906"
+   },
+   "n": 27,
+   "nome_curto": "Busca densa (DPR)",
+   "publicado_em": "2026-11-07",
+   "referencia": {
+    "ano": 2020,
+    "autores": "Vladimir Karpukhin, Barlas Oğuz, Sewon Min et al. (Facebook AI)",
+    "titulo": "Dense Passage Retrieval for Open-Domain Question Answering",
+    "veiculo": "arXiv:2004.04906"
+   },
+   "slug": "27-busca-densa-dpr",
+   "titulo": "Dense Passage Retrieval: achar o trecho que responde, mesmo com outras palavras",
+   "topicos": [
+    "O que são perguntas de domínio aberto e por que o buscador vira o gargalo do sistema",
+    "Como funcionam a busca esparsa, o índice invertido e o BM25, e onde tropeçam com sinônimos e paráfrases",
+    "O codificador duplo: dois BERT, o vetor do token [CLS] e a nota por produto interno",
+    "Por que a nota decomponível permite calcular 21 milhões de vetores uma vez e buscar com a FAISS",
+    "A perda com softmax, os três tipos de negativo e o truque dos negativos no lote (B perguntas, B² pares)",
+    "Os resultados das Tabelas 2, 3 e 4, a curva de exemplos da Figura 1 e a exceção do SQuAD",
+    "Os limites reconhecidos pelos autores e a ligação com o RAG"
+   ],
+   "video_id": "ZsmCnYURzGM"
+  },
+  {
+   "abertura": [
+    "Num trabalho de 2020, uma equipe do Facebook AI Research ligou o buscador do episódio anterior a um gerador de texto, o BART, e treinou o conjunto de ponta a ponta. O modelo guarda conhecimento nos pesos e consulta um índice com 21 milhões de trechos da Wikipedia na hora de responder. Trocar esse índice por uma cópia de outra data mudou as respostas sobre líderes mundiais sem retreinar nenhum parâmetro. Este episódio explica a memória paramétrica e a não paramétrica, as versões RAG-Sequence e RAG-Token, e o que as tabelas do artigo mostram sobre factualidade e alucinação."
+   ],
+   "ano": 2020,
+   "ato": "VII. Conhecimento e contexto",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "03:06",
+     "t": 186
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "05:52",
+     "t": 352
+    },
+    {
+     "nome": "A ideia",
+     "rotulo": "08:53",
+     "t": 533
+    },
+    {
+     "nome": "A mecânica",
+     "rotulo": "10:48",
+     "t": 648
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "19:50",
+     "t": 1190
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "32:47",
+     "t": 1967
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "35:02",
+     "t": 2102
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "36:48",
+     "t": 2208
+    }
+   ],
+   "duracao_s": 2302,
+   "fonte": "https://arxiv.org/abs/2005.11401",
+   "material": {
+    "arxiv": "2005.11401",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/2005.11401"
+   },
+   "n": 28,
+   "nome_curto": "RAG",
+   "publicado_em": "2026-11-08",
+   "referencia": {
+    "ano": 2020,
+    "autores": "Patrick Lewis, Ethan Perez, Aleksandra Piktus et al. (Facebook AI)",
+    "titulo": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+    "veiculo": "arXiv:2005.11401"
+   },
+   "slug": "28-rag",
+   "titulo": "RAG: um gerador que consulta a Wikipedia antes de responder",
+   "topicos": [
+    "O que são memória paramétrica e memória não paramétrica, e os limites de guardar conhecimento só nos pesos",
+    "Como o artigo usa a palavra alucinação e como mede factualidade com avaliadores humanos",
+    "O recuperador DPR, o gerador BART e por que o codificador de documentos e o índice ficam congelados",
+    "O documento como variável latente: a diferença entre RAG-Sequence e RAG-Token, com uma conta passo a passo",
+    "Decodificação: busca em feixe, Thorough Decoding e Fast Decoding",
+    "Resultados em perguntas de domínio aberto, MS-MARCO, Jeopardy e FEVER, e as ablações da Tabela 6",
+    "A troca do índice de 2016 por 2018 e os limites que o próprio artigo reconhece"
+   ],
+   "video_id": "EENmOBQNLxc"
+  },
+  {
+   "abertura": [
+    "Com 20 documentos na entrada e a resposta no primeiro deles, o GPT-3.5-Turbo acertou 75,8% das perguntas. Com a mesma resposta no décimo documento, acertou 53,8%, menos do que os 56,1% que fazia sem ler documento nenhum. Este episódio explica o artigo Lost in the Middle, de pesquisadores de Stanford, Berkeley e da Samaya AI: os experimentos com perguntas e com chaves e valores, a curva em U, as exceções de cada modelo e as investigações preliminares e as hipóteses dos autores."
+   ],
+   "ano": 2023,
+   "ato": "VII. Conhecimento e contexto",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "03:07",
+     "t": 187
+    },
+    {
+     "nome": "O problema",
+     "rotulo": "06:20",
+     "t": 380
+    },
+    {
+     "nome": "O experimento",
+     "rotulo": "07:50",
+     "t": 470
+    },
+    {
+     "nome": "Resultados",
+     "rotulo": "12:08",
+     "t": 728
+    },
+    {
+     "nome": "Chave e valor",
+     "rotulo": "17:34",
+     "t": 1054
+    },
+    {
+     "nome": "Por quê?",
+     "rotulo": "19:42",
+     "t": 1182
+    },
+    {
+     "nome": "Mais documentos ajudam?",
+     "rotulo": "26:12",
+     "t": 1572
+    },
+    {
+     "nome": "Limitações",
+     "rotulo": "27:23",
+     "t": 1643
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "28:36",
+     "t": 1716
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "30:07",
+     "t": 1807
+    }
+   ],
+   "duracao_s": 1891,
+   "fonte": "https://arxiv.org/abs/2307.03172",
+   "material": {
+    "arxiv": "2307.03172",
+    "host": "arxiv.org",
+    "tipo": "pdf",
+    "url": "https://arxiv.org/pdf/2307.03172"
+   },
+   "n": 29,
+   "nome_curto": "Perdidos no meio",
+   "publicado_em": "2026-11-09",
+   "referencia": {
+    "ano": 2023,
+    "autores": "Nelson Liu, Kevin Lin, John Hewitt et al. (Stanford)",
+    "titulo": "Lost in the Middle: How Language Models Use Long Contexts",
+    "veiculo": "arXiv:2307.03172"
+   },
+   "slug": "29-perdidos-no-meio",
+   "titulo": "Lost in the Middle: o lugar da resposta muda o acerto do modelo",
+   "topicos": [
+    "O que são janela de contexto e contexto longo, e por que caber na janela não garante uso",
+    "Como o artigo mede o viés de posição: o mesmo documento movido do começo para o meio e para o fim",
+    "A curva em U nas Tabelas 5 a 7, as formas de cada modelo e os casos que fogem do padrão",
+    "A comparação com o livro fechado e com o oráculo, e por que versões de janela estendida não ajudaram",
+    "O teste sintético de chave e valor com UUIDs e o efeito de repetir a pergunta antes dos dados",
+    "Arquitetura, ajuste por instrução e tamanho do modelo: o que as investigações preliminares mostram",
+    "O estudo de domínio aberto: a revocação sobe, o leitor satura, e a ligação com o efeito de posição serial"
+   ],
+   "video_id": "d-159JHt8iw"
+  },
+  {
+   "abertura": [
+    "Pela medida de inteligência proposta por Shane Legg em 2008, um programa que só aprende a prever 0000… e 1111… é mais inteligente que o Deep Blue. Na tese Machine Super Intelligence, orientada por Marcus Hutter, Legg define inteligência como a capacidade de um agente de atingir objetivos numa ampla gama de ambientes e transforma a frase numa equação. Este último episódio da série explica a indução de Solomonoff, o agente AIXI, a medida de inteligência universal, os limites provados para os agentes que dá para construir e o que a tese dizia, em 2008, sobre máquinas superinteligentes."
+   ],
+   "ano": 2008,
+   "ato": "Final. O que é inteligência",
+   "capitulos": [
+    {
+     "nome": "Abertura",
+     "rotulo": "00:00",
+     "t": 0
+    },
+    {
+     "nome": "O que você precisa saber",
+     "rotulo": "01:45",
+     "t": 105
+    },
+    {
+     "nome": "O que é inteligência?",
+     "rotulo": "04:37",
+     "t": 277
+    },
+    {
+     "nome": "Prever: a indução de Solomonoff",
+     "rotulo": "07:38",
+     "t": 458
+    },
+    {
+     "nome": "Agir: aprendizado por reforço e AIXI",
+     "rotulo": "11:11",
+     "t": 671
+    },
+    {
+     "nome": "Medir: inteligência universal",
+     "rotulo": "18:42",
+     "t": 1122
+    },
+    {
+     "nome": "Limites",
+     "rotulo": "26:15",
+     "t": 1575
+    },
+    {
+     "nome": "Superinteligência",
+     "rotulo": "30:04",
+     "t": 1804
+    },
+    {
+     "nome": "Impacto",
+     "rotulo": "36:55",
+     "t": 2215
+    },
+    {
+     "nome": "Para levar",
+     "rotulo": "38:45",
+     "t": 2325
+    }
+   ],
+   "duracao_s": 2442,
+   "fonte": "https://www.vetta.org/documents/Machine_Super_Intelligence.pdf",
+   "material": {
+    "host": "www.vetta.org",
+    "tipo": "pdf",
+    "url": "https://www.vetta.org/documents/Machine_Super_Intelligence.pdf"
+   },
+   "n": 30,
+   "nome_curto": "Superinteligência",
+   "publicado_em": "2026-11-10",
+   "referencia": {
+    "ano": 2008,
+    "autores": "Shane Legg",
+    "titulo": "Machine Super Intelligence",
+    "veiculo": "Tese de doutorado (Università della Svizzera italiana, 2008)"
+   },
+   "slug": "30-superinteligencia",
+   "titulo": "Machine Super Intelligence: inteligência numa equação",
+   "topicos": [
+    "A definição informal de inteligência da tese e de onde ela sai",
+    "Indução de Solomonoff: a mistura universal que pesa cada modelo por 2 elevado a menos a sua complexidade, e o teorema que limita a soma dos erros quadráticos esperados entre as previsões da mistura e as da distribuição verdadeira",
+    "Aprendizado por reforço e o agente AIXI: o agente ótimo com o ambiente desconhecido trocado pela mistura universal",
+    "O que dá para provar: a otimalidade de Pareto do AIXI, uma garantia fraca, a auto-otimização dos agentes universais construídos para classes que a admitem e a taxonomia de ambientes",
+    "A medida de inteligência universal Υ(π), por que ela premia problemas simples e por que o Deep Blue fica abaixo de agentes triviais",
+    "Os limites do capítulo 5: previsores gerais precisam ser complexos e, além de certo ponto, um sistema formal consistente e rico o bastante não consegue provar que têm esse poder",
+    "O que o capítulo final diz sobre superinteligência, a explosão de inteligência de I. J. Good e a necessidade de preparo"
+   ],
+   "video_id": "FlyPjE_Cx7g"
+  }
+ ],
+ "playlist_id": "PLR0xVs1cdaVg",
+ "sobre": [
+  "Sutskever 30 explica em português, um episódio por trabalho, os 30 artigos e textos da lista de leitura atribuída a Ilya Sutskever. A ordem segue os pré-requisitos: cada episódio recapitula o que usa dos anteriores, e quem assiste em sequência termina com a base para ler os originais.",
+  "Cada vídeo mostra por que o trabalho importou, o raciocínio completo com as equações explicadas passo a passo, os experimentos com os números do próprio texto, as limitações e o lugar daquele trabalho na série. As animações são geradas por código a partir do roteiro, e cada roteiro passa por revisão factual contra o texto original."
+ ],
+ "titulo": "Sutskever 30"
+}

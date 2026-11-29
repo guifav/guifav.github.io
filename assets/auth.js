@@ -3,7 +3,8 @@
 //
 // - Nada do Google (Firebase SDK em gstatic.com nem GIS em accounts.google.com) carrega antes de:
 //   (a) o banner de cookies ter sido respondido (granted ou denied), (b) haver sessão Firebase salva
-//   no IndexedDB (firebaseLocalStorageDb / firebaseLocalStorage), ou (c) clique em "Entrar com Google".
+//   no IndexedDB (firebaseLocalStorageDb / firebaseLocalStorage), ou (c) clique em "Entrar com Google" ou no player
+//   ou no material de uma aula de curso (gatilho window.guifavAuthGate, #221).
 //   initializeAuth sem popupRedirectResolver evita apis.google.com/js/api.js no carregamento (Safari/iOS/celular);
 //   browserPopupRedirectResolver vai só no signInWithPopup (clique em Entrar).
 // - Compartilha o app [DEFAULT] e o tenant guifav-dev-g6dp4 com o curso (mesma origem): quem entrou no curso
@@ -32,6 +33,10 @@
 // - A conta fica no menu superior, logo depois do botão de tema (#theme-toggle): "Entrar" para quem não está logado e a
 //   foto da conta Google (ou a inicial do nome) para quem está, com o menu Sair. Página sem esse menu não mostra botão;
 //   o One Tap continua valendo nela.
+// - Gatilho dos cursos (#221): window.guifavAuthGate.logged() diz na hora se há conta do tenant; require() devolve uma
+//   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
+//   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate
+//   avisa a página quando o gatilho existe (o auth.js chega tarde, depois do load).
 // - Nunca acessa nem envia email; nunca chama clarity('identify'); mascara botão e menu no Clarity.
 //   Falha em silêncio se o Firebase ou o GIS não carregarem.
 (function () {
@@ -91,7 +96,12 @@
   var oneTapStarted = false;
   var menuOpen = false;
   var menuFocusIdx = -1;
-  var popupBusy = false;
+  // Espera máxima pela primeira resposta do Firebase antes de o gatilho do curso abrir o popup (#221).
+  var GATE_RESOLVE_MS = 4000;
+  // Login pelo popup em andamento (botão Entrar ou gatilho do curso): um só por vez, os pedidos seguintes esperam o mesmo.
+  var popupPromise = null;
+  // Quem espera a primeira resposta do Firebase nesta página (gatilho do curso, #221).
+  var resolvedWaiters = [];
   var uidTimer = null;
 
   var rootEl = null;
@@ -518,34 +528,85 @@
     return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
   }
 
+  // Abre o login Google pelo popup. Devolve uma Promise que resolve true quando há conta do tenant no fim (popup ok ou
+  // sessão que o Firebase restaurou ao carregar) e false quando a pessoa fecha o popup ou o login falha.
   function signInPopup() {
-    if (popupBusy) return;
-    if (!authInstance || !fbAuth) {
-      popupBusy = true;
-      loadFirebase().then(function (ok) {
-        popupBusy = false;
-        if (ok && !currentUser) signInPopup();
-      });
-      return;
-    }
-    popupBusy = true;
-    try {
-      authInstance.tenantId = TENANT_ID;
-      var provider = new fbAuth.GoogleAuthProvider();
-      if (typeof provider.setCustomParameters === 'function') {
-        provider.setCustomParameters({ prompt: 'select_account' });
+    if (popupPromise) return popupPromise;
+    popupPromise = new Promise(function (resolve) {
+      function run() {
+        try {
+          authInstance.tenantId = TENANT_ID;
+          var provider = new fbAuth.GoogleAuthProvider();
+          if (typeof provider.setCustomParameters === 'function') {
+            provider.setCustomParameters({ prompt: 'select_account' });
+          }
+          Promise.resolve(fbAuth.signInWithPopup(authInstance, provider, fbAuth.browserPopupRedirectResolver)).then(function (res) {
+            sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+            resolve(validTenantUser(res && res.user) || validTenantUser(currentUser));
+          }).catch(function (err) {
+            if (!isExpectedAuthError(err)) logWarn('falha no login');
+            resolve(false);
+          });
+        } catch (e) {
+          logWarn('falha no login');
+          resolve(false);
+        }
       }
-      Promise.resolve(fbAuth.signInWithPopup(authInstance, provider, fbAuth.browserPopupRedirectResolver)).then(function () {
-        sessionRemove(ONE_TAP_SUPPRESSED_KEY);
-      }).catch(function (err) {
-        if (!isExpectedAuthError(err)) logWarn('falha no login');
-      }).finally(function () {
-        popupBusy = false;
+      if (!authInstance || !fbAuth) {
+        loadFirebase().then(function (ok) {
+          if (!ok) return resolve(false);
+          if (validTenantUser(currentUser)) return resolve(true);
+          run();
+        });
+        return;
+      }
+      run();
+    }).then(function (ok) {
+      popupPromise = null;
+      return ok;
+    });
+    return popupPromise;
+  }
+
+  // Resolve quando o Firebase dá a primeira resposta nesta página (ou na hora, se já deu); false se o SDK não carregar.
+  // Sem resposta em GATE_RESOLVE_MS, resolve true mesmo assim: quem chamou segue para o popup em vez de ficar parado.
+  function whenAuthResolved() {
+    if (authResolved) return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(ok) {
+        if (done) return;
+        done = true;
+        resolve(ok);
+      }
+      resolvedWaiters.push(finish);
+      setTimeout(function () { finish(true); }, GATE_RESOLVE_MS);
+    });
+  }
+
+  function notifyResolved(ok) {
+    var waiters = resolvedWaiters;
+    resolvedWaiters = [];
+    for (var i = 0; i < waiters.length; i++) waiters[i](ok);
+  }
+
+  // Gatilho do curso (#221): o player e o material de cada aula só abrem com a conta Google do site.
+  // logged() responde na hora, sem carregar nada; require() devolve uma Promise que resolve true com a conta e false
+  // quando a pessoa fecha o popup ou o SDK não carrega. Com o Firebase carregando ou carregado sem a primeira resposta
+  // (sessão salva sendo restaurada), espera essa resposta antes de abrir o popup; sem nada carregando, abre o popup.
+  // Não muda o vínculo nem o GA4: o login daqui segue o mesmo caminho do botão Entrar.
+  function gateRequire() {
+    if (validTenantUser(currentUser)) return Promise.resolve(true);
+    if (popupPromise) return popupPromise;
+    if (authResolved || !firebasePromise) return signInPopup();
+    return firebasePromise.then(function (ok) {
+      if (!ok) return false;
+      return whenAuthResolved().then(function (resolved) {
+        if (!resolved) return false;
+        if (validTenantUser(currentUser)) return true;
+        return signInPopup();
       });
-    } catch (e) {
-      popupBusy = false;
-      logWarn('falha no login');
-    }
+    });
   }
 
   function disableOneTapAutoSelect() {
@@ -860,6 +921,8 @@
 
       fbAuth.onAuthStateChanged(authInstance, function (user) {
         authResolved = true;
+        // Notifica no fim deste turno, depois de currentUser e do menu refletirem a resposta.
+        Promise.resolve().then(function () { notifyResolved(true); });
         if (validTenantUser(user)) {
           var wasLoggedIn = validTenantUser(currentUser);
           currentUser = user;
@@ -892,6 +955,7 @@
     }).catch(function () {
       firebasePromise = null;
       logWarn('Firebase indisponivel');
+      notifyResolved(false);
       return false;
     });
     return firebasePromise;
@@ -976,6 +1040,18 @@
     d.addEventListener('visibilitychange', function () {
       if (d.visibilityState === 'visible' && (activeUid !== null || headSentUid)) checkUidExpiry();
     });
+  }
+
+  w.guifavAuthGate = {
+    logged: function () {
+      return validTenantUser(currentUser);
+    },
+    require: gateRequire
+  };
+  if (typeof w.dispatchEvent === 'function' && typeof w.CustomEvent === 'function') {
+    try {
+      w.dispatchEvent(new w.CustomEvent('guifav-auth-gate'));
+    } catch (e) { /* ignora */ }
   }
 
   // Lido pelo consent.js no "Sim" do banner: com sessão logada ou vínculo ligado, os anúncios continuam negados.

@@ -251,6 +251,8 @@ interface SetupOpts {
   noHeader?: boolean;
   // Outro item no menu superior depois do botão de tema: o botão da conta entra entre os dois, não no fim.
   extraAfterTheme?: boolean;
+  // Ouvintes no window registrados antes de o auth.js rodar (ex.: guifav-auth-gate, #221).
+  winListeners?: Record<string, (e: unknown) => void>;
 }
 
 async function flush() {
@@ -379,6 +381,7 @@ async function setupAuth(opts: SetupOpts = {}) {
   }
   const docHandlers: Record<string, Array<(e: unknown) => void>> = {};
   const winHandlers: Record<string, Array<(e: unknown) => void>> = {};
+  for (const [t, fn] of Object.entries(opts.winListeners ?? {})) (winHandlers[t] ??= []).push(fn);
 
   const local = opts.local ?? new Storage();
   if (opts.consent !== undefined) {
@@ -2816,4 +2819,130 @@ test('Kimi P2 (rodada 5 do #212): o 409 de A vale por uid na aba; A(409) -> B ->
   assert.equal(s2.fetchCalls.filter((c) => auth(c) === 'Bearer jwt.conta.a').length, 1, 'o 409 atrasado também segura A');
   assert.deepEqual(JSON.parse(s2.local.getItem('heating-link-v1')!), { v: 'denied', t: NOW, uid: UID, o: 1 });
   assert.ok(!s2.gtagCalls.some((c) => c[0] === 'set' && JSON.stringify(c[1]) === JSON.stringify({ user_id: UID })));
+});
+
+// ---- Gatilho dos cursos (#221): player e material de uma aula só abrem com a conta Google do site. ----
+type Gate = { logged: () => boolean; require: () => Promise<boolean> };
+const gateOf = (s: { win: Record<string, unknown> }) => s.win.guifavAuthGate as Gate;
+
+test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento guifav-auth-gate e não existe fora de guifav.dev nem em /admin', async () => {
+  const eventos: string[] = [];
+  const s = await setupAuth({ winListeners: { 'guifav-auth-gate': (e) => eventos.push(String((e as { type?: string }).type)) } });
+  assert.equal(typeof gateOf(s).logged, 'function');
+  assert.equal(typeof gateOf(s).require, 'function');
+  assert.deepEqual(eventos, ['guifav-auth-gate']);
+  assert.equal(gateOf(s).logged(), false);
+  for (const opts of [{ hostname: 'localhost' }, { pathname: '/admin/' }]) {
+    const fora = await setupAuth(opts);
+    assert.equal(fora.win.guifavAuthGate, undefined, JSON.stringify(opts));
+  }
+});
+
+test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase só no pedido e abre o popup; ok -> true, fechado -> false', async () => {
+  const s = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser() }) });
+  assert.equal(s.firebaseImports.length, 0, 'nada do Google antes do clique');
+  const ok = await gateOf(s).require();
+  assert.equal(ok, true);
+  assert.equal(s.firebaseImports.length, 2);
+  assert.equal(s.signInPopupCalls.length, 1);
+  assert.equal(s.signInPopupCalls[0].tenantId, TENANT_ID);
+  assert.equal(s.signInPopupCalls[0].resolver, BROWSER_POPUP_RESOLVER);
+
+  const fechado = await setupAuth({
+    idbMode: 'empty',
+    signInPopupFn: async () => {
+      throw Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
+    },
+  });
+  assert.equal(await gateOf(fechado).require(), false);
+  assert.equal(fechado.signInPopupCalls.length, 1);
+  assert.deepEqual(fechado.warns, [], 'popup fechado pela pessoa não é falha');
+
+  const erro = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => { throw new Error('boom'); } });
+  assert.equal(await gateOf(erro).require(), false);
+  assert.deepEqual(erro.warns.length, 1);
+  assert.ok(!erro.warns[0].includes('@'), 'log sem email');
+});
+
+test('#221: conta de outro tenant no retorno do popup não abre a aula', async () => {
+  const s = await setupAuth({ idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser({ tenantId: 'outro-tenant' }) }) });
+  assert.equal(await gateOf(s).require(), false);
+});
+
+test('#221: logado no tenant, logged() é true e require() resolve true sem popup', async () => {
+  const s = await setupAuth({ idbMode: 'session', initialUser: makeUser() });
+  assert.equal(gateOf(s).logged(), true);
+  assert.equal(await gateOf(s).require(), true);
+  assert.equal(s.signInPopupCalls.length, 0);
+});
+
+test('#221: sessão salva ainda sendo restaurada: require() espera a primeira resposta do Firebase; com conta não abre popup, sem conta abre', async () => {
+  // Banner respondido: o Firebase carrega na abertura, mas onAuthStateChanged ainda não respondeu.
+  const comConta = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 } });
+  assert.equal(comConta.firebaseImports.length, 2);
+  let res: boolean | null = null;
+  void gateOf(comConta).require().then((v) => { res = v; });
+  await flush();
+  assert.equal(res, null, 'espera a resposta do Firebase');
+  assert.equal(comConta.signInPopupCalls.length, 0);
+  await comConta.emitAuth(makeUser());
+  assert.equal(res, true);
+  assert.equal(comConta.signInPopupCalls.length, 0, 'sessão restaurada não abre popup');
+
+  const semConta = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, signInPopupFn: async () => ({ user: makeUser() }) });
+  let res2: boolean | null = null;
+  void gateOf(semConta).require().then((v) => { res2 = v; });
+  await flush();
+  assert.equal(semConta.signInPopupCalls.length, 0);
+  await semConta.emitAuth(null);
+  assert.equal(semConta.signInPopupCalls.length, 1);
+  assert.equal(res2, true);
+});
+
+test('#221: sem resposta do Firebase em 4 s, require() segue para o popup em vez de ficar parado', async () => {
+  const s = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, signInPopupFn: async () => ({ user: makeUser() }) });
+  let res: boolean | null = null;
+  void gateOf(s).require().then((v) => { res = v; });
+  await flush();
+  await s.advance(3999);
+  assert.equal(s.signInPopupCalls.length, 0);
+  assert.equal(res, null);
+  await s.advance(1);
+  assert.equal(s.signInPopupCalls.length, 1);
+  assert.equal(res, true);
+});
+
+test('#221: Firebase que não carrega resolve false, com o log curto de sempre', async () => {
+  const s = await setupAuth({ idbMode: 'empty', firebaseFail: true });
+  assert.equal(await gateOf(s).require(), false);
+  assert.equal(s.signInPopupCalls.length, 0);
+  assert.ok(s.warns.some((w) => w.includes('Firebase indisponivel')));
+
+  // Falha enquanto um require() espera a primeira resposta (Firebase carregando pelo banner).
+  const carregando = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, firebaseFail: true });
+  assert.equal(await gateOf(carregando).require(), false);
+  assert.equal(carregando.signInPopupCalls.length, 0);
+});
+
+test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, e o botão Entrar no meio também não abre outro', async () => {
+  let liberar: (v: unknown) => void = () => {};
+  const s = await setupAuth({
+    idbMode: 'empty',
+    signInPopupFn: () => new Promise((r) => { liberar = r; }),
+  });
+  const res: boolean[] = [];
+  void gateOf(s).require().then((v) => { res.push(v); });
+  void gateOf(s).require().then((v) => { res.push(v); });
+  await flush();
+  await s.click(s.findClass('guifav-auth-btn')!);
+  assert.equal(s.signInPopupCalls.length, 1);
+  liberar({ user: makeUser() });
+  await flush();
+  assert.deepEqual(res, [true, true]);
+  // Depois de terminar, um novo pedido sem conta abre outro popup.
+  // O Firebase de verdade sempre dá a primeira resposta (aqui, deslogado) logo depois de carregar.
+  const s2 = await setupAuth({ idbMode: 'empty', initialUser: null, signInPopupFn: async () => { throw Object.assign(new Error('x'), { code: 'auth/popup-closed-by-user' }); } });
+  await gateOf(s2).require();
+  await gateOf(s2).require();
+  assert.equal(s2.signInPopupCalls.length, 2);
 });
