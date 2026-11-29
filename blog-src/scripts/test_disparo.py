@@ -442,6 +442,37 @@ class RunTest(Base):
         self.assertRefused(f, "Pessoa do disparo fora do formato")
         self.assertEqual(f.writes(), [])
 
+    def test_repeated_person_link_is_validated_too(self):
+        # r5 (Kimi P2): a segunda ligação da mesma Pessoa passa pela mesma validação de formato.
+        for nome, muda in (("sem_bloqueado", lambda p: p.pop("bloqueado")), ("sem_deletedat", lambda p: p.pop("deletedAt")),
+                           ("emails_ruins", lambda p: p.__setitem__("emails", None))):
+            with self.subTest(nome):
+                segunda = pessoa("p1", "a@x.com")
+                muda(segunda)
+                f = Fake([pessoa("p1", "a@x.com"), segunda, pessoa("p2", "b@x.com")])
+                self.assertRefused(f, "fora do formato" if nome != "sem_bloqueado" else "campo Bloqueado vazio")
+                self.assertEqual(f.writes(), [])
+
+    def test_link_without_the_person_key_is_a_format_error(self):
+        # r5 (agy P3): ligação sem a chave pessoa (depth ignorado) não vira "pessoa ausente".
+        f = Fake([pessoa("p1", "a@x.com")])
+        del f.links[0]["pessoa"]
+        self.assertRefused(f, "destinatário com Pessoa fora do formato")
+        self.assertEqual(f.writes(), [])
+
+    def test_oauth_file_that_is_not_an_object_is_a_format_error(self):
+        # r5 (agy P4): JSON válido que não é objeto vira SyncError, não AttributeError.
+        for conteudo in ("[]", "null", '"x"'):
+            with self.subTest(conteudo=conteudo):
+                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+                    fh.write(conteudo)
+                try:
+                    with self.assertRaises(D.SyncError) as ctx:
+                        D.ler_doc(DOC_ID, fh.name, lambda *a: (_ for _ in ()).throw(AssertionError("sem rede")))
+                    self.assertIn("credencial do Google", str(ctx.exception))
+                finally:
+                    os.unlink(fh.name)
+
     def test_crm_change_during_the_run_stops_before_the_draft(self):
         # r4 (Kimi P1): bloqueio, lixeira ou ligação removida no Twenty durante a execução não chegam ao rascunho.
         def bloqueia(fake):

@@ -125,6 +125,20 @@ export const executar = async (params: Record<string, any>, client: Cliente, ago
   }
   if (lidas !== total) return recusar(`li ${lidas} de ${total} ligações; nada foi adicionado`);
 
+  // O Gui pode ter enviado durante a leitura: o estado é relido antes da primeira criação. Sobra a janela entre esta
+  // releitura e as criações (aceita; o disparo.py também confere o estado e não toca disparo enviado).
+  let relido: any;
+  try {
+    relido = await client.query({
+      disparos: { __args: { filter: { id: { eq: disparoId } }, first: 1 }, edges: { node: { id: true, estado: true } } },
+    });
+  } catch (e) {
+    return recusar('falha ao reler o disparo; nada foi adicionado');
+  }
+  const d2 = relido?.disparos?.edges?.[0]?.node;
+  if (!d2 || texto(d2.id) !== disparoId || typeof d2.estado !== 'string') return recusar('disparo relido fora do formato; nada foi adicionado');
+  if (d2.estado === 'ENVIADO') return recusar(`disparo já enviado; ${pessoas.length} selecionadas, nada foi adicionado`);
+
   const novas = pessoas.filter((p) => !existentes.has(p.id));
   let jaEstavam = pessoas.length - novas.length;
   let criadas = 0;

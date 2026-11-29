@@ -119,7 +119,9 @@ def ler_destinatarios(c: TS.Clients, disparo_id: str) -> list[dict]:
         if (rec.get("disparoId") != disparo_id or not (pid is None or isinstance(pid, str))
                 or "deletedAt" not in rec or rec["deletedAt"] is not None):  # a listagem padrão esconde a lixeira
             raise SyncError("destinatário fora do formato")
-        p = rec.get("pessoa")
+        if "pessoa" not in rec:  # sem depth=1 ou relação renomeada: não vira "pessoa ausente"
+            raise SyncError("destinatário com Pessoa fora do formato")
+        p = rec["pessoa"]
         if p is not None and (not isinstance(p, dict) or p.get("id") != pid):
             raise SyncError("destinatário com Pessoa fora do formato")
         out.append({"pessoa_id": pid, "pessoa": p})
@@ -155,23 +157,25 @@ def classificar(destinatarios: list[dict], counts: Counter) -> list[dict]:
     bloqueados_fora: set[str] = set()  # emails de Pessoas bloqueadas que estão na lixeira
     for d in destinatarios:
         pid, p = d["pessoa_id"], d["pessoa"]
+        # Toda Pessoa presente é validada antes de qualquer desvio (repetida, ausente ou na lixeira): falha fechada.
+        if p is not None and (not isinstance(p, dict) or "deletedAt" not in p
+                              or not (p["deletedAt"] is None or (isinstance(p["deletedAt"], str) and p["deletedAt"]))):
+            raise SyncError("Pessoa do disparo fora do formato")
+        if p is not None and not isinstance(p.get("bloqueado"), bool):  # também na lixeira
+            raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
+        primary, validos = _emails_da_pessoa(p) if p is not None else (None, [])
         if pid and pid in vistos_p:
             counts["repetido"] += 1
             continue
         if pid:
             vistos_p.add(pid)
-        if p is not None and (not isinstance(p, dict) or "deletedAt" not in p
-                              or not (p["deletedAt"] is None or (isinstance(p["deletedAt"], str) and p["deletedAt"]))):
-            raise SyncError("Pessoa do disparo fora do formato")
-        if p is not None and not isinstance(p.get("bloqueado"), bool):  # também na lixeira: falha fechada
-            raise SyncError("Pessoa com o campo Bloqueado vazio: marque ou desmarque no CRM")
         if not pid or p is None or p["deletedAt"] is not None:
             counts["pessoa_ausente"] += 1
             if p is not None and p["bloqueado"]:  # na lixeira, mas o bloqueio continua valendo para o email
-                bloqueados_fora.update(_emails_da_pessoa(p)[1])
+                bloqueados_fora.update(validos)
             continue
-        primary, validos = _emails_da_pessoa(p)
         ativas.append((p, primary, validos))
+
     bloqueados = bloqueados_fora | {e for p, _, validos in ativas if p["bloqueado"] for e in validos}
     vistos_e: set[str] = set()
     out = []
@@ -213,6 +217,8 @@ def ler_doc(doc_id: str, oauth_file: str, transport) -> str:
             cred = json.load(f)
     except (OSError, ValueError):
         raise SyncError("credencial do Google inacessível ou fora do formato") from None
+    if not isinstance(cred, dict):
+        raise SyncError("credencial do Google inacessível ou fora do formato")
     if not all(isinstance(cred.get(k), str) and cred.get(k) for k in ("client_id", "client_secret", "refresh_token")):
         raise SyncError("credencial do Google sem client_id, client_secret ou refresh_token")
     body = urllib.parse.urlencode({"client_id": cred["client_id"], "client_secret": cred["client_secret"],

@@ -19,6 +19,7 @@ import { executar, main } from './fn.mts';
 const caso = JSON.parse(process.argv[2]);
 const st = { disparos: caso.disparos, links: caso.links.map((l, i) => ({ id: 'l' + i, ...l })), creates: [], singles: [], updates: [], reads: 0, falhas: caso.falhas || {} };
 let seq = 1000;
+const a0 = (q) => q.destinatariosDisparo.__args.filter.disparoId.eq;
 const client = {
   async query(q) {
     if (q.disparos) {
@@ -33,6 +34,7 @@ const client = {
     if (q.destinatariosDisparo) {
       st.reads++;
       if (st.falhas.leitura === st.reads) throw new Error('boom');
+      if (st.falhas.enviaDuranteLeitura && st.reads === 1) st.disparos.find((x) => x.id === a0(q)).estado = 'ENVIADO';
       const a = q.destinatariosDisparo.__args;
       const todos = st.links.filter((l) => l.disparoId === a.filter.disparoId.eq);
       const ini = a.after ? Number(a.after.slice(1)) : 0;
@@ -133,6 +135,13 @@ class AdicionarAoDisparoTest(unittest.TestCase):
         self.assertEqual(nomes, ["Ana Lima · Teste", "Bia · Teste"])
         self.assertEqual(out["updates"], ["29/11/2026, 15:30: 2 selecionadas, 2 adicionadas, 0 já estavam"])
         self.assertEqual(out["mainExport"], "function")
+
+    def test_disparo_sent_while_reading_links_adds_nobody(self):
+        # r5 (Kimi P2): o estado é relido depois da paginação e antes da primeira criação.
+        out = self.run_case([pessoa("p1"), pessoa("p2")], falhas={"enviaDuranteLeitura": True})
+        self.assertIn("disparo já enviado", out["erro"])
+        self.assertEqual(self.links_de(out), [])
+        self.assertEqual(out["creates"], [])
 
     def test_skips_pairs_already_linked_and_repeated_selection(self):
         out = self.run_case([pessoa("p1"), pessoa("p2"), pessoa("p1")],
