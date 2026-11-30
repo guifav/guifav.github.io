@@ -22,9 +22,9 @@
 //   - inscrição: a primeira ação liberada pelo login (vídeo, capítulo ou material) manda aula=0 ao
 //     POST /curso/progresso do insights.guifav.dev, com o ID token do site (window.guifavAuthGate.idToken);
 //   - aula assistida: com o vídeo aberto, o iframe vai com enablejsapi=1 e a página ouve as mensagens do player
-//     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e só quando o tempo
-//     do vídeo avança no máximo o que o relógio permite (com a velocidade do player e 1,5 s de folga): pular ou
-//     arrastar não soma, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
+//     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e cada mensagem soma
+//     no máximo o que o relógio andou desde a anterior (na velocidade do player): pular, arrastar ou microsaltos não
+//     somam, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
 //     uma vez ao POST (sem retentativa; 409, curso removido a pedido, não marca nada). Pausa ou carregamento recomeça a contagem
 //     no tempo seguinte; sem conta nada é enviado; entrar, sair ou trocar de conta zera a medição e descarta a leitura
 //     pendente; o material aberto nesta aba depois do login espera a inscrição sair (até 2 s);
@@ -43,7 +43,6 @@
   var CURSO_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
   var AULA_RE = /^[1-9][0-9]{0,2}$/;
   var WATCHED_FRACTION = 0.8;
-  var SEEK_SLACK_S = 1.5;
   var LEAVE_WAIT_MS = 2000;
 
   var player = d.getElementById('aula-player');
@@ -307,9 +306,11 @@
       var t = info.currentTime;
       var now = Date.now();
       if (Number(info.playbackRate) > 0) rate = Number(info.playbackRate);
-      if (covered && lastT !== null && t > lastT
-        && t - lastT <= ((now - lastWall) / 1000) * rate + SEEK_SLACK_S) {
-        for (var s = Math.floor(lastT); s < Math.floor(t) && s < covered.length; s++) {
+      if (covered && lastT !== null && t > lastT) {
+        // O crédito nunca passa do tempo de relógio desde a mensagem anterior (na velocidade do player): pulo,
+        // arrasto ou microsaltos somam no máximo o que o relógio andou.
+        var end = Math.min(t, lastT + ((now - lastWall) / 1000) * rate);
+        for (var s = Math.floor(lastT); s < Math.floor(end) && s < covered.length; s++) {
           if (!covered[s]) { covered[s] = true; coveredCount++; }
         }
       }

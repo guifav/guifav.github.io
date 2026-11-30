@@ -875,3 +875,12 @@ test('r1: clique do meio no material com a pessoa já logada inscreve', async ()
   await flush();
   assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
 });
+
+test('r3: microsaltos dentro da folga (1,5 s a cada 100 ms) não somam: o crédito não passa do tempo de relógio', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1.5; t <= 99; t += 1.5) { s.advance(100); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});

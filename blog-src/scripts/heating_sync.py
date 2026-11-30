@@ -396,8 +396,8 @@ GA4_DIA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 # Curso do site (fonte D1): o progresso sai aqui mesmo; a conta é a do login do site, que só sai com o --forget.
 FORGET_CURSO_AVISO_D1 = (
-    "Aviso: a Pessoa no Twenty e a conta de login do site não foram apagadas; "
-    "a conta sai com o conversoes_sync.py --forget, se o pedido incluir os dados do site."
+    "Aviso: a Pessoa no Twenty e a conta de login do site (Identity Platform, tenant guifav-dev-g6dp4) não foram "
+    "apagadas; o conversoes_sync.py --forget apaga os dados do site, mas não a conta, que sai pelo console do Firebase."
 )
 FORGET_CURSO_AVISO = (
     "Aviso: a Pessoa no Twenty e os dados do curso no Firestore e no Identity Platform não foram apagados; "
