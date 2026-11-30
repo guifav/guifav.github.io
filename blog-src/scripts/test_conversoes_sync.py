@@ -48,8 +48,8 @@ def twenty_options_error(options):
     bad = []
     for o in options or []:
         lbl = o.get("label")
-        s = lbl.strip() if isinstance(lbl, str) else None
-        if not s or s == " " or "," in s or _js_len(s) > 63:
+        # Vírgula e tamanho medidos no valor enviado, sem aparar (mais estrito que um Twenty que apare antes de medir).
+        if not isinstance(lbl, str) or not lbl.strip() or "," in lbl or _js_len(lbl) > 63:
             bad.append(lbl)
     for key in ("value", "id", "position"):
         vals = [o.get(key) for o in options or [] if key != "id" or o.get("id") is not None]
@@ -448,6 +448,22 @@ class SyncTest(unittest.TestCase):
         run(f, apply=True)
         for field in (f.person_fields["siteInteresses"], f.conv_fields["interesses"]):
             self.assertEqual([(o["value"], o["label"]) for o in field["options"]], [("ARQUITETURA_IA", ARQ_TWENTY)])
+
+    def test_fake_refuses_what_the_twenty_refuses(self):
+        ok = lambda lbl, **kw: twenty_options_error([{"value": "A", "label": lbl, "position": 0, **kw}])  # noqa: E731
+        for lbl in ("a,b", "", "   ", None, 5, "a" * 64, "a" * 63 + " ", " " + "a" * 63, "\t" + "a" * 63,
+                    "a" * 62 + "\U0001F600"):
+            with self.subTest(lbl=lbl):
+                self.assertIsNotNone(ok(lbl))
+        for lbl in ("a", "a" * 63, "a" * 61 + "\U0001F600", "Arquitetura de IA (RAG / SQL / contexto longo)"):
+            with self.subTest(lbl=lbl):
+                self.assertIsNone(ok(lbl))
+        dup = [{"value": "A", "label": "x", "position": 0}, {"value": "A", "label": "y", "position": 1}]
+        self.assertIsNotNone(twenty_options_error(dup))
+        dup = [{"value": "A", "label": "x", "position": 0}, {"value": "B", "label": "y", "position": 0}]
+        self.assertIsNotNone(twenty_options_error(dup))
+        self.assertIsNone(twenty_options_error([{"value": "A", "label": "x", "position": 0},
+                                                {"value": "B", "label": "x", "position": 1}]))  # rótulo repetido passa
 
     def test_static_select_options_pass_twenty_rules(self):
         for name, spec in list(S.CONV_FIELDS.items()) + list(S.PERSON_FIELDS.items()) + list(TS.FIELDS.items()):
