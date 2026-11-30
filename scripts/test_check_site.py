@@ -4937,7 +4937,8 @@ class MaterialsIndexTest(unittest.TestCase):
 
     def test_constants_follow_the_catalog(self):
         self.assertEqual(C.MATERIALS_INDEX_LINKS, (self.BOOK,))
-        self.assertEqual(set(C.TOOLS_MATERIAL_LINKS), {"/ferramentas/planilha-custos-ia/", "/ferramentas/mapa-decisao-ia/"})
+        self.assertEqual(C.TOOLS_PREFIX, "/ferramentas/")
+        self.assertIn("/materiais/", C.TOOLS_LINKS)
 
     def test_complete_site_passes(self):
         self.build_valid_site()
@@ -4975,6 +4976,12 @@ class MaterialsIndexTest(unittest.TestCase):
              "/ferramentas/planilha-custos-ia/ continua em /ferramentas/"),
             ("mapa listado", {"body": f'<a href="{b}">1</a><a href="/ferramentas/mapa-decisao-ia/">2</a>'},
              "/ferramentas/mapa-decisao-ia/ continua em /ferramentas/"),
+            ("framework listado", {"body": f'<a href="{b}">1</a><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html">2</a>'},
+             "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html continua em /ferramentas/"),
+            ("ranking listado", {"body": f'<a href="{b}">1</a><a href="/ferramentas/llm-ranking/">2</a>'},
+             "/ferramentas/llm-ranking/ continua em /ferramentas/"),
+            ("ferramenta futura absoluta", {"body": f'<a href="{b}">1</a><a href="https://guifav.dev/ferramentas/nova/">2</a>'},
+             "/ferramentas/nova/ continua em /ferramentas/"),
         ):
             with self.subTest(case=name):
                 self.build_valid_site()

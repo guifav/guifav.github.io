@@ -675,7 +675,9 @@ MATERIALS_INDEX_PAGE = "materiais/index.html"
 MATERIALS_INDEX_URL = "/materiais/"
 MATERIALS_INDEX_TITLE = "Materiais" + TITLE_SEP + SITE_NAME
 MATERIALS_INDEX_LINKS = tuple(f"/{p}/" for p in MATERIALS.values() if p.startswith("materiais/"))
-TOOLS_MATERIAL_LINKS = tuple(f"/{p}/" for p in MATERIALS.values() if p.startswith("ferramentas/"))
+# Nada abaixo de /ferramentas/ entra na lista de /materiais/ (o que mora lá continua lá); o link para o índice
+# /ferramentas/ em si é permitido.
+TOOLS_PREFIX = "/ferramentas/"
 # Ferramentas sem material para baixar (issues #113, #151 e #166): grupo próprio, para não misturar com o funil dos materiais.
 TOOLS_INDEX_PAGE = "ferramentas/index.html"
 LLM_RANKING_PAGE = "ferramentas/llm-ranking/index.html"
@@ -1222,7 +1224,7 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                "/ferramentas/llm-ranking/",
                BOOK_URL,
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
-               COURSES_URL)
+               COURSES_URL, "/materiais/")
 TOOLS_SECTION_ID = "ferramentas"
 
 
@@ -3518,9 +3520,10 @@ def check_materials_index(site: Path) -> list[str]:
                                 f"tem {len(found)}")
             elif "nofollow" in found[0]:
                 problems.append(f"{page_rel}: link {link} em rel=nofollow")
-        for link in TOOLS_MATERIAL_LINKS:
-            if any(h in (link, SITE_ORIGIN + link) for h, _ in main):
-                problems.append(f"{page_rel}: {link} continua em /ferramentas/ e não entra na lista de materiais")
+        for h, _ in main:
+            path = h[len(SITE_ORIGIN):] if h.startswith(SITE_ORIGIN + "/") else h
+            if path.startswith(TOOLS_PREFIX) and path != TOOLS_PREFIX:
+                problems.append(f"{page_rel}: {path} continua em /ferramentas/ e não entra na lista de materiais")
     for f in html_files(site):
         rel = f.relative_to(site).as_posix()
         problems += check_materials_footer(rel, f.read_text(encoding="utf-8"))
