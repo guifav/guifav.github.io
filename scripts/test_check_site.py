@@ -1754,7 +1754,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "para o registro das visitas ao curso, o registro no CRM e a nota do curso.",
                      "apago a inscrição, o progresso, as visitas registradas pelo curso e, se você pedir, a sua conta "
                      "de login.",
-                     # Rodada 1 do #228: a origem da inscrição num curso ainda não vai ao CRM (#224).
+                     # #224 (ok texto de 30/11): a origem da inscrição num curso vai ao CRM com a inscrição.
                      "A origem vai junto com o registro para o meu CRM e é apagada com ele, a pedido; a da inscrição num "
                      "curso fica no banco de dados do curso e vai para o meu CRM junto com a inscrição, e é apagada com ela."):
             with self.subTest(must=must):
@@ -5801,7 +5801,8 @@ class PrioritySourcesTest(unittest.TestCase):
             "você copia numa aula (só qual aula, nunca o texto copiado), com ou sem o aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
             "ligam as páginas e aulas abertas; um fica até você limpar os dados do site, e o outro some ao fechar a aba "
             "e separa uma visita da outra. Quando você entra com a conta Google ou se inscreve, essas visitas ficam "
-            "ligadas à sua inscrição. Esse registro é apagado 90 dias depois. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
+            "ligadas à sua inscrição. Esse registro é apagado 90 dias depois. A abertura e o clique nos emails do curso, e as aulas abertas e os prompts "
+            "copiados que entram na nota do curso, ficam no registro de engajamento, "
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
             "com a nota de engajamento e a origem da visita da inscrição, fica no meu CRM, ligada ao seu contato.",
             # #224 (ok texto do Gui, 30/11): o que entra na nota do curso, e a origem da inscrição vai ao CRM.

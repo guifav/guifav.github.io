@@ -29,7 +29,8 @@ Decisões registradas do desenho:
   a pessoa que entrou").
 - Teto no contexto de curso: as aulas (`curso_aula`) não têm teto somado (só 1 por dia UTC). O teto de 20 da régua
   original existia para o curso não inflar a nota do site; com o contexto próprio, aula é exatamente o que a nota do
-  curso mede. O teto somado de 20 vale para os passivos (`email_aberto`) do curso.
+  curso mede. O teto somado de 20 vale para os passivos (`email_aberto` e
+  `curso_aula_aberta`) do curso.
 - Status desconhecido no curso (Firestore indisponível na rodada ou inscrito ausente do Firestore): os sinais de email
   do curso não contam (bloqueio conservador).
 - Oposição concorrente (`--optout` de outra execução durante a rodada): todo `INSERT` em `engagement_events` e `heating` é
@@ -660,19 +661,12 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
         # Navegação (#224): visitantes ligados a uma inscrição (pelo formulário, `linkedSubscriberKey` = id do documento
         # da inscrição) ou a uma conta (`linkedUid`), e os eventos deles que viram sinal. Leitura inteira das duas
         # coleções (o TTL de 90 dias as mantém pequenas); o filtro "depois da ligação" fica em _parse_curso_docs.
-        vis_por_chave: dict[str, list[tuple[str, object]]] = {}
-        vis_por_uid: dict[str, list[tuple[str, object]]] = {}
-        for vdoc in db.collection("analytics_visitors").stream():
-            vd = vdoc.to_dict() or {}
-            par = (vdoc.id, vd.get("linkedAt"))
-            if isinstance(vd.get("linkedSubscriberKey"), str) and vd["linkedSubscriberKey"]:
-                vis_por_chave.setdefault(vd["linkedSubscriberKey"], []).append(par)
-            if isinstance(vd.get("linkedUid"), str) and vd["linkedUid"]:
-                vis_por_uid.setdefault(vd["linkedUid"], []).append(par)
+        visitantes_raw = [(vdoc.id, vdoc.to_dict() or {}) for vdoc in db.collection("analytics_visitors").stream()]
         eventos_por_visitante: dict[str, list[dict]] = {}
         for edoc in db.collection("analytics_events").stream():
             ed = edoc.to_dict() or {}
-            if ed.get("type") not in NAVEGACAO_SINAIS or not isinstance(ed.get("visitorId"), str):
+            tipo = ed.get("type")
+            if not isinstance(tipo, str) or tipo not in NAVEGACAO_SINAIS or not isinstance(ed.get("visitorId"), str):
                 continue
             props = ed.get("props") if isinstance(ed.get("props"), dict) else {}
             eventos_por_visitante.setdefault(ed["visitorId"], []).append({
@@ -681,9 +675,26 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
                 "gated": props.get("gated"),
                 "em": ed.get("receivedAt"),
             })
+        inscritos = [(doc.id, doc.to_dict() or {}) for doc in db.collection(cfg["colecao_inscritos"]).stream()]
+        # Cada visitante vai para uma inscrição só: a da chave (`linkedSubscriberKey`), se existir; senão, a única
+        # inscrição com o uid (`linkedUid`). uid de mais de uma inscrição é ambíguo e o visitante não conta.
+        ids_inscritos = {did for did, _ in inscritos}
+        por_uid: dict[str, list[str]] = {}
+        for did, d in inscritos:
+            if isinstance(d.get("googleUid"), str) and d["googleUid"]:
+                por_uid.setdefault(d["googleUid"], []).append(did)
+        vis_por_inscricao: dict[str, list[tuple[str, object]]] = {}
+        for vid, vd in visitantes_raw:
+            chave, vuid = vd.get("linkedSubscriberKey"), vd.get("linkedUid")
+            if isinstance(chave, str) and chave in ids_inscritos:
+                dono = chave
+            elif isinstance(vuid, str) and len(por_uid.get(vuid, [])) == 1:
+                dono = por_uid[vuid][0]
+            else:
+                continue
+            vis_por_inscricao.setdefault(dono, []).append((vid, vd.get("linkedAt")))
         out: list[dict] = []
-        for doc in db.collection(cfg["colecao_inscritos"]).stream():
-            d = doc.to_dict() or {}
+        for doc_id, d in inscritos:
             uid = d.get("googleUid")
             aulas: list[dict] = []
             if isinstance(uid, str) and CS._full(CURSO_ID_RE, uid):
@@ -691,12 +702,9 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
                 for pdoc in prog:
                     pd = pdoc.to_dict() or {}
                     aulas.append({"dayId": pdoc.id, "completed": pd.get("completed"), "updatedAt": pd.get("updatedAt")})
-            visitantes: dict[str, object] = {}
-            for vid, ligado in vis_por_chave.get(doc.id, []) + (vis_por_uid.get(uid, []) if isinstance(uid, str) else []):
-                visitantes.setdefault(vid, ligado)
             navegacao = [
                 {**ev, "ligadoEm": ligado}
-                for vid, ligado in sorted(visitantes.items())
+                for vid, ligado in sorted(vis_por_inscricao.get(doc_id, []))
                 for ev in eventos_por_visitante.get(vid, [])
             ]
             out.append({
@@ -1271,7 +1279,7 @@ def _parse_navegacao(slug: str, email: str, raw, counts: Counter) -> dict[str, t
         return out
     sha16 = email_sha256_32(email)[:16]
     for ev in raw:
-        if not isinstance(ev, dict) or ev.get("tipo") not in NAVEGACAO_SINAIS:
+        if not isinstance(ev, dict) or not isinstance(ev.get("tipo"), str) or ev["tipo"] not in NAVEGACAO_SINAIS:
             counts["curso_navegacao_invalida"] += 1
             continue
         day_id = ev.get("dayId")

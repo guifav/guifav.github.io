@@ -1521,13 +1521,14 @@ class HeatingSyncTest(unittest.TestCase):
             {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": "ontem", "ligadoEm": ligado},
             {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": ago(days=1), "ligadoEm": None},
             "não é dict",
+            {"tipo": ["day_view"], "dayId": "day-01", "gated": False, "em": ago(days=1), "ligadoEm": ligado},
         ]
         origem = {"canal": "email", "fonte": None, "utmSource": "expert-insights", "utmMedium": "email",
                   "utmCampaign": "lancamento-guifav-dev", "entrada": "/cursos/chatgpt-no-dia-a-dia"}
         docs = [{"email": "aluna@corp.com", "status": "active", "googleUid": "uid_aluna", "name": "Aluna",
                  "createdAt": ago(days=3), "aulas": [], "navegacao": nav, "origem": origem}]
         counts, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
-        self.assertEqual(counts["curso_navegacao_invalida"], 5)
+        self.assertEqual(counts["curso_navegacao_invalida"], 6)
         self.assertEqual(counts["curso_invalido"], 0)
         sha16 = H.email_sha256_32("aluna@corp.com")[:16]
         dia2, dia1 = ago(days=2)[:10].replace("-", ""), ago(days=1)[:10].replace("-", "")
@@ -2413,6 +2414,21 @@ class HeatingSyncTest(unittest.TestCase):
                                     "props": {"day_id": "day-01", "gated": False}},
             "analytics_events/e5": {"type": "day_view", "visitorId": "v4", "receivedAt": "2026-11-02T00:00:00.000Z",
                                     "props": {"day_id": "day-01", "gated": False}},
+            # Um visitante vai para uma inscrição só: chave e uid divergentes ficam com a chave (v7 -> kB, não kA);
+            # uid de duas inscrições (kD e kE) é ambíguo e o visitante não conta; `type` fora do formato é ignorado.
+            "drip_subscribers/kD": {"email": "d@corp.com", "status": "active", "googleUid": "uidX",
+                                    "createdAt": "2026-11-01T00:00:00.000Z"},
+            "drip_subscribers/kE": {"email": "e@corp.com", "status": "active", "googleUid": "uidX",
+                                    "createdAt": "2026-11-01T00:00:00.000Z"},
+            "analytics_visitors/v6": {"linkedUid": "uidX", "linkedAt": "2026-11-01T10:00:00.000Z"},
+            "analytics_visitors/v7": {"linkedSubscriberKey": "kB", "linkedUid": "uidA",
+                                      "linkedAt": "2026-11-01T10:00:00.000Z"},
+            "analytics_events/e6": {"type": "prompt_copied", "visitorId": "v6", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-03"}},
+            "analytics_events/e7": {"type": "prompt_copied", "visitorId": "v7", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-04"}},
+            "analytics_events/e8": {"type": ["day_view"], "visitorId": "v1", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-05", "gated": False}},
         }
 
         class _Client:
@@ -2448,7 +2464,8 @@ class HeatingSyncTest(unittest.TestCase):
         ])
         self.assertEqual(lidos["a@corp.com"]["origem"], {"canal": "direto"})
         self.assertEqual(lidos["a@corp.com"]["aulas"][0]["dayId"], "day-01")
-        self.assertEqual([e["dayId"] for e in lidos["b@corp.com"]["navegacao"]], ["day-01"])
+        self.assertEqual([e["dayId"] for e in lidos["b@corp.com"]["navegacao"]], ["day-01", "day-04"])
+        self.assertEqual((lidos["d@corp.com"]["navegacao"], lidos["e@corp.com"]["navegacao"]), ([], []))
         self.assertIsNone(lidos["b@corp.com"]["origem"])
 
         with self.assertRaisesRegex(H.SyncError, "curso desconhecido"):
