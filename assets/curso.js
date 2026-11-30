@@ -31,6 +31,8 @@
 //   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e
 //     " (assistida)" para leitor de tela), mostra "Aula assistida" na aula aberta e "N de M aulas assistidas" no
 //     topo do curso. Sem conta, ou depois de sair, nada disso aparece. Troca de conta lê de novo.
+// - Abertura do curso (decisão do Gui de 30/11): capa estática (#curso-capa, com data-curso) no lugar do player. Lá o
+//   script só lê o progresso da pessoa logada (lista e contador); sem vídeo, sem inscrição e sem ouvir mensagens.
 (function () {
   var d = document;
   var w = window;
@@ -46,15 +48,16 @@
   var LEAVE_WAIT_MS = 2000;
 
   var player = d.getElementById('aula-player');
-  if (!player) return;
-  var videoId = player.getAttribute('data-video') || '';
-  if (!VIDEO_RE.test(videoId)) return;
+  var capa = player ? null : d.getElementById('curso-capa');
+  if (!player && !capa) return;
+  var videoId = player ? player.getAttribute('data-video') || '' : '';
+  if (player && !VIDEO_RE.test(videoId)) return;
   var status = d.getElementById('aula-status');
   var hint = d.getElementById('aula-login');
   var busy = false;
-  var curso = player.getAttribute('data-curso') || '';
-  var aulaAttr = player.getAttribute('data-aula') || '';
-  var progressOn = CURSO_RE.test(curso) && AULA_RE.test(aulaAttr);
+  var curso = (player || capa).getAttribute('data-curso') || '';
+  var aulaAttr = player ? player.getAttribute('data-aula') || '' : '';
+  var progressOn = CURSO_RE.test(curso) && (capa !== null || AULA_RE.test(aulaAttr));
   var aulaNum = progressOn ? Number(aulaAttr) : 0;
   var badge = d.getElementById('aula-assistida');
   var counter = d.getElementById('curso-progresso');
@@ -427,14 +430,14 @@
     if (api) watch(f);
   }
 
-  var play = player.querySelector('button');
+  var play = player ? player.querySelector('button') : null;
   if (play) {
     play.addEventListener('click', function () {
       withLogin(function () { loadVideo(0); });
     });
   }
 
-  var chapters = d.querySelectorAll('[data-aula-capitulo]');
+  var chapters = player ? d.querySelectorAll('[data-aula-capitulo]') : [];
   for (var i = 0; i < chapters.length; i++) {
     (function (b) {
       b.addEventListener('click', function () {
@@ -484,5 +487,5 @@
   w.addEventListener('guifav-auth-gate', syncAuth);
   w.addEventListener('guifav-auth-change', syncAuth);
   w.addEventListener('storage', syncAuth);
-  if (progressOn) w.addEventListener('message', onPlayerMessage);
+  if (progressOn && player) w.addEventListener('message', onPlayerMessage);
 })();

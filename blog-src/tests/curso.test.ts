@@ -70,6 +70,8 @@ interface Opts {
   mobile?: boolean;
   loginMark?: unknown;
   noPlayer?: boolean;
+  /** Abertura do curso (30/11): capa estática #curso-capa no lugar do player (use com noPlayer). */
+  capa?: { curso?: string };
   materialHref?: string;
   /** Progresso (#221, parte 2): data-curso e data-aula no player, 30 aulas na lista, badge e contador. */
   progress?: { curso?: string; aula?: string };
@@ -88,6 +90,11 @@ function setup(opts: Opts = {}) {
   const body = new El('body');
   const player = new El('div');
   if (!opts.noPlayer) body.appendChild(player);
+  if (opts.capa) {
+    const capa = body.appendChild(new El('div'));
+    capa.setAttribute('id', 'curso-capa');
+    capa.setAttribute('data-curso', opts.capa.curso ?? 'sutskever-30');
+  }
   player.setAttribute('id', 'aula-player');
   player.setAttribute('data-video', opts.video ?? VIDEO);
   player.setAttribute('data-titulo', 'Aula 14: Transformer');
@@ -435,6 +442,38 @@ test('id de vídeo inválido ou página sem player: o script não faz nada', asy
   assert.equal(bad.iframe(), null);
   const none = setup({ noPlayer: true, logged: true });
   assert.equal(none.list.hasAttribute('open'), true);
+});
+
+test('abertura com capa: logado, lê o progresso e marca a lista e o contador; sem vídeo, inscrição ou ouvinte do player', async () => {
+  const s = setup({ noPlayer: true, capa: {}, logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [1, 2, 5] } }] } });
+  await flush();
+  assert.deepEqual(s.fetches.map((f) => [f.method, f.url, f.auth]), [['GET', `${PURL}?curso=sutskever-30`, 'Bearer jwt.token']]);
+  assert.deepEqual(s.eps.filter((e) => e.attrs.class.split(' ').includes('assistida')).map((e) => e.attrs['data-aula-num']), ['1', '2', '5']);
+  assert.equal(s.counter().hidden, false);
+  assert.equal(s.counter().textContent, '3 de 30 aulas assistidas');
+  assert.equal(s.badge().hidden, true, 'a abertura não tem aula aberta');
+  assert.equal(s.messageListeners(), 0, 'sem player, nada de ouvir o YouTube');
+  s.play.fire('click');
+  s.cap.fire('click');
+  await flush();
+  assert.equal(s.fetches.filter((f) => f.method === 'POST').length, 0, 'a abertura não inscreve');
+  assert.deepEqual(s.requireCalls, []);
+});
+
+test('abertura com capa: sem conta nada é lido, o login lê; data-curso inválido não lê nada', async () => {
+  const s = setup({ noPlayer: true, capa: {}, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [4] } }] } });
+  await flush();
+  assert.equal(s.fetches.length, 0);
+  s.setLogged(true);
+  s.authChange();
+  await flush();
+  assert.equal(s.fetches.length, 1);
+  assert.equal(s.counter().textContent, '1 de 30 aulas assistidas');
+  for (const curso of ['Sutskever 30', '', '-x']) {
+    const bad = setup({ noPlayer: true, capa: { curso }, logged: true, progress: {} });
+    await flush();
+    assert.equal(bad.fetches.length, 0, curso);
+  }
 });
 
 test('dica do login: some com a marca de login válida do auth.js; marca vencida, futura ou quebrada mantém a dica', () => {

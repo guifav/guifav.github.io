@@ -682,6 +682,8 @@ CHATGPT_COURSE_URL = "/cursos/chatgpt-no-dia-a-dia"
 SUTSKEVER_URL = "/cursos/sutskever-30/"
 SUTSKEVER_DIR = "cursos/sutskever-30"
 SUTSKEVER_SNAPSHOT = Path(__file__).resolve().parent.parent / "dados" / "sutskever-30.json"
+# Capa do curso na abertura e na imagem de compartilhamento (decisão do Gui de 30/11).
+SUTSKEVER_CAPA = "/assets/cursos/sutskever-30-capa.png"
 COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL)
 COURSE_SUBPAGE_RE = re.compile(r"cursos/sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
@@ -3480,6 +3482,8 @@ class _CoursePage(HTMLParser):
         self.materials: list[dict[str, str]] = []
         self.scripts: list[str] = []
         self.iframes: list[str] = []
+        self.capas: list[dict[str, str]] = []
+        self.imgs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a: dict[str, str] = {}
@@ -3491,6 +3495,10 @@ class _CoursePage(HTMLParser):
             return
         if a.get("id") == "aula-player":
             self.players.append(a)
+        if a.get("id") == "curso-capa":
+            self.capas.append(a)
+        if tag == "img":
+            self.imgs.append(a.get("src", ""))
         if tag == "a" and "data-aula-material" in a:
             self.materials.append(a)
         if tag == "script" and "src" in a:
@@ -3510,9 +3518,12 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
     """#221: as páginas do curso Sutskever 30 batem com o snapshot e seguem as decisões do Gui.
 
     Cada página (abertura + uma por aula, nem mais nem menos) existe, é indexável, tem canonical próprio, está no
-    sitemap, carrega /assets/curso.js uma vez com ?v= de 12 hex e tem um único player com o id do vídeo do snapshot,
-    sem iframe no HTML (fachada: o vídeo só entra depois do clique e do login). Cada aula tem um único material com o
-    link do snapshot (https, aba nova, noopener) e JSON-LD VideoObject com a URL da página; a abertura tem o Course.
+    sitemap, carrega /assets/curso.js uma vez com ?v= de 12 hex e não tem iframe no HTML (fachada: o vídeo só entra
+    depois do clique e do login). Cada aula tem um único player com o id do vídeo do snapshot, um único material com o
+    link do snapshot (https, aba nova, noopener) e JSON-LD VideoObject com a URL da página. A abertura tem o Course e,
+    desde 30/11 (decisão do Gui), a capa do curso (SUTSKEVER_CAPA) no lugar do player: nenhum player, uma #curso-capa
+    com data-curso, a imagem da capa, nenhuma imagem de i.ytimg.com, e og:image e twitter:image apontando para a capa,
+    que precisa existir no site montado.
     Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira contra HTML
     forjado."""
     problems: list[str] = []
@@ -3525,7 +3536,8 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
         problems.append(f"{rel}: página do curso fora do snapshot (rode scripts/build_sutskever30.py)")
     entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
     sitemap_locs = {loc for loc, _ in entries} if entries is not None else None
-    first = next((a for a in pages.values() if a and a["n"] == 1), None)
+    if not (site / SUTSKEVER_CAPA.lstrip("/")).is_file():
+        problems.append(f"{SUTSKEVER_CAPA.lstrip('/')}: capa do curso ausente no site montado")
     for rel, aula in pages.items():
         url = "/" + rel[: -len("index.html")]
         f = site / rel
@@ -3550,17 +3562,26 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
             problems.append(f"{rel}: precisa carregar /assets/curso.js uma vez com ?v= de 12 hex, tem {js}")
         if c.iframes:
             problems.append(f"{rel}: iframe no HTML ({c.iframes[0]}); o vídeo só entra depois do clique e do login")
-        shown = aula or first
         vids = [a.get("data-video") for a in c.players]
-        if shown is None or vids != [shown["video_id"]]:
-            problems.append(f"{rel}: precisa de um player com data-video={shown['video_id'] if shown else '?'}, tem {vids}")
         nodes = _ld_nodes(html)
         if aula is None:
+            if vids:
+                problems.append(f"{rel}: a abertura mostra a capa do curso, sem player (decisão de 30/11), tem {vids}")
+            if [x.get("data-curso") for x in c.capas] != ["sutskever-30"]:
+                problems.append(f"{rel}: precisa de uma #curso-capa com data-curso=sutskever-30, tem {c.capas}")
+            if SUTSKEVER_CAPA not in c.imgs or any("i.ytimg.com" in s for s in c.imgs):
+                problems.append(f"{rel}: a abertura mostra a capa {SUTSKEVER_CAPA} e nenhuma imagem de i.ytimg.com, tem {c.imgs}")
+            for prop in ("og:image", "twitter:image"):
+                got = _meta_contents(html, prop)
+                if got != [SITE_ORIGIN + SUTSKEVER_CAPA]:
+                    problems.append(f"{rel}: {prop} precisa ser {SITE_ORIGIN}{SUTSKEVER_CAPA}, tem {got}")
             if c.materials:
                 problems.append(f"{rel}: a abertura do curso não tem material de aula")
             if not any(_has_ld_type(n, "Course") and n.get("url") == SITE_ORIGIN + url for n in nodes):
                 problems.append(f"{rel}: falta o JSON-LD Course com url {SITE_ORIGIN}{url}")
             continue
+        if vids != [aula["video_id"]]:
+            problems.append(f"{rel}: precisa de um player com data-video={aula['video_id']}, tem {vids}")
         mats = c.materials
         want = aula["material"]["url"]
         if len(mats) != 1 or mats[0].get("href") != want:

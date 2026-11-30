@@ -220,7 +220,23 @@ class Render(unittest.TestCase):
     def test_landing(self):
         d, html = self.docs["index.html"], self.pages["index.html"]
         self.assertEqual([x for t, x in d.tags if t == "h1"], [{"class": "course-name"}])
-        self.assertEqual(d.find("div", id="aula-player")[0]["data-video"], SNAP["aulas"][0]["video_id"])
+        # Decisão do Gui de 30/11: capa do curso estática no lugar do player da aula 01, e ela no compartilhamento.
+        self.assertEqual(d.find("div", id="aula-player"), [])
+        self.assertNotIn("i.ytimg.com", html)
+        self.assertNotIn("<button", html.split('id="curso-capa"', 1)[1].split("</div>", 1)[0])
+        capa = d.find("div", id="curso-capa")
+        self.assertEqual(capa, [{"class": "player capa", "id": "curso-capa", "data-curso": "sutskever-30"}])
+        self.assertIn('<img src="/assets/cursos/sutskever-30-capa.png" alt="Sutskever 30, leituras de IA: a lista de Ilya, '
+                      'explicada em português" width="1280" height="720">', html)
+        self.assertTrue((ROOT / "assets" / "cursos" / "sutskever-30-capa.png").is_file())
+        self.assertEqual(d.find("meta", property="og:image")[0]["content"], "https://guifav.dev/assets/cursos/sutskever-30-capa.png")
+        self.assertEqual(d.find("meta", name="twitter:image")[0]["content"], "https://guifav.dev/assets/cursos/sutskever-30-capa.png")
+        self.assertIn(f'<h2 class="lesson-title convite"><a href="{B.BASE}01-cs231n/">Comece pela aula 01: CS231n, como uma '
+                      'rede neural aprende a ver</a></h2>', html)
+        for gone in ("Aula 01 de 30", "lesson-eyebrow", "lesson-meta", "Os 30 artigos"):
+            self.assertNotIn(gone, html.split("<style>")[0] + html.split("</style>", 1)[1], gone)
+        self.assertIn("<p class=\"sub\">Os artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, "
+                      "na ordem dos pré-requisitos.</p>", html)
         self.assertEqual([x for t, x in d.tags if t == "a" and "data-aula-material" in x], [], "abertura sem material")
         text = " ".join(d.text)
         for p in SNAP["sobre"]:
@@ -232,6 +248,7 @@ class Render(unittest.TestCase):
         c = ld[0]
         self.assertEqual((c["@type"], c["@id"], c["educationalLevel"], c["isAccessibleForFree"]), ("Course", B.COURSE_ID, "Avançado", True))
         self.assertEqual(c["provider"], {"@id": B.PERSON_ID})
+        self.assertEqual(c["image"], "https://guifav.dev/assets/cursos/sutskever-30-capa.png")
         self.assertEqual(c["hasCourseInstance"]["courseWorkload"], "PT16H10M5S")
         self.assertEqual([p["url"] for p in c["hasPart"]], [B.SITE + B.BASE + a["slug"] + "/" for a in SNAP["aulas"]])
         chips = re.findall(r'<span class="pill">([^<]+)</span>', html)
@@ -261,6 +278,14 @@ class Render(unittest.TestCase):
             with self.assertRaises(B.BuildError):
                 B.build(snapshot=sp)
 
+    def test_invitation_needs_the_title_format(self):
+        self.assertEqual(B.convite({"n": 1, "titulo": "CS231n: como uma rede neural aprende a ver"}),
+                         "Comece pela aula 01: CS231n, como uma rede neural aprende a ver")
+        for bad in ("CS231n como uma rede", "CS231n: ", ": x", "CS231n:como"):
+            with self.subTest(bad):
+                with self.assertRaisesRegex(B.BuildError, "sem o formato 'Nome: assunto'"):
+                    B.convite({"n": 1, "titulo": bad})
+
     def test_bad_video_id_is_refused(self):
         for bad in ('x"><script>', "curto", "", "abcdefghij/k"):
             snap = tiny_snapshot()
@@ -275,11 +300,17 @@ class Render(unittest.TestCase):
 
     def test_progress_hooks(self):
         # #221 parte 2: o curso.js lê o curso e a aula no player, marca a lista por data-aula-num e preenche o selo e o contador.
+        # A abertura (30/11) leva só data-curso na capa: lê o progresso, sem aula aberta nem selo.
         for path, html in self.pages.items():
-            n = 1 if path == "index.html" else int(path[:2])
-            self.assertEqual(html.count(f'data-curso="{B.CURSO_SLUG}" data-aula="{n}"'), 1, path)
+            landing = path == "index.html"
+            if landing:
+                self.assertEqual(html.count(f'id="curso-capa" data-curso="{B.CURSO_SLUG}">'), 1)
+                self.assertNotIn("data-aula=", html)
+            else:
+                self.assertEqual(html.count(f'data-curso="{B.CURSO_SLUG}" data-aula="{int(path[:2])}"'), 1, path)
             self.assertEqual(sorted(int(x) for x in re.findall(r'data-aula-num="(\d+)"', html)), list(range(1, 31)), path)
-            self.assertEqual(html.count(f'<span class="aula-assistida" id="aula-assistida" hidden>{B.BADGE_ASSISTIDA}</span>'), 1, path)
+            self.assertEqual(html.count(f'<span class="aula-assistida" id="aula-assistida" hidden>{B.BADGE_ASSISTIDA}</span>'),
+                             0 if landing else 1, path)
             self.assertEqual(html.count('<p class="curso-progresso" id="curso-progresso" role="status" hidden></p>'), 1, path)
         self.assertEqual(B.CURSO_SLUG, "sutskever-30")
 
