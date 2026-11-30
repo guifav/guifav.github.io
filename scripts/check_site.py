@@ -2385,6 +2385,7 @@ HOME_TOPICS_ID = "temas"
 HOME_COURSES_ID = "cursos"
 HOME_TOPIC_COUNT = re.compile(r'<span data-tema-artigos="([^"]*)">([^<]*)</span>')
 HOME_PORTFOLIO_COUNT = re.compile(r"\b(\d+) (?:projetos no portfólio|sistemas de dados e IA)\b")
+HOME_PORTFOLIO_COUNT_EN = re.compile(r"\b(\d+) (?:projects in the portfolio|data and AI systems)\b")
 PORTFOLIO_PAGE = "portfolio/index.html"
 PORTFOLIO_PROJECT = re.compile(r"""<article\b[^>]*\bclass\s*=\s*["'](?:[^"']*\s)?project(?:\s[^"']*)?["']""", re.I)
 
@@ -2483,7 +2484,8 @@ def _home_courses(site: Path, html: str) -> list[str]:
 
 
 def _home_portfolio_numbers(site: Path, html: str) -> list[str]:
-    """#240: "N projetos no portfólio" e "N sistemas de dados e IA" da home batem com os projetos de /portfolio/."""
+    """#240: "N projetos no portfólio" e "N sistemas de dados e IA" da home, e as traduções em inglês, batem com os projetos
+    de /portfolio/."""
     page = site / PORTFOLIO_PAGE
     if not page.is_file():
         return [f"{PORTFOLIO_PAGE}: portfólio ausente no site montado"]
@@ -2491,7 +2493,11 @@ def _home_portfolio_numbers(site: Path, html: str) -> list[str]:
     got = [int(n) for n in HOME_PORTFOLIO_COUNT.findall(_visible_html(html))]
     if not got:
         return ["index.html: sem o número de projetos do portfólio (\"N projetos no portfólio\")"]
-    return [f"index.html: a home diz {n} projetos, o portfólio tem {want}" for n in got if n != want]
+    # A tradução em inglês (#i18n-en) diz os mesmos números.
+    en = [int(n) for block in re.findall(r'<script\b[^>]*\bid="i18n-en"[^>]*>(.*?)</script>', html, re.S)
+          for n in HOME_PORTFOLIO_COUNT_EN.findall(block)]
+    return ([f"index.html: a home diz {n} projetos, o portfólio tem {want}" for n in got if n != want]
+            + [f"index.html: a tradução em inglês diz {n} projetos, o portfólio tem {want}" for n in en if n != want])
 
 
 def _gh_escape(msg: str) -> str:

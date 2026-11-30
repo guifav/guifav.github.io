@@ -4390,6 +4390,13 @@ class HomeHubTest(unittest.TestCase):
         self.assertEqual(self.home(portfolio="22 projetos no portfólio"), ["index.html: a home diz 22 projetos, o portfólio tem 3"])
         self.assertEqual(self.home(extra="<p>4 sistemas de dados e IA</p>"), ["index.html: a home diz 4 projetos, o portfólio tem 3"])
         self.assertEqual(self.home(portfolio="2 projetos no portfólio"), ["index.html: a home diz 2 projetos, o portfólio tem 3"])
+        # r1 do #243: a tradução em inglês também (os dois textos e cada número separado).
+        en = '<script type="application/json" id="i18n-en">{{"apps_n": "{} projects in the portfolio", ' \
+             '"projects_intro": "{} data and AI systems for companies"}}</script>'
+        self.assertEqual(self.home(extra=en.format(3, 3)), [])
+        self.assertEqual(self.home(extra=en.format(22, 3)), ["index.html: a tradução em inglês diz 22 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(extra=en.format(3, 2)), ["index.html: a tradução em inglês diz 2 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(extra=en.format(22, 3).replace('id="i18n-en"', 'id="outro"')), [])
         self.assertEqual(self.home(portfolio="projetos no portfólio"),
                          ['index.html: sem o número de projetos do portfólio ("N projetos no portfólio")'])
         self.assertEqual(self.home(portfolio="<!-- 3 projetos no portfólio -->"),

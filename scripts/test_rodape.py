@@ -11,9 +11,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_site as C  # noqa: E402
 import rodape as R  # noqa: E402
 
 GA4 = '<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'
@@ -217,6 +219,177 @@ class SiteJsI18nTest(unittest.TestCase):
     def test_page_without_its_own_dictionary_still_translates_the_footer(self):
         got = self.run_site_js(None)
         self.assertEqual(got["en"], ["Próprio", "Footer EN", "Footer loses", "Sem tradução"])
+
+
+# Seletores que estilizam cada elemento do rodapé no assets/site.css (e na cópia do framework de SEO), do mais
+# específico ao mais fraco; vale o primeiro que a folha tiver.
+FOOTER_RULES = {"h2": (".ft .ft-h", ".ft-h"), "ul": (".ft ul",), "li": (".ft li",), "a": (".ft a",), "p": (".ft-legal",)}
+SIDES = ("top", "right", "bottom", "left")
+
+
+def longhands(prop: str) -> set[str]:
+    """Propriedades longas que uma declaração define (o bastante para comparar regras do rodapé)."""
+    if prop in ("margin", "padding"):
+        return {f"{prop}-{s}" for s in SIDES}
+    if prop == "font":
+        return {"font-size", "font-weight", "line-height", "font-family", "font-style"}
+    if prop == "list-style":
+        return {"list-style-type", "list-style-position", "list-style-image"}
+    m = re.fullmatch(r"border(?:-(top|right|bottom|left))?(?:-(width|style|color))?", prop)
+    if m:
+        return {f"border-{s}-{a}" for s in ([m.group(1)] if m.group(1) else SIDES)
+                for a in ([m.group(2)] if m.group(2) else ("width", "style", "color"))}
+    return {prop}
+
+
+def _declared(decls) -> set[str]:
+    return set().union(*(longhands(d[0]) for d in decls)) if decls else set()
+
+
+class _Ancestors(HTMLParser):
+    """Tag, classes e id de cada ancestral do <footer class="ft">."""
+
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.stack, self.found = [], None
+
+    def handle_starttag(self, tag, attrs):
+        if self.found is not None or tag in self.VOID:
+            return
+        a = dict(attrs)
+        if tag == "footer" and "ft" in (a.get("class") or "").split():
+            self.found = list(self.stack)
+            return
+        self.stack.append((tag, set((a.get("class") or "").split()), a.get("id")))
+
+    def handle_endtag(self, tag):
+        if self.found is not None:
+            return
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                return
+
+
+def _compound_matches(compound: str, anc) -> bool:
+    tag, classes, eid = anc
+    m = re.match(r"[a-z][\w-]*|\*", compound)
+    if m and m.group(0) not in ("*", tag):
+        return False
+    if any(c not in classes for c in re.findall(r"\.([\w-]+)", compound)):
+        return False
+    return all(i == eid for i in re.findall(r"#([\w-]+)", compound))
+
+
+def footer_overrides(html: str, site_rules: dict[str, tuple[str, set[str]]]) -> list[str]:
+    """Regras do <style> da página que vencem a regra do rodapé (mesma propriedade, especificidade igual ou maior e
+    carregadas depois do site.css) num elemento do rodapé, por um ancestral que o rodapé tem nesta página."""
+    p = _Ancestors()
+    p.feed(html)
+    if p.found is None:
+        return []
+    out = []
+    for css in re.findall(r"<style\b[^>]*>(.*?)</style>", html, re.S | re.I):
+        for sels, decls, _ in C._css_rules(css):
+            props = _declared(decls)
+            for s in sels:
+                parts = [x for x in re.split(r"[ >+~]", s) if x]
+                m = re.fullmatch(r"(h2|ul|li|a|p)(:[\w-]+)*", parts[-1])
+                if not m or len(parts) < 2 or ".ft" in s:
+                    continue
+                if not all(any(_compound_matches(c, a) for a in p.found) for c in parts[:-1]):
+                    continue
+                rule, rule_props = site_rules[m.group(1)]
+                shared = props & rule_props
+                if shared and C._specificity(s) >= C._specificity(rule):
+                    out.append(f"{s} ({', '.join(sorted(shared))}) vence {rule}")
+    return out
+
+
+def site_footer_rules(css: str) -> dict[str, tuple[str, set[str]]]:
+    """Elemento do rodapé -> (seletor que o estiliza, propriedades que ele define)."""
+    found: dict[str, set[str]] = {}
+    for sels, decls, _ in C._css_rules(css):
+        for sel in sels:
+            found.setdefault(sel, set()).update(_declared(decls))
+    return {tag: next((x, found[x]) for x in cands if x in found)
+            for tag, cands in FOOTER_RULES.items() if any(x in found for x in cands)}
+
+
+class FooterCascadeTest(unittest.TestCase):
+    """#240 (r1 do #243): o <style> de uma página não pode vencer o estilo do rodapé. Em /consultoria/ e no livro, o
+    rodapé fica dentro de .consult e .book-page, e .consult h2 (0,1,1) vencia .ft-h (0,1,0): os títulos das colunas
+    saíam com 24px."""
+
+    SITE = ".ft .ft-h{font-size:12px;margin:0 0 10px}.ft ul{list-style:none}.ft li{font-size:13px}.ft a{color:#666}" \
+           ".ft-legal{font-size:13px}"
+
+    def page(self, style: str, wrap: str = "consult") -> str:
+        return (f"<html><head><style>{style}</style></head><body><div class=\"container {wrap}\"><main><h2>t</h2></main>"
+                f"<footer class=\"ft\"><div class=\"ft-cols\"><div><h2 class=\"ft-h\">X</h2><ul><li><a href=\"/\">a</a>"
+                f"</li></ul></div></div><p class=\"ft-legal\">l</p></footer></div></body></html>")
+
+    def test_page_rule_on_a_footer_ancestor_that_wins_is_reported(self):
+        weak = site_footer_rules(self.SITE.replace(".ft .ft-h", ".ft-h"))
+        self.assertEqual(weak["h2"][0], ".ft-h")
+        cases = {
+            ".consult h2{font-size:24px;margin-bottom:12px}": [".consult h2 (font-size, margin-bottom) vence .ft-h"],
+            "div.consult h2{font-size:24px}": ["div.consult h2 (font-size) vence .ft-h"],
+            "@media(max-width:700px){.consult a{color:red}}": [".consult a (color) vence .ft a"],
+            ".consult p{font:14px/1.4 serif}": [".consult p (font-size) vence .ft-legal"],
+            ".consult .x li, .consult li{font-size:15px}": [".consult li (font-size) vence .ft li"],
+            "body .consult ul{list-style:disc}": ["body .consult ul (list-style-image, list-style-position, list-style-type) vence .ft ul"],
+        }
+        for style, want in cases.items():
+            with self.subTest(style):
+                self.assertEqual(footer_overrides(self.page(style), weak), want)
+
+    def test_rule_that_loses_or_misses_the_footer_is_not_reported(self):
+        weak = site_footer_rules(self.SITE.replace(".ft .ft-h", ".ft-h"))
+        for style in (".consult h2{color:red}",            # propriedade que o rodapé não define
+                      ".hero h2{font-size:24px}",          # ancestral que o rodapé não tem
+                      "h2{font-size:24px}",                # (0,0,1) perde
+                      ".consult main h2{font-size:24px}",  # main não é ancestral do rodapé
+                      ".consult .ft h2{font-size:9px}"):   # regra do próprio rodapé, de propósito
+            with self.subTest(style):
+                self.assertEqual(footer_overrides(self.page(style), weak), [])
+        # Com .ft .ft-h (0,2,0), a regra da página (0,1,1) perde.
+        strong = site_footer_rules(self.SITE)
+        self.assertEqual(strong["h2"][0], ".ft .ft-h")
+        self.assertEqual(footer_overrides(self.page(".consult h2{font-size:24px;margin-bottom:12px}"), strong), [])
+        self.assertEqual(footer_overrides("<html><body><h2>sem rodapé</h2></body></html>", weak), [])
+
+    def test_no_repo_page_overrides_the_footer(self):
+        site = site_footer_rules((R.ROOT / "assets" / "site.css").read_text(encoding="utf-8"))
+        self.assertEqual({t: r[0] for t, r in site.items()}, {t: c[0] for t, c in FOOTER_RULES.items()})
+        skip = ("blog-src/", "_site/", "workers/", "portfolio/mockups/", "node_modules/")
+        seen, bad = 0, []
+        for f in sorted(R.ROOT.rglob("*.html")):
+            rel = f.relative_to(R.ROOT).as_posix()
+            if rel.startswith(skip) or "/node_modules/" in rel:
+                continue
+            html = f.read_text(encoding="utf-8")
+            if 'class="ft"' not in html:
+                continue
+            seen += 1
+            # O framework de SEO não carrega o site.css: as regras do rodapé vêm da cópia no <style> dele.
+            own = site_footer_rules("\n".join(re.findall(r"<style\b[^>]*>(.*?)</style>", html, re.S | re.I)))
+            rules = own if C.SITE_CSS not in html else site
+            if C.SITE_CSS not in html:
+                self.assertEqual({t: r[0] for t, r in own.items()}, {t: c[0] for t, c in FOOTER_RULES.items()}, rel)
+            bad += [f"{rel}: {x}" for x in footer_overrides(html, rules)]
+        self.assertGreaterEqual(seen, 48)  # 17 páginas escritas à mão e as 31 do Sutskever 30
+        self.assertEqual(bad, [])
+        # Com o seletor antigo (.ft-h), as duas páginas do achado voltam a vencer o título do rodapé.
+        css = (R.ROOT / "assets" / "site.css").read_text(encoding="utf-8")
+        weak = site_footer_rules(css.replace(".ft .ft-h{", ".ft-h{"))
+        for rel, sel in (("consultoria/index.html", ".consult h2"),
+                         ("materiais/livro-desbloqueando-a-inteligencia-artificial/index.html", ".book-page h2")):
+            with self.subTest(rel):
+                got = footer_overrides((R.ROOT / rel).read_text(encoding="utf-8"), weak)
+                self.assertTrue(got and all(x.startswith(sel + " (") and x.endswith("vence .ft-h") for x in got), got)
 
 
 if __name__ == "__main__":
