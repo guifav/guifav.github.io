@@ -69,9 +69,10 @@ def option_label(label: str) -> str:
     s = _COMMAS.sub(" / ", label).strip()
     out, units = [], 0
     for ch in s:
-        units += 2 if ord(ch) > 0xFFFF else 1
-        if units > OPTION_LABEL_MAX:
-            break
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if units + w > OPTION_LABEL_MAX:
+            break  # corta ali: nada depois do caractere que não coube, nem um mais curto
+        units += w
         out.append(ch)
     s = "".join(out).rstrip()
     if not s:

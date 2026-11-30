@@ -343,6 +343,8 @@ class TwentyRulesTest(unittest.TestCase):
         # Fora do plano básico conta 2 (length do JS): 61 + 1 astral = 63 cabe; 62 + 1 astral = 64 corta o astral inteiro.
         self.assertEqual(T.option_label("a" * 61 + "\U0001F600"), "a" * 61 + "\U0001F600")
         self.assertEqual(T.option_label("a" * 62 + "\U0001F600"), "a" * 62)
+        self.assertEqual(T.option_label("a" * 62 + "\U0001F600b"), "a" * 62)  # o "b" caberia, mas o corte é no astral
+        self.assertEqual(T.option_label("\U0001F600" * 32), "\U0001F600" * 31)  # 62 unidades; o 32º daria 64
         self.assertEqual(T.option_label("é" * 63), "é" * 63)
 
     def test_option_label_never_empty(self):
