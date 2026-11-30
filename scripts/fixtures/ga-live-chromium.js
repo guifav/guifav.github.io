@@ -12,8 +12,9 @@ const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   const ctx = await browser.newContext();
   await ctx.route('**/*', async (route) => {
     const u = route.request().url();
-    if (u.startsWith('https://guifav.dev/oraculo/')) {
-      const i = Number(u.split('/').pop());
+    const m = u.match(/^https:\/\/guifav\.dev\/oraculo\/(\d+)$/);
+    if (m) {
+      const i = Number(m[1]);
       return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><html><head></head><body>' + cases[i].html + '</body></html>' });
     }
     if (u === 'https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8') {

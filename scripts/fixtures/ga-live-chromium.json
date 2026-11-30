@@ -768,5 +768,215 @@
   "name": "meu5:pos_style_sem_fechar_depois",
   "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><style>x",
   "runs": true
+ },
+ {
+  "name": "kimi6:exact",
+  "html": "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:uppercase_host",
+  "html": "<script src=\"https://WWW.GOOGLETAGMANAGER.COM/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:default_https_port",
+  "html": "<script src=\"https://www.googletagmanager.com:443/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:backslashes",
+  "html": "<script src=\"https:\\\\www.googletagmanager.com\\gtag\\js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:scheme_backslashes",
+  "html": "<script src=\"https:\\www.googletagmanager.com\\gtag\\js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "kimi6:tab_in_host",
+  "html": "<script src=\"https://www.google\tagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "kimi6:external_base_relative",
+  "html": "<base href=\"https://www.googletagmanager.com/\"><script src=\"gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:wrong_port",
+  "html": "<script src=\"https://www.googletagmanager.com:444/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "kimi6:valid_then_unclosed_svg_script",
+  "html": "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><svg><script>",
+  "runs": true
+ },
+ {
+  "name": "kimi6:unclosed_gtag_in_table_after_inline",
+  "html": "<script>window.x=1</script><table><script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "kimi6:closed_gtag_then_unclosed_inline_in_table",
+  "html": "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><table><script>window.x=1",
+  "runs": true
+ },
+ {
+  "name": "kimi6:unclosed_gtag_after_inline_in_table_then_close_table",
+  "html": "<script>window.x=1</script><table><script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></table>",
+  "runs": false
+ },
+ {
+  "name": "kimi6:unclosed_gtag_in_template_table_after_inline",
+  "html": "<script>window.x=1</script><template><table><script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "kimi6:unclosed_gtag_after_inline_in_caption",
+  "html": "<script>window.x=1</script><table><caption><script src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "meu6:ponto_no_caminho",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/./js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:ponto_ponto_no_caminho",
+  "html": "<script async src=\"https://www.googletagmanager.com/x/../gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:esquema_maiusculo",
+  "html": "<script async src=\"HTTPS://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:quebra_de_linha_no_meio",
+  "html": "<script async src=\"https://www.googletag\nmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:userinfo",
+  "html": "<script async src=\"https://u@www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:host_com_ponto_final",
+  "html": "<script async src=\"https://www.googletagmanager.com./gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:barra_invertida_na_query",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\\\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:language_com_espaco",
+  "html": "<script language=\"javascript \" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:for_event_window_onload",
+  "html": "<script for=\"window\" event=\"onload\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:for_event_outro",
+  "html": "<script for=\"foo\" event=\"bar\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:for_sem_event",
+  "html": "<script for=\"foo\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:base_depois_do_script",
+  "html": "<script async src=\"gtag/js?id=G-K7Y87QNCX8\"></script><base href=\"https://www.googletagmanager.com/\">",
+  "runs": false
+ },
+ {
+  "name": "meu6:base_no_template",
+  "html": "<template><base href=\"https://www.googletagmanager.com/\"></template><script async src=\"gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:duas_bases",
+  "html": "<base href=\"https://guifav.dev/\"><base href=\"https://www.googletagmanager.com/\"><script async src=\"gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:base_sem_href_depois_base",
+  "html": "<base target=\"_blank\"><base href=\"https://www.googletagmanager.com/\"><script async src=\"gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:base_relativa",
+  "html": "<base href=\"//www.googletagmanager.com/gtag/\"><script async src=\"js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:base_no_svg",
+  "html": "<svg><base href=\"https://www.googletagmanager.com/\"/></svg><script async src=\"gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:porta_invalida",
+  "html": "<script async src=\"https://www.googletagmanager.com:99999/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:ipv6_quebrado",
+  "html": "<script async src=\"https://[::1\"></script><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:fechado_depois_inline_aberto_na_tabela",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><table><script>window.x=1",
+  "runs": true
+ },
+ {
+  "name": "agy6:foster_ga_aberto_no_div",
+  "html": "<table><script></script><div><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\">",
+  "runs": false
+ },
+ {
+  "name": "agy6:foster_ga_fechado_na_tabela",
+  "html": "<table><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script><div><script>window.x=1",
+  "runs": true
+ },
+ {
+  "name": "meu6:foster_ga_fechado_depois_div_aberto",
+  "html": "<table><tr><td><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script></td></tr><div><script>var a",
+  "runs": true
+ },
+ {
+  "name": "meu6:event_onload_parenteses",
+  "html": "<script for=\"window\" event=\"onload()\" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:for_window_maiusculo_espacos",
+  "html": "<script for=\" WINDOW \" event=\" OnLoad \" src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:caminho_termina_em_ponto",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js/.?id=G-K7Y87QNCX8\"></script>",
+  "runs": false
+ },
+ {
+  "name": "meu6:caminho_ponto_codificado",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/%2e/js?id=G-K7Y87QNCX8\"></script>",
+  "runs": true
+ },
+ {
+  "name": "meu6:fragmento",
+  "html": "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8#x\"></script>",
+  "runs": true
  }
 ]

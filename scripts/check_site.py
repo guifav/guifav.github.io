@@ -573,18 +573,22 @@ _ASCII_WS = " \t\n\f\r"
 
 
 def _script_runs(attrs: dict[str, str]) -> bool:
-    """O navegador executa este <script> do HTML? Regras do "prepare the script element": type, language e nomodule."""
+    """O navegador executa este <script> do HTML? Regras do "prepare the script element": type, language, nomodule e
+    o par legado for/event."""
     if "type" in attrs:
         t = attrs["type"]
-        if t == "":
-            return "nomodule" not in attrs
         if t.lower() == "module":
             return True
-        return t.strip(_ASCII_WS).lower() in _JS_TYPES and "nomodule" not in attrs
-    lang = attrs.get("language", "")
-    if lang and ("text/" + lang).strip(_ASCII_WS).lower() not in _JS_TYPES:
+        classic = t == "" or t.strip(_ASCII_WS).lower() in _JS_TYPES
+    else:
+        lang = attrs.get("language", "")
+        classic = not lang or ("text/" + lang).lower() in _JS_TYPES
+    if not classic or "nomodule" in attrs:
         return False
-    return "nomodule" not in attrs
+    if "for" in attrs and "event" in attrs:
+        return (attrs["for"].strip(_ASCII_WS).lower() == "window"
+                and attrs["event"].strip(_ASCII_WS).lower() in ("onload", "onload()"))
+    return True
 
 
 @functools.lru_cache(maxsize=4)
@@ -600,19 +604,36 @@ def _live_scripts(html: str) -> tuple[tuple[dict[str, str], str], ...]:
     except ImportError as e:  # pragma: no cover - mensagem para quem roda sem a dependência
         raise SystemExit("check_site: falta o html5lib (python3 -m pip install html5lib==1.1)") from e
     parser = html5lib.HTMLParser(namespaceHTMLElements=True)
+    # O <script> que o documento não fecha vai até o fim e o navegador não o executa. É o elemento aberto quando o
+    # html5lib chega ao fim do documento dentro de um <script> (fase "text"); com foster parenting, não é
+    # necessariamente o último da árvore.
+    unclosed = []
+
+    class _Text(type(parser.phases["text"])):
+        __slots__ = ()
+
+        def processEOF(self):  # noqa: N802 - nome da API do html5lib
+            node = self.tree.openElements[-1] if self.tree.openElements else None
+            if node is not None and node.name == "script" and node.namespace in (None, _HTML_NS[1:-1]):
+                unclosed.append(node._element)
+            return super().processEOF()
+
+    parser.phases["text"] = _Text(parser, parser.tree)
     root = parser.parse(html, scripting=True)
-    # Um <script> sem fechamento vai até o fim do documento e o navegador não o executa: só o último pode ser esse.
-    unclosed = None
-    if any(code == "expected-named-closing-tag-but-got-eof" and (data or {}).get("name") == "script"
-           for _, code, data in parser.errors):
-        unclosed = next(reversed(list(root.iter(_HTML_NS + "script"))), None)
     out = []
+    base = None  # o primeiro <base href> do documento, fora de template, vale para os scripts que vêm depois
     stack = [(root, False)]
     while stack:
         el, inert = stack.pop()
         tag = el.tag if isinstance(el.tag, str) else ""
-        if tag == _HTML_NS + "script" and not inert and el is not unclosed and _script_runs(dict(el.attrib)):
-            out.append((dict(el.attrib), "".join(el.itertext())))
+        if not inert and base is None and tag == _HTML_NS + "base" and "href" in el.attrib:
+            base = el.attrib["href"]
+        if tag == _HTML_NS + "script" and not inert and not any(el is u for u in unclosed):
+            attrs = dict(el.attrib)
+            if _script_runs(attrs):
+                if base is not None:
+                    attrs[_BASE_KEY] = base
+                out.append((attrs, "".join(el.itertext())))
         child_inert = inert or tag == _HTML_NS + "template"
         stack.extend((c, child_inert) for c in reversed(list(el)))
     return tuple(out)
@@ -913,7 +934,10 @@ def _track_loads(html: str, path: str = TRACK_PATH) -> int:
         src = attrs.get("src")
         if src is None:
             continue
-        u = urlsplit(src.strip())
+        try:
+            u = urlsplit(src.strip())
+        except ValueError:
+            continue
         if (u.scheme, u.netloc) in (("", ""), ("https", SITE_HOST)) and u.path == path:
             n += 1
     return n
@@ -1082,11 +1106,51 @@ def _has_live_gtag(html: str) -> bool:
 
 
 def _script_src_url(attrs: dict[str, str]) -> str | None:
-    """A URL que o navegador busca: o src sem os espaços das pontas, resolvido a partir do site."""
+    """A URL que o navegador busca, serializada como o Chromium: src resolvido contra o <base href> (ou a página),
+    sem tab/quebra de linha, barra invertida como barra antes da query, esquema e host em minúsculas, sem a porta
+    padrão e sem segmentos . e .. no caminho. URL que não se resolve devolve None."""
     src = attrs.get("src")
     if src is None:
         return None
-    return urljoin(f"https://{SITE_HOST}/", src.strip(_ASCII_WS))
+    page = f"https://{SITE_HOST}/"
+    base = _resolve_url(page, attrs[_BASE_KEY]) if _BASE_KEY in attrs else None
+    return _resolve_url(base or page, src)
+
+
+_BASE_KEY = "\x00base"  # chave interna dos atributos de _live_scripts: o <base href> em vigor para o script
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _resolve_url(base: str, ref: str) -> str | None:
+    ref = re.sub(r"[\t\n\r]", "", ref).strip("".join(chr(i) for i in range(33)))
+    # Nos esquemas http(s), a barra invertida antes da query vale como barra (outro esquema devolve None adiante).
+    m = re.search(r"[?#]", ref)
+    head, rest = (ref[:m.start()], ref[m.start():]) if m else (ref, "")
+    try:
+        u = urlsplit(urljoin(base, head.replace("\\", "/") + rest))
+        port = u.port
+    except ValueError:
+        return None
+    scheme = u.scheme.lower()
+    host = u.hostname or ""  # o urlsplit já devolve o host em minúsculas
+    if not host or scheme not in _DEFAULT_PORTS:
+        return None
+    netloc = host if port in (None, _DEFAULT_PORTS[scheme]) else f"{host}:{port}"
+    if "@" in u.netloc:
+        netloc = u.netloc.rsplit("@", 1)[0] + "@" + netloc
+    segs: list[str] = []
+    raw = (u.path or "/").split("/")[1:]
+    for seg in raw:
+        if seg.lower() in (".", "%2e"):
+            continue
+        if seg.lower() in ("..", ".%2e", "%2e.", "%2e%2e"):
+            if segs:
+                segs.pop()
+            continue
+        segs.append(seg)
+    if raw and raw[-1].lower() in (".", "..", "%2e", ".%2e", "%2e.", "%2e%2e"):
+        segs.append("")  # /a/. e /a/b/.. terminam em barra
+    return f"{scheme}://{netloc}/" + "/".join(segs) + (f"?{u.query}" if u.query else "")
 
 
 def check_tracking(rel: str, html: str) -> list[str]:
