@@ -1882,7 +1882,9 @@ class ToolsTest(unittest.TestCase):
         self.assertTrue(C.check_tools("index.html", self.doc(footer=self.links())))
 
     def test_home_section_without_the_book_and_the_courses_hub(self):
-        # #240: o livro foi para /materiais/ e /cursos/ ganhou seção própria; os dois saem da seção de ferramentas.
+        # #240: o livro foi para /materiais/ e /cursos/ ganhou seção própria; os dois saem da seção de ferramentas, que
+        # leva as 4 ferramentas, /ferramentas/ e /materiais/.
+        self.assertEqual(C.HOME_TOOLS_LINKS, ("/ferramentas/", *C.TOOLS_INDEX_LINKS, "/materiais/"))
         self.assertEqual(set(C.HOME_TOOLS_GONE), {C.BOOK_URL, C.COURSES_URL})
         for gone in C.HOME_TOOLS_GONE:
             with self.subTest(gone=gone):
@@ -4386,6 +4388,7 @@ class HomeHubTest(unittest.TestCase):
     def test_portfolio_numbers_match_the_projects(self):
         self.assertEqual(self.home(portfolio="22 projetos no portfólio"), ["index.html: a home diz 22 projetos, o portfólio tem 3"])
         self.assertEqual(self.home(extra="<p>4 sistemas de dados e IA</p>"), ["index.html: a home diz 4 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(portfolio="2 projetos no portfólio"), ["index.html: a home diz 2 projetos, o portfólio tem 3"])
         self.assertEqual(self.home(portfolio="projetos no portfólio"),
                          ['index.html: sem o número de projetos do portfólio ("N projetos no portfólio")'])
         self.assertEqual(self.home(portfolio="<!-- 3 projetos no portfólio -->"),

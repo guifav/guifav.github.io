@@ -237,6 +237,7 @@ class HomeTopicsTest(Fixture):
             "tema duas vezes": HOME_SRC.replace(b"</html>", b'<span data-tema-artigos="agentes-de-ia"></span></html>'),
             "número escrito à mão": HOME_SRC.replace(b'"agentes-de-ia"></span>', b'"agentes-de-ia">12</span>'),
             "tema que o blog não tem": HOME_SRC.replace(b"</html>", b'<span data-tema-artigos="outro"></span></html>'),
+            "fora do formato": HOME_SRC.replace(b"</html>", b'<span class="x" data-tema-artigos="agentes-de-ia"></span></html>'),
         }
         for name, src in cases.items():
             with self.subTest(name):
@@ -245,16 +246,17 @@ class HomeTopicsTest(Fixture):
                     self.assemble()
 
     def test_blog_build_must_bring_valid_topics(self):
-        one = TOPICS[0]
+        # Cada caso troca só o primeiro tema e mantém o segundo: nenhum outro erro (tema sem lugar na home) mascara o caso.
+        one, two = TOPICS
         bad = [None, {"temas": []}, {"temas": "x"}, TOPICS, {"posts": TOPICS},
-               {"temas": [dict(one, caminho="/blog/tema/outro/")]},
-               {"temas": [dict(one, id="Agentes")]},
-               {"temas": [dict(one, artigos=0)]},
-               {"temas": [dict(one, artigos="12")]},
-               {"temas": [dict(one, artigos=True)]},
-               {"temas": [dict(one, artigos=1.5)]},
-               {"temas": [one, one]},
-               {"temas": [{k: v for k, v in one.items() if k != "caminho"}]}]
+               {"temas": [dict(one, caminho="/blog/tema/outro/"), two]},
+               {"temas": [dict(one, id="Agentes-de-IA", caminho="/blog/tema/Agentes-de-IA/"), two]},
+               {"temas": [dict(one, artigos=0), two]},
+               {"temas": [dict(one, artigos="12"), two]},
+               {"temas": [dict(one, artigos=True), two]},
+               {"temas": [dict(one, artigos=1.5), two]},
+               {"temas": [one, dict(one, artigos=3), two]},
+               {"temas": [{k: v for k, v in one.items() if k != "caminho"}, two]}]
         for data in bad:
             with self.subTest(data=data):
                 write(self.blog / "temas-da-home.json", json.dumps(data).encode())

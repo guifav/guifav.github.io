@@ -65,7 +65,7 @@ class RodapeTest(Fixture):
         self.assertEqual(R.rodape(False, self.partial), PARTIAL.rstrip("\n").replace(" data-consent-open", ""))
 
     def test_source_must_be_one_footer_with_the_consent_link(self):
-        for bad in ("<div>x</div>", PARTIAL + PARTIAL, PARTIAL.replace(" data-consent-open", ""),
+        for bad in ("<div>x</div>", PARTIAL.replace(" data-consent-open", "") + PARTIAL, PARTIAL.replace(" data-consent-open", ""),
                     PARTIAL.replace("<footer", "<p>a</p><footer")):
             with self.subTest(bad=bad[:30]):
                 self.partial.write_text(bad, encoding="utf-8")
