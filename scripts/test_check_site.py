@@ -1065,7 +1065,7 @@ class ClaritySourcesTest(unittest.TestCase):
         return (self.REPO / rel).read_text(encoding="utf-8")
 
     def test_root_pages(self):
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertIn(C.GA4_TAG, t)
@@ -1101,7 +1101,8 @@ class NamingSourcesTest(unittest.TestCase):
     """
 
     REPO = Path(__file__).resolve().parent.parent
-    FILES = ("index.html", "portfolio/index.html", "consultoria/index.html", "ferramentas/index.html", "cursos/index.html", "404.html",
+    FILES = ("index.html", "portfolio/index.html", "consultoria/index.html", "ferramentas/index.html", "cursos/index.html",
+             "materiais/index.html", "404.html",
              "blog-src/src/layouts/Base.astro",
              "blog-src/src/layouts/PostList.astro", "blog-src/src/components/SubscribeForm.astro",
              "blog-src/src/pages/[slug].astro", "blog-src/src/pages/assinar.astro",
@@ -1484,7 +1485,7 @@ class ConsentSourcesTest(unittest.TestCase):
     def test_consent_js_same_version_everywhere(self):
         src = re.search(r"CONSENT_SRC = '([^']+)'", self.read("blog-src/src/consts.ts")).group(1)
         self.assertRegex(src, r"^/assets/consent\.js\?v=\d{12}$")
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 self.assertEqual(self.read(rel).count(f'<script src="{src}"></script>'), 1)
         self.assertEqual(self.read("blog-src/src/layouts/Base.astro").count(
@@ -1714,7 +1715,7 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertTrue(m)
         src = m.group(1)
         self.assertTrue(src.startswith(C.TRACK_PATH + "?v="))
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertEqual(t.count(f'<script src="{src}"></script>'), 1)
@@ -2181,7 +2182,7 @@ class ToolsSourcesTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertTrue((self.REPO / rel).is_file())
         for rel in ("index.html", "404.html", "portfolio/index.html", "consultoria/index.html",
-                    "cursos/index.html", "privacidade/index.html", "termos/index.html",
+                    "cursos/index.html", "materiais/index.html", "privacidade/index.html", "termos/index.html",
                     "ferramentas/index.html", "ferramentas/llm-ranking/index.html",
                     "ferramentas/mapa-decisao-ia/index.html", "ferramentas/mapa-decisao-ia/enviado/index.html",
                     "ferramentas/planilha-custos-ia/index.html", "ferramentas/planilha-custos-ia/enviado/index.html",
@@ -3786,7 +3787,7 @@ class NavSourcesTest(unittest.TestCase):
                      "ferramentas/index.html", "ferramentas/llm-ranking/index.html",
                      "ferramentas/mapa-decisao-ia/index.html", "ferramentas/planilha-custos-ia/index.html",
                      C.BOOK_PAGE, f"materiais/{C.BOOK_ID}/enviado/index.html",
-                     "cursos/index.html", "privacidade/index.html", "termos/index.html",
+                     "cursos/index.html", "materiais/index.html", "privacidade/index.html", "termos/index.html",
                      "blog-src/src/layouts/Base.astro"):
             self.assertIn(must, rels)
         for f in files:
@@ -4982,12 +4983,35 @@ class MaterialsIndexTest(unittest.TestCase):
              "/ferramentas/llm-ranking/ continua em /ferramentas/"),
             ("ferramenta futura absoluta", {"body": f'<a href="{b}">1</a><a href="https://guifav.dev/ferramentas/nova/">2</a>'},
              "/ferramentas/nova/ continua em /ferramentas/"),
+            ("relativo com ..", {"body": f'<a href="{b}">1</a><a href="../ferramentas/planilha-custos-ia/">2</a>'},
+             "/ferramentas/planilha-custos-ia/ continua em /ferramentas/"),
+            ("sem esquema", {"body": f'<a href="{b}">1</a><a href="//guifav.dev/ferramentas/mapa-decisao-ia/">2</a>'},
+             "/ferramentas/mapa-decisao-ia/ continua em /ferramentas/"),
+            ("host em maiúsculas e http", {"body": f'<a href="{b}">1</a><a href="http://GUIFAV.DEV/ferramentas/llm-ranking/">2</a>'},
+             "/ferramentas/llm-ranking/ continua em /ferramentas/"),
+            ("caminho com /materiais/../", {"body": f'<a href="{b}">1</a><a href="/materiais/../ferramentas/llm-ranking/">2</a>'},
+             "/ferramentas/llm-ranking/ continua em /ferramentas/"),
+            ("caminho codificado", {"body": f'<a href="{b}">1</a><a href="/ferramentas/%6Clm-ranking/">2</a>'},
+             "/ferramentas/llm-ranking/ continua em /ferramentas/"),
         ):
             with self.subTest(case=name):
                 self.build_valid_site()
                 self.w("materiais/index.html", self.page_doc(**kw))
                 got = C.check_materials_index(self.site)
                 self.assertTrue(any(needle in p for p in got), got)
+
+    def test_tools_index_link_and_other_hosts_are_allowed(self):
+        b = self.BOOK
+        for name, extra in (
+            ("índice com fragmento", '<a href="/ferramentas/#top">F</a>'),
+            ("índice com query", '<a href="/ferramentas/?x=1">F</a>'),
+            ("índice absoluto", '<a href="https://guifav.dev/ferramentas/">F</a>'),
+            ("outro host", '<a href="https://example.com/ferramentas/planilha-custos-ia/">F</a>'),
+        ):
+            with self.subTest(case=name):
+                self.build_valid_site()
+                self.w("materiais/index.html", self.page_doc(body=f'<a href="{b}">1</a>{extra}'))
+                self.assertEqual(C.check_materials_index(self.site), [])
 
     def test_footer_and_nav_rules(self):
         doc = lambda body: f"<!DOCTYPE html><html><head></head><body>{body}</body></html>"
@@ -5203,6 +5227,7 @@ class YoutubeFooterSourcesTest(unittest.TestCase):
         "consultoria/index.html",
         "portfolio/index.html",
         "cursos/index.html",
+        "materiais/index.html",
         "privacidade/index.html",
         "termos/index.html",
         "ferramentas/index.html",
@@ -5978,7 +6003,7 @@ class PrioritySourcesTest(unittest.TestCase):
             site = Path(d)
             for rel in (
                 "index.html", "404.html", "portfolio/index.html", C.CONSULTING_PAGE,
-                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -6209,14 +6234,14 @@ class AuthCheckTest(unittest.TestCase):
                 got = C.check_ga_uid_snippet("index.html", f"<html><head>{ga_tag}<script>{js}</script></head></html>")
                 self.assertEqual(len(got), 1, (name, got))
 
-        # Todas as 45 páginas HTML raiz (14 escritas à mão e as 31 do curso Sutskever 30, #221) e Base.astro do
+        # Todas as 46 páginas HTML raiz (15 escritas à mão e as 31 do curso Sutskever 30, #221) e Base.astro do
         # repositório precisam passar na verificação exata.
         root_pages = (
             "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
             *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-            C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+            C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
         )
-        self.assertEqual(len(root_pages), 45)
+        self.assertEqual(len(root_pages), 46)
         for rel in root_pages:
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_ga_uid_snippet(rel, (self.REPO / rel).read_text(encoding="utf-8")), [])
@@ -6233,7 +6258,7 @@ class AuthCheckTest(unittest.TestCase):
                 "assets/track.js", "assets/auth.js", "404.html",
                 "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
                 *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-                C.COURSES_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+                C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)

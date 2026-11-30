@@ -1224,7 +1224,7 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                "/ferramentas/llm-ranking/",
                BOOK_URL,
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
-               COURSES_URL, "/materiais/")
+               COURSES_URL, MATERIALS_INDEX_URL)
 TOOLS_SECTION_ID = "ferramentas"
 
 
@@ -3520,9 +3520,16 @@ def check_materials_index(site: Path) -> list[str]:
                                 f"tem {len(found)}")
             elif "nofollow" in found[0]:
                 problems.append(f"{page_rel}: link {link} em rel=nofollow")
+        # Cada href resolvido como o navegador resolve (relativo, sem esquema, host em maiúsculas, ../, %2e), contra o
+        # endereço da própria página; query e fragmento não contam, então /ferramentas/#x é o índice.
+        site_host = urlsplit(SITE_ORIGIN).hostname
         for h, _ in main:
-            path = h[len(SITE_ORIGIN):] if h.startswith(SITE_ORIGIN + "/") else h
-            if path.startswith(TOOLS_PREFIX) and path != TOOLS_PREFIX:
+            resolved = _resolve_url(SITE_ORIGIN + url, h)
+            if resolved is None:
+                continue
+            u = urlsplit(resolved)
+            path = unquote(u.path)
+            if u.hostname == site_host and path.startswith(TOOLS_PREFIX) and path != TOOLS_PREFIX:
                 problems.append(f"{page_rel}: {path} continua em /ferramentas/ e não entra na lista de materiais")
     for f in html_files(site):
         rel = f.relative_to(site).as_posix()
