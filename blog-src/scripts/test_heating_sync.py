@@ -2406,6 +2406,12 @@ class CursoSiteD1Test(unittest.TestCase):
         run_job(f, apply=True)
         H.optout(TS.Clients(ENV, f, sleep=lambda s: None), "a@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 0)
+        dry = io.StringIO()
+        cd = H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=False, out=dry, forget_key=FORGET_KEY)
+        self.assertEqual(cd["progresso_apagado"], 2)
+        self.assertIn(H.FORGET_CURSO_AVISO_D1, dry.getvalue())
+        self.assertNotIn("Firestore", dry.getvalue())
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'b@corp.com'").fetchone()[0], 2, "simulação não apaga")
         H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso").fetchone()[0], 0)
         # O job seguinte não recria nada do curso para os dois.

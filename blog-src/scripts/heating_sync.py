@@ -394,6 +394,11 @@ GA4_REPROCESS_DIAS = 3
 GA4_ENGAGED_MSEC_MIN = 60_000
 GA4_DIA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+# Curso do site (fonte D1): o progresso sai aqui mesmo; a conta é a do login do site, que só sai com o --forget.
+FORGET_CURSO_AVISO_D1 = (
+    "Aviso: a Pessoa no Twenty e a conta de login do site não foram apagadas; "
+    "a conta sai com o conversoes_sync.py --forget, se o pedido incluir os dados do site."
+)
 FORGET_CURSO_AVISO = (
     "Aviso: a Pessoa no Twenty e os dados do curso no Firestore e no Identity Platform não foram apagados; "
     "o progresso e a conta do curso no Firestore e no Identity Platform saem pelo app do curso, se o pedido incluir isso."
@@ -2317,6 +2322,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     counts["eventos_apagados"] = ev_count
     counts["notas_apagadas"] = heat_count
+    counts["progresso_apagado"] = int(c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?",
+                                            [context[len("curso:"):], norm])[0]["n"])
     counts["inscricoes_no_crm"] = len(enrolls)
 
     if apply:
@@ -2331,10 +2338,12 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
         if c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem nota do curso depois da remoção")
         c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])
+        if c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem progresso do curso depois da remoção")
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
-    print(FORGET_CURSO_AVISO, file=out)
+    print(FORGET_CURSO_AVISO_D1 if CURSOS.get(slug, {}).get("fonte") == "d1" else FORGET_CURSO_AVISO, file=out)
     print("curso removido" if apply else "simulação: nada foi apagado (use --apply)", file=out)
     return counts
 

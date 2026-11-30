@@ -135,9 +135,9 @@
     }, function () { return null; });
   }
 
-  // Promise<number>: o status HTTP do pedido, ou 0 sem token, sem fetch ou com falha de rede.
+  // Promise<{status}>: a resposta do pedido, ou { status: 0 } sem token, sem fetch ou com falha de rede.
   function progressFetch(method, aula) {
-    if (typeof w.fetch !== 'function') return Promise.resolve(0);
+    if (typeof w.fetch !== 'function') return Promise.resolve({ status: 0 });
     return idToken().then(function (token) {
       if (!token) return { status: 0 };
       var init = { method: method, headers: { Authorization: 'Bearer ' + token } };
@@ -296,7 +296,7 @@
     }
     if (!msg || (msg.event !== 'infoDelivery' && msg.event !== 'initialDelivery' && msg.event !== 'onReady')) return;
     heard = true;
-    var info = msg.info || {};
+    var info = msg.info && typeof msg.info === 'object' ? msg.info : {};
     var dur = Number(info.duration);
     if (!covered && dur > 0 && isFinite(dur)) {
       covered = [];

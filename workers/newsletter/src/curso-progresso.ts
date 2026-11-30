@@ -109,13 +109,13 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
 
   if (req.method === 'GET') {
     try {
-      // Uma linha só (group_concat em ordem), para usar o mesmo first() das demais leituras do D1.
+      // Uma linha só (group_concat), para usar o mesmo first() das demais leituras do D1; a ordem é feita aqui.
       const row = await env.DB
         .prepare(`SELECT group_concat(aula, ',') AS a FROM
             (SELECT aula FROM curso_progresso WHERE curso = ? AND email = ? ORDER BY aula)`)
         .bind(curso, v.email)
         .first<{ a: string | null }>();
-      const nums: number[] = row?.a ? row.a.split(',').map(Number) : [];
+      const nums: number[] = row?.a ? row.a.split(',').map(Number).sort((x, y) => x - y) : [];
       const body = JSON.stringify({ inscrito: nums.includes(0), aulas: nums.filter((n) => n >= 1) });
       return new Response(body, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
     } catch (e) {
