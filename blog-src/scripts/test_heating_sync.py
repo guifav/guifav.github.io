@@ -2364,6 +2364,19 @@ class CursoSiteD1Test(unittest.TestCase):
         with self.assertRaisesRegex(H.SyncError, "curso sem fonte D1"):
             H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "chatgpt-no-dia-a-dia")
 
+    def test_marca_de_curso_esquecido_apaga_progresso_que_sobrou(self):
+        # Progresso gravado depois da marca (ou que sobrou de uma remoção interrompida): o job apaga e não recria nada.
+        f = Fake()
+        self._prog(f, "e@corp.com", [0, 4])
+        self._prog(f, "outra@corp.com", [0, 4], uid="UidOutra")
+        run_job(f, apply=True)
+        f.db.execute("INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)",
+                     (self.CTX, H.curso_esquecido_hmac(self.CTX, "e@corp.com", FORGET_KEY), ago(days=0)))
+        run_job(f, apply=True)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'e@corp.com'").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'outra@corp.com'").fetchone()[0], 2)
+        self.assertNotIn((self.CTX, "e@corp.com"), f.heating_rows())
+
     def test_optout_e_forget_curso_apagam_o_progresso(self):
         f = Fake()
         self._prog(f, "a@corp.com", [0, 1])

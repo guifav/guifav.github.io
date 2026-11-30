@@ -456,10 +456,11 @@ const PURL = 'https://insights.guifav.dev/curso/progresso';
 const info = (i: Record<string, unknown>, ev = 'infoDelivery') => JSON.stringify({ event: ev, info: i });
 type S = ReturnType<typeof setup>;
 /** Vídeo tocando de `from` até `to` segundos, uma mensagem por segundo de relógio, na velocidade `rate`. */
-function tocar(s: S, from: number, to: number, rate = 1) {
-  for (let t = from; t <= to; t += rate) {
+function tocar(s: S, from: number, to: number, rate = 1, wallMs = 1000) {
+  const step = (rate * wallMs) / 1000;
+  for (let t = from; t <= to; t += step) {
     s.msg(info({ currentTime: t, playerState: 1, playbackRate: rate }));
-    s.advance(1000);
+    s.advance(wallMs);
   }
 }
 async function abrirVideo(s: S, dur = 100) {
@@ -626,12 +627,18 @@ test('2A: pular, rever o mesmo trecho, tempo andando com o vídeo pausado ou rá
   assert.equal(postsDe(rapido).length, 1, '5 s de vídeo por segundo de relógio na velocidade 1 é pulo');
 });
 
-test('2A: na velocidade 2x o tempo do vídeo conta (o player informa a velocidade)', async () => {
+test('2A: na velocidade 2x o tempo do vídeo conta (o player informa a velocidade), mesmo com mensagens espaçadas', async () => {
   const s = setup({ logged: true, progress: {} });
   await abrirVideo(s, 100);
   tocar(s, 0, 84, 2);
   await flush();
   assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+  // 4 s de vídeo a cada 2 s de relógio: só cabe na folga com a velocidade 2 informada pelo player.
+  const esp = setup({ logged: true, progress: {} });
+  await abrirVideo(esp, 100);
+  tocar(esp, 0, 88, 2, 2000);
+  await flush();
+  assert.deepEqual(postsDe(esp), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
 });
 
 test('2A: mensagem de outra origem, de outra janela ou fora do formato é ignorada', async () => {
