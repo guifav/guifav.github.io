@@ -675,22 +675,7 @@ test('2A: deslogado na hora dos 80%, a aula não vai; voltar com a mesma conta e
   assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
 });
 
-test('2A: logout sem aviso da página (evento atrasado) nos 80%: nada vai sem conta e a aula vai quando a conta volta', async () => {
-  const s = setup({ logged: true, progress: {} });
-  await abrirVideo(s, 100);
-  tocar(s, 0, 70);
-  s.setLogged(false); // sem authChange: a página ainda não soube da saída
-  tocar(s, 71, 85);
-  await flush();
-  assert.equal(postsDe(s).length, 1);
-  s.advance(200000);
-  s.setLogged(true);
-  tocar(s, 86, 87);
-  await flush();
-  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
-});
-
-test('2A: o que outra conta assistiu nesta aba não vale para a conta nova; retentativa não sai com a conta trocada', async () => {
+test('2A: o que outra conta assistiu nesta aba não vale para a conta nova', async () => {
   const s = setup({ logged: true, progress: {} });
   await abrirVideo(s, 100);
   tocar(s, 0, 70);
@@ -699,17 +684,6 @@ test('2A: o que outra conta assistiu nesta aba não vale para a conta nova; rete
   tocar(s, 71, 99);
   await flush();
   assert.equal(postsDe(s).filter((b) => b!.endsWith('aula=14')).length, 0);
-
-  const r = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, { status: 500 }] } });
-  await abrirVideo(r, 100);
-  tocar(r, 0, 85);
-  await flush();
-  assert.equal(postsDe(r).length, 2);
-  r.setUid('OutraConta');
-  r.authChange();
-  r.advance(90000);
-  await flush();
-  assert.equal(postsDe(r).filter((b) => b!.endsWith('aula=14')).length, 1, 'sem retentativa com a outra conta');
 });
 
 test('2A: depois de a conta A mandar a aula, a conta B que entra na mesma aba se inscreve e manda a aula dela', async () => {
@@ -765,28 +739,17 @@ test('progresso: conta trocada enquanto a resposta do GET ainda é lida não pin
   assert.equal(s.badge().hidden, true);
 });
 
-test('2A: falha ao gravar tenta mais 2 vezes de 30 em 30 s; 409 encerra sem marcar; 204 marca e relê o progresso', async () => {
-  const f = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, { status: 500 }, 'reject', { status: 503 }, { status: 204 }] } });
-  await abrirVideo(f, 100);
-  tocar(f, 0, 85);
-  await flush();
-  assert.equal(postsDe(f).length, 2);
-  f.advance(29000); await flush();
-  assert.equal(postsDe(f).length, 2, 'a retentativa espera 30 s');
-  f.advance(1000); await flush();
-  f.advance(30000); await flush();
-  assert.equal(postsDe(f).length, 4);
-  f.advance(60000); await flush();
-  assert.equal(postsDe(f).length, 4, 'três tentativas no total');
-  assert.equal(f.badge().hidden, true);
-
-  const op = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, { status: 409 }] } });
-  await abrirVideo(op, 100);
-  tocar(op, 0, 85);
-  await flush();
-  op.advance(90000); await flush();
-  assert.equal(postsDe(op).length, 2);
-  assert.equal(op.badge().hidden, true);
+test('2A: o envio da aula é um só: falha ou 409 não repetem nem marcam; 204 marca e relê o progresso', async () => {
+  for (const r of [{ status: 500 }, { status: 409 }, 'reject'] as const) {
+    const f = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, r as FakeRes] } });
+    await abrirVideo(f, 100);
+    tocar(f, 0, 99);
+    await flush();
+    f.advance(120000); await flush();
+    assert.equal(postsDe(f).length, 2, JSON.stringify(r));
+    assert.equal(f.badge().hidden, true);
+    assert.equal(f.pendingTimers(), 0, 'nada agendado');
+  }
 
   const ok = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: false, aulas: [] } }, { status: 200, body: { inscrito: true, aulas: [14] } }] } });
   await flush();

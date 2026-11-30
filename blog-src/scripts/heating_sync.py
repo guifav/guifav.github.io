@@ -220,11 +220,19 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 }
 
 # Catálogo de cursos: manter alinhado com HEATING_CURSO_LABELS em workers/admin/src/painel.ts e HEATING_CURSOS no Worker.
-CURSOS: dict[str, dict[str, str]] = {
+# `fonte`: "firestore" (app do curso, coleções abaixo) ou "d1" (cursos servidos pelo próprio site: tabela
+# `curso_progresso`, gravada pelo POST /curso/progresso do Worker; `aulas` é o total, alinhado a CURSOS_PROGRESSO).
+CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
+        "fonte": "firestore",
         "colecao_inscritos": "drip_subscribers",
         "colecao_usuarios": "users",
+    },
+    "sutskever-30": {
+        "rotulo": "Sutskever 30",
+        "fonte": "d1",
+        "aulas": 30,
     },
 }
 
@@ -607,7 +615,36 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
     return out
 
 
-# ------------------------------------------------------------------ Leitura do curso (Firestore opcional)
+# ------------------------------------------------------------------ Leitura do curso (D1 ou Firestore opcional)
+
+def ler_curso_d1(c, slug: str) -> list[dict]:
+    """Lê `curso_progresso` de um curso do site no formato dos documentos do Firestore (#221, parte 2).
+
+    Uma inscrição por email: `createdAt` é a linha da aula 0 (ou a mais antiga, se faltar), `googleUid` o uid dessa
+    linha, `aulas` as aulas de 1 ao total como concluídas. Status (decisão 5A do Gui): `completed` com todas as aulas,
+    senão `active`; o curso não manda emails, então não há `unsubscribed` nem `bounced`.
+    """
+    cfg = CURSOS.get(slug)
+    if not cfg or cfg.get("fonte") != "d1":
+        raise SyncError(f"curso sem fonte D1: {slug}")
+    total = cfg["aulas"]
+    por_email: dict[str, dict] = {}
+    for r in c.d1("SELECT email, aula, uid, assistida_em FROM curso_progresso WHERE curso = ? ORDER BY email, aula", [slug]):
+        em, aula = r.get("email"), r.get("aula")
+        if not isinstance(em, str) or not isinstance(aula, int) or isinstance(aula, bool) or not 0 <= aula <= total:
+            continue  # linha fora do formato (ou aula além do total) não vira inscrição; _parse_curso_docs conta o resto
+        doc = por_email.setdefault(em, {"email": em, "status": "active", "source": "site", "googleUid": None,
+                                        "name": None, "createdAt": None, "aulas": []})
+        if aula == 0 or doc["createdAt"] is None:
+            doc["createdAt"] = r.get("assistida_em")
+            doc["googleUid"] = r.get("uid")
+        if aula >= 1:
+            doc["aulas"].append({"dayId": str(aula), "completed": True, "updatedAt": r.get("assistida_em")})
+    for doc in por_email.values():
+        if len({a["dayId"] for a in doc["aulas"]}) >= total:
+            doc["status"] = "completed"
+    return list(por_email.values())
+
 
 def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
     """Lê inscritos e progresso de um curso no Firestore do projeto `mindapps` (import opcional da biblioteca)."""
@@ -1397,7 +1434,13 @@ def run(
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
 
     # Leitura dos cursos (Firestore ou injetável).
-    curso_reader = ler_curso if ler_curso is not None else (lambda slug: ler_curso_firestore(slug, c.env.get("HEATING_GCP_SA_FILE", "").strip()))
+    # Cursos do site (fonte "d1") sempre leem `curso_progresso`; `ler_curso`, quando injetado, substitui só o Firestore.
+    def curso_reader(slug: str) -> list[dict]:
+        if CURSOS[slug].get("fonte") == "d1":
+            return ler_curso_d1(c, slug)
+        if ler_curso is not None:
+            return ler_curso(slug)
+        return ler_curso_firestore(slug, c.env.get("HEATING_GCP_SA_FILE", "").strip())
     cursos_disponiveis: dict[str, dict[str, dict]] = {}  # slug -> {email: insc}
     cursos_indisponiveis: set[str] = set()
     for slug in CURSOS:
@@ -1944,6 +1987,7 @@ def run(
             for i in range(0, len(del_list), DELETE_CHUNK):
                 part = del_list[i:i + DELETE_CHUNK]
                 c.d1(f"DELETE FROM engagement_events WHERE email IN ({','.join('?' * len(part))})", part)
+                c.d1(f"DELETE FROM curso_progresso WHERE email IN ({','.join('?' * len(part))})", part)
         if optout_identities_delete:
             # Apagar `site_identities` dispara o trigger da 0014 e enfileira cada uid em `ga4_purge_queue`.
             id_del_list = sorted(optout_identities_delete)
@@ -1952,6 +1996,7 @@ def run(
                 c.d1(f"DELETE FROM site_identities WHERE email IN ({','.join('?' * len(part))})", part)
         for ctx, email in sorted(esquecido_d1_delete):
             c.d1("DELETE FROM engagement_events WHERE context = ? AND email = ?", [ctx, email])
+            c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [ctx[len("curso:"):], email])
         if retention_delete_count:
             c.d1("DELETE FROM engagement_events WHERE occurred_at < ?", [retention_cutoff])
 
@@ -2035,6 +2080,7 @@ def run(
                     c.d1(f"DELETE FROM engagement_events WHERE email IN ({ph})", part)
                     c.d1(f"DELETE FROM heating WHERE email IN ({ph})", part)
                     c.d1(f"DELETE FROM site_identities WHERE email IN ({ph})", part)
+                    c.d1(f"DELETE FROM curso_progresso WHERE email IN ({ph})", part)
 
                 person_heating_present = [k for k in PERSON_HEATING_FIELDS if k in meta["person"]]
                 updated_pids = {pid for pid, _ in person_updates}
@@ -2177,6 +2223,7 @@ def optout(
                 c.twenty("PATCH", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", patch_e, op="limpar heating da inscrição")
         c.d1("DELETE FROM engagement_events WHERE email = ?", [norm])
         c.d1("DELETE FROM heating WHERE email = ?", [norm])
+        c.d1("DELETE FROM curso_progresso WHERE email = ?", [norm])
         if raw_identities:
             c.d1("DELETE FROM site_identities WHERE email = ?", [norm])
             if c.d1("SELECT count(*) AS n FROM site_identities WHERE email = ?", [norm])[0]["n"] != 0:
@@ -2271,6 +2318,7 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
         c.d1("DELETE FROM heating WHERE context = ? AND email = ?", [context, norm])
         if c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem nota do curso depois da remoção")
+        c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)

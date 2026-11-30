@@ -25,7 +25,7 @@
 //     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e só quando o tempo
 //     do vídeo avança no máximo o que o relógio permite (com a velocidade do player e 1,5 s de folga): pular ou
 //     arrastar não soma, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
-//     uma vez ao POST (até 3 tentativas, de 30 em 30 s; 409, a oposição, encerra sem marcar nada);
+//     uma vez ao POST (sem retentativa; 409, a oposição, não marca nada). Sair ou trocar de conta zera a medição;
 //   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e
 //     " (assistida)" para leitor de tela), mostra "Aula assistida" na aula aberta e "N de M aulas assistidas" no
 //     topo do curso. Sem conta, ou depois de sair, nada disso aparece. Troca de conta lê de novo.
@@ -42,8 +42,6 @@
   var AULA_RE = /^[1-9][0-9]{0,2}$/;
   var WATCHED_FRACTION = 0.8;
   var SEEK_SLACK_S = 1.5;
-  var RETRY_MS = 30000;
-  var MAX_TRIES = 3;
 
   var player = d.getElementById('aula-player');
   if (!player) return;
@@ -148,14 +146,10 @@
     }).then(function (res) { return res; }, function () { return { status: 0 }; });
   }
 
-  // Cada tentativa só sai com a mesma conta que originou o envio (troca de conta no meio encerra sem enviar).
-  function sendProgress(aula, uid, tries, done) {
-    if (gateCall('uid') !== uid) return;
+  // Um envio só, sem retentativa: se falhar, a aula volta na próxima vez que for assistida.
+  function sendProgress(aula, done) {
     progressFetch('POST', aula).then(function (res) {
-      var st = (res && res.status) || 0;
-      if (st === 204) return done && done();
-      if (st === 409 || st === 400 || st === 401 || tries + 1 >= MAX_TRIES) return;
-      w.setTimeout(function () { sendProgress(aula, uid, tries + 1, done); }, RETRY_MS);
+      if (res && res.status === 204 && done) done();
     });
   }
 
@@ -164,7 +158,7 @@
     var uid = gateCall('uid');
     if (!progressOn || enrolled || typeof uid !== 'string' || !uid) return;
     enrolled = true;
-    sendProgress(0, uid, 0, null);
+    sendProgress(0, null);
   }
 
   function showProgress(aulas) {
@@ -225,7 +219,7 @@
     var uid = gateCall('uid');
     if (watchedSent || typeof uid !== 'string' || !uid) return;
     watchedSent = true;
-    sendProgress(aulaNum, uid, 0, function () {
+    sendProgress(aulaNum, function () {
       // Só marca na tela se a mesma conta continua logada e o progresso na tela é dela.
       if (uid === gateCall('uid') && uid === progressFor) {
         if (badge) badge.hidden = false;
