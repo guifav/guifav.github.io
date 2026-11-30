@@ -1756,7 +1756,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "de login.",
                      # Rodada 1 do #228: a origem da inscrição num curso ainda não vai ao CRM (#224).
                      "A origem vai junto com o registro para o meu CRM e é apagada com ele, a pedido; a da inscrição num "
-                     "curso fica no banco de dados do curso e é apagada com a inscrição."):
+                     "curso fica no banco de dados do curso e vai para o meu CRM junto com a inscrição, e é apagada com ela."):
             with self.subTest(must=must):
                 self.assertIn(must, t)
 
@@ -1773,7 +1773,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223)
+        self.assertIn("Atualizada em 30 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -5797,13 +5797,19 @@ class PrioritySourcesTest(unittest.TestCase):
             "o registro de engajamento da prioridade de contato e as marcas de oposição",
             "Guardo o seu email, o nome que vem da conta Google, a data de entrada e as aulas concluídas num banco de "
             "dados do Google (Firestore), com a origem da visita da inscrição, se você aceitou os cookies (veja De onde "
-            "você chegou). O curso também registra as suas visitas às páginas dele nesse banco de dados, com ou sem o "
-            "aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
+            "você chegou). O curso também registra nesse banco de dados as suas visitas às páginas dele e os prompts que "
+            "você copia numa aula (só qual aula, nunca o texto copiado), com ou sem o aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
             "ligam as páginas e aulas abertas; um fica até você limpar os dados do site, e o outro some ao fechar a aba "
             "e separa uma visita da outra. Quando você entra com a conta Google ou se inscreve, essas visitas ficam "
-            "ligadas à sua inscrição. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
+            "ligadas à sua inscrição. Esse registro é apagado 90 dias depois. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
-            "com a nota de engajamento, fica no meu CRM, ligada ao seu contato.",
+            "com a nota de engajamento e a origem da visita da inscrição, fica no meu CRM, ligada ao seu contato.",
+            # #224 (ok texto do Gui, 30/11): o que entra na nota do curso, e a origem da inscrição vai ao CRM.
+            "fazer o curso não aumenta a outra nota. A nota do curso conta a inscrição, as aulas concluídas, as aulas "
+            "abertas e os prompts copiados depois que você entra com a conta Google ou se inscreve, e a abertura e o "
+            "clique nos emails do curso. As visitas de antes disso não entram na nota.",
+            "a da inscrição num curso fica no banco de dados do curso e vai para o meu CRM junto com a inscrição, e é "
+            "apagada com ela.",
             # 11a: restrição aos emails no parágrafo do registro.
             # #226 (29/11): o destino do link clicado passa a ser guardado, sem os parâmetros.
             "Para isso, guardo um registro com o seu email, o tipo de sinal, a data e de onde ele veio. Quando você "
