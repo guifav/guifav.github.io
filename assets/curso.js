@@ -318,23 +318,23 @@
     var dur = Number(info.duration);
     if (!covered && dur > 0 && isFinite(dur)) {
       covered = [];
-      durS = Math.floor(dur);
+      durS = dur;
     }
     var playing = 'playerState' in info ? info.playerState === 1 : lastPlaying;
     if (typeof info.currentTime === 'number' && isFinite(info.currentTime)) {
       var t = info.currentTime;
       var now = Date.now();
-      if (Number(info.playbackRate) > 0) rate = Number(info.playbackRate);
+      if (Number(info.playbackRate) > 0 && isFinite(Number(info.playbackRate))) rate = Number(info.playbackRate);
       if (covered && lastT !== null && t > lastT) {
         // O crédito nunca passa do tempo de relógio desde a mensagem anterior (na velocidade do player): pulo,
         // arrasto ou microsaltos somam no máximo o que o relógio andou.
         // Conta só a união do que foi visto: pedaços de segundo e reprises não viram tempo novo.
         var end = Math.min(t, lastT + ((now - lastWall) / 1000) * rate, durS);
-        if (end > lastT) coveredCount = addSpan(lastT, end);
+        if (end > Math.max(lastT, 0)) coveredCount = addSpan(Math.max(lastT, 0), end);
       }
       lastT = t;
       lastWall = now;
-    } else if (Number(info.playbackRate) > 0) {
+    } else if (Number(info.playbackRate) > 0 && isFinite(Number(info.playbackRate))) {
       rate = Number(info.playbackRate);
     }
     // Pausa ou carregamento: o relógio corre sem o vídeo; a contagem recomeça no primeiro tempo depois de voltar.
@@ -354,6 +354,7 @@
     heard = false;
     lastT = null;
     lastPlaying = false;
+    rate = 1;
     f.addEventListener('load', function () { listen(f, 0); });
   }
 

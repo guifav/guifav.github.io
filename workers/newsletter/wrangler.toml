@@ -6,7 +6,8 @@
 #   CONFIRM_SECRET    32 caracteres ou mais; assina o link de confirmação (openssl rand -base64 48)
 #   FORGET_HMAC_KEY   32 caracteres ou mais; calcula o HMAC da tabela `forgotten` (issue #134), da tabela `email_bloqueado`
 #                     (issue #214, prefixo próprio) e da tabela
-#                     `heating_optout` (épico #197, prefixo próprio), igual no wrapper da KVM
+#                     `heating_optout` (épico #197, prefixo próprio) e da `curso_esquecido` (o /curso/progresso a
+#                     consulta), igual no wrapper da KVM
 #   GA4_API_SECRET    segredo do Measurement Protocol do GA4 (Admin > Fluxos de dados > guifav.dev > Segredos da API do
 #                     Measurement Protocol); sem ele, o evento de download de material não vai ao GA4 (issue #99)
 #   RESEND_HEATING_WEBHOOK_SECRET  segredo svix (`whsec_` + base64) do webhook do Resend para POST /resend/webhook

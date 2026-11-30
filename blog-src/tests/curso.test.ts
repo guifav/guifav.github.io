@@ -925,3 +925,15 @@ test('r5: duração que chega só depois (primeira mensagem com 0) ainda mede a 
   await flush();
   assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
 });
+
+test('r6: duração fracionada não é truncada (80 s vistos de 100,9 s não chegam aos 80%)', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100.9);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1; t <= 80; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+  for (let t = 81; t <= 82; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});

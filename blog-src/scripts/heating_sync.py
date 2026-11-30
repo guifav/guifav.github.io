@@ -86,8 +86,9 @@ Modos:
   403/erro ou o BigQuery falhar, o item fica pendente na fila para o job diário, imprime mensagem fixa (sem `uid`) e
   sai com código 2, sem impedir as outras remoções.
 - Esquecimento de curso (`heating_sync.py --forget-curso <slug> [--apply]`): lê UM email da entrada padrão, grava a
-  marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore, apaga de vez a
-  Inscrição no Twenty (inclusive da lixeira) conferindo na releitura e apaga eventos e nota daquele curso no D1, sem
+  marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore e novas aulas do
+  curso do site (o Worker responde 409), apaga de vez a Inscrição no Twenty (inclusive da lixeira) conferindo na
+  releitura e apaga eventos, nota e `curso_progresso` daquele curso no D1, sem
   apagar a Pessoa nem tocar no contexto `site`, em `heating_optout` nem no GA4/BigQuery.
 
 Lock compartilhado: usa o mesmo arquivo de lock do `conversoes_sync.py` (`CONVERSOES_SYNC_LOCK`, padrão
@@ -2287,7 +2288,8 @@ def optout(
 
 def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, out=None, forget_key: str | None = None) -> Counter:
     """Remove os dados de um curso específico: grava marca permanente em `curso_esquecido`, apaga de vez a Inscrição
-    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos e nota do contexto no D1."""
+    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos, nota e `curso_progresso` do contexto no
+    D1."""
     out = out or sys.stdout
     if not isinstance(slug, str) or not CS._full(CS.SLUG, slug):
         raise SyncError("slug de curso inválido")
