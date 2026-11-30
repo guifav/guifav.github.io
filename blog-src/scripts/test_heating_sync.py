@@ -2352,17 +2352,39 @@ class CursoSiteD1Test(unittest.TestCase):
 
     def test_ler_curso_d1_ignora_aula_alem_do_total_e_sem_aula_0_usa_a_mais_antiga(self):
         f = Fake()
-        self._prog(f, "c@corp.com", [5], when="2026-11-20T10:00:00.000Z")
-        self._prog(f, "c@corp.com", [7], when="2026-11-21T10:00:00.000Z")
+        self._prog(f, "c@corp.com", [5], when="2026-11-21T10:00:00.000Z", uid="UidTarde")
+        self._prog(f, "c@corp.com", [7], when="2026-11-20T10:00:00.000Z")
         f.db.execute("INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES ('sutskever-30', 'c@corp.com', 31, 'UidS30', '2026-11-22T10:00:00.000Z')")
         f.db.execute("INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES ('outro-curso', 'c@corp.com', 0, 'UidS30', '2026-11-22T10:00:00.000Z')")
         docs = H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30")
         self.assertEqual(len(docs), 1)
         d = docs[0]
         self.assertEqual((d["email"], d["status"], d["createdAt"], d["googleUid"]), ("c@corp.com", "active", "2026-11-20T10:00:00.000Z", "UidS30"))
-        self.assertEqual([a["dayId"] for a in d["aulas"]], ["5", "7"])
+        self.assertEqual(sorted(a["dayId"] for a in d["aulas"]), ["5", "7"])
         with self.assertRaisesRegex(H.SyncError, "curso sem fonte D1"):
             H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "chatgpt-no-dia-a-dia")
+
+    def test_marcas_sem_evento_anterior_apagam_o_progresso_e_nada_vai_ao_twenty(self):
+        # Marca gravada antes da primeira rodada do job (sem nenhum evento no D1): o progresso some, sem Pessoa nem
+        # Inscrição no Twenty; o outro email segue normal.
+        f = Fake()
+        self._prog(f, "esq@corp.com", [0, 4])
+        self._prog(f, "opt@corp.com", [0, 4], uid="UidOpt")
+        self._prog(f, "ok@corp.com", [0, 4], uid="UidOk")
+        f.db.execute("INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)",
+                     (self.CTX, H.curso_esquecido_hmac(self.CTX, "esq@corp.com", FORGET_KEY), ago(days=0)))
+        f.db.execute("INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)",
+                     (H.heating_optout_hmac("opt@corp.com", FORGET_KEY), ago(days=0)))
+        run_job(f, apply=True)
+        left = {r[0] for r in f.db.execute("SELECT DISTINCT email FROM curso_progresso").fetchall()}
+        self.assertEqual(left, {"ok@corp.com"})
+        enr = [e for e in f.enrolls.values() if e["curso"] == "SUTSKEVER_30"]
+        self.assertEqual(len(enr), 1)
+        emails = {(p.get("emails") or {}).get("primaryEmail") for p in f.people.values()}
+        self.assertNotIn("opt@corp.com", emails)
+        self.assertNotIn("esq@corp.com", emails)
+        self.assertIn("ok@corp.com", emails)
+        self.assertEqual({k[1] for k in f.heating_rows() if k[0] == self.CTX}, {"ok@corp.com"})
 
     def test_marca_de_curso_esquecido_apaga_progresso_que_sobrou(self):
         # Progresso gravado depois da marca (ou que sobrou de uma remoção interrompida): o job apaga e não recria nada.

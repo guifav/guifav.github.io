@@ -7,6 +7,12 @@
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
 // restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até CURSO_BODY_MAX bytes.
 import { verifyIdToken, extractBearer, type IdentidadeEnv, type IdentidadeDeps } from './identidade.ts';
+
+/** Limite próprio por IP (`RL_CURSO`, 60/min): cada página do curso lê o progresso, e o `RL_IP` (5/min) dos
+ * formulários barraria quem folheia as aulas e, no mesmo IP, os formulários. */
+export interface CursoProgressoEnv extends IdentidadeEnv {
+  RL_CURSO: { limit(o: { key: string }): Promise<{ success: boolean }> };
+}
 import { emailHmac, heatingOptoutHmac } from './forget.ts';
 import { motivo } from './conversoes.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
@@ -48,7 +54,7 @@ export function cursoEsquecidoHmac(curso: string, email: string, secret: string)
   return emailHmac(`${CURSO_ESQUECIDO_PREFIX}curso:${curso}\n`, email, secret);
 }
 
-export async function handleCursoProgresso(req: Request, env: IdentidadeEnv, deps: IdentidadeDeps): Promise<Response> {
+export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv, deps: IdentidadeDeps): Promise<Response> {
   const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') {
     if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
@@ -67,7 +73,7 @@ export async function handleCursoProgresso(req: Request, env: IdentidadeEnv, dep
   if (!env.FORGET_HMAC_KEY || env.FORGET_HMAC_KEY.length < MIN_SECRET) return plain(500, 'Worker sem configuração', h);
 
   const ip = req.headers.get('cf-connecting-ip') ?? 'desconhecido';
-  if (!(await env.RL_IP.limit({ key: ip })).success) return plain(429, 'muitas requisições', h);
+  if (!(await env.RL_CURSO.limit({ key: ip })).success) return plain(429, 'muitas requisições', h);
 
   let curso: string | null;
   let aula: number | null = null;
@@ -121,7 +127,7 @@ export async function handleCursoProgresso(req: Request, env: IdentidadeEnv, dep
   const when = new Date(deps.now()).toISOString();
   // A aula grava também a inscrição (aula 0), para nunca existir aula sem inscrição; a repetição é ignorada.
   const aulas = aula === 0 ? [0] : [0, aula as number];
-  let changes = 0;
+  let changes = -1;
   try {
     const optout = await heatingOptoutHmac(v.email, env.FORGET_HMAC_KEY);
     const esquecido = await cursoEsquecidoHmac(curso, v.email, env.FORGET_HMAC_KEY);
@@ -140,10 +146,11 @@ export async function handleCursoProgresso(req: Request, env: IdentidadeEnv, dep
         console.error('curso/progresso sem contagem de linhas do D1');
         return plain(500, 'falha ao gravar o progresso', h);
       }
-      changes += c;
+      changes = c;
     }
     if (changes === 0) {
-      // 0 linhas: já gravado antes (repetição) ou barrado pela guarda. Só a guarda responde 409.
+      // A aula pedida (a última instrução) não gravou: repetição ou guarda (que pode entrar entre a linha 0 e a aula).
+      // Só a guarda responde 409.
       const barrado = await env.DB
         .prepare(`SELECT (EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
             OR EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)) AS b`)

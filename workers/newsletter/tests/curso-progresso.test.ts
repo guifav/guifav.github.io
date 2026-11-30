@@ -35,9 +35,24 @@ async function token(over: Record<string, unknown> = {}): Promise<string> {
   return `${input}.${Buffer.from(sig).toString('base64url')}`;
 }
 
-function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp } = {}) {
+function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; entreInserts?: (raw: any) => Promise<void> } = {}) {
   resetJwksCache();
-  const db = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
+  const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
+  // `entreInserts`: roda depois do primeiro INSERT em curso_progresso (a linha 0), antes do da aula.
+  let inserts = 0;
+  const db = !opts.entreInserts ? base : { ...base, prepare: (sql: string) => {
+    const st = base.prepare(sql);
+    if (!/INSERT INTO curso_progresso/.test(sql)) return st;
+    return { ...st, bind: (...v: unknown[]) => {
+      const b = st.bind(...v);
+      return { ...b, run: async () => {
+        const r = await b.run();
+        inserts += 1;
+        if (inserts === 1) await opts.entreInserts!(base.raw);
+        return r;
+      } };
+    } };
+  } };
   const rl: string[] = [];
   const fetchFn = async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -53,11 +68,12 @@ function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp } = 
     SEGMENT_ID: 'seg-1', TOPIC_ID: 'topic-1', SITE_ORIGIN: tomlVar('SITE_ORIGIN'), BLOG_URL: tomlVar('BLOG_URL'),
     WORKER_URL: tomlVar('WORKER_URL'), TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
     RL_EMAIL: { limit: async () => ({ success: true }) },
-    RL_IP: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) },
+    RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: true }) },
+    RL_CURSO: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) },
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
   const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: () => {} });
-  return { run, db: db.raw, rl, prog: () => rows(db.raw, 'curso_progresso') };
+  return { run, db: base.raw, rl, prog: () => rows(base.raw, 'curso_progresso') };
 }
 
 function req(o: { method?: string; origin?: string | null; tok?: string | null; body?: string | Uint8Array; query?: string; ip?: string } = {}) {
@@ -186,6 +202,13 @@ test('oposição ao heating: 409 sem gravar (mesmo para quem já tinha inscriç�
   assert.deepEqual(s.prog().map((r) => r.aula), [0, 1]);
 });
 
+test('oposição que entra entre a linha 0 e a aula: 409, nunca 204 com a aula não gravada', async () => {
+  const optout = await heatingOptoutHmac('leitor@exemplo.com', FORGET_KEY);
+  const s = setup({ entreInserts: async (raw) => { raw.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(optout, NOW_ISO); } });
+  assert.equal((await post(s, 'curso=sutskever-30&aula=7')).status, 409);
+  assert.deepEqual(s.prog().map((r) => r.aula), [0], 'a linha 0 gravou antes da oposição; a aula não');
+});
+
 test('curso esquecido (--forget-curso): 409 sem gravar nesse curso; marca de outro curso não barra', async () => {
   const s = setup();
   const ins = (ctx: string, h: string) => s.db.prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)').run(ctx, h, NOW_ISO);
@@ -221,7 +244,10 @@ test('corpo acima do teto é 413, UTF-8 inválido é 400; limite por IP é 429; 
   assert.equal((await s.run(req({ body: new Uint8Array([0x63, 0x3d, 0xff, 0xfe]), tok: await token() }))).status, 400);
   const lim = setup({ rlIp: false });
   assert.equal((await lim.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), ip: '203.0.113.9' }))).status, 429);
-  assert.deepEqual(lim.rl, ['203.0.113.9']);
+  assert.deepEqual(lim.rl, ['203.0.113.9'], 'só o RL_CURSO, nunca o RL_IP dos formulários');
+  // O binding existe no wrangler.toml, com namespace próprio e 60 por minuto.
+  assert.match(TOML, /\[\[ratelimits\]\]\nname = "RL_CURSO"\nnamespace_id = "2103"\nsimple = \{ limit = 60, period = 60 \}/);
+  assert.equal((TOML.match(/namespace_id = "2103"/g) ?? []).length, 1);
   const semChave = setup({ forgetKey: 'curta' });
   assert.equal((await post(semChave, 'curso=sutskever-30&aula=0')).status, 500);
   assert.deepEqual(s.prog(), []);

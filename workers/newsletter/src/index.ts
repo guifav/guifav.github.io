@@ -57,6 +57,8 @@ export interface Env {
   TURNSTILE_HOSTNAME: string;
   RL_EMAIL: RateLimit;
   RL_IP: RateLimit;
+  /** Leitura e gravação do progresso dos cursos (`/curso/progresso`), separado do `RL_IP` dos formulários. */
+  RL_CURSO: RateLimit;
   /** D1 `blog-admin`: conversões do site (issues #97 e #99). */
   DB: D1Like;
   /** Bucket R2 privado para materiais grandes que ficam fora do bundle do Worker. */

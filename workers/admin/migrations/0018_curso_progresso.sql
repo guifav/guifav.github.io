@@ -9,7 +9,9 @@
 -- Quem grava: Worker `blog-newsletter` (`POST /curso/progresso`), com o ID token do Firebase verificado no tenant
 -- `guifav-dev-g6dp4` e sem oposição em `heating_optout` nem marca em `curso_esquecido` para o curso.
 -- Quem lê: o mesmo Worker (`GET /curso/progresso`, só as linhas do email do token) e `blog-src/scripts/heating_sync.py`.
--- Remoção: `heating_sync.py --forget`, `--optout` e `--forget-curso` apagam as linhas do email (o último, só do curso).
+-- Remoção: `heating_sync.py --optout` (todas as linhas do email) e `--forget-curso` (só as do curso), e o job diário
+-- com as marcas de `heating_optout` e `curso_esquecido`. O `conversoes_sync.py --forget` (dados do site) não toca
+-- aqui: dados de curso e do site são apagados separadamente (política de privacidade).
 CREATE TABLE IF NOT EXISTS curso_progresso (
   curso TEXT NOT NULL
     CHECK (length(curso) BETWEEN 1 AND 64 AND curso GLOB '[a-z0-9]*' AND curso NOT GLOB '*[^a-z0-9-]*'),

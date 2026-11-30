@@ -774,3 +774,104 @@ test('progresso: sem token (conta sumiu entre o clique e o envio), nada vai ao s
   await flush();
   assert.deepEqual(s.fetches, []);
 });
+
+
+// ---- Rodada 1 do #232 (Kimi + agy) ----
+
+test('r1: sair com a leitura do progresso pendente: a resposta atrasada não volta à tela', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending'] } });
+  await flush();
+  s.setLogged(false);
+  s.authChange();
+  s.resolveFetch({ status: 200, body: { inscrito: true, aulas: [1, 2, 14] } });
+  await flush();
+  assert.equal(s.counter().hidden, true);
+  assert.equal(s.badge().hidden, true);
+  assert.equal(s.eps.filter((e) => (e.attrs.class ?? '').includes('assistida')).length, 0);
+});
+
+test('r1: sem conta nada conta; quem entra depois começa do zero', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.setLogged(false);
+  s.authChange();
+  tocar(s, 0, 90);
+  s.setUid('OutraConta');
+  s.setLogged(true);
+  s.authChange();
+  tocar(s, 90, 95);
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r1: pausa (ou carregamento) e depois pulo: os segundos pulados não contam', async () => {
+  for (const pausa of [{ playerState: 2 }, { playerState: 2, currentTime: 2 }, { playerState: 3 }]) {
+    const s = setup({ logged: true, progress: {} });
+    await abrirVideo(s, 100);
+    tocar(s, 0, 2);
+    s.msg(info(pausa));
+    s.advance(120000);
+    s.msg(info({ playerState: 1 }));
+    s.msg(info({ currentTime: 85 }));
+    s.advance(1000);
+    tocar(s, 86, 99);
+    await flush();
+    assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(pausa));
+  }
+  // Pausa curta sem pulo: continua contando depois de voltar (perde no máximo um segundo).
+  const ok = setup({ logged: true, progress: {} });
+  await abrirVideo(ok, 100);
+  tocar(ok, 0, 40);
+  ok.msg(info({ playerState: 2 }));
+  ok.advance(30000);
+  ok.msg(info({ playerState: 1 }));
+  tocar(ok, 41, 90);
+  await flush();
+  assert.ok(postsDe(ok).some((b) => b!.endsWith('aula=14')));
+});
+
+test('r1: troca de conta com o vídeo tocando: a conta nova conta só o que vê, sem o player repetir o estado', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 10);
+  s.setUid('OutraConta');
+  s.authChange();
+  for (let t = 11; t <= 100; t++) { s.msg(info({ currentTime: t })); s.advance(1000); }
+  await flush();
+  assert.deepEqual(postsDe(s).filter((b) => b!.endsWith('aula=14')).length, 1);
+});
+
+test('r1: material depois do login nesta aba: a inscrição sai antes de sair da página, mesmo com a conta chegando depois do popup', async () => {
+  const s = setup({ logged: false, uid: null, progress: {} });
+  await flush();
+  const ev = s.mat.fire('click');
+  assert.equal(ev.defaultPrevented, true);
+  await flush();
+  assert.deepEqual(s.assigns, [], 'espera a conta e a inscrição');
+  assert.deepEqual(postsDe(s), []);
+  s.setUid('UidPopup');
+  s.authChange();
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
+  assert.deepEqual(s.assigns, [PDF]);
+  s.advance(5000);
+  assert.deepEqual(s.assigns, [PDF], 'uma navegação só');
+
+  // A conta não chega (ou o POST pendura): sai em 2 s mesmo assim.
+  const t = setup({ logged: false, uid: null, progress: {} });
+  t.mat.fire('click');
+  await flush();
+  t.advance(1999);
+  assert.deepEqual(t.assigns, []);
+  t.advance(1);
+  assert.deepEqual(t.assigns, [PDF]);
+});
+
+test('r1: clique do meio no material com a pessoa já logada inscreve', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await flush();
+  const ev = s.mat.fire('auxclick', { button: 1 });
+  assert.equal(ev.defaultPrevented, false);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
+});

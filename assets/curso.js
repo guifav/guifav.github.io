@@ -25,7 +25,9 @@
 //     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e só quando o tempo
 //     do vídeo avança no máximo o que o relógio permite (com a velocidade do player e 1,5 s de folga): pular ou
 //     arrastar não soma, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
-//     uma vez ao POST (sem retentativa; 409, a oposição, não marca nada). Sair ou trocar de conta zera a medição;
+//     uma vez ao POST (sem retentativa; 409, a oposição, não marca nada). Pausa ou carregamento recomeça a contagem
+//     no tempo seguinte; sem conta nada é enviado; entrar, sair ou trocar de conta zera a medição e descarta a leitura
+//     pendente; o material aberto nesta aba depois do login espera a inscrição sair (até 2 s);
 //   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e
 //     " (assistida)" para leitor de tela), mostra "Aula assistida" na aula aberta e "N de M aulas assistidas" no
 //     topo do curso. Sem conta, ou depois de sair, nada disso aparece. Troca de conta lê de novo.
@@ -42,6 +44,7 @@
   var AULA_RE = /^[1-9][0-9]{0,2}$/;
   var WATCHED_FRACTION = 0.8;
   var SEEK_SLACK_S = 1.5;
+  var LEAVE_WAIT_MS = 2000;
 
   var player = d.getElementById('aula-player');
   if (!player) return;
@@ -60,6 +63,8 @@
   var progressFor = null; // uid cujo progresso está na tela (ou sendo lido)
   var progressSeq = 0;
   var enrolled = false;
+  var enrollDone = null; // Promise do POST da inscrição desta página, depois que ele sai
+  var enrollWaiters = []; // quem espera a inscrição pedida antes de a conta chegar (popup recém-fechado)
   var watchedSent = false;
 
   function setStatus(text) {
@@ -138,6 +143,7 @@
       var init = { method: method, headers: { Authorization: 'Bearer ' + token } };
       var url = PROGRESS_URL + '?curso=' + curso;
       if (method === 'POST') {
+        init.keepalive = true;
         url = PROGRESS_URL;
         init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
         init.body = 'curso=' + curso + '&aula=' + aula;
@@ -153,12 +159,35 @@
     });
   }
 
-  // 1A: a primeira ação liberada pelo login nesta página inscreve (o servidor ignora a repetição).
+  // 1A: a primeira ação liberada pelo login nesta página inscreve (o servidor ignora a repetição). Devolve uma Promise
+  // que resolve com o POST respondido. Logo depois do popup a conta ainda pode não ter chegado ao gatilho: a inscrição
+  // fica pendente e sai quando a conta chegar (syncProgress).
   function enroll() {
+    if (!progressOn) return Promise.resolve();
+    if (enrolled) return enrollDone;
     var uid = gateCall('uid');
-    if (!progressOn || enrolled || typeof uid !== 'string' || !uid) return;
+    if (typeof uid !== 'string' || !uid) {
+      return new Promise(function (r) { enrollWaiters.push(r); });
+    }
     enrolled = true;
-    sendProgress(0, null);
+    enrollDone = progressFetch('POST', 0).then(function () {}, function () {});
+    var ws = enrollWaiters;
+    enrollWaiters = [];
+    enrollDone.then(function () { for (var i = 0; i < ws.length; i++) ws[i](); });
+    return enrollDone;
+  }
+
+  // Material depois do login: abre nesta aba, e a navegação cancelaria a inscrição em andamento. Espera o POST
+  // (ou a conta chegar) por até LEAVE_WAIT_MS.
+  function leaveTo(href, pending) {
+    var gone = false;
+    function go() {
+      if (gone) return;
+      gone = true;
+      w.location.assign(href);
+    }
+    w.setTimeout(go, LEAVE_WAIT_MS);
+    pending.then(go, go);
   }
 
   function showProgress(aulas) {
@@ -196,11 +225,18 @@
     var uid = on ? gateCall('uid') : null;
     if (typeof uid !== 'string' || !uid) uid = null;
     if (uid === progressFor) return;
-    // Saiu ou trocou de conta: o que foi visto e enviado até aqui era da conta anterior.
-    if (progressFor !== null) resetWatch();
+    // Entrou, saiu ou trocou de conta: a leitura pendente e o que foi visto e enviado não valem para a conta nova.
+    progressSeq += 1;
+    var waiting = enrollWaiters.length > 0;
+    resetWatch();
     progressFor = uid;
     showProgress([]);
-    if (uid) loadProgress();
+    if (!uid) {
+      enrollWaiters = [];
+      return;
+    }
+    loadProgress();
+    if (waiting) enroll();
   }
 
   function loadProgress() {
@@ -228,8 +264,10 @@
     });
   }
 
+  // Zera a medição (o vídeo continua no estado em que está; o próximo tempo do player recomeça a contagem).
   function resetWatch() {
     enrolled = false;
+    enrollDone = null;
     watchedSent = false;
     if (covered) {
       var n = covered.length;
@@ -238,7 +276,6 @@
     }
     coveredCount = 0;
     lastT = null;
-    lastPlaying = false;
   }
 
   // 2A: cobertura por segundo do vídeo, a partir das mensagens do player (infoDelivery).
@@ -270,7 +307,7 @@
       var t = info.currentTime;
       var now = Date.now();
       if (Number(info.playbackRate) > 0) rate = Number(info.playbackRate);
-      if (covered && lastPlaying && playing && lastT !== null && t > lastT
+      if (covered && lastT !== null && t > lastT
         && t - lastT <= ((now - lastWall) / 1000) * rate + SEEK_SLACK_S) {
         for (var s = Math.floor(lastT); s < Math.floor(t) && s < covered.length; s++) {
           if (!covered[s]) { covered[s] = true; coveredCount++; }
@@ -281,6 +318,8 @@
     } else if (Number(info.playbackRate) > 0) {
       rate = Number(info.playbackRate);
     }
+    // Pausa ou carregamento: o relógio corre sem o vídeo; a contagem recomeça no primeiro tempo depois de voltar.
+    if (!playing) lastT = null;
     lastPlaying = playing;
     if (covered && covered.length && coveredCount >= covered.length * WATCHED_FRACTION) markWatched();
   }
@@ -333,8 +372,7 @@
   function withLogin(action) {
     if (logged()) {
       setStatus('');
-      action();
-      enroll();
+      action(enroll());
       return;
     }
     if (busy) return;
@@ -345,8 +383,7 @@
       syncAuth();
       if (ok) {
         setStatus('');
-        action();
-        enroll();
+        action(enroll());
       } else {
         setStatus(MSG_FAILED);
       }
@@ -401,15 +438,19 @@
         }
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         if (!/^https:\/\//.test(href)) return;
-        withLogin(function () { w.location.assign(href); });
+        withLogin(function (pending) { leaveTo(href, pending); });
       });
       // Clique do meio: sem conta, não abre nada (o href já é esta página); pede o login como o clique normal.
       a.addEventListener('auxclick', function (e) {
-        if (!e || e.button !== 1 || logged()) return;
+        if (!e || e.button !== 1) return;
+        if (logged()) {
+          enroll();
+          return;
+        }
         if (typeof e.preventDefault === 'function') e.preventDefault();
         var href = materialHref(a);
         if (!/^https:\/\//.test(href)) return;
-        withLogin(function () { w.location.assign(href); });
+        withLogin(function (pending) { leaveTo(href, pending); });
       });
     })(materials[j]);
   }

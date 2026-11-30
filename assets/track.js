@@ -43,7 +43,7 @@
   // e fora do curso ChatGPT no dia a dia, que tem login próprio no mesmo tenant e carrega este arquivo só pela origem
   // da visita (#223, guifav/academia-ia#85): lá o auth.js subiria um segundo Firebase, o One Tap do site e o /identidade.
   var NO_AUTH_PREFIXES = ['/admin', '/cursos/chatgpt-no-dia-a-dia'];
-  var AUTH_SRC = '/assets/auth.js?v=202611291200';
+  var AUTH_SRC = '/assets/auth.js?v=202611300300';
 
   // ---- Origem da visita (issue #114). Listas iguais às de workers/newsletter/src/origem.ts e da migração 0006. ----
   var CANAIS = ['busca', 'assistente', 'social', 'email', 'pago', 'outro_site', 'direto', 'desconhecida'];

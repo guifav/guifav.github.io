@@ -629,7 +629,10 @@ def ler_curso_d1(c, slug: str) -> list[dict]:
         raise SyncError(f"curso sem fonte D1: {slug}")
     total = cfg["aulas"]
     por_email: dict[str, dict] = {}
-    for r in c.d1("SELECT email, aula, uid, assistida_em FROM curso_progresso WHERE curso = ? ORDER BY email, aula", [slug]):
+    # Aula 0 primeiro; sem ela, a linha mais antiga define a entrada e o uid.
+    sql = ("SELECT email, aula, uid, assistida_em FROM curso_progresso WHERE curso = ? "
+           "ORDER BY email, (aula <> 0), assistida_em, aula")
+    for r in c.d1(sql, [slug]):
         em, aula = r.get("email"), r.get("aula")
         if not isinstance(em, str) or not isinstance(aula, int) or isinstance(aula, bool) or not 0 <= aula <= total:
             continue  # linha fora do formato (ou aula além do total) não vira inscrição; _parse_curso_docs conta o resto
@@ -1572,8 +1575,17 @@ def run(
     for slug, docs_by_email in cursos_disponiveis.items():
         ctx = f"curso:{slug}"
         kept: dict[str, dict] = {}
+        do_site = CURSOS[slug].get("fonte") == "d1"
         for email, insc in docs_by_email.items():
             if is_curso_esquecido(ctx, email):
+                # Curso do site: o progresso que sobrou (remoção interrompida, gravação antes da marca) é apagado.
+                if do_site:
+                    esquecido_d1_delete.add((ctx, email))
+                continue
+            if is_optout(email) and do_site:
+                # Curso do site com oposição: nada vai ao Twenty e o progresso é apagado com os eventos do email.
+                optout_seen.add(email)
+                optout_emails_d1_delete.add(email)
                 continue
             kept[email] = insc
             if is_optout(email):
