@@ -290,8 +290,7 @@ def curso_option_value(slug: str) -> str:
 
 def _curso_options() -> list[dict]:
     return [
-        {"value": curso_option_value(slug), "label": TS.option_label(cfg["rotulo"]), "color": CS.COLORS[i % len(CS.COLORS)],
-         "position": i}
+        {"value": curso_option_value(slug), "label": cfg["rotulo"], "color": CS.COLORS[i % len(CS.COLORS)], "position": i}
         for i, (slug, cfg) in enumerate(CURSOS.items())
     ]
 
@@ -895,7 +894,7 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
         curso_field = meta["enroll"]["curso"]
         have_vals = set(CS._option_values(curso_field))
         add = [
-            {"value": curso_option_value(slug), "label": TS.option_label(cfg["rotulo"]),
+            {"value": curso_option_value(slug), "label": cfg["rotulo"],
              "color": CS.COLORS[(len(have_vals) + i) % len(CS.COLORS)], "position": len(have_vals) + i}
             for i, (slug, cfg) in enumerate((s, cf) for s, cf in CURSOS.items() if curso_option_value(s) not in have_vals)
         ]

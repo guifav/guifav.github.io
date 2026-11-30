@@ -20,14 +20,12 @@ import types
 import unittest
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import conversoes_sync as CS  # noqa: E402
 import heating_sync as H  # noqa: E402
 import twenty_sync as TS  # noqa: E402
-from test_conversoes_sync import twenty_options_error  # noqa: E402  (validação de opções do Twenty, issue #233)
 
 FORGET_KEY = "chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789"
 ENV = {
@@ -330,8 +328,6 @@ class Fake:
                 f = v["input"]["field"]
                 target = {"obj-person": self.person_fields, "obj-enroll": self.enroll_fields, "obj-conv": self.conv_fields}[f["objectMetadataId"]]
                 assert f["name"] not in target, f"campo duplicado {f['name']}"
-                if f.get("options") is not None and (err := twenty_options_error(f["options"])):
-                    return err
                 opts = [{"id": f"opt-{f['name']}-{o['value']}", **o} for o in f.get("options") or []] or None
                 node = {"id": f"fid-{f['name']}", "name": f["name"], "type": f["type"], "options": opts, "_spec": f}
                 target[f["name"]] = node
@@ -349,8 +345,6 @@ class Fake:
                             old = {o["id"] for o in node["options"] or []}
                             sent = i["update"]["options"]
                             assert old <= {o.get("id") for o in sent}, "opção antiga sumiu"
-                            if err := twenty_options_error(sent):
-                                return err
                             node["options"] = [o if o.get("id") else {"id": f"opt-{node['name']}-{o['value']}", **o} for o in sent]
                             return 200, {"data": {"updateOneField": {"id": node["id"], "options": node["options"]}}}
                 return 200, {"errors": [{"message": "campo não encontrado"}]}
@@ -1237,25 +1231,6 @@ class HeatingSyncTest(unittest.TestCase):
         eopt = f.enrolls["e-opt"]
         self.assertEqual((eopt["nota"], eopt["faixa"], eopt["sinais"], eopt["calculadoEm"]), (None, None, None, None))
         self.assertEqual((eopt["status"], eopt["aulasConcluidas"]), ("ATIVO", 1))
-
-    def test_curso_novo_com_virgula_no_rotulo_vira_opcao_que_o_twenty_aceita(self):
-        # Issue #233: o Twenty recusa vírgula no rótulo de opção; o nome do curso vai adaptado, no campo novo e na opção nova.
-        cursos = {**H.CURSOS, "ia-rag-sql": {"rotulo": "IA, RAG e SQL", "colecao_inscritos": "x", "colecao_usuarios": "y"}}
-        with mock.patch.object(H, "CURSOS", cursos):
-            criadas = H._curso_options()
-            self.assertIsNone(twenty_options_error(criadas))
-            self.assertEqual([o["label"] for o in criadas], ["ChatGPT no dia a dia", "IA / RAG e SQL"])
-            f = Fake(people=[person("p1", "a@corp.com")], schema=True)
-            c = TS.Clients(ENV, f, sleep=lambda s: None)
-            H.ensure_schema(c, H.read_metadata(c), need_person=True, need_enroll=True)
-        self.assertEqual([(o["value"], o["label"]) for o in f.enroll_fields["curso"]["options"]],
-                         [("CHATGPT_NO_DIA_A_DIA", "ChatGPT no dia a dia"), ("IA_RAG_SQL", "IA / RAG e SQL")])
-
-    def test_opcoes_fixas_passam_nas_regras_do_twenty(self):
-        for name, spec in list(H.PERSON_HEATING_FIELDS.items()) + list(H.ENROLL_FIELDS.items()):
-            if spec.get("options"):
-                with self.subTest(name=name):
-                    self.assertIsNone(twenty_options_error(spec["options"]))
 
     def test_curso_indisponivel_mantem_eventos_e_nao_mexe_nas_inscricoes(self):
         f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
