@@ -7,8 +7,11 @@ Grava apenas com --apply.
 Contextos separados (decisão do Gui, 2026-11-27):
 - `site`: conversões do site, emails da newsletter e dos materiais, e eventos do site vindos do export do GA4 no
   BigQuery (corte 2). A nota vai para a tabela `heating` no D1 e para os quatro campos `heating*` na Person do Twenty.
-- `curso:<slug>`: cadastro, aulas concluídas e emails do próprio curso. A nota vai para `heating` no D1 e para o objeto
-  `courseEnrollment` ("Inscrição em curso") ligado à Person no Twenty.
+- `curso:<slug>`: cadastro, aulas concluídas, emails do próprio curso e, no app do curso (#224), aulas abertas e prompts
+  copiados depois que a visita ficou ligada à inscrição (login ou inscrição; as visitas anônimas de antes ficam fora).
+  A nota vai para `heating` no D1 e para o objeto `courseEnrollment` ("Inscrição em curso") ligado à Person no Twenty,
+  que guarda também a origem da visita da inscrição (`origemCanal`, `origemFonte`, `utm*`, `paginaEntrada`), só
+  crescendo: uma origem gravada nunca é sobrescrita.
 
 Campos no Twenty (criados se faltarem; campos já existentes no Twenty nunca são renomeados nem alterados):
 - `heatingSinais` na Person e `sinais` na Inscrição em curso guardam só os rótulos dos três principais sinais, em
@@ -26,7 +29,8 @@ Decisões registradas do desenho:
   a pessoa que entrou").
 - Teto no contexto de curso: as aulas (`curso_aula`) não têm teto somado (só 1 por dia UTC). O teto de 20 da régua
   original existia para o curso não inflar a nota do site; com o contexto próprio, aula é exatamente o que a nota do
-  curso mede. O teto somado de 20 vale para os passivos (`email_aberto`) do curso.
+  curso mede. O teto somado de 20 vale para os passivos (`email_aberto` e
+  `curso_aula_aberta`) do curso.
 - Status desconhecido no curso (Firestore indisponível na rodada ou inscrito ausente do Firestore): os sinais de email
   do curso não contam (bloqueio conservador).
 - Oposição concorrente (`--optout` de outra execução durante a rodada): todo `INSERT` em `engagement_events` e `heating` é
@@ -176,20 +180,27 @@ TETO_PASSIVOS_SITE = 25.0
 # - email_aberto (1, 1/dia UTC) e email_clicado (3, 2/dia UTC): mesma regra de robô e HEATING_EMAIL_DESDE;
 #   inscrição `unsubscribed`, `bounced` ou com status desconhecido (Firestore indisponível ou inscrito ausente) perde os
 #   sinais de email (bloqueio conservador).
-# - passivos somados (`email_aberto`) param em 20.
+# - curso_aula_aberta (1, teto 1/dia UTC) e curso_prompt (2, teto 1/dia UTC): navegação no app do curso (#224, régua do
+#   Gui de 30/11), só eventos depois que a visita ficou ligada à inscrição (login ou inscrição); `day_completed` não entra,
+#   porque a aula concluída já conta pelo progresso (`curso_aula`).
+# - passivos somados (`email_aberto` e `curso_aula_aberta`) param em 20.
 PONTOS_CURSO: dict[str, float] = {
     "curso_cadastro": 10.0,
     "curso_aula": 5.0,
+    "curso_aula_aberta": 1.0,
+    "curso_prompt": 2.0,
     "email_aberto": 1.0,
     "email_clicado": 3.0,
     "email_entregue": 0.0,
 }
 TETO_DIA_CURSO: dict[str, int] = {
     "curso_aula": 1,
+    "curso_aula_aberta": 1,
+    "curso_prompt": 1,
     "email_aberto": 1,
     "email_clicado": 2,
 }
-PASSIVOS_CURSO = frozenset({"email_aberto"})
+PASSIVOS_CURSO = frozenset({"email_aberto", "curso_aula_aberta"})
 TETO_PASSIVOS_CURSO = 20.0
 
 # Corte de nota e faixas: nota = min(100, round(soma)); frio < 15, morno 15..39, quente >= 40.
@@ -211,6 +222,14 @@ ROTULOS_SINAIS: dict[str, str] = {
     "site_contato": "Página de contato",
     "curso_cadastro": "Cadastro no curso",
     "curso_aula": "Aula concluída no curso",
+    "curso_aula_aberta": "Aula aberta no curso",
+    "curso_prompt": "Prompt copiado no curso",
+}
+
+# Eventos de navegação do app do curso (`analytics_events`, #224) que viram sinal: tipo -> (sinal, prefixo do id).
+NAVEGACAO_SINAIS: dict[str, tuple[str, str]] = {
+    "day_view": ("curso_aula_aberta", "abr"),
+    "prompt_copied": ("curso_prompt", "cop"),
 }
 
 CONV_SIGNAL_MAP: dict[str, str] = {
@@ -326,6 +345,15 @@ ENROLL_FIELDS = OrderedDict([
     ("nota", {"type": "NUMBER", "label": "Nota", "icon": "IconFlame"}),
     ("faixa", {"type": "SELECT", "label": "Faixa", "icon": "IconTemperature", "options": FAIXA_OPTIONS}),
     ("sinais", {"type": "TEXT", "label": "Sinais", "icon": "IconListDetails"}),
+    # Origem da visita da inscrição (#224), como na Conversão do site (conversoes_sync.py): só cresce, nunca sobrescreve.
+    ("origemCanal", {"type": "SELECT", "label": "Origem: canal", "icon": "IconRoute", "options": [
+        {"value": v, "label": lbl, "color": CS.COLORS[i % 10], "position": i} for i, (v, lbl) in enumerate(CS.CANAIS.values())]}),
+    ("origemFonte", {"type": "SELECT", "label": "Origem: fonte", "icon": "IconWorld", "options": [
+        {"value": v, "label": lbl, "color": CS.COLORS[i % 10], "position": i} for i, (v, lbl) in enumerate(CS.FONTES.values())]}),
+    ("utmSource", {"type": "TEXT", "label": "utm_source", "icon": "IconTag"}),
+    ("utmMedium", {"type": "TEXT", "label": "utm_medium", "icon": "IconTag"}),
+    ("utmCampaign", {"type": "TEXT", "label": "utm_campaign", "icon": "IconTag"}),
+    ("paginaEntrada", {"type": "TEXT", "label": "Página de entrada", "icon": "IconDoorEnter"}),
     ("calculadoEm", {
         "type": "DATE_TIME",
         "label": "Nota mudou em",
@@ -336,6 +364,8 @@ ENROLL_FIELDS = OrderedDict([
         ),
     }),
 ])
+
+ENROLL_ORIGEM_KEYS = ("origemCanal", "origemFonte", "utmSource", "utmMedium", "utmCampaign", "paginaEntrada")
 
 RUN_COUNT_KEYS = (
     "eventos_conversao_novos",
@@ -352,6 +382,8 @@ RUN_COUNT_KEYS = (
     "bq_sessoes_excedidas",
     "conversao_invalida",
     "curso_invalido",
+    "curso_navegacao_invalida",
+    "curso_origem_invalida",
     "curso_indisponivel",
     "oposicao_aplicada",
     "excluidos",
@@ -388,7 +420,8 @@ GA4_DIA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 FORGET_CURSO_AVISO = (
     "Aviso: a Pessoa no Twenty e os dados do curso no Firestore e no Identity Platform não foram apagados; "
-    "o progresso e a conta do curso no Firestore e no Identity Platform saem pelo app do curso, se o pedido incluir isso."
+    "a inscrição, o progresso, as visitas registradas pelo curso e, se pedida, a conta saem por "
+    "scripts/apagar-dados-do-curso.ts no repo guifav/academia-ia, se o pedido incluir isso."
 )
 
 
@@ -625,9 +658,44 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
     try:
         creds = service_account.Credentials.from_service_account_file(path)
         db = firestore.Client(project="mindapps", credentials=creds)
+        # Navegação (#224): visitantes ligados a uma inscrição (pelo formulário, `linkedSubscriberKey` = id do documento
+        # da inscrição) ou a uma conta (`linkedUid`), e os eventos deles que viram sinal. Leitura inteira das duas
+        # coleções (o TTL de 90 dias as mantém pequenas); o filtro "depois da ligação" fica em _parse_curso_docs.
+        visitantes_raw = [(vdoc.id, vdoc.to_dict() or {}) for vdoc in db.collection("analytics_visitors").stream()]
+        eventos_por_visitante: dict[str, list[dict]] = {}
+        for edoc in db.collection("analytics_events").stream():
+            ed = edoc.to_dict() or {}
+            tipo = ed.get("type")
+            # Tipo fora do formato segue para _parse_navegacao, que o conta em `curso_navegacao_invalida`.
+            if (isinstance(tipo, str) and tipo not in NAVEGACAO_SINAIS) or not isinstance(ed.get("visitorId"), str):
+                continue
+            props = ed.get("props") if isinstance(ed.get("props"), dict) else {}
+            eventos_por_visitante.setdefault(ed["visitorId"], []).append({
+                "tipo": ed.get("type"),
+                "dayId": props.get("day_id"),
+                "gated": props.get("gated"),
+                "em": ed.get("receivedAt"),
+            })
+        inscritos = [(doc.id, doc.to_dict() or {}) for doc in db.collection(cfg["colecao_inscritos"]).stream()]
+        # Cada visitante vai para uma inscrição só: a da chave (`linkedSubscriberKey`), se existir; senão, a única
+        # inscrição com o uid (`linkedUid`). uid de mais de uma inscrição é ambíguo e o visitante não conta.
+        ids_inscritos = {did for did, _ in inscritos}
+        por_uid: dict[str, list[str]] = {}
+        for did, d in inscritos:
+            if isinstance(d.get("googleUid"), str) and d["googleUid"]:
+                por_uid.setdefault(d["googleUid"], []).append(did)
+        vis_por_inscricao: dict[str, list[tuple[str, object]]] = {}
+        for vid, vd in visitantes_raw:
+            chave, vuid = vd.get("linkedSubscriberKey"), vd.get("linkedUid")
+            if isinstance(chave, str) and chave in ids_inscritos:
+                dono = chave
+            elif isinstance(vuid, str) and len(por_uid.get(vuid, [])) == 1:
+                dono = por_uid[vuid][0]
+            else:
+                continue
+            vis_por_inscricao.setdefault(dono, []).append((vid, vd.get("linkedAt")))
         out: list[dict] = []
-        for doc in db.collection(cfg["colecao_inscritos"]).stream():
-            d = doc.to_dict() or {}
+        for doc_id, d in inscritos:
             uid = d.get("googleUid")
             aulas: list[dict] = []
             if isinstance(uid, str) and CS._full(CURSO_ID_RE, uid):
@@ -635,6 +703,11 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
                 for pdoc in prog:
                     pd = pdoc.to_dict() or {}
                     aulas.append({"dayId": pdoc.id, "completed": pd.get("completed"), "updatedAt": pd.get("updatedAt")})
+            navegacao = [
+                {**ev, "ligadoEm": ligado}
+                for vid, ligado in sorted(vis_por_inscricao.get(doc_id, []))
+                for ev in eventos_por_visitante.get(vid, [])
+            ]
             out.append({
                 "email": d.get("email"),
                 "status": d.get("status"),
@@ -644,6 +717,8 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
                 "createdAt": d.get("createdAt"),
                 "startISODate": d.get("startISODate"),
                 "aulas": aulas,
+                "navegacao": navegacao,
+                "origem": d.get("origem"),
             })
         return out
     except CursoIndisponivel:
@@ -1147,6 +1222,9 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 if prev is None or upd_iso > prev[1]:
                     aulas_ok[day_id] = (ev_id, upd_iso)
 
+        nav_ok = _parse_navegacao(slug, email, d.get("navegacao"), counts)
+        origem = _parse_origem_curso(d.get("origem"), counts)
+
         prev_rec = by_email.get(email)
         if prev_rec is None:
             by_email[email] = {
@@ -1158,6 +1236,8 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 "name": name,
                 "googleUid": uid,
                 "aulas": aulas_ok,
+                "navegacao": nav_ok,
+                "origem": origem,
             }
         else:
             # Mesmo email duplicado na coleção: mantém a entrada mais recente, nome se faltar e união das aulas.
@@ -1174,7 +1254,83 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 old_pair = prev_rec["aulas"].get(day_id)
                 if old_pair is None or pair[1] > old_pair[1]:
                     prev_rec["aulas"][day_id] = pair
+            for ev_id, trio in nav_ok.items():
+                old = prev_rec["navegacao"].get(ev_id)
+                if old is None or trio[2] < old[2]:
+                    prev_rec["navegacao"][ev_id] = trio
+            if prev_rec["origem"] is None:
+                prev_rec["origem"] = origem
     return by_email
+
+
+def _parse_navegacao(slug: str, email: str, raw, counts: Counter) -> dict[str, tuple[str, str, str]]:
+    """Eventos de navegação do app do curso (#224) -> {id do evento: (sinal, dayId, occurred_at)}, um por sinal e dia UTC.
+
+    Só conta evento feito depois que a visita ficou ligada à inscrição (`em` >= `ligadoEm`, os dois pelo relógio do
+    servidor do app): as visitas anônimas de antes do login ou da inscrição ficam fora (decisão (a) do Gui, 30/11). Aula
+    aberta só com `gated` falso (a aula de fato abriu, não a tela de login). Entrada fora do formato conta em
+    `curso_navegacao_invalida` e não derruba a inscrição. Id `cu:<slug>:<abr|cop>:<sha16 do email>:<AAAAMMDD>`, com o
+    primeiro evento do dia como `occurred_at` e a sua aula como `ref`.
+    """
+    out: dict[str, tuple[str, str, str]] = {}
+    if raw is None:
+        return out
+    if not isinstance(raw, list):
+        counts["curso_navegacao_invalida"] += 1
+        return out
+    sha16 = email_sha256_32(email)[:16]
+    for ev in raw:
+        if not isinstance(ev, dict) or not isinstance(ev.get("tipo"), str) or ev["tipo"] not in NAVEGACAO_SINAIS:
+            counts["curso_navegacao_invalida"] += 1
+            continue
+        day_id = ev.get("dayId")
+        em = curso_iso_ms(ev.get("em"))
+        ligado = curso_iso_ms(ev.get("ligadoEm"))
+        if not isinstance(day_id, str) or not CS._full(CURSO_ID_RE, day_id) or not em or not ligado:
+            counts["curso_navegacao_invalida"] += 1
+            continue
+        if em < ligado:
+            continue
+        if ev["tipo"] == "day_view" and ev.get("gated") is not False:
+            continue
+        sinal, prefixo = NAVEGACAO_SINAIS[ev["tipo"]]
+        ev_id = f"cu:{slug}:{prefixo}:{sha16}:{em[:10].replace('-', '')}"
+        old = out.get(ev_id)
+        if old is None or em < old[2]:
+            out[ev_id] = (sinal, day_id, em)
+    return out
+
+
+def _parse_origem_curso(raw, counts: Counter) -> dict | None:
+    """Origem gravada na inscrição pelo app (`drip_subscribers.origem`, guifav/academia-ia#86) -> campos da Inscrição em
+    curso no Twenty, com as mesmas listas e formatos da Conversão do site. Ausente: None. Fora do formato: None e
+    `curso_origem_invalida` (a inscrição segue sem origem)."""
+    if raw is None:
+        return None
+    try:
+        canal, fonte = raw["canal"], raw.get("fonte")
+        utm = {k: raw.get(k) for k in ("utmSource", "utmMedium", "utmCampaign")}
+        entrada = raw.get("entrada")
+        ok = (
+            canal in CS.CANAIS
+            and (fonte is None or (fonte in CS.FONTES and canal not in CS.SEM_FONTE))
+            and all(v is None or (isinstance(v, str) and CS._full(CS.UTM, v)) for v in utm.values())
+            and (entrada is None or (isinstance(entrada, str) and len(entrada) <= CS.MAX_ENTRADA
+                                     and CS._full(CS.ENTRADA, entrada)))
+        )
+    except (TypeError, KeyError, AttributeError):
+        ok = False
+    if not ok:
+        counts["curso_origem_invalida"] += 1
+        return None
+    return {
+        "origemCanal": CS.CANAIS[canal][0],
+        "origemFonte": CS.FONTES[fonte][0] if fonte is not None else None,
+        "utmSource": utm["utmSource"],
+        "utmMedium": utm["utmMedium"],
+        "utmCampaign": utm["utmCampaign"],
+        "paginaEntrada": entrada,
+    }
 
 
 # ------------------------------------------------------------------ Rodada principal
@@ -1215,6 +1371,7 @@ def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
         "aulasConcluidas": len(aulas),
         "ultimaAula": ultima,
         "pessoaId": pid,
+        **(insc.get("origem") or dict.fromkeys(ENROLL_ORIGEM_KEYS)),
     }
     if h is None:
         body.update({"nota": None, "faixa": None, "sinais": None, "calculadoEm": None})
@@ -1244,6 +1401,9 @@ def _enroll_patch(existing: dict, desired: dict) -> dict:
             want = None
         if have != want:
             out[k] = want
+    # Origem (#224): só cresce. Entra inteira quando a Inscrição ainda não tem canal; uma origem gravada nunca muda.
+    if not _filled(existing.get("origemCanal")) and _filled(desired.get("origemCanal")):
+        out.update({k: desired[k] for k in ENROLL_ORIGEM_KEYS})
     score_changed = any(k in out for k in score_keys)
     have_calc = CS.iso_ms(existing.get("calculadoEm") or "") or None
     if desired["nota"] is None:
@@ -1566,6 +1726,21 @@ def run(
                     "source": "curso",
                     "ref": day_id,
                     "occurred_at": upd_iso,
+                    "recorded_at": now_iso,
+                })
+            # Eventos de navegação (#224): aula aberta e prompt copiado, um por sinal e dia.
+            for ev_id, (sinal, day_id, em_iso) in sorted(insc["navegacao"].items()):
+                if em_iso < retention_cutoff or ev_id in existing_event_ids:
+                    continue
+                existing_event_ids.add(ev_id)
+                new_curso_events.append({
+                    "id": ev_id,
+                    "context": ctx,
+                    "email": email,
+                    "signal": sinal,
+                    "source": "curso",
+                    "ref": day_id,
+                    "occurred_at": em_iso,
                     "recorded_at": now_iso,
                 })
         inscricoes_ativas_por_curso[slug] = kept
