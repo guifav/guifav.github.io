@@ -126,6 +126,9 @@ class MainTest(Fixture):
         code, _, err = self.run_main()
         self.assertEqual(code, 1)
         self.assertIn("portfolio/index.html: esperado 1 <footer>, achei 0", err)
+        # Tudo é calculado antes de escrever: as páginas que vêm antes da com erro não mudam.
+        self.assertEqual(self.read("index.html"), page())
+        self.assertEqual(self.read("404.html"), page(head=""))
 
 
 class RealSourceTest(unittest.TestCase):
