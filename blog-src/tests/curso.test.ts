@@ -902,3 +902,26 @@ test('r4: reprodução contínua com mensagens fora de fase e relógio 1 ms atra
   await flush();
   assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
 });
+
+test('r5: rever o mesmo meio segundo duas vezes não soma (40 s distintos não chegam aos 80%)', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  for (let n = 0; n < 80; n++) {
+    for (let k = 0; k < 2; k++) {
+      s.msg(info({ currentTime: n, playerState: 1, playbackRate: 1 }));
+      s.advance(500);
+      s.msg(info({ currentTime: n + 0.5, playerState: 2 }));
+    }
+  }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r5: duração que chega só depois (primeira mensagem com 0) ainda mede a aula', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 0);
+  s.msg(info({ duration: 100, currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1; t <= 81; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});

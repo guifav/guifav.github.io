@@ -22,9 +22,9 @@
 //   - inscrição: a primeira ação liberada pelo login (vídeo, capítulo ou material) manda aula=0 ao
 //     POST /curso/progresso do insights.guifav.dev, com o ID token do site (window.guifavAuthGate.idToken);
 //   - aula assistida: com o vídeo aberto, o iframe vai com enablejsapi=1 e a página ouve as mensagens do player
-//     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e cada mensagem soma
+//     (só de www.youtube-nocookie.com e só desse iframe). Conta a união dos trechos vistos, e cada mensagem soma
 //     no máximo o que o relógio andou desde a anterior (na velocidade do player): pular, arrastar ou microsaltos não
-//     somam, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
+//     somam, e rever o mesmo trecho não soma de novo. Com a união em 80% da duração, a aula vai
 //     uma vez ao POST (sem retentativa; 409, curso removido a pedido, não marca nada). Pausa ou carregamento recomeça a contagem
 //     no tempo seguinte; sem conta nada é enviado; entrar, sair ou trocar de conta zera a medição e descarta a leitura
 //     pendente; o material aberto nesta aba depois do login espera a inscrição sair (até 2 s);
@@ -268,19 +268,38 @@
     enrolled = false;
     enrollDone = null;
     watchedSent = false;
-    if (covered) {
-      var n = covered.length;
-      covered = [];
-      covered.length = n;
-    }
+    if (covered) covered = [];
     coveredCount = 0;
     lastT = null;
   }
 
-  // 2A: cobertura por segundo do vídeo (fração vista de cada segundo), a partir das mensagens do player (infoDelivery).
+  // 2A: cobertura do vídeo como união de trechos vistos ([início, fim] em segundos, ordenados e sem sobreposição), a partir das mensagens do player (infoDelivery).
   var frame = null;
   var covered = null;
   var coveredCount = 0;
+  var durS = 0;
+
+  // Junta [a, b] à união e devolve o comprimento novo da união; rever um trecho já visto não soma.
+  function addSpan(a, b) {
+    var out = [];
+    var total = 0;
+    var placed = false;
+    for (var i = 0; i < covered.length; i++) {
+      var c = covered[i];
+      if (c[1] < a) out.push(c);
+      else if (c[0] > b) {
+        if (!placed) { out.push([a, b]); placed = true; }
+        out.push(c);
+      } else {
+        a = Math.min(a, c[0]);
+        b = Math.max(b, c[1]);
+      }
+    }
+    if (!placed) out.push([a, b]);
+    covered = out;
+    for (var j = 0; j < out.length; j++) total += out[j][1] - out[j][0];
+    return total;
+  }
   var lastT = null;
   var lastWall = 0;
   var lastPlaying = false;
@@ -299,7 +318,7 @@
     var dur = Number(info.duration);
     if (!covered && dur > 0 && isFinite(dur)) {
       covered = [];
-      covered.length = Math.floor(dur);
+      durS = Math.floor(dur);
     }
     var playing = 'playerState' in info ? info.playerState === 1 : lastPlaying;
     if (typeof info.currentTime === 'number' && isFinite(info.currentTime)) {
@@ -309,14 +328,9 @@
       if (covered && lastT !== null && t > lastT) {
         // O crédito nunca passa do tempo de relógio desde a mensagem anterior (na velocidade do player): pulo,
         // arrasto ou microsaltos somam no máximo o que o relógio andou.
-        // Cada segundo guarda a fração vista (até 1), então pedaços de segundo não viram segundos inteiros.
-        var end = Math.min(t, lastT + ((now - lastWall) / 1000) * rate);
-        for (var s = Math.floor(lastT); s < end && s < covered.length; s++) {
-          var part = Math.min(end, s + 1) - Math.max(lastT, s);
-          var got = covered[s] || 0;
-          var add = Math.min(1 - got, part);
-          if (add > 0) { covered[s] = got + add; coveredCount += add; }
-        }
+        // Conta só a união do que foi visto: pedaços de segundo e reprises não viram tempo novo.
+        var end = Math.min(t, lastT + ((now - lastWall) / 1000) * rate, durS);
+        if (end > lastT) coveredCount = addSpan(lastT, end);
       }
       lastT = t;
       lastWall = now;
@@ -326,7 +340,7 @@
     // Pausa ou carregamento: o relógio corre sem o vídeo; a contagem recomeça no primeiro tempo depois de voltar.
     if (!playing) lastT = null;
     lastPlaying = playing;
-    if (covered && covered.length && coveredCount >= covered.length * WATCHED_FRACTION) markWatched();
+    if (covered && durS && coveredCount >= durS * WATCHED_FRACTION) markWatched();
   }
 
   function listen(f, tries) {
