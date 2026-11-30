@@ -1229,11 +1229,11 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                BOOK_URL,
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
                COURSES_URL, MATERIALS_INDEX_URL)
-TOOLS_SECTION_ID = "ferramentas"
-# Seção da home (#240): as 4 ferramentas, /ferramentas/ e /materiais/; o livro passou para /materiais/ (#237) e
-# /cursos/ ganhou seção própria na home.
+# Seção da home (#240, versão 4): "Aprenda comigo" junta Cursos e Ferramentas e guias. Leva as 4 ferramentas,
+# /ferramentas/ e /materiais/, uma vez cada; o livro passou para /materiais/ (#237) e sai da seção.
+TOOLS_SECTION_ID = "aprenda"
 HOME_TOOLS_LINKS = ("/ferramentas/", *TOOLS_INDEX_LINKS, MATERIALS_INDEX_URL)
-HOME_TOOLS_GONE = (BOOK_URL, COURSES_URL)
+HOME_TOOLS_GONE = (BOOK_URL,)
 
 
 # Elementos sem fechamento: não entram na pilha de abertos do _ToolsLinks.
@@ -1282,8 +1282,8 @@ class _ToolsLinks(HTMLParser):
 
 
 def check_tools(rel: str, html: str) -> list[str]:
-    """#104, #151, #166 e #240: TOOLS_LINKS no rodapé da home e do blog, HOME_TOOLS_LINKS na seção da home (sem o livro
-    e sem /cursos/); /ferramentas/ com as 4 ferramentas e CollectionPage."""
+    """#104, #151, #166 e #240: TOOLS_LINKS no rodapé da home e do blog, HOME_TOOLS_LINKS na seção Aprenda comigo da
+    home (sem o livro); /ferramentas/ com as 4 ferramentas e CollectionPage."""
     if GA4_TAG not in html:
         return []
     if rel == TOOLS_INDEX_PAGE:
@@ -2382,7 +2382,11 @@ def check_consulting(site: Path) -> list[str]:
 # na própria página do tema montada (leitura independente do build: pega número velho, escrito à mão ou de tema que
 # sumiu). A seção de cursos linka cada curso de /cursos/, e os números do portfólio batem com os projetos dele.
 HOME_TOPICS_ID = "temas"
-HOME_COURSES_ID = "cursos"
+HOME_COURSES_ID = TOOLS_SECTION_ID
+# Ordem da home pela narrativa (#240, versão 4, validada pelo Gui em 30/11): Sobre, Onde atuo, Para empresas, Aprenda
+# comigo, Pesquisa e Acompanhe. O hero não é <section>; Por onde começar saiu.
+HOME_SECTIONS = ("about", HOME_TOPICS_ID, "consulting", TOOLS_SECTION_ID, "research", "content")
+HOME_SECTION_ID = re.compile(r"""<section\b[^>]*\sid\s*=\s*["']([^"']*)["']""", re.I)
 HOME_TOPIC_COUNT = re.compile(r'<span data-tema-artigos="([^"]*)">([^<]*)</span>')
 HOME_PORTFOLIO_COUNT = re.compile(r"\b(\d+) (?:projetos no portfólio|sistemas de dados e IA)\b")
 HOME_PORTFOLIO_COUNT_EN = re.compile(r"\b(\d+) (?:projects in the portfolio|data and AI systems)\b")
@@ -2422,8 +2426,8 @@ def home_person_problems(html: str) -> list[str]:
 
 
 def check_home(site: Path) -> list[str]:
-    """#105, #136 e #240: temas com a contagem da página do tema, cursos de /cursos/, números do portfólio e a Person
-    completa na home montada."""
+    """#105, #136 e #240: seções na ordem da narrativa, temas com a contagem da página do tema, cursos de /cursos/,
+    números do portfólio e a Person completa na home montada."""
     rel = "index.html"
     page = site / rel
     if not page.is_file():
@@ -2431,6 +2435,9 @@ def check_home(site: Path) -> list[str]:
     raw_html = page.read_text(encoding="utf-8")
     html = re.sub(r"<!--.*?-->", "", raw_html, flags=re.S)
     problems: list[str] = []
+    order = HOME_SECTION_ID.findall(html)
+    if order != list(HOME_SECTIONS):
+        problems.append(f"{rel}: as seções da home precisam ser {list(HOME_SECTIONS)} nessa ordem (#240), são {order}")
     sec = _home_section(html, HOME_TOPICS_ID) or ""
     links = _hrefs(sec)
     counts: dict[str, list[str]] = {}
@@ -2465,7 +2472,7 @@ def check_home(site: Path) -> list[str]:
 
 
 def _home_courses(site: Path, html: str) -> list[str]:
-    """#240: cada curso que /cursos/ lista em <main> tem um link na seção id="cursos" da home."""
+    """#240: cada curso que /cursos/ lista em <main> tem um link na seção Aprenda comigo da home."""
     page = site / COURSES_PAGE
     if not page.is_file():
         return []  # check_courses acusa a página ausente

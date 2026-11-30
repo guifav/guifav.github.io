@@ -116,13 +116,9 @@
     .card-ico{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);margin-bottom:14px;color:var(--hl-text)}
     .card-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
     section[id]{scroll-margin-top:48px}
-    .paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-    .path{display:flex;flex-direction:column;gap:6px;border:1px solid var(--border);border-radius:10px;padding:16px 18px;background:var(--bg-card);text-decoration:none;color:var(--text);transition:border-color .15s}
-    .path:hover{border-color:var(--hl)}
-    .path-k{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--hl-text)}
-    .path-d{font-size:14px;color:var(--text-secondary);flex:1}
-    .path-a{font-size:13px;font-weight:600;color:var(--text)}
-    @media(max-width:720px){.paths{grid-template-columns:1fr}}
+    .sub-h{font-size:18px;font-weight:700;letter-spacing:-.3px;margin:8px 0 14px}
+    #aprenda .section-cta{margin-bottom:36px}
+    #aprenda .section-cta:last-child{margin-bottom:0}
     .dflow-legend a.tema-n{display:inline-block;margin-top:8px;font-size:13px;font-weight:600;color:var(--hl-text)}
     .courses-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px}
     .courses-list .card{display:flex;flex-direction:column}
@@ -205,17 +201,27 @@
       </figure>
     </div>
 
-    <section id="caminhos">
-      <div class="section-label" data-i18n="section_paths">Por onde começar</div>
-      <div class="paths">
-        <a class="path" href="#consulting" data-cta-location="atalhos"><span class="path-k" data-i18n="path_biz_k">Para sua empresa</span><span class="path-d" data-i18n="path_biz_d">Consultoria para decidir onde dados e IA geram resultado e colocar isso em operação.</span><span class="path-a" data-i18n="path_biz_a">Consultoria e portfólio &#8595;</span></a>
-        <a class="path" href="#cursos" data-cta-location="atalhos"><span class="path-k" data-i18n="path_learn_k">Para aprender</span><span class="path-d" data-i18n="path_learn_d">Cursos online e gratuitos, do ChatGPT no trabalho aos 30 artigos da lista de Ilya Sutskever.</span><span class="path-a" data-i18n="path_learn_a">Cursos &#8595;</span></a>
-        <a class="path" href="#content" data-cta-location="atalhos"><span class="path-k" data-i18n="path_news_k">Para se atualizar</span><span class="path-d" data-i18n="path_news_d">Artigos com testes medidos, por email no Expert Insights, no LinkedIn e no YouTube.</span><span class="path-a" data-i18n="path_news_a">Artigos e canais &#8595;</span></a>
+    <section id="about">
+      <div class="section-label" data-i18n="section_about">Sobre</div>
+      <div class="about-grid">
+        <div>
+          <p data-i18n="about_p1">Sou um builder. O que me move é encontrar um problema que incomoda alguém de verdade, entender o contexto de quem convive com ele e construir a resposta até ela funcionar no dia a dia. Essa forma de agir define o meu trabalho como CTO, os produtos que lanço e os projetos que desenho com clientes, e também a forma como me relaciono com a minha esposa, os meus filhos e os meus amigos: escutar com atenção, propor, construir junto e ajustar até ficar bom.</p>
+          <p data-i18n="about_p3">Trabalho onde engenharia de software, dados e inteligência artificial se encontram. Desenho arquiteturas de dados, construo aplicações e treino modelos com a convicção de que a IA rende mais quando amplia o julgamento das pessoas. Por isso os sistemas que lidero mostram de onde veio cada número, deixam o raciocínio à vista e mantêm alguém no comando das decisões que importam.</p>
+        </div>
+        <div>
+          <ul class="stats-list">
+            <li><strong>18+</strong> <span data-i18n="stat_years">anos liderando tecnologia</span></li>
+            <li><strong>CTO</strong> <span data-i18n="stat_role">do GRI Institute, think tank global de real estate e infraestrutura, com uma comunidade de 20 mil+ executivos em 110+ países</span></li>
+            <li><strong data-i18n="stat_prs_k">4.500+</strong> <span data-i18n="stat_prs">entregas de código revisadas e integradas, em 165 repositórios, só desde 2025</span></li>
+            <li><strong>+1M</strong> <span data-i18n="stat_contacts">contatos e prospects enriquecidos por IA, integrando fontes internas, externas e web scraping</span></li>
+            <li><strong>+90%</strong> <span data-i18n="stat_sales">das vendas fechadas em 2026 pelas empresas que atendo tiveram IA apoiando o vendedor antes, durante ou depois da negociação</span></li>
+          </ul>
+        </div>
       </div>
     </section>
 
     <section id="temas">
-      <div class="section-label" data-i18n="section_topics">Artigos por tema</div>
+      <div class="section-label" data-i18n="section_where">Onde atuo</div>
       <p class="section-intro" data-i18n="topics_intro">O ciclo de dados e de IA de uma empresa, que se retroalimenta: o uso gera dados novos e aprimora as ferramentas. Abaixo, os temas em que tenho mais experiência, com os artigos de cada um.</p>
       <figure class="dflow">
         <div class="dflow-wrap">
@@ -236,9 +242,30 @@
       </div>
     </section>
 
-    <section id="cursos">
-      <div class="section-label" data-i18n="section_courses">Cursos</div>
-      <p class="section-intro" data-i18n="courses_intro">Cursos online, no seu ritmo e gratuitos, construídos a partir do que eu uso no meu próprio trabalho. O nível e o formato estão em cada card.</p>
+    <section id="consulting">
+      <div class="section-label" data-i18n="section_business">Para empresas</div>
+      <div class="card card-hl biz">
+        <div>
+          <p class="section-intro" data-i18n="consulting_intro">Ajudo CEOs, CFOs e CTOs a decidir onde dados e IA geram resultado e a colocar isso em operação, com a mesma disciplina que aplico nos meus próprios produtos.</p>
+          <p class="section-intro" data-i18n="consulting_short">Trabalho em cinco formatos, e todos começam com uma conversa gratuita de 1 hora.</p>
+        </div>
+        <div class="biz-port">
+          <div class="biz-k" data-i18n="biz_portfolio">Portfólio</div>
+          <p class="section-intro" data-i18n="projects_intro">22 sistemas de dados e IA para empresas, clientes e produtos próprios, cada um com o problema que resolve e o que mudou.</p>
+          <a href="/portfolio/" data-i18n="projects_cta">Ver o portfólio &#8594;</a>
+        </div>
+        <div class="hero-cta biz-cta">
+          <a href="https://calendar.app.google/VyG67Nq5p6zsstAt8" target="_blank" rel="noopener" class="btn btn-primary" data-i18n="consulting_cta" data-cta-location="consultoria">Agende um horário &#8599;</a>
+          <a href="/consultoria/#formatos" class="btn" data-i18n="consulting_cta3">Ver formatos e como contratar</a>
+          <a href="https://talkwithdata.ai" target="_blank" rel="noopener" class="btn" data-i18n="biz_twd" data-cta-location="consultoria">Testar TalkWithData (em Beta) &#8599;</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="aprenda">
+      <div class="section-label" data-i18n="section_learn">Aprenda comigo</div>
+      <p class="section-intro" data-i18n="learn_intro">Cursos e ferramentas gratuitos, construídos a partir do que eu uso no meu próprio trabalho.</p>
+      <h3 class="sub-h" data-i18n="section_courses">Cursos</h3>
       <div class="courses-list">
         <article class="card">
           <div class="card-head">
@@ -264,10 +291,7 @@
         <a href="/cursos/" hreflang="pt-BR" data-cta-location="cursos" data-i18n="courses_all">Ver todos os cursos &#8594;</a>
         <a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener" data-cta-location="cursos" data-i18n="courses_videos">Vídeos no IA para Leigos &#8599;</a>
       </div>
-    </section>
-
-    <section id="ferramentas">
-      <div class="section-label" data-i18n="section_tools">Ferramentas e guias</div>
+      <h3 class="sub-h" data-i18n="section_tools">Ferramentas e guias</h3>
       <div class="grid-2 cols-2">
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 21V11"/><path d="M12 11L6 5M12 11l6-6"/><path d="M4 5h4M16 5h4"/></svg></span><h3 data-i18n="tools_map_t">Mapa de decisão: RAG, Text-to-SQL ou contexto longo</h3><p data-i18n="tools_map_d">Quatro perguntas de triagem, uma matriz de decisão e a conta do custo por pergunta, para escolher a arquitetura antes de aprovar o projeto.</p><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="tools_map_a">Abrir o mapa &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9 4v16M15 4v16"/></svg></span><h3 data-i18n="tools_sheet_t">Planilha de custos de IA em produção</h3><p data-i18n="tools_sheet_d">Compara o custo mensal de API, assinatura por usuário, GPU própria e plataforma em 1 mil, 10 mil e 100 mil consultas.</p><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="tools_sheet_a">Abrir a planilha &#8594;</a></div>
@@ -277,45 +301,6 @@
       <div class="section-cta">
         <a href="/ferramentas/" hreflang="pt-BR" data-i18n="tools_all">Ver todas as ferramentas &#8594;</a>
         <a href="/materiais/" hreflang="pt-BR" data-i18n="tools_materials">Materiais &#8594;</a>
-      </div>
-    </section>
-
-    <section id="consulting">
-      <div class="section-label" data-i18n="section_business">Para empresas</div>
-      <div class="card card-hl biz">
-        <div>
-          <p class="section-intro" data-i18n="consulting_intro">Ajudo CEOs, CFOs e CTOs a decidir onde dados e IA geram resultado e a colocar isso em operação, com a mesma disciplina que aplico nos meus próprios produtos.</p>
-          <p class="section-intro" data-i18n="consulting_short">Trabalho em cinco formatos, e todos começam com uma conversa gratuita de 1 hora.</p>
-        </div>
-        <div class="biz-port">
-          <div class="biz-k" data-i18n="biz_portfolio">Portfólio</div>
-          <p class="section-intro" data-i18n="projects_intro">22 sistemas de dados e IA para empresas, clientes e produtos próprios, cada um com o problema que resolve e o que mudou.</p>
-          <a href="/portfolio/" data-i18n="projects_cta">Ver o portfólio &#8594;</a>
-        </div>
-        <div class="hero-cta biz-cta">
-          <a href="https://calendar.app.google/VyG67Nq5p6zsstAt8" target="_blank" rel="noopener" class="btn btn-primary" data-i18n="consulting_cta" data-cta-location="consultoria">Agende um horário &#8599;</a>
-          <a href="/consultoria/#formatos" class="btn" data-i18n="consulting_cta3">Ver formatos e como contratar</a>
-          <a href="https://talkwithdata.ai" target="_blank" rel="noopener" class="btn" data-i18n="biz_twd" data-cta-location="consultoria">Testar TalkWithData (em Beta) &#8599;</a>
-        </div>
-      </div>
-    </section>
-
-    <section id="about">
-      <div class="section-label" data-i18n="section_about">Sobre</div>
-      <div class="about-grid">
-        <div>
-          <p data-i18n="about_p1">Sou um builder. O que me move é encontrar um problema que incomoda alguém de verdade, entender o contexto de quem convive com ele e construir a resposta até ela funcionar no dia a dia. Essa forma de agir define o meu trabalho como CTO, os produtos que lanço e os projetos que desenho com clientes, e também a forma como me relaciono com a minha esposa, os meus filhos e os meus amigos: escutar com atenção, propor, construir junto e ajustar até ficar bom.</p>
-          <p data-i18n="about_p3">Trabalho onde engenharia de software, dados e inteligência artificial se encontram. Desenho arquiteturas de dados, construo aplicações e treino modelos com a convicção de que a IA rende mais quando amplia o julgamento das pessoas. Por isso os sistemas que lidero mostram de onde veio cada número, deixam o raciocínio à vista e mantêm alguém no comando das decisões que importam.</p>
-        </div>
-        <div>
-          <ul class="stats-list">
-            <li><strong>18+</strong> <span data-i18n="stat_years">anos liderando tecnologia</span></li>
-            <li><strong>CTO</strong> <span data-i18n="stat_role">do GRI Institute, think tank global de real estate e infraestrutura, com uma comunidade de 20 mil+ executivos em 110+ países</span></li>
-            <li><strong data-i18n="stat_prs_k">4.500+</strong> <span data-i18n="stat_prs">entregas de código revisadas e integradas, em 165 repositórios, só desde 2025</span></li>
-            <li><strong>+1M</strong> <span data-i18n="stat_contacts">contatos e prospects enriquecidos por IA, integrando fontes internas, externas e web scraping</span></li>
-            <li><strong>+90%</strong> <span data-i18n="stat_sales">das vendas fechadas em 2026 pelas empresas que atendo tiveram IA apoiando o vendedor antes, durante ou depois da negociação</span></li>
-          </ul>
-        </div>
       </div>
     </section>
 
@@ -429,7 +414,7 @@
       "hero_cta_blog": "Read the articles",
       "hero_cta_consulting": "Consulting",
       "latest_all": "See all articles &#8594;",
-      "section_topics": "Articles by topic",
+      "section_where": "Where I work",
       "tp_dados_t": "AI on company data",
       "tp_dados_d": "How AI reads company data with permission: Text-to-SQL on business data, RAG on documents and MCP for the systems. In Portuguese.",
       "tp_custos_t": "Costs, ROI and model choice",
@@ -443,20 +428,11 @@
       "topics_intro": "A company data and AI cycle that feeds back into itself: use creates new data and improves the tools. Below are the topics where I have the most experience, with the articles for each one, in Portuguese.",
       "apps_t": "AI applications in production",
       "apps_d": "When the company needs the finished solution: the application designed and put into operation, with real users. The projects are in the portfolio.",
-      "section_paths": "Where to start",
-      "path_biz_k": "For your company",
-      "path_biz_d": "Consulting to decide where data and AI produce results and put that into operation.",
-      "path_biz_a": "Consulting and portfolio &#8595;",
-      "path_learn_k": "To learn",
-      "path_learn_d": "Free online courses, from ChatGPT at work to the 30 papers on Ilya Sutskever's list. In Portuguese.",
-      "path_learn_a": "Courses &#8595;",
-      "path_news_k": "To stay current",
-      "path_news_d": "Articles with measured tests, by email in Expert Insights, on LinkedIn and on YouTube. In Portuguese.",
-      "path_news_a": "Articles and channels &#8595;",
       "tp_artigos": "articles",
       "apps_n": "22 projects in the portfolio &#8594;",
+      "section_learn": "Learn with me",
+      "learn_intro": "Free courses and tools, built from what I use in my own work. In Portuguese.",
       "section_courses": "Courses",
-      "courses_intro": "Free online courses at your own pace, built from what I use in my own work. The level and the format are on each card. In Portuguese.",
       "course_updating": "Being updated",
       "course_basic": "Beginner",
       "course_free": "Free",

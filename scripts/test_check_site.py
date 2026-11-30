@@ -1741,13 +1741,40 @@ class TrackingSourcesTest(unittest.TestCase):
         home = self.read("index.html")
         # #136: a home nova não tem CTA no hero nem o carrossel (foi para a /consultoria/); agendar e escrever ficam na
         # /consultoria/.
-        # #240: Agende e TalkWithData no quadro Para empresas; atalhos, temas e cursos marcam a posição dos cliques novos.
-        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 2), ("atalhos", 3), ("temas", 10), ("cursos", 4)):
+        # #240: Agende e TalkWithData no quadro Para empresas; temas e cursos marcam a posição dos cliques novos. Na
+        # versão 4, Por onde começar saiu, e com ela os atalhos.
+        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 2), ("atalhos", 0), ("temas", 10), ("cursos", 4)):
             self.assertEqual(home.count(f'data-cta-location="{loc}"'), n, loc)
         self.assertEqual(self.read("portfolio/index.html").count('data-cta-location="chamada-final"'), 2)
         consulting = self.read(C.CONSULTING_PAGE)
         for loc, n in (("consultoria-pagina", 1), ("como-contratar", 2), ("projetos", 1), ("chamada-final", 2)):
             self.assertEqual(consulting.count(f'data-cta-location="{loc}"'), n, loc)
+
+    def test_home_v4_sections_labels_and_english(self):
+        # #240 v4 (mockup validado pelo Gui em 30/11): ordem pela narrativa, Por onde começar fora, o diagrama sob "Onde
+        # atuo", cursos e ferramentas na seção "Aprenda comigo" com a introdução e os dois subtítulos.
+        home = self.read("index.html")
+        main = re.sub(r"<!--.*?-->", "", home, flags=re.S)
+        self.assertEqual(re.findall(r'<section id="([^"]+)"', main), list(C.HOME_SECTIONS))
+        self.assertNotIn('data-i18n="section_paths"', home)
+        for must in ('<div class="section-label" data-i18n="section_where">Onde atuo</div>',
+                     '<div class="section-label" data-i18n="section_learn">Aprenda comigo</div>',
+                     '<p class="section-intro" data-i18n="learn_intro">Cursos e ferramentas gratuitos, construídos a partir do '
+                     'que eu uso no meu próprio trabalho.</p>',
+                     '<h3 class="sub-h" data-i18n="section_courses">Cursos</h3>',
+                     '<h3 class="sub-h" data-i18n="section_tools">Ferramentas e guias</h3>'):
+            with self.subTest(must=must):
+                self.assertEqual(main.count(must), 1)
+        learn = C._home_section(main, "aprenda")
+        self.assertLess(learn.index('data-i18n="section_courses"'), learn.index('data-i18n="section_tools"'))
+        en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', home, re.S).group(1))
+        self.assertEqual((en["section_where"], en["section_learn"], en["learn_intro"]),
+                         ("Where I work", "Learn with me", "Free courses and tools, built from what I use in my own work. In Portuguese."))
+        for gone in ("section_topics", "section_paths", "path_biz_k", "courses_intro"):
+            self.assertNotIn(gone, en)
+        # Toda chave data-i18n da home tem tradução (o rodapé traz a dele em data-i18n-en).
+        keys = set(re.findall(r'data-i18n="([^"]+)"', main))
+        self.assertEqual(sorted(k for k in keys - set(en) if not k.startswith("rodape_")), [])
 
     def test_signup_marker_in_source(self):
         self.assertIn('<article class="post page" data-ga-event="sign_up">',
@@ -1870,7 +1897,7 @@ class ToolsTest(unittest.TestCase):
             rest = [h for h in C.HOME_TOOLS_LINKS if h != missing]
             with self.subTest(section=missing):
                 sec = C.check_tools("index.html", self.home(section=self.links(rest)))
-                self.assertEqual(sec, [f'index.html: seção id="ferramentas" sem o link de Ferramentas e guias {missing}'])
+                self.assertEqual(sec, [f'index.html: seção id="aprenda" sem o link de Ferramentas e guias {missing}'])
         for missing in C.TOOLS_LINKS:
             rest = [h for h in C.TOOLS_LINKS if h != missing]
             with self.subTest(missing=missing):
@@ -1882,15 +1909,15 @@ class ToolsTest(unittest.TestCase):
     def test_home_without_section_fails(self):
         self.assertTrue(C.check_tools("index.html", self.doc(footer=self.links())))
 
-    def test_home_section_without_the_book_and_the_courses_hub(self):
-        # #240: o livro foi para /materiais/ e /cursos/ ganhou seção própria; os dois saem da seção de ferramentas, que
-        # leva as 4 ferramentas, /ferramentas/ e /materiais/.
+    def test_home_section_without_the_book(self):
+        # #240: o livro foi para /materiais/ e sai da seção, que leva as 4 ferramentas, /ferramentas/ e /materiais/. Na
+        # versão 4, Cursos e Ferramentas e guias são a mesma seção (id="aprenda"), então /cursos/ vale nela.
+        self.assertEqual(C.TOOLS_SECTION_ID, "aprenda")
         self.assertEqual(C.HOME_TOOLS_LINKS, ("/ferramentas/", *C.TOOLS_INDEX_LINKS, "/materiais/"))
-        self.assertEqual(set(C.HOME_TOOLS_GONE), {C.BOOK_URL, C.COURSES_URL})
-        for gone in C.HOME_TOOLS_GONE:
-            with self.subTest(gone=gone):
-                got = C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (gone,))))
-                self.assertEqual(got, [f'index.html: seção id="ferramentas" não leva mais {gone} (#240)'])
+        self.assertEqual(C.HOME_TOOLS_GONE, (C.BOOK_URL,))
+        got = C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (C.BOOK_URL,))))
+        self.assertEqual(got, [f'index.html: seção id="aprenda" não leva mais {C.BOOK_URL} (#240)'])
+        self.assertEqual(C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (C.COURSES_URL,)))), [])
 
     def missing(self, problems, where):
         """Os links que a regra deu como ausentes no bloco `where` ("rodapé" ou "seção")."""
@@ -4322,8 +4349,9 @@ class HomeHubTest(unittest.TestCase):
         cl = "".join(f'<a href="{c}">c</a>' for c in courses)
         ld = self.person_script() if head is None else head
         self.write("index.html",
-                   f'<html><head>{ld}</head><body><section id="temas"><ul>{tl}</ul></section>'
-                   f'<section id="cursos">{cl}</section><section id="consulting"><p>{portfolio}</p></section>'
+                   f'<html><head>{ld}</head><body><section id="about"></section><section id="temas"><ul>{tl}</ul></section>'
+                   f'<section id="consulting"><p>{portfolio}</p></section><section id="aprenda">{cl}</section>'
+                   f'<section id="research"></section><section id="content"></section>'
                    f"{extra}</body></html>")
         return C.check_home(self.site)
 
@@ -4372,7 +4400,7 @@ class HomeHubTest(unittest.TestCase):
 
     def test_every_course_of_the_courses_page_has_a_link_in_the_section(self):
         self.assertEqual(self.home(courses=self.COURSES[:1]),
-                         ['index.html: a seção id="cursos" precisa linkar o curso /cursos/b/, que está em /cursos/'])
+                         ['index.html: a seção id="aprenda" precisa linkar o curso /cursos/b/, que está em /cursos/'])
         # link fora da seção, ou só no menu de /cursos/, não conta
         got = self.home(courses=(), extra=f'<a href="{self.COURSES[0]}">c</a><a href="{self.COURSES[1]}">c</a>')
         self.assertEqual(len(got), 2, got)
@@ -4382,9 +4410,46 @@ class HomeHubTest(unittest.TestCase):
     def test_courses_section_or_courses_missing(self):
         self.write("index.html", f"<html><head>{self.person_script()}</head><body></body></html>")
         self.write(C.COURSES_PAGE, f'<main>{"".join(f"<a href={c!r}>c</a>" for c in self.COURSES)}</main>')
-        self.assertIn('index.html: sem a seção id="cursos" com os cursos de /cursos/', C.check_home(self.site))
+        self.assertIn('index.html: sem a seção id="aprenda" com os cursos de /cursos/', C.check_home(self.site))
         self.write(C.COURSES_PAGE, '<main><a href="/cursos/">todos</a></main>')
         self.assertIn(f"{C.COURSES_PAGE}: nenhum curso em <main> para a home linkar", self.home())
+
+    def test_sections_follow_the_narrative_order(self):
+        # #240 v4: Sobre, Onde atuo, Para empresas, Aprenda comigo, Pesquisa e Acompanhe, nessa ordem e uma vez cada.
+        self.assertEqual(C.HOME_SECTIONS, ("about", "temas", "consulting", "aprenda", "research", "content"))
+        want = "index.html: as seções da home precisam ser {} nessa ordem (#240), são {}".format
+
+        def edited(old, new):
+            self.assertEqual(self.home(), [])
+            html = (self.site / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(html.count(old), 1)
+            self.write("index.html", html.replace(old, new))
+            return C.check_home(self.site)
+
+        sections = list(C.HOME_SECTIONS)
+        cases = {
+            # Por onde começar de volta, antes de tudo
+            "caminhos": (("<body>", '<body><section id="caminhos"></section>'), ["caminhos", *sections]),
+            # Sobre no fim, como antes da versão 4
+            "sobre no fim": (('<section id="about"></section>', ""), sections[1:]),
+            "seção repetida": (('<section id="content"></section>', '<section id="content"></section>' * 2),
+                               [*sections, "content"]),
+            # id com aspas simples também conta
+            "aspas simples": (('<section id="research">', "<section id='research'>"), sections),
+            # data-id não é o id da seção
+            "data-id": (("</body>", '<section data-id="caminhos"></section></body>'), sections),
+        }
+        for name, ((old, new), got) in cases.items():
+            with self.subTest(name):
+                probs = edited(old, new)
+                self.assertEqual(probs, [] if got == sections else [want(sections, got)])
+        moved = edited('<section id="about"></section>', "")
+        self.assertEqual(moved, [want(sections, sections[1:])])
+        html = (self.site / "index.html").read_text(encoding="utf-8").replace("</body>", '<section id="about"></section></body>')
+        self.write("index.html", html)
+        self.assertEqual(C.check_home(self.site), [want(sections, [*sections[1:], "about"])])
+        # Seção em comentário não conta.
+        self.assertEqual(self.home(extra='<!-- <section id="caminhos"></section> -->'), [])
 
     def test_portfolio_numbers_match_the_projects(self):
         self.assertEqual(self.home(portfolio="22 projetos no portfólio"), ["index.html: a home diz 22 projetos, o portfólio tem 3"])
