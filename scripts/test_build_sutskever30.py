@@ -273,6 +273,16 @@ class Render(unittest.TestCase):
         with self.assertRaisesRegex(B.BuildError, "video_id"):
             B.thumb('x"><script>')
 
+    def test_progress_hooks(self):
+        # #221 parte 2: o curso.js lê o curso e a aula no player, marca a lista por data-aula-num e preenche o selo e o contador.
+        for path, html in self.pages.items():
+            n = 1 if path == "index.html" else int(path[:2])
+            self.assertEqual(html.count(f'data-curso="{B.CURSO_SLUG}" data-aula="{n}"'), 1, path)
+            self.assertEqual(sorted(int(x) for x in re.findall(r'data-aula-num="(\d+)"', html)), list(range(1, 31)), path)
+            self.assertEqual(html.count(f'<span class="aula-assistida" id="aula-assistida" hidden>{B.BADGE_ASSISTIDA}</span>'), 1, path)
+            self.assertEqual(html.count('<p class="curso-progresso" id="curso-progresso" role="status" hidden></p>'), 1, path)
+        self.assertEqual(B.CURSO_SLUG, "sutskever-30")
+
     def test_player_fits_the_narrow_container(self):
         # O .container tem 24 px de respiro até 700 px e 16 px abaixo disso: o player sangra exatamente esse respiro.
         self.assertIn(".player{border-radius:0;margin:0 -24px}", B.CSS)

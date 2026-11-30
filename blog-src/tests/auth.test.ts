@@ -2841,7 +2841,7 @@ test('Kimi P2 (rodada 5 do #212): o 409 de A vale por uid na aba; A(409) -> B ->
 });
 
 // ---- Gatilho dos cursos (#221): player e material de uma aula só abrem com a conta Google do site. ----
-type Gate = { logged: () => boolean; require: () => Promise<boolean> };
+type Gate = { logged: () => boolean; require: () => Promise<boolean>; uid: () => string | null; idToken: () => Promise<string | null> };
 const gateOf = (s: { win: Record<string, unknown> }) => s.win.guifavAuthGate as Gate;
 
 test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento guifav-auth-gate e não existe fora de guifav.dev nem em /admin', async () => {
@@ -2855,6 +2855,34 @@ test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento gui
     const fora = await setupAuth(opts);
     assert.equal(fora.win.guifavAuthGate, undefined, JSON.stringify(opts));
   }
+});
+
+test('#221 parte 2: uid() e idToken() só com conta do tenant; o token é o da conta que continua logada', async () => {
+  const s = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 } });
+  await s.emitAuth(makeUser({ getIdToken: async () => 'tok-da-conta' }));
+  assert.equal(gateOf(s).uid(), 'UidCurso123ABC');
+  assert.equal(await gateOf(s).idToken(), 'tok-da-conta');
+
+  await s.emitAuth(makeUser({ tenantId: 'outro-tenant' }));
+  assert.equal(gateOf(s).uid(), null);
+  assert.equal(await gateOf(s).idToken(), null);
+
+  await s.emitAuth(null);
+  assert.equal(gateOf(s).uid(), null);
+  assert.equal(await gateOf(s).idToken(), null);
+
+  // A conta sai enquanto o token é buscado: o token não é entregue.
+  let solta: (t: string) => void = () => {};
+  await s.emitAuth(makeUser({ getIdToken: () => new Promise<string>((r) => { solta = r; }) }));
+  const p = gateOf(s).idToken();
+  await s.emitAuth(null);
+  solta('tok-velho');
+  assert.equal(await p, null);
+
+  await s.emitAuth(makeUser({ getIdToken: async () => { throw new Error('rede'); } }));
+  assert.equal(await gateOf(s).idToken(), null);
+  await s.emitAuth(makeUser({ getIdToken: async () => '' }));
+  assert.equal(await gateOf(s).idToken(), null);
 });
 
 test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase só no pedido e abre o popup; ok -> true, fechado -> false', async () => {

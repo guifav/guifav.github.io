@@ -136,7 +136,7 @@ function setup(opts: Opts = {}) {
     WORKER_URL: tomlVar('WORKER_URL'),
     TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
     RL_EMAIL: { limit: async ({ key }) => (rl.push('email:' + key), { success: opts.rlEmail ?? true }) },
-    RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: opts.rlIp ?? true }) },
+    RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: opts.rlIp ?? true }) }, RL_CURSO: { limit: async () => ({ success: true }) },
     DB: db,
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
     GA4_API_SECRET: opts.semGa4 ? undefined : 'mp_teste_segredo',

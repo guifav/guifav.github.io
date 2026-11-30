@@ -2528,6 +2528,112 @@ class HeatingSyncTest(unittest.TestCase):
                         sys.modules[k] = v
 
 
+
+class CursoSiteD1Test(unittest.TestCase):
+    """Cursos do site com fonte D1 (#221, parte 2): `curso_progresso` vira inscrição, eventos e Inscrição no Twenty."""
+
+    CTX = "curso:sutskever-30"
+
+    def _prog(self, f, email, aulas, *, uid="UidS30", when=None):
+        for a in aulas:
+            f.db.execute("INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES (?, ?, ?, ?, ?)",
+                         ("sutskever-30", email, a, uid, when or ago(days=0)))
+
+    def test_inscricao_aulas_status_ativo_e_concluido_no_twenty(self):
+        f = Fake(people=[person("p1", "ana@corp.com")])
+        self._prog(f, "ana@corp.com", [0, 3, 14])
+        self._prog(f, "bia@corp.com", list(range(0, 31)), uid="UidBia")
+        counts, _ = run_job(f, apply=True)
+        ev = {(r["id"], r["signal"], r["ref"]) for r in f.db.execute(
+            "SELECT id, signal, ref FROM engagement_events WHERE context = ? AND email = 'ana@corp.com'", (self.CTX,)).fetchall()}
+        sha = H.email_sha256_32("ana@corp.com")
+        self.assertEqual(ev, {(f"cu:sutskever-30:cad:{sha}", "curso_cadastro", None),
+                              (f"cu:sutskever-30:aula:UidS30:{sha[:16]}:3", "curso_aula", "3"),
+                              (f"cu:sutskever-30:aula:UidS30:{sha[:16]}:14", "curso_aula", "14")})
+        enr = {e["pessoaId"]: e for e in f.enrolls.values() if e["curso"] == "SUTSKEVER_30"}
+        self.assertEqual((enr["p1"]["status"], enr["p1"]["aulasConcluidas"]), ("ATIVO", 2))
+        bia = next(e for pid, e in enr.items() if pid != "p1")
+        self.assertEqual((bia["status"], bia["aulasConcluidas"]), ("CONCLUIDO", 30))
+        self.assertIn((self.CTX, "ana@corp.com"), f.heating_rows())
+        # O curso do Firestore segue com o leitor injetado (aqui vazio) e não ganha nada do D1.
+        self.assertFalse(any(k[0] == "curso:chatgpt-no-dia-a-dia" for k in f.heating_rows()))
+        self.assertEqual(counts["curso_indisponivel"], 0)
+
+    def test_ler_curso_d1_ignora_aula_alem_do_total_e_sem_aula_0_usa_a_mais_antiga(self):
+        f = Fake()
+        self._prog(f, "c@corp.com", [5], when="2026-11-21T10:00:00.000Z", uid="UidTarde")
+        self._prog(f, "c@corp.com", [7], when="2026-11-20T10:00:00.000Z")
+        f.db.execute("INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES ('sutskever-30', 'c@corp.com', 31, 'UidS30', '2026-11-22T10:00:00.000Z')")
+        f.db.execute("INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES ('outro-curso', 'c@corp.com', 0, 'UidS30', '2026-11-22T10:00:00.000Z')")
+        docs = H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30")
+        self.assertEqual(len(docs), 1)
+        d = docs[0]
+        self.assertEqual((d["email"], d["status"], d["createdAt"], d["googleUid"]), ("c@corp.com", "active", "2026-11-20T10:00:00.000Z", "UidS30"))
+        self.assertEqual(sorted(a["dayId"] for a in d["aulas"]), ["5", "7"])
+        with self.assertRaisesRegex(H.SyncError, "curso sem fonte D1"):
+            H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "chatgpt-no-dia-a-dia")
+
+    def test_marca_de_curso_esquecido_sem_evento_apaga_o_progresso_e_oposicao_so_tira_a_nota(self):
+        # Marca de curso esquecido gravada antes da primeira rodada do job (sem nenhum evento no D1): o progresso some,
+        # sem Pessoa nem Inscrição no Twenty. Oposição (decisão A do Gui): progresso e Inscrição seguem, sem nota.
+        f = Fake()
+        self._prog(f, "esq@corp.com", [0, 4])
+        self._prog(f, "opt@corp.com", [0, 4], uid="UidOpt")
+        self._prog(f, "ok@corp.com", [0, 4], uid="UidOk")
+        f.db.execute("INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)",
+                     (self.CTX, H.curso_esquecido_hmac(self.CTX, "esq@corp.com", FORGET_KEY), ago(days=0)))
+        f.db.execute("INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)",
+                     (H.heating_optout_hmac("opt@corp.com", FORGET_KEY), ago(days=0)))
+        run_job(f, apply=True)
+        left = {r[0] for r in f.db.execute("SELECT DISTINCT email FROM curso_progresso").fetchall()}
+        self.assertEqual(left, {"ok@corp.com", "opt@corp.com"})
+        enr = [e for e in f.enrolls.values() if e["curso"] == "SUTSKEVER_30"]
+        self.assertEqual(len(enr), 2)
+        self.assertEqual({e["status"] for e in enr}, {"ATIVO"})
+        emails = {(p.get("emails") or {}).get("primaryEmail") for p in f.people.values()}
+        self.assertNotIn("esq@corp.com", emails)
+        self.assertIn("ok@corp.com", emails)
+        self.assertIn("opt@corp.com", emails)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'opt@corp.com'").fetchone()[0], 0)
+        self.assertEqual({k[1] for k in f.heating_rows() if k[0] == self.CTX}, {"ok@corp.com"})
+
+    def test_marca_de_curso_esquecido_apaga_progresso_que_sobrou(self):
+        # Progresso gravado depois da marca (ou que sobrou de uma remoção interrompida): o job apaga e não recria nada.
+        f = Fake()
+        self._prog(f, "e@corp.com", [0, 4])
+        self._prog(f, "outra@corp.com", [0, 4], uid="UidOutra")
+        run_job(f, apply=True)
+        f.db.execute("INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)",
+                     (self.CTX, H.curso_esquecido_hmac(self.CTX, "e@corp.com", FORGET_KEY), ago(days=0)))
+        run_job(f, apply=True)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'e@corp.com'").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'outra@corp.com'").fetchone()[0], 2)
+        self.assertNotIn((self.CTX, "e@corp.com"), f.heating_rows())
+
+    def test_optout_tira_a_nota_e_forget_curso_apaga_o_progresso(self):
+        f = Fake()
+        self._prog(f, "a@corp.com", [0, 1])
+        self._prog(f, "b@corp.com", [0, 2])
+        run_job(f, apply=True)
+        H.optout(TS.Clients(ENV, f, sleep=lambda s: None), "a@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+        # Oposição (decisão A do Gui): some a nota e os eventos do curso; o progresso fica.
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'a@corp.com'").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM heating WHERE email = 'a@corp.com'").fetchone()[0], 0)
+        dry = io.StringIO()
+        cd = H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=False, out=dry, forget_key=FORGET_KEY)
+        self.assertEqual(cd["progresso_apagado"], 2)
+        self.assertIn(H.FORGET_CURSO_AVISO_D1, dry.getvalue())
+        self.assertNotIn("Firestore", dry.getvalue())
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'b@corp.com'").fetchone()[0], 2, "simulação não apaga")
+        H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'b@corp.com'").fetchone()[0], 0)
+        # O job seguinte não pontua nenhum dos dois; a de oposição segue inscrita, com o progresso.
+        run_job(f, apply=True)
+        self.assertFalse(any(k[0] == self.CTX for k in f.heating_rows()))
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'a@corp.com'").fetchone()[0], 0)
+
 class CliAndOutputTest(unittest.TestCase):
     def setUp(self):
         fd, self.lock = tempfile.mkstemp(prefix="heating-lock-")

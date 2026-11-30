@@ -90,8 +90,9 @@ Modos:
   403/erro ou o BigQuery falhar, o item fica pendente na fila para o job diário, imprime mensagem fixa (sem `uid`) e
   sai com código 2, sem impedir as outras remoções.
 - Esquecimento de curso (`heating_sync.py --forget-curso <slug> [--apply]`): lê UM email da entrada padrão, grava a
-  marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore, apaga de vez a
-  Inscrição no Twenty (inclusive da lixeira) conferindo na releitura e apaga eventos e nota daquele curso no D1, sem
+  marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore e novas aulas do
+  curso do site (o Worker responde 409), apaga de vez a Inscrição no Twenty (inclusive da lixeira) conferindo na
+  releitura e apaga eventos, nota e `curso_progresso` daquele curso no D1, sem
   apagar a Pessoa nem tocar no contexto `site`, em `heating_optout` nem no GA4/BigQuery.
 
 Lock compartilhado: usa o mesmo arquivo de lock do `conversoes_sync.py` (`CONVERSOES_SYNC_LOCK`, padrão
@@ -239,11 +240,19 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 }
 
 # Catálogo de cursos: manter alinhado com HEATING_CURSO_LABELS em workers/admin/src/painel.ts e HEATING_CURSOS no Worker.
-CURSOS: dict[str, dict[str, str]] = {
+# `fonte`: "firestore" (app do curso, coleções abaixo) ou "d1" (cursos servidos pelo próprio site: tabela
+# `curso_progresso`, gravada pelo POST /curso/progresso do Worker; `aulas` é o total, alinhado a CURSOS_PROGRESSO).
+CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
+        "fonte": "firestore",
         "colecao_inscritos": "drip_subscribers",
         "colecao_usuarios": "users",
+    },
+    "sutskever-30": {
+        "rotulo": "Sutskever 30",
+        "fonte": "d1",
+        "aulas": 30,
     },
 }
 
@@ -418,6 +427,11 @@ GA4_REPROCESS_DIAS = 3
 GA4_ENGAGED_MSEC_MIN = 60_000
 GA4_DIA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+# Curso do site (fonte D1): o progresso sai aqui mesmo; a conta de login do site não sai por script nenhum.
+FORGET_CURSO_AVISO_D1 = (
+    "Aviso: a Pessoa no Twenty e a conta de login do site (Identity Platform, tenant guifav-dev-g6dp4) não foram "
+    "apagadas; o conversoes_sync.py --forget apaga os dados do site, mas não a conta, que sai pelo console do Firebase."
+)
 FORGET_CURSO_AVISO = (
     "Aviso: a Pessoa no Twenty e os dados do curso no Firestore e no Identity Platform não foram apagados; "
     "a inscrição, o progresso, as visitas registradas pelo curso e, se pedida, a conta saem por "
@@ -640,7 +654,39 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
     return out
 
 
-# ------------------------------------------------------------------ Leitura do curso (Firestore opcional)
+# ------------------------------------------------------------------ Leitura do curso (D1 ou Firestore opcional)
+
+def ler_curso_d1(c, slug: str) -> list[dict]:
+    """Lê `curso_progresso` de um curso do site no formato dos documentos do Firestore (#221, parte 2).
+
+    Uma inscrição por email: `createdAt` é a linha da aula 0 (ou a mais antiga, se faltar), `googleUid` o uid dessa
+    linha, `aulas` as aulas de 1 ao total como concluídas. Status (decisão 5A do Gui): `completed` com todas as aulas,
+    senão `active`; o curso não manda emails, então não há `unsubscribed` nem `bounced`.
+    """
+    cfg = CURSOS.get(slug)
+    if not cfg or cfg.get("fonte") != "d1":
+        raise SyncError(f"curso sem fonte D1: {slug}")
+    total = cfg["aulas"]
+    por_email: dict[str, dict] = {}
+    # Aula 0 primeiro; sem ela, a linha mais antiga define a entrada e o uid.
+    sql = ("SELECT email, aula, uid, assistida_em FROM curso_progresso WHERE curso = ? "
+           "ORDER BY email, (aula <> 0), assistida_em, aula")
+    for r in c.d1(sql, [slug]):
+        em, aula = r.get("email"), r.get("aula")
+        if not isinstance(em, str) or not isinstance(aula, int) or isinstance(aula, bool) or not 0 <= aula <= total:
+            continue  # linha fora do formato (ou aula além do total) não vira inscrição; _parse_curso_docs conta o resto
+        doc = por_email.setdefault(em, {"email": em, "status": "active", "source": "site", "googleUid": None,
+                                        "name": None, "createdAt": None, "aulas": []})
+        if aula == 0 or doc["createdAt"] is None:
+            doc["createdAt"] = r.get("assistida_em")
+            doc["googleUid"] = r.get("uid")
+        if aula >= 1:
+            doc["aulas"].append({"dayId": str(aula), "completed": True, "updatedAt": r.get("assistida_em")})
+    for doc in por_email.values():
+        if len({a["dayId"] for a in doc["aulas"]}) >= total:
+            doc["status"] = "completed"
+    return list(por_email.values())
+
 
 def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
     """Lê inscritos e progresso de um curso no Firestore do projeto `mindapps` (import opcional da biblioteca)."""
@@ -1557,7 +1603,13 @@ def run(
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
 
     # Leitura dos cursos (Firestore ou injetável).
-    curso_reader = ler_curso if ler_curso is not None else (lambda slug: ler_curso_firestore(slug, c.env.get("HEATING_GCP_SA_FILE", "").strip()))
+    # Cursos do site (fonte "d1") sempre leem `curso_progresso`; `ler_curso`, quando injetado, substitui só o Firestore.
+    def curso_reader(slug: str) -> list[dict]:
+        if CURSOS[slug].get("fonte") == "d1":
+            return ler_curso_d1(c, slug)
+        if ler_curso is not None:
+            return ler_curso(slug)
+        return ler_curso_firestore(slug, c.env.get("HEATING_GCP_SA_FILE", "").strip())
     cursos_disponiveis: dict[str, dict[str, dict]] = {}  # slug -> {email: insc}
     cursos_indisponiveis: set[str] = set()
     for slug in CURSOS:
@@ -1689,8 +1741,12 @@ def run(
     for slug, docs_by_email in cursos_disponiveis.items():
         ctx = f"curso:{slug}"
         kept: dict[str, dict] = {}
+        do_site = CURSOS[slug].get("fonte") == "d1"
         for email, insc in docs_by_email.items():
             if is_curso_esquecido(ctx, email):
+                # Curso do site: o progresso que sobrou (remoção interrompida, gravação antes da marca) é apagado.
+                if do_site:
+                    esquecido_d1_delete.add((ctx, email))
                 continue
             kept[email] = insc
             if is_optout(email):
@@ -2127,6 +2183,7 @@ def run(
                 c.d1(f"DELETE FROM site_identities WHERE email IN ({','.join('?' * len(part))})", part)
         for ctx, email in sorted(esquecido_d1_delete):
             c.d1("DELETE FROM engagement_events WHERE context = ? AND email = ?", [ctx, email])
+            c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [ctx[len("curso:"):], email])
         if retention_delete_count:
             c.d1("DELETE FROM engagement_events WHERE occurred_at < ?", [retention_cutoff])
 
@@ -2406,7 +2463,8 @@ def optout(
 
 def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, out=None, forget_key: str | None = None) -> Counter:
     """Remove os dados de um curso específico: grava marca permanente em `curso_esquecido`, apaga de vez a Inscrição
-    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos e nota do contexto no D1."""
+    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos, nota e `curso_progresso` do contexto no
+    D1."""
     out = out or sys.stdout
     if not isinstance(slug, str) or not CS._full(CS.SLUG, slug):
         raise SyncError("slug de curso inválido")
@@ -2433,6 +2491,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     counts["eventos_apagados"] = ev_count
     counts["notas_apagadas"] = heat_count
+    counts["progresso_apagado"] = int(c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?",
+                                            [context[len("curso:"):], norm])[0]["n"])
     counts["inscricoes_no_crm"] = len(enrolls)
 
     if apply:
@@ -2446,10 +2506,13 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
         c.d1("DELETE FROM heating WHERE context = ? AND email = ?", [context, norm])
         if c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem nota do curso depois da remoção")
+        c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])
+        if c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem progresso do curso depois da remoção")
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
-    print(FORGET_CURSO_AVISO, file=out)
+    print(FORGET_CURSO_AVISO_D1 if CURSOS.get(slug, {}).get("fonte") == "d1" else FORGET_CURSO_AVISO, file=out)
     print("curso removido" if apply else "simulação: nada foi apagado (use --apply)", file=out)
     return counts
 

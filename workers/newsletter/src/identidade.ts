@@ -190,11 +190,11 @@ async function getJwksKeys(deps: IdentidadeDeps, force = false): Promise<Map<str
   }
 }
 
-type VerifyResult =
+export type VerifyResult =
   | { ok: true; uid: string; email: string }
   | { ok: false; reason: string };
 
-async function verifyIdToken(token: string, deps: IdentidadeDeps): Promise<VerifyResult> {
+export async function verifyIdToken(token: string, deps: IdentidadeDeps): Promise<VerifyResult> {
   if (!token || token.length > MAX_TOKEN_LEN) return { ok: false, reason: 'token_invalido' };
   const parts = token.split('.');
   if (parts.length !== 3) return { ok: false, reason: 'token_invalido' };
@@ -272,7 +272,7 @@ async function verifyIdToken(token: string, deps: IdentidadeDeps): Promise<Verif
   return { ok: true, uid: sub, email };
 }
 
-function extractBearer(authHeader: string | null): string | null {
+export function extractBearer(authHeader: string | null): string | null {
   if (!authHeader) return null;
   const m = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
   return m ? m[1] : null;

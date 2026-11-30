@@ -6,7 +6,8 @@
 #   CONFIRM_SECRET    32 caracteres ou mais; assina o link de confirmação (openssl rand -base64 48)
 #   FORGET_HMAC_KEY   32 caracteres ou mais; calcula o HMAC da tabela `forgotten` (issue #134), da tabela `email_bloqueado`
 #                     (issue #214, prefixo próprio) e da tabela
-#                     `heating_optout` (épico #197, prefixo próprio), igual no wrapper da KVM
+#                     `heating_optout` (épico #197, prefixo próprio) e da `curso_esquecido` (o /curso/progresso a
+#                     consulta), igual no wrapper da KVM
 #   GA4_API_SECRET    segredo do Measurement Protocol do GA4 (Admin > Fluxos de dados > guifav.dev > Segredos da API do
 #                     Measurement Protocol); sem ele, o evento de download de material não vai ao GA4 (issue #99)
 #   RESEND_HEATING_WEBHOOK_SECRET  segredo svix (`whsec_` + base64) do webhook do Resend para POST /resend/webhook
@@ -32,7 +33,7 @@ bucket_name = "blog-materiais"
 # D1 do painel (`workers/admin`, dono do esquema e das migrações): conversões do site (issues #97, #99 e #114),
 # marcador mínimo de remoção `forgotten` (issue #134) e tabelas do heating (`engagement_events`, `heating`,
 # `heating_optout`, `curso_esquecido` e `site_identities`, épico #197) e lista `email_bloqueado` (issue #214, lida antes de cada
-# envio). As migrações 0004 a 0017 precisam estar aplicadas antes do deploy: sem a 0016, toda leitura da lista falha e o Worker
+# envio). As migrações 0004 a 0018 (a 0018 cria `curso_progresso`, do `/curso/progresso`) precisam estar aplicadas antes do deploy: sem a 0016, toda leitura da lista falha e o Worker
 # não envia confirmação nem material e responde 502 no /confirm.
 [[d1_databases]]
 binding = "DB"
@@ -82,3 +83,10 @@ simple = { limit = 5, period = 60 }
 name = "RL_EMAIL"
 namespace_id = "2102"
 simple = { limit = 1, period = 60 }
+
+# `/curso/progresso` (#221, parte 2): cada página do curso faz um GET e cada aula assistida um POST e um GET; com o
+# `RL_IP` (5/min, dos formulários) quem folheia as aulas recebia 429 e travava os formulários do mesmo IP.
+[[ratelimits]]
+name = "RL_CURSO"
+namespace_id = "2103"
+simple = { limit = 60, period = 60 }

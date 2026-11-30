@@ -22,6 +22,7 @@ class El {
   textContent = '';
   handlers: Record<string, Handler[]> = {};
   scrolled = 0;
+  contentWindow: { postMessage: (m: string, o: string) => void } | null = null;
   constructor(tag: string) { this.tag = tag; }
   setAttribute(k: string, v: string) { this.attrs[k] = String(v); }
   getAttribute(k: string) { return k in this.attrs ? this.attrs[k] : null; }
@@ -45,6 +46,8 @@ function matches(e: El, sel: string): boolean {
   if (sel === 'button') return e.tag === 'button';
   if (sel === '[data-aula-capitulo]') return 'data-aula-capitulo' in e.attrs;
   if (sel === 'a[data-aula-material]') return e.tag === 'a' && 'data-aula-material' in e.attrs;
+  if (sel === 'a[data-aula-num]') return e.tag === 'a' && 'data-aula-num' in e.attrs;
+  if (sel === '.sr-assistida') return (e.attrs.class ?? '').split(' ').includes('sr-assistida');
   if (sel === 'details.aula-lista') return e.tag === 'details' && (e.attrs.class ?? '').split(' ').includes('aula-lista');
   throw new Error(`seletor não suportado no teste: ${sel}`);
 }
@@ -68,7 +71,16 @@ interface Opts {
   loginMark?: unknown;
   noPlayer?: boolean;
   materialHref?: string;
+  /** Progresso (#221, parte 2): data-curso e data-aula no player, 30 aulas na lista, badge e contador. */
+  progress?: { curso?: string; aula?: string };
+  uid?: string | null;
+  /** Respostas do fetch por método (padrão: GET 200 {inscrito:false, aulas:[]}, POST 204). */
+  responses?: Partial<Record<'GET' | 'POST', Array<FakeRes | 'reject' | 'pending'>>>;
+  token?: string | null;
 }
+
+interface FakeRes { status: number; body?: unknown; jsonPending?: boolean }
+interface FetchCall { url: string; method: string; auth: string | null; body: string | null; ctype: string | null }
 
 const PAGE = '/cursos/sutskever-30/14-transformer/';
 
@@ -99,6 +111,31 @@ function setup(opts: Opts = {}) {
   const list = body.appendChild(new El('details'));
   list.setAttribute('class', 'aula-lista');
   list.setAttribute('open', '');
+  const eps: El[] = [];
+  let badge: El | null = null;
+  let counter: El | null = null;
+  if (opts.progress) {
+    player.setAttribute('data-curso', opts.progress.curso ?? 'sutskever-30');
+    player.setAttribute('data-aula', opts.progress.aula ?? '14');
+    for (let n = 1; n <= 30; n++) {
+      const a = list.appendChild(new El('a'));
+      a.setAttribute('class', 'ep');
+      a.setAttribute('data-aula-num', String(n));
+      eps.push(a);
+    }
+    badge = body.appendChild(new El('span'));
+    badge.setAttribute('id', 'aula-assistida');
+    badge.hidden = true;
+    counter = body.appendChild(new El('p'));
+    counter.setAttribute('id', 'curso-progresso');
+    counter.hidden = true;
+  }
+  const fetches: FetchCall[] = [];
+  const posts: Array<[string, string]> = [];
+  const queues: Record<string, Array<FakeRes | 'reject' | 'pending'>> = { GET: [...(opts.responses?.GET ?? [])], POST: [...(opts.responses?.POST ?? [])] };
+  let currentUid: string | null = opts.uid === undefined ? 'UidCurso123' : opts.uid;
+  const pendingFetch: Array<(r: FakeRes) => void> = [];
+  const pendingJson: Array<() => void> = [];
 
   const byId = (id: string) => body.all().find((e) => e.attrs.id === id) ?? null;
   const winHandlers: Record<string, Array<() => void>> = {};
@@ -113,6 +150,8 @@ function setup(opts: Opts = {}) {
   if (opts.loginMark !== undefined) local.setItem('heating-login-v1', JSON.stringify(opts.loginMark));
 
   const gate = {
+    uid: () => (isLogged ? currentUid : null),
+    idToken: () => Promise.resolve(isLogged ? (opts.token === undefined ? 'jwt.token' : opts.token) : null),
     logged: () => isLogged,
     require: () => {
       requireCalls.push(1);
@@ -129,10 +168,24 @@ function setup(opts: Opts = {}) {
       getElementById: byId,
       querySelectorAll: (sel: string) => body.all().filter((e) => matches(e, sel)),
       querySelector: (sel: string) => body.all().find((e) => matches(e, sel)) ?? null,
-      createElement: (t: string) => new El(t),
+      createElement: (t: string) => {
+        const e = new El(t);
+        if (t === 'iframe') e.contentWindow = { postMessage: (m: string, o: string) => void posts.push([m, o]) };
+        return e;
+      },
+    },
+    fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+      fetches.push({ url, method: init.method, auth: init.headers.Authorization ?? null, body: init.body ?? null, ctype: init.headers['Content-Type'] ?? null });
+      const q = queues[init.method] ?? [];
+      const r = q.length ? q.shift()! : (init.method === 'GET' ? { status: 200, body: { inscrito: false, aulas: [] } } : { status: 204 });
+      if (r === 'reject') return Promise.reject(new Error('rede'));
+      const toRes = (x: FakeRes) => ({ status: x.status, ok: x.status >= 200 && x.status < 300,
+        json: () => (x.jsonPending ? new Promise((res) => pendingJson.push(() => res(x.body))) : Promise.resolve(x.body)) });
+      if (r === 'pending') return new Promise((res) => pendingFetch.push((x) => res(toRes(x))));
+      return Promise.resolve(toRes(r));
     },
     localStorage: local,
-    location: { assign: (u: string) => assigns.push(u), pathname: PAGE },
+    location: { assign: (u: string) => assigns.push(u), pathname: PAGE, origin: 'https://guifav.dev' },
     matchMedia: (q: string) => ({ matches: Boolean(opts.mobile) && q === '(max-width: 900px)' }),
     addEventListener: (t: string, fn: () => void) => { (winHandlers[t] ??= []).push(fn); },
     removeEventListener: (t: string, fn: () => void) => { winHandlers[t] = (winHandlers[t] ?? []).filter((h) => h !== fn); },
@@ -144,6 +197,9 @@ function setup(opts: Opts = {}) {
     Math,
     Number,
     Boolean,
+    Array,
+    isFinite,
+    encodeURIComponent,
   };
   ctx.window = ctx;
   if ((opts.gate ?? 'present') === 'present') ctx.guifavAuthGate = gate;
@@ -167,6 +223,19 @@ function setup(opts: Opts = {}) {
       }
     },
     iframe: () => player.children.find((c) => c.tag === 'iframe') ?? null,
+    eps, fetches, posts,
+    badge: () => badge!,
+    counter: () => counter!,
+    setUid: (u: string | null) => { currentUid = u; },
+    resolveFetch: (r: FakeRes) => pendingFetch.shift()!(r),
+    resolveJson: () => pendingJson.shift()!(),
+    messageListeners: () => (winHandlers.message ?? []).length,
+    /** Mensagem do player (por padrão, do iframe atual e da origem do youtube-nocookie). */
+    msg: (data: unknown, o: { origin?: string; source?: unknown } = {}) => {
+      const f = player.children.find((c) => c.tag === 'iframe');
+      const ev = { origin: o.origin ?? 'https://www.youtube-nocookie.com', source: 'source' in o ? o.source : f?.contentWindow, data };
+      for (const fn of [...(winHandlers.message ?? [])]) (fn as unknown as (e: unknown) => void)(ev);
+    },
   };
 }
 
@@ -378,4 +447,493 @@ test('dica do login: some com a marca de login válida do auth.js; marca vencida
 test('lista das aulas: fica aberta no desktop e fecha no celular', () => {
   assert.equal(setup({ logged: true }).list.hasAttribute('open'), true);
   assert.equal(setup({ logged: true, mobile: true }).list.hasAttribute('open'), false);
+});
+
+
+// ---- Progresso (#221, parte 2: decisões 1A, 2A e 4B) ----
+
+const PURL = 'https://insights.guifav.dev/curso/progresso';
+const info = (i: Record<string, unknown>, ev = 'infoDelivery') => JSON.stringify({ event: ev, info: i });
+type S = ReturnType<typeof setup>;
+/** Vídeo tocando de `from` até `to` segundos, uma mensagem por segundo de relógio, na velocidade `rate`. */
+function tocar(s: S, from: number, to: number, rate = 1, wallMs = 1000) {
+  const step = (rate * wallMs) / 1000;
+  for (let t = from; t <= to; t += step) {
+    s.msg(info({ currentTime: t, playerState: 1, playbackRate: rate }));
+    s.advance(wallMs);
+  }
+}
+async function abrirVideo(s: S, dur = 100) {
+  s.play.fire('click');
+  await flush();
+  s.iframe()!.fire('load');
+  s.msg(info({ duration: dur, currentTime: 0, playerState: -1, playbackRate: 1 }, 'initialDelivery'));
+}
+const postsDe = (s: S) => s.fetches.filter((f) => f.method === 'POST').map((f) => f.body);
+const gets = (s: S) => s.fetches.filter((f) => f.method === 'GET');
+
+test('progresso: sem data-curso/data-aula válidos, nada muda (sem fetch, sem ouvinte de mensagens, src igual)', async () => {
+  for (const progress of [undefined, { curso: 'Sutskever 30' }, { aula: '0' }, { aula: '01' }, { aula: 'x' }, { curso: '' }]) {
+    const s = setup({ logged: true, progress });
+    s.play.fire('click');
+    await flush();
+    assert.equal(s.fetches.length, 0, JSON.stringify(progress));
+    assert.equal(s.messageListeners(), 0, JSON.stringify(progress));
+    assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0`);
+  }
+});
+
+test('progresso: logado, a página lê o GET com o token e marca as aulas, a aula aberta e o contador', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [3, 14, 3, 0, -1, 2.5, '7', 31] } }] } });
+  await flush();
+  assert.deepEqual(gets(s).map((f) => [f.url, f.auth]), [[`${PURL}?curso=sutskever-30`, 'Bearer jwt.token']]);
+  const marcadas = s.eps.filter((e) => e.attrs.class.split(' ').includes('assistida')).map((e) => e.attrs['data-aula-num']);
+  assert.deepEqual(marcadas, ['3', '14', '31'].filter((n) => Number(n) <= 30));
+  assert.equal(s.eps[2].children.find((c) => c.attrs.class === 'sr-assistida')!.textContent, ' (assistida)');
+  assert.equal(s.eps[2].attrs.class, 'ep assistida');
+  assert.equal(s.badge().hidden, false);
+  // 31 não existe na lista, mas conta como número válido do servidor; o contador mostra só o que veio dentro do curso.
+  assert.equal(s.counter().hidden, false);
+  assert.match(s.counter().textContent, /^\d+ de 30 aulas assistidas$/);
+});
+
+test('progresso: o contador conta só aulas distintas e inteiras; sem nenhuma, fica escondido', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [3, 14, 3] } }] } });
+  await flush();
+  assert.equal(s.counter().textContent, '2 de 30 aulas assistidas');
+  const z = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [] } }] } });
+  await flush();
+  assert.equal(z.counter().hidden, true);
+  assert.equal(z.badge().hidden, true);
+  const outra = setup({ logged: true, progress: { aula: '5' }, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [3] } }] } });
+  await flush();
+  assert.equal(outra.badge().hidden, true, 'a aula aberta (5) não foi assistida');
+});
+
+test('progresso: resposta fora do formato, erro ou falha de rede não marcam nada', async () => {
+  for (const r of [{ status: 500 }, { status: 200, body: null }, { status: 200, body: { aulas: '3' } }, { status: 401 }, 'reject'] as const) {
+    const s = setup({ logged: true, progress: {}, responses: { GET: [r as FakeRes] } });
+    await flush();
+    assert.equal(s.eps.some((e) => e.attrs.class.includes('assistida')), false, JSON.stringify(r));
+    assert.equal(s.counter().hidden, true);
+  }
+});
+
+test('progresso: sem conta nada é lido; o login lê; sair limpa; trocar de conta lê de novo e ignora a resposta antiga', async () => {
+  const s = setup({ progress: {}, responses: { GET: ['pending', { status: 200, body: { inscrito: true, aulas: [9] } }] } });
+  await flush();
+  assert.equal(s.fetches.length, 0);
+  s.setLogged(true);
+  s.authChange();
+  await flush();
+  assert.equal(gets(s).length, 1);
+  s.setUid('OutraConta');
+  s.authChange();
+  await flush();
+  assert.equal(gets(s).length, 2);
+  assert.deepEqual(s.eps.filter((e) => e.attrs.class.includes('assistida')).map((e) => e.attrs['data-aula-num']), ['9']);
+  s.resolveFetch({ status: 200, body: { inscrito: true, aulas: [1, 2, 14] } }); // resposta da conta anterior chega tarde
+  await flush();
+  assert.deepEqual(s.eps.filter((e) => e.attrs.class.includes('assistida')).map((e) => e.attrs['data-aula-num']), ['9']);
+  assert.equal(s.badge().hidden, true);
+  s.authChange(); // mesmo uid: não lê de novo
+  await flush();
+  assert.equal(gets(s).length, 2);
+  s.setLogged(false);
+  s.authChange();
+  assert.equal(s.eps.some((e) => e.attrs.class.includes('assistida')), false);
+  assert.equal(s.eps[8].children.length, 0, 'o texto para leitor de tela sai junto');
+  assert.equal(s.counter().hidden, true);
+});
+
+test('1A: a primeira ação liberada pelo login inscreve (aula=0) uma vez; login fechado não inscreve', async () => {
+  const s = setup({ logged: true, progress: {} });
+  s.play.fire('click');
+  s.cap.fire('click');
+  s.mat.fire('click');
+  await flush();
+  assert.deepEqual(s.fetches.filter((f) => f.method === 'POST').map((f) => [f.url, f.body, f.auth, f.ctype]),
+    [[PURL, 'curso=sutskever-30&aula=0', 'Bearer jwt.token', 'application/x-www-form-urlencoded']]);
+
+  const mat = setup({ logged: true, progress: {} });
+  mat.mat.fire('click');
+  await flush();
+  assert.deepEqual(postsDe(mat), ['curso=sutskever-30&aula=0'], 'material logado também inscreve');
+
+  const login = setup({ progress: {}, requireResult: true });
+  login.play.fire('click');
+  assert.deepEqual(postsDe(login), []);
+  await flush();
+  assert.deepEqual(postsDe(login), ['curso=sutskever-30&aula=0']);
+
+  const no = setup({ progress: {}, requireResult: false });
+  no.play.fire('click');
+  await flush();
+  assert.deepEqual(no.fetches, []);
+});
+
+test('2A: o iframe vai com enablejsapi e a origem do site; a página se apresenta ao player só no youtube-nocookie', async () => {
+  const s = setup({ logged: true, progress: {} });
+  s.cap.fire('click');
+  assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0&start=754&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev`);
+  s.iframe()!.fire('load');
+  assert.deepEqual(s.posts, [[JSON.stringify({ event: 'listening', id: 'aula-14', channel: 'widget' }), 'https://www.youtube-nocookie.com']]);
+  s.advance(1000);
+  assert.equal(s.posts.length, 2, 'repete enquanto o player não responde');
+  s.msg(info({ duration: 100 }, 'initialDelivery'));
+  s.advance(5000);
+  assert.equal(s.posts.length, 2, 'parou depois da resposta');
+});
+
+test('2A: 80% dos segundos vistos manda a aula uma vez; 79% não manda', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 79);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
+  tocar(s, 80, 81);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+  tocar(s, 82, 99);
+  await flush();
+  assert.equal(postsDe(s).length, 2, 'uma vez só');
+});
+
+test('2A: pular, rever o mesmo trecho, tempo andando com o vídeo pausado ou rápido demais não somam', async () => {
+  const pulo = setup({ logged: true, progress: {} });
+  await abrirVideo(pulo, 100);
+  tocar(pulo, 0, 10);
+  tocar(pulo, 95, 99); // arrastou do 10 ao 95
+  tocar(pulo, 0, 10);
+  await flush();
+  assert.equal(postsDe(pulo).length, 1, 'só a inscrição');
+
+  const rever = setup({ logged: true, progress: {} });
+  await abrirVideo(rever, 100);
+  for (let i = 0; i < 4; i++) tocar(rever, 0, 50); // 4 vezes o mesmo trecho
+  await flush();
+  assert.equal(postsDe(rever).length, 1);
+
+  const pausado = setup({ logged: true, progress: {} });
+  await abrirVideo(pausado, 100);
+  for (let t = 0; t <= 99; t++) { pausado.msg(info({ currentTime: t, playerState: 2 })); pausado.advance(1000); }
+  await flush();
+  assert.equal(postsDe(pausado).length, 1);
+
+  const rapido = setup({ logged: true, progress: {} });
+  await abrirVideo(rapido, 100);
+  for (let t = 0; t <= 99; t += 5) { rapido.msg(info({ currentTime: t, playerState: 1, playbackRate: 1 })); rapido.advance(1000); }
+  await flush();
+  assert.equal(postsDe(rapido).length, 1, '5 s de vídeo por segundo de relógio na velocidade 1 é pulo');
+});
+
+test('2A: na velocidade 2x o tempo do vídeo conta (o player informa a velocidade), mesmo com mensagens espaçadas', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 84, 2);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+  // 4 s de vídeo a cada 2 s de relógio: só cabe na folga com a velocidade 2 informada pelo player.
+  const esp = setup({ logged: true, progress: {} });
+  await abrirVideo(esp, 100);
+  tocar(esp, 0, 88, 2, 2000);
+  await flush();
+  assert.deepEqual(postsDe(esp), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+});
+
+test('2A: mensagem de outra origem, de outra janela ou fora do formato é ignorada', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  for (let t = 0; t <= 99; t++) {
+    s.msg(info({ currentTime: t, playerState: 1, playbackRate: 1 }), { origin: 'https://www.youtube.com' });
+    s.msg(info({ currentTime: t, playerState: 1, playbackRate: 1 }), { source: { outra: true } });
+    s.msg('não é json');
+    s.msg({ event: 'outro', info: { currentTime: t, playerState: 1 } });
+    s.advance(1000);
+  }
+  await flush();
+  assert.equal(postsDe(s).length, 1);
+});
+
+test('2A: sem a duração informada pelo player, nada é medido', async () => {
+  const s = setup({ logged: true, progress: {} });
+  s.play.fire('click');
+  await flush();
+  tocar(s, 0, 99);
+  await flush();
+  assert.equal(postsDe(s).length, 1);
+});
+
+test('2A: deslogado na hora dos 80%, a aula não vai; voltar com a mesma conta e seguir assistindo conta do zero', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 70);
+  s.setLogged(false);
+  s.authChange();
+  tocar(s, 71, 99);
+  await flush();
+  assert.equal(postsDe(s).length, 1);
+  s.advance(200000);
+  s.setLogged(true);
+  s.authChange();
+  await flush();
+  tocar(s, 0, 85);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+});
+
+test('2A: o que outra conta assistiu nesta aba não vale para a conta nova', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 70);
+  s.setUid('OutraConta');
+  s.authChange();
+  tocar(s, 71, 99);
+  await flush();
+  assert.equal(postsDe(s).filter((b) => b!.endsWith('aula=14')).length, 0);
+});
+
+test('2A: depois de a conta A mandar a aula, a conta B que entra na mesma aba se inscreve e manda a aula dela', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 85);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+  s.setUid('ContaB');
+  s.authChange();
+  await flush();
+  s.play.fire('click');
+  s.iframe()!.fire('load');
+  tocar(s, 0, 85);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14', 'curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+});
+
+test('progresso: auth.js antigo em cache (gatilho sem uid nem idToken) não envia nada nem agenda nada', async () => {
+  const s = setup({ logged: true, progress: {}, uid: null, token: null });
+  const before = s.pendingTimers();
+  s.play.fire('click');
+  await flush();
+  assert.deepEqual(s.fetches, []);
+  assert.equal(s.pendingTimers(), before);
+});
+
+test('2A: conta trocada entre o envio e o 204 não marca a aula na tela da conta nova', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, 'pending'] } });
+  await flush();
+  await abrirVideo(s, 100);
+  tocar(s, 0, 85);
+  await flush();
+  s.setUid('OutraConta');
+  s.authChange();
+  await flush();
+  const lidas = gets(s).length;
+  s.resolveFetch({ status: 204 });
+  await flush();
+  assert.equal(s.badge().hidden, true);
+  assert.equal(gets(s).length, lidas, 'não relê para a conta nova por causa do envio da anterior');
+});
+
+test('progresso: conta trocada enquanto a resposta do GET ainda é lida não pinta o progresso da anterior', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [1, 2, 14] }, jsonPending: true }, { status: 200, body: { inscrito: true, aulas: [] } }] } });
+  await flush();
+  s.setUid('OutraConta');
+  s.authChange();
+  await flush();
+  s.resolveJson();
+  await flush();
+  assert.equal(s.eps.some((e) => e.attrs.class.includes('assistida')), false);
+  assert.equal(s.badge().hidden, true);
+});
+
+test('2A: o envio da aula é um só: falha ou 409 não repetem nem marcam; 204 marca e relê o progresso', async () => {
+  for (const r of [{ status: 500 }, { status: 409 }, 'reject'] as const) {
+    const f = setup({ logged: true, progress: {}, responses: { POST: [{ status: 204 }, r as FakeRes] } });
+    await abrirVideo(f, 100);
+    tocar(f, 0, 99);
+    await flush();
+    f.advance(120000); await flush();
+    assert.equal(postsDe(f).length, 2, JSON.stringify(r));
+    assert.equal(f.badge().hidden, true);
+    assert.equal(f.pendingTimers(), 0, 'nada agendado');
+  }
+
+  const ok = setup({ logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: false, aulas: [] } }, { status: 200, body: { inscrito: true, aulas: [14] } }] } });
+  await flush();
+  await abrirVideo(ok, 100);
+  tocar(ok, 0, 85);
+  await flush();
+  assert.equal(ok.badge().hidden, false);
+  assert.equal(gets(ok).length, 2, 'relê o progresso depois de gravar');
+  assert.equal(ok.counter().textContent, '1 de 30 aulas assistidas');
+});
+
+test('progresso: sem token (conta sumiu entre o clique e o envio), nada vai ao servidor', async () => {
+  const s = setup({ logged: true, progress: {}, token: null });
+  s.play.fire('click');
+  await flush();
+  assert.deepEqual(s.fetches, []);
+});
+
+
+// ---- Rodada 1 do #232 (Kimi + agy) ----
+
+test('r1: sair com a leitura do progresso pendente: a resposta atrasada não volta à tela', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending'] } });
+  await flush();
+  s.setLogged(false);
+  s.authChange();
+  s.resolveFetch({ status: 200, body: { inscrito: true, aulas: [1, 2, 14] } });
+  await flush();
+  assert.equal(s.counter().hidden, true);
+  assert.equal(s.badge().hidden, true);
+  assert.equal(s.eps.filter((e) => (e.attrs.class ?? '').includes('assistida')).length, 0);
+});
+
+test('r1: sem conta nada conta; quem entra depois começa do zero', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.setLogged(false);
+  s.authChange();
+  tocar(s, 0, 90);
+  s.setUid('OutraConta');
+  s.setLogged(true);
+  s.authChange();
+  tocar(s, 90, 95);
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r1: pausa (ou carregamento) e depois pulo: os segundos pulados não contam', async () => {
+  for (const pausa of [{ playerState: 2 }, { playerState: 2, currentTime: 2 }, { playerState: 3 }]) {
+    const s = setup({ logged: true, progress: {} });
+    await abrirVideo(s, 100);
+    tocar(s, 0, 2);
+    s.msg(info(pausa));
+    s.advance(120000);
+    s.msg(info({ playerState: 1 }));
+    s.msg(info({ currentTime: 85 }));
+    s.advance(1000);
+    tocar(s, 86, 99);
+    await flush();
+    assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(pausa));
+  }
+  // Pausa curta sem pulo: continua contando depois de voltar (perde no máximo um segundo).
+  const ok = setup({ logged: true, progress: {} });
+  await abrirVideo(ok, 100);
+  tocar(ok, 0, 40);
+  ok.msg(info({ playerState: 2 }));
+  ok.advance(30000);
+  ok.msg(info({ playerState: 1 }));
+  tocar(ok, 41, 90);
+  await flush();
+  assert.ok(postsDe(ok).some((b) => b!.endsWith('aula=14')));
+});
+
+test('r1: troca de conta com o vídeo tocando: a conta nova conta só o que vê, sem o player repetir o estado', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 10);
+  s.setUid('OutraConta');
+  s.authChange();
+  for (let t = 11; t <= 100; t++) { s.msg(info({ currentTime: t })); s.advance(1000); }
+  await flush();
+  assert.deepEqual(postsDe(s).filter((b) => b!.endsWith('aula=14')).length, 1);
+});
+
+test('r1: material depois do login nesta aba: a inscrição sai antes de sair da página, mesmo com a conta chegando depois do popup', async () => {
+  const s = setup({ logged: false, uid: null, progress: {} });
+  await flush();
+  const ev = s.mat.fire('click');
+  assert.equal(ev.defaultPrevented, true);
+  await flush();
+  assert.deepEqual(s.assigns, [], 'espera a conta e a inscrição');
+  assert.deepEqual(postsDe(s), []);
+  s.setUid('UidPopup');
+  s.authChange();
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
+  assert.deepEqual(s.assigns, [PDF]);
+  s.advance(5000);
+  assert.deepEqual(s.assigns, [PDF], 'uma navegação só');
+
+  // A conta não chega (ou o POST pendura): sai em 2 s mesmo assim.
+  const t = setup({ logged: false, uid: null, progress: {} });
+  t.mat.fire('click');
+  await flush();
+  t.advance(1999);
+  assert.deepEqual(t.assigns, []);
+  t.advance(1);
+  assert.deepEqual(t.assigns, [PDF]);
+});
+
+test('r1: clique do meio no material com a pessoa já logada inscreve', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await flush();
+  const ev = s.mat.fire('auxclick', { button: 1 });
+  assert.equal(ev.defaultPrevented, false);
+  await flush();
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
+});
+
+test('r3: microsaltos dentro da folga (1,5 s a cada 100 ms) não somam: o crédito não passa do tempo de relógio', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1.5; t <= 99; t += 1.5) { s.advance(100); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r4: pedaços de segundo que cruzam a fronteira (0,97; 1,97; ... a cada 100 ms) não viram segundos inteiros', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0.97, playerState: 1, playbackRate: 1 }));
+  for (let k = 1; k <= 80; k++) { s.advance(100); s.msg(info({ currentTime: k + 0.97 })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r4: reprodução contínua com mensagens fora de fase e relógio 1 ms atrasado ainda chega aos 80%', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 0.25; t <= 82; t += 0.25) { s.advance(249); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r5: rever o mesmo meio segundo duas vezes não soma (40 s distintos não chegam aos 80%)', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  for (let n = 0; n < 80; n++) {
+    for (let k = 0; k < 2; k++) {
+      s.msg(info({ currentTime: n, playerState: 1, playbackRate: 1 }));
+      s.advance(500);
+      s.msg(info({ currentTime: n + 0.5, playerState: 2 }));
+    }
+  }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r5: duração que chega só depois (primeira mensagem com 0) ainda mede a aula', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 0);
+  s.msg(info({ duration: 100, currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1; t <= 81; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r6: duração fracionada não é truncada (80 s vistos de 100,9 s não chegam aos 80%)', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100.9);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 1; t <= 80; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+  for (let t = 81; t <= 82; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
 });
