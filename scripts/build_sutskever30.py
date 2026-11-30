@@ -8,8 +8,9 @@ Saída: cursos/sutskever-30/index.html (abertura do curso, com a capa do curso n
 site, e o convite para a aula 01) e
 cursos/sutskever-30/<NN-slug>/index.html (uma por aula). As páginas são a fonte publicada; não edite à mão.
 
-O cabeçalho do GA4, do consentimento e do Clarity, o menu, o rodapé, o CSS do site e os scripts com versão vêm do
-cursos/index.html, para as páginas do curso ficarem iguais ao resto do site. O /assets/curso.js entra com ?v= dos
+O cabeçalho do GA4, do consentimento e do Clarity, o menu, o CSS do site e os scripts com versão vêm do
+cursos/index.html, para as páginas do curso ficarem iguais ao resto do site; o rodapé vem da fonte única do site
+(scripts/rodape.py, #240). O /assets/curso.js entra com ?v= dos
 12 primeiros hex do sha256 do arquivo: mudou o script, as páginas mudam e o --check acusa.
 
 Decisões do Gui na #221: player com fachada e login no clique (assets/curso.js + window.guifavAuthGate do
@@ -27,6 +28,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+from rodape import rodape
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = ROOT / "dados" / "sutskever-30.json"
@@ -71,15 +74,8 @@ def _one(pattern: str, text: str, what: str, flags: int = re.S) -> str:
     return found[0]
 
 
-FERRAMENTAS_LINK = '<a href="/ferramentas/">Ferramentas</a> &middot; '
-CURSOS_LINK = '<a href="/cursos/">Cursos</a> &middot; '
-
-
 def shared_parts(index_html: str) -> dict:
-    """Pedaços do cursos/index.html que as páginas do curso repetem byte a byte.
-
-    O rodapé do /cursos/ não tem o link para ele mesmo; nas páginas do curso, "Cursos" entra logo depois de
-    "Ferramentas", como nas outras páginas do site (#166)."""
+    """Pedaços do cursos/index.html que as páginas do curso repetem byte a byte, e o rodapé único do site (#240)."""
     parts = {
         "css": _one(r'(<link rel="stylesheet" href="/assets/site\.css\?v=\d{12}">)', index_html, "CSS do site"),
         "analytics": _one(r'(  <script async src="https://www\.googletagmanager\.com/gtag/js\?id=G-K7Y87QNCX8"></script>\n'
@@ -87,13 +83,10 @@ def shared_parts(index_html: str) -> dict:
         "icons": _one(r'(  <link rel="icon" href="/favicon\.ico" sizes="any">\n.*?<link rel="apple-touch-icon" href="/apple-touch-icon\.png">)',
                       index_html, "bloco de ícones"),
         "nav": _one(r'(    <nav aria-label="Principal">.*?</nav>)', index_html, "menu principal"),
-        "footer": _one(r'(    <footer>.*?</footer>)', index_html, "rodapé"),
         "scripts": _one(r'(  <script src="/assets/site\.js\?v=\d{12}"></script>\n  <script src="/assets/track\.js\?v=\d{12}"></script>\n'
                         r'  <script src="/assets/consent\.js\?v=\d{12}"></script>)', index_html, "bloco de scripts"),
     }
-    if parts["footer"].count(FERRAMENTAS_LINK) != 1 or CURSOS_LINK in parts["footer"]:
-        raise BuildError("cursos/index.html: rodapé sem o link Ferramentas (uma vez) ou já com o link Cursos")
-    parts["footer"] = parts["footer"].replace(FERRAMENTAS_LINK, FERRAMENTAS_LINK + CURSOS_LINK)
+    parts["footer"] = "    " + rodape()
     return parts
 
 

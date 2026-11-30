@@ -6,13 +6,13 @@ junta os dois:
 - copia da raiz do repo SOMENTE o que está listado em site-manifest.txt (pasta nova no
   repo, como workers/ ou blog-src/, nunca vai ao ar por acidente);
 - copia o build do blog (blog-src/dist) para _site/blog/;
-- escreve na home (index.html) os últimos artigos do blog, que o build do Astro deixa em
-  ultimos-artigos.json (issue #136), entre os marcadores <!-- ultimos-artigos --> e
-  <!-- /ultimos-artigos -->. O JSON é consumido aqui e não vai ao ar: sob /blog/ só vão páginas,
-  XML, mídia e o catálogo de posts (blog/catalogo.json, #193), única exceção da barreira 2 do
-  contrato de conteúdo;
+- escreve na home (index.html) quantos artigos tem a página de cada tema do blog, que o build do Astro
+  deixa em temas-da-home.json (issue #240), dentro do <span data-tema-artigos="<id>"></span> de cada
+  tema, vazio na origem: a contagem nunca é escrita à mão. O JSON é consumido aqui e não vai ao ar: sob
+  /blog/ só vão páginas, XML, mídia e o catálogo de posts (blog/catalogo.json, #193), única exceção da
+  barreira 2 do contrato de conteúdo;
 - verifica que cada arquivo publicado é byte a byte igual à sua origem (a home, igual à origem com
-  a lista escrita) e que nada fora da lista aparece em _site/.
+  as contagens escritas) e que nada fora da lista aparece em _site/.
 
 Uso:
     python3 scripts/assemble_site.py [--repo .] [--manifest site-manifest.txt]
@@ -21,8 +21,6 @@ Uso:
 from __future__ import annotations
 
 import argparse
-import datetime
-import html
 import json
 import re
 import shutil
@@ -31,12 +29,10 @@ from pathlib import Path, PurePosixPath
 
 BLOG_DIR = "blog"
 HOME = "index.html"
-LATEST_NAME = "ultimos-artigos.json"
-LATEST_JSON = f"{BLOG_DIR}/{LATEST_NAME}"
-LATEST_START = "<!-- ultimos-artigos -->"
-LATEST_END = "<!-- /ultimos-artigos -->"
-LATEST_PATH = re.compile(r"/blog/[a-z0-9][a-z0-9-]*/")
-LATEST_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+TOPICS_NAME = "temas-da-home.json"
+TOPICS_JSON = f"{BLOG_DIR}/{TOPICS_NAME}"
+TOPIC_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+TOPIC_SPAN = re.compile(r'<span data-tema-artigos="([^"]*)">(.*?)</span>', re.S)
 
 
 class ManifestError(Exception):
@@ -51,60 +47,55 @@ class RenderError(Exception):
     """A home não tem os marcadores da lista ou a lista do blog é inválida."""
 
 
-def render_latest(items: list[dict]) -> str:
-    """A lista de últimos artigos em HTML, com o texto escapado."""
-    e = html.escape
-    lis = "".join(
-        f'<li><a href="{e(i["path"])}" hreflang="pt-BR">{e(i["title"])}</a> '
-        f'<time datetime="{e(i["date"])}">{e(i["date_label"])}</time><p>{e(i["description"])}</p></li>'
-        for i in items)
-    return f'<ul class="latest-list" lang="pt-BR">{lis}</ul>'
-
-
-def _real_date(s: str) -> bool:
-    try:
-        datetime.date.fromisoformat(s)
-    except ValueError:
-        return False
-    return True
-
-
-def _latest_items(path: Path) -> list[dict]:
+def _topics(path: Path) -> dict[str, int]:
+    """{id do tema: artigos} do temas-da-home.json do build do blog, validado."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
-        raise RenderError(f"{LATEST_JSON} ilegível: {err}") from err
-    items = data.get("posts") if isinstance(data, dict) else None
+        raise RenderError(f"{TOPICS_JSON} ilegível: {err}") from err
+    items = data.get("temas") if isinstance(data, dict) else None
     if not isinstance(items, list) or not items:
-        raise RenderError(f"{LATEST_JSON} sem a lista de posts")
+        raise RenderError(f"{TOPICS_JSON} sem a lista de temas")
+    out: dict[str, int] = {}
     for i in items:
-        if not (isinstance(i, dict) and all(isinstance(i.get(k), str) and i[k].strip()
-                                            for k in ("title", "path", "date", "date_label", "description"))
-                and LATEST_PATH.fullmatch(i["path"]) and LATEST_DATE.fullmatch(i["date"]) and _real_date(i["date"])):
-            raise RenderError(f"{LATEST_JSON}: item inválido: {i!r}")
-    return items
+        ok = (isinstance(i, dict) and isinstance(i.get("id"), str) and TOPIC_ID.fullmatch(i["id"])
+              and i.get("caminho") == f"/blog/tema/{i['id']}/"
+              and type(i.get("artigos")) is int and i["artigos"] >= 1)
+        if not ok or i["id"] in out:
+            raise RenderError(f"{TOPICS_JSON}: tema inválido ou repetido: {i!r}")
+        out[i["id"]] = i["artigos"]
+    return out
 
 
-def render_home(source: bytes, latest: Path) -> bytes:
-    """A home com a lista de últimos artigos entre os marcadores, que na origem ficam vazios."""
+def render_home(source: bytes, topics_json: Path) -> bytes:
+    """A home com o número de artigos de cada tema no <span data-tema-artigos="<id>">, que na origem fica vazio."""
     text = source.decode("utf-8")
-    if text.count(LATEST_START) != 1 or text.count(LATEST_END) != 1:
-        raise RenderError(f"{HOME}: precisa de um {LATEST_START} e um {LATEST_END}")
-    a = text.index(LATEST_START) + len(LATEST_START)
-    b = text.index(LATEST_END)
-    if b < a or text[a:b].strip():
-        raise RenderError(f"{HOME}: os marcadores da lista vêm em ordem e vazios na origem")
-    return (text[:a] + render_latest(_latest_items(latest)) + text[b:]).encode("utf-8")
+    topics = _topics(topics_json)
+    spans = TOPIC_SPAN.findall(text)
+    if text.count("data-tema-artigos") != len(spans):
+        raise RenderError(f'{HOME}: data-tema-artigos fora do formato <span data-tema-artigos="<id>"></span>')
+    ids = [sid for sid, _ in spans]
+    for tid in topics:
+        if ids.count(tid) != 1:
+            raise RenderError(f'{HOME}: o tema {tid} precisa de um <span data-tema-artigos="{tid}">, tem {ids.count(tid)}')
+    unknown = sorted(set(ids) - topics.keys())
+    if unknown:
+        raise RenderError(f"{HOME}: data-tema-artigos de tema que o blog não tem: {unknown}")
+    filled = [sid for sid, inner in spans if inner]
+    if filled:
+        raise RenderError(f"{HOME}: o número de artigos vem do blog e fica vazio na origem: {filled}")
+    return TOPIC_SPAN.sub(lambda m: f'<span data-tema-artigos="{m.group(1)}">{topics[m.group(1)]}</span>',
+                          text).encode("utf-8")
 
 
 def expected_bytes(files: dict[str, Path], blog: Path) -> dict[str, bytes]:
-    """Arquivos publicados que não são cópia da origem: a home com a lista (quando a home é publicada)."""
+    """Arquivos publicados que não são cópia da origem: a home com as contagens (quando a home é publicada)."""
     if HOME not in files:
         return {}
-    latest = blog / LATEST_NAME
-    if latest.is_symlink() or not latest.is_file():
-        raise RenderError(f"build do blog sem {LATEST_NAME}: a home ficaria sem os últimos artigos")
-    return {HOME: render_home(files[HOME].read_bytes(), latest)}
+    topics = blog / TOPICS_NAME
+    if topics.is_symlink() or not topics.is_file():
+        raise RenderError(f"build do blog sem {TOPICS_NAME}: a home ficaria sem o número de artigos dos temas")
+    return {HOME: render_home(files[HOME].read_bytes(), topics)}
 
 
 def parse_manifest(path: Path) -> list[str]:
@@ -188,7 +179,7 @@ def expected_files(repo: Path, manifest: Path, blog: Path) -> dict[str, Path]:
         raise ManifestError(f"build do blog ausente: {blog / 'index.html'}")
     for f in _files_under(blog):
         rel = f"{BLOG_DIR}/{f.relative_to(blog).as_posix()}"
-        if rel != LATEST_JSON:  # entrada da home, não página do blog
+        if rel != TOPICS_JSON:  # entrada da home, não página do blog
             files[rel] = f
     return files
 

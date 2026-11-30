@@ -9,7 +9,10 @@
   não lista posts com index: false nem as páginas da newsletter. Depois do cutover, esses
   posts e as páginas da newsletter continuam precisando de noindex.
 - Sob /blog/ só há .html, .xml, mídia da lista e o catálogo de posts (blog/catalogo.json, #193).
-- Ferramentas e guias (#104, #151, #166): a home (seção e rodapé) e o rodapé do blog levam os links das ferramentas e do /ferramentas/, e /ferramentas/ lista as 4 ferramentas com CollectionPage.
+- Ferramentas e guias (#104, #151, #166, #240): a home (seção e rodapé) e o rodapé do blog levam os links das ferramentas e do /ferramentas/, e /ferramentas/ lista as 4 ferramentas com CollectionPage.
+- Rodapé (#240): toda página tem o rodapé da fonte única (blog-src/src/partials/rodape.html).
+- Home (#240): cada tema mostra o número de artigos da página dele, cada curso de /cursos/ tem link e os números do
+  portfólio batem com os projetos.
 - /ferramentas/llm-ranking/ (#113, #166): a página sai com a tabela gerada no build, a data dos dados, o JSON-LD e a atribuição.
 - Alarme secundário de conteúdo ativo nas páginas do blog (ver blog-src/CONTRATO-DE-CONTEUDO.md:
   a barreira de segurança é a limpeza no render e a lista de extensões, não este verificador).
@@ -41,6 +44,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_sitemaps import canonical_is_self, robots_blocks, robots_disallow  # noqa: E402
+import rodape as _rodape  # noqa: E402
 
 SITE_HOST = "guifav.dev"
 # Domínio antigo do Substack (#24): depois do cutover, nada no site aponta para ele.
@@ -1226,6 +1230,10 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
                COURSES_URL, MATERIALS_INDEX_URL)
 TOOLS_SECTION_ID = "ferramentas"
+# Seção da home (#240): as 4 ferramentas, /ferramentas/ e /materiais/; o livro passou para /materiais/ (#237) e
+# /cursos/ ganhou seção própria na home.
+HOME_TOOLS_LINKS = ("/ferramentas/", *TOOLS_INDEX_LINKS, MATERIALS_INDEX_URL)
+HOME_TOOLS_GONE = (BOOK_URL, COURSES_URL)
 
 
 # Elementos sem fechamento: não entram na pilha de abertos do _ToolsLinks.
@@ -1274,7 +1282,8 @@ class _ToolsLinks(HTMLParser):
 
 
 def check_tools(rel: str, html: str) -> list[str]:
-    """#104, #151 e #166: TOOLS_LINKS no rodapé da home e do blog e na seção da home; /ferramentas/ com as 4 ferramentas e CollectionPage."""
+    """#104, #151, #166 e #240: TOOLS_LINKS no rodapé da home e do blog, HOME_TOOLS_LINKS na seção da home (sem o livro
+    e sem /cursos/); /ferramentas/ com as 4 ferramentas e CollectionPage."""
     if GA4_TAG not in html:
         return []
     if rel == TOOLS_INDEX_PAGE:
@@ -1302,13 +1311,14 @@ def check_tools(rel: str, html: str) -> list[str]:
     p = _ToolsLinks()
     p.feed(html)
     p.close()
-    blocks = {"rodapé": p.found["footer"]}
+    section = f'seção id="{TOOLS_SECTION_ID}"'
+    blocks = {"rodapé": (p.found["footer"], TOOLS_LINKS)}
     if rel == "index.html":
-        blocks[f'seção id="{TOOLS_SECTION_ID}"'] = p.found["section"]
+        blocks[section] = (p.found["section"], HOME_TOOLS_LINKS)
     problems = []
-    rels = {"rodapé": p.rels["footer"], f'seção id="{TOOLS_SECTION_ID}"': p.rels["section"]}
-    for name, hrefs in blocks.items():
-        for href in TOOLS_LINKS:
+    rels = {"rodapé": p.rels["footer"], section: p.rels["section"]}
+    for name, (hrefs, want) in blocks.items():
+        for href in want:
             n = hrefs.count(href)
             if n == 0:
                 problems.append(f"{rel}: {name} sem o link de Ferramentas e guias {href}")
@@ -1316,6 +1326,10 @@ def check_tools(rel: str, html: str) -> list[str]:
                 problems.append(f"{rel}: {name} com o link de Ferramentas e guias {href} {n} vezes")
             if any(h == href and "nofollow" in r.split() for h, r in rels[name]):
                 problems.append(f"{rel}: {name} com o link de Ferramentas e guias {href} em rel=nofollow")
+    if rel == "index.html":
+        for href in HOME_TOOLS_GONE:
+            if href in p.found["section"]:
+                problems.append(f"{rel}: {section} não leva mais {href} (#240)")
     return problems
 
 
@@ -2363,46 +2377,26 @@ def check_consulting(site: Path) -> list[str]:
     return problems
 
 
-# Home como hub (#136): os últimos artigos, que o scripts/assemble_site.py escreve a partir do build do blog, batem com
-# os posts listados (indexáveis e fora dos podcasts) mais recentes segundo o frontmatter, na ordem do blog; e a seção
-# de temas da home linka cada página de tema publicada, uma vez. Leitura independente do build: pega lista velha,
-# vazia ou com a regra de seleção trocada.
+# Home como hub (#136, reorganizada na #240): a seção de temas linka cada página de tema publicada e mostra quantos
+# artigos ela tem, número que o scripts/assemble_site.py escreve a partir do build do blog; aqui a contagem é refeita
+# na própria página do tema montada (leitura independente do build: pega número velho, escrito à mão ou de tema que
+# sumiu). A seção de cursos linka cada curso de /cursos/, e os números do portfólio batem com os projetos dele.
 HOME_TOPICS_ID = "temas"
+HOME_COURSES_ID = "cursos"
+HOME_TOPIC_COUNT = re.compile(r'<span data-tema-artigos="([^"]*)">([^<]*)</span>')
+HOME_PORTFOLIO_COUNT = re.compile(r"\b(\d+) (?:projetos no portfólio|sistemas de dados e IA)\b")
+HOME_PORTFOLIO_COUNT_EN = re.compile(r"\b(\d+) (?:projects in the portfolio|data and AI systems)\b")
+PORTFOLIO_PAGE = "portfolio/index.html"
+PORTFOLIO_PROJECT = re.compile(r"""<article\b[^>]*\bclass\s*=\s*["'](?:[^"']*\s)?project(?:\s[^"']*)?["']""", re.I)
 
 
-def read_home_latest(consts: Path) -> int | None:
-    """Quantos artigos a home lista: HOME_LATEST do consts.ts do blog, a mesma constante que o build usa."""
-    m = re.search(r"^export const HOME_LATEST = (\d+);", consts.read_text(encoding="utf-8"), flags=re.M)
-    return int(m.group(1)) if m else None
+def _home_section(html: str, sid: str) -> str | None:
+    m = re.search(r"""<section\b[^>]*\bid\s*=\s*["']%s["'][^>]*>(.*?)</section\s*>""" % sid, html, flags=re.S | re.I)
+    return m.group(1) if m else None
 
 
-def _post_when(fm: dict[str, str]) -> datetime | None:
-    try:
-        d = datetime.fromisoformat(fm.get("date", "").replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d.astimezone(timezone.utc)
-
-
-def _listed_posts(posts: Path) -> tuple[list[tuple[datetime, str]], list[str]]:
-    """(data, slug) dos posts listados (indexáveis e fora dos podcasts) e os arquivos com data ilegível."""
-    listed, bad = [], []
-    for md in sorted(posts.glob("**/*.md")):
-        fm = frontmatter(md.read_text(encoding="utf-8"))
-        if fm.get("index", "").lower() == "false" or fm.get("type") == "podcast":
-            continue
-        when = _post_when(fm)
-        if when is None:
-            bad.append(md.name)
-            continue
-        listed.append((when, fm.get("slug") or md.stem))
-    listed.sort(key=lambda x: (-x[0].timestamp(), x[1]))
-    return listed, bad
-
-
-def expected_home_latest(posts: Path, n: int) -> list[str]:
-    """Caminhos dos n posts listados mais recentes: data decrescente e, na mesma data, slug crescente."""
-    return [f"/blog/{slug}/" for _, slug in _listed_posts(posts)[0][:n]]
+def _hrefs(html: str) -> list[str]:
+    return re.findall(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']*)["']""", html, flags=re.I)
 
 
 def home_person_problems(html: str) -> list[str]:
@@ -2427,37 +2421,83 @@ def home_person_problems(html: str) -> list[str]:
     return why
 
 
-def check_home(site: Path, posts: Path, n: int | None) -> list[str]:
-    """#136 e #105: últimos artigos, links das páginas de tema e campos obrigatórios da Person na home montada."""
+def check_home(site: Path) -> list[str]:
+    """#105, #136 e #240: temas com a contagem da página do tema, cursos de /cursos/, números do portfólio e a Person
+    completa na home montada."""
     rel = "index.html"
     page = site / rel
     if not page.is_file():
         return [f"{rel}: home ausente no site montado"]
-    if not n:
-        return ["blog-src/src/consts.ts: sem export const HOME_LATEST = <n>; (quantos artigos a home lista)"]
     raw_html = page.read_text(encoding="utf-8")
-    html = re.sub(r"<!--(?! /?ultimos-artigos -->).*?-->", "", raw_html, flags=re.S)
-    problems = [f"posts: {name} com date ilegível no frontmatter" for name in _listed_posts(posts)[1]]
-    m = re.search(r"<!-- ultimos-artigos -->(.*?)<!-- /ultimos-artigos -->", html, flags=re.S)
-    got = re.findall(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']*)["']""", m.group(1), flags=re.I) if m else None
-    want = expected_home_latest(posts, n)
-    if got != want:
-        problems.append(f"{rel}: os últimos artigos da home precisam ser {want}, são {got}")
-    sec = re.search(r"""<section\b[^>]*\bid\s*=\s*["']%s["'][^>]*>(.*?)</section\s*>""" % HOME_TOPICS_ID, html,
-                    flags=re.S | re.I)
-    links = re.findall(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']*)["']""", sec.group(1), flags=re.I) if sec else []
+    html = re.sub(r"<!--.*?-->", "", raw_html, flags=re.S)
+    problems: list[str] = []
+    sec = _home_section(html, HOME_TOPICS_ID) or ""
+    links = _hrefs(sec)
+    counts: dict[str, list[str]] = {}
+    for tid, n in HOME_TOPIC_COUNT.findall(sec):
+        counts.setdefault(tid, []).append(n)
+    if sec.count("data-tema-artigos") != sum(len(v) for v in counts.values()):
+        problems.append(f'{rel}: data-tema-artigos fora do formato <span data-tema-artigos="<id>">N</span>')
     topics = sorted((site / "blog" / "tema").glob("*/index.html"))
     if not topics:
         problems.append("blog/tema/: nenhuma página de tema publicada para a home linkar")
+    published = set()
     for t in topics:
-        href = f"/blog/tema/{t.parent.name}/"
-        if links.count(href) != 1:
-            problems.append(f'{rel}: a seção id="{HOME_TOPICS_ID}" precisa linkar {href} uma vez, linka '
-                            f"{links.count(href)}")
+        tid = t.parent.name
+        published.add(tid)
+        href = f"/blog/tema/{tid}/"
+        if href not in links:
+            problems.append(f'{rel}: a seção id="{HOME_TOPICS_ID}" precisa linkar {href}')
+        want = str(len(re.findall(r'<li class="post-item">', re.sub(r"<!--.*?-->", "", t.read_text(encoding="utf-8"),
+                                                                       flags=re.S))))
+        got = counts.get(tid, [])
+        if got != [want]:
+            problems.append(f'{rel}: o tema {tid} precisa mostrar uma vez o número de artigos da página dele ({want}), '
+                            f"mostra {got}")
+    for tid in sorted(set(counts) - published):
+        problems.append(f"{rel}: contagem de artigos do tema {tid}, que não tem página publicada")
+    problems += _home_courses(site, html)
+    problems += _home_portfolio_numbers(site, html)
     person_why = home_person_problems(raw_html)
     if person_why:
         problems.append(f"{rel}: Person da home ({PERSON_ID}) inválida (#105): {'; '.join(person_why)}")
     return problems
+
+
+def _home_courses(site: Path, html: str) -> list[str]:
+    """#240: cada curso que /cursos/ lista em <main> tem um link na seção id="cursos" da home."""
+    page = site / COURSES_PAGE
+    if not page.is_file():
+        return []  # check_courses acusa a página ausente
+    p = _CoursesLinks()
+    p.feed(page.read_text(encoding="utf-8"))
+    p.close()
+    courses = list(dict.fromkeys(h for h, _ in p.found["main"] if h.startswith(COURSES_URL) and h != COURSES_URL))
+    if not courses:
+        return [f"{COURSES_PAGE}: nenhum curso em <main> para a home linkar"]
+    sec = _home_section(html, HOME_COURSES_ID)
+    if sec is None:
+        return [f'index.html: sem a seção id="{HOME_COURSES_ID}" com os cursos de /cursos/']
+    links = _hrefs(sec)
+    return [f'index.html: a seção id="{HOME_COURSES_ID}" precisa linkar o curso {c}, que está em /cursos/'
+            for c in courses if c not in links]
+
+
+def _home_portfolio_numbers(site: Path, html: str) -> list[str]:
+    """#240: "N projetos no portfólio" e "N sistemas de dados e IA" da home, e as traduções em inglês, batem com os projetos
+    de /portfolio/."""
+    page = site / PORTFOLIO_PAGE
+    if not page.is_file():
+        return [f"{PORTFOLIO_PAGE}: portfólio ausente no site montado"]
+    want = len(PORTFOLIO_PROJECT.findall(re.sub(r"<!--.*?-->", "", page.read_text(encoding="utf-8"), flags=re.S)))
+    got = [int(n) for n in HOME_PORTFOLIO_COUNT.findall(_visible_html(html))]
+    if not got:
+        return ["index.html: sem o número de projetos do portfólio (\"N projetos no portfólio\")"]
+    # A tradução em inglês (#i18n-en) diz os mesmos números.
+    en = [int(n) for block in re.findall(r'<script\b[^>]*\bid="i18n-en"[^>]*>(.*?)</script>', html, re.S)
+          for n in HOME_PORTFOLIO_COUNT_EN.findall(block)]
+    return ([f"index.html: a home diz {n} projetos, o portfólio tem {want}" for n in got if n != want]
+            + [f"index.html: a tradução em inglês diz {n} projetos, o portfólio tem {want}" for n in en if n != want])
 
 
 def _gh_escape(msg: str) -> str:
@@ -3483,6 +3523,22 @@ def check_courses(site: Path) -> list[str]:
     return problems
 
 
+def check_footer(site: Path) -> list[str]:
+    """#240: toda página do site montado, fora os mockups do portfólio, tem um <footer> só, igual à fonte única
+    (blog-src/src/partials/rodape.html, via scripts/rodape.py), sem data-consent-open na página sem o GA4."""
+    problems: list[str] = []
+    for f in html_files(site):
+        rel = f.relative_to(site).as_posix()
+        if rel.startswith(TITLE_EXEMPT_PREFIXES):
+            continue
+        html = f.read_text(encoding="utf-8")
+        found = _rodape.FOOTER_RE.findall(html)
+        if found != [_rodape.rodape(GA4_TAG in html)]:
+            problems.append(f"{rel}: rodapé diferente da fonte única (blog-src/src/partials/rodape.html; "
+                            f"{len(found)} <footer> na página): rode scripts/rodape.py")
+    return problems
+
+
 def check_materials_index(site: Path) -> list[str]:
     """/materiais/ (decisão do Gui de 30/11): existe, indexável e no sitemap, com canonical próprio, título e um link
     (sem nofollow) em <main> para cada material que mora em /materiais/; não lista os materiais de /ferramentas/, que
@@ -4068,7 +4124,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_consulting(Path(args.site))
         problems += check_book(Path(args.site))
         problems += check_paid_consulting(Path(args.site))
-        problems += check_home(Path(args.site), Path(args.posts), read_home_latest(Path(args.consts)))
+        problems += check_home(Path(args.site))
         problems += check_post_ld(Path(args.site), Path(args.posts))
         problems += check_topic_ld(Path(args.site))
         problems += check_framework_ld(Path(args.site))
@@ -4082,6 +4138,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_llms_txt(Path(args.site), Path(args.posts))
         problems += check_courses(Path(args.site))
         problems += check_materials_index(Path(args.site))
+        problems += check_footer(Path(args.site))
         problems += check_course_sutskever(Path(args.site))
         problems += check_youtube(Path(args.site))
         problems += check_old_youtube_handle(Path(args.site))

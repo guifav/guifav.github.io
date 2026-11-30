@@ -1,32 +1,27 @@
-// Últimos artigos da home do site (issue #136). O build do blog publica a lista em /blog/ultimos-artigos.json e o
-// scripts/assemble_site.py a escreve na home (index.html, entre os marcadores <!-- ultimos-artigos -->), porque a home
-// é HTML escrito à mão e a lista precisa estar no HTML que o rastreador lê, sem JavaScript.
-import { formatDate, postPath } from './blog.ts';
-import { isListed, type TopicPost } from './topics.ts';
+// Artigos por tema na home do site (issue #240). O build do blog publica em /blog/temas-da-home.json quantos artigos
+// tem a página de cada tema, e o scripts/assemble_site.py escreve esse número na home (index.html), porque a home é HTML
+// escrito à mão e a contagem nunca é escrita à mão. O JSON é consumido na montagem e não vai ao ar.
+import { TOPICS, WAITING_TOPICS, topicPath, topicProblems, type Topic, type TopicPost, type WaitingTopic } from './topics.ts';
 
-export interface HomePost extends TopicPost {
-  data: TopicPost['data'] & { title: string; description: string };
+export type HomeTopicPost = TopicPost;
+
+export interface HomeTopicItem {
+  id: string;
+  caminho: string; // /blog/tema/<id>/
+  artigos: number; // os posts da página do tema
 }
 
-export interface HomeLatestItem {
-  title: string;
-  path: string;
-  date: string; // AAAA-MM-DD, em UTC
-  date_label: string; // a data como o blog mostra
-  description: string;
-}
-
-/** Os n posts listados (indexáveis e fora dos podcasts) mais recentes, na ordem do blog: data e depois slug. */
-export function homeLatest(posts: HomePost[], n: number, base: string): HomeLatestItem[] {
-  return posts
-    .filter(isListed)
-    .sort((a, b) => b.data.date.getTime() - a.data.date.getTime() || a.id.localeCompare(b.id))
-    .slice(0, n)
-    .map((p) => ({
-      title: p.data.title,
-      path: postPath(base, p.id),
-      date: p.data.date.toISOString().slice(0, 10),
-      date_label: formatDate(p.data.date),
-      description: p.data.description,
-    }));
+/**
+ * Um item por tema com página, na ordem de TOPICS. Falha como a página do tema quando os temas não batem com os posts;
+ * sem problema, a ordem de leitura do tema é exatamente o conjunto dos posts da página dele.
+ */
+export function homeTopics<P extends TopicPost>(
+  posts: P[],
+  base: string,
+  topics: Topic[] = TOPICS,
+  waiting: WaitingTopic[] = WAITING_TOPICS,
+): HomeTopicItem[] {
+  const problems = topicProblems(posts, topics, waiting);
+  if (problems.length) throw new Error(`temas do blog (src/lib/topics.ts):\n${problems.join('\n')}`);
+  return topics.map((t) => ({ id: t.id, caminho: topicPath(base, t.id), artigos: t.posts.length }));
 }

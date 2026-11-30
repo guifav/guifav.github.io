@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_sutskever30 as B  # noqa: E402
+import rodape as R  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAP = json.loads((ROOT / "dados" / "sutskever-30.json").read_text(encoding="utf-8"))
@@ -113,14 +114,12 @@ class Helpers(unittest.TestCase):
         parts = B.shared_parts(index)
         self.assertIn("content_group:'cursos'", parts["analytics"])
         self.assertIn("guifavClarity", parts["analytics"])
-        self.assertTrue(parts["footer"].strip().startswith("<footer>"))
-        self.assertIn('<a href="/ferramentas/">Ferramentas</a> &middot; <a href="/cursos/">Cursos</a> &middot; '
-                      '<a href="/materiais/">Materiais</a> &middot; <a href="/consultoria/">', parts["footer"])
+        # O rodapé é o do site inteiro (#240), com o GA4: link Cookies com data-consent-open.
+        self.assertEqual(parts["footer"], "    " + R.rodape(True))
+        self.assertIn('<a href="/privacidade/#cookies" data-consent-open>Cookies</a>', parts["footer"])
         self.assertEqual(parts["footer"].count('href="/cursos/"'), 1)
         self.assertEqual(parts["footer"].count('href="/materiais/"'), 1)
-        with self.assertRaises(B.BuildError):
-            B.shared_parts(index.replace('<a href="/ferramentas/">Ferramentas</a> &middot; ', ""))
-        for broken in (index.replace('<nav aria-label="Principal">', "<nav>"), index.replace("<footer>", "<div>"),
+        for broken in (index.replace('<nav aria-label="Principal">', "<nav>"),
                        index.replace("/assets/consent.js?v=", "/assets/consent.js?x="), index + index):
             with self.assertRaises(B.BuildError):
                 B.shared_parts(broken)

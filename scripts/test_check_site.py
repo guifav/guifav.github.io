@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import check_site as C
+import rodape as R
 
 ROBOTS_NOINDEX = '<meta name="robots" content="noindex, follow">'
 ROBOTS_INDEX = '<meta name="robots" content="index, follow">'
@@ -28,6 +29,17 @@ ROBOTS_INDEX = '<meta name="robots" content="index, follow">'
 FIXTURE_TITLE = "<title>Guilherme Favaron | Teste | Guilherme Favaron</title>"
 HOME_FIXTURE_TITLE = "<title>Guilherme Favaron | Builder e CTO</title>"
 POST_FIXTURE_TITLE = "<title>Teste</title>"
+
+
+def base_astro_page() -> str:
+    """O HTML que o rodapé do Base.astro emite (#240): o leiaute importa a fonte única e a põe inteira na página, com o
+    GA4 (o link Cookies leva data-consent-open). Confere a ligação no próprio Base.astro antes de devolver."""
+    base = (Path(__file__).resolve().parent.parent / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
+    assert base.count("import rodape from '../partials/rodape.html?raw';") == 1, "Base.astro sem a fonte do rodapé"
+    assert base.count("<Fragment set:html={rodape} />") == 1, "Base.astro sem o rodapé da fonte"
+    assert "<footer" not in base, "Base.astro com rodapé próprio, fora da fonte única"
+    return (f'<!DOCTYPE html><html><head><script async src="https://www.{C.GA4_TAG}"></script></head><body>'
+            f"<main></main>{R.rodape(True)}</body></html>")
 
 
 def page(body: str = "", robots: str = ROBOTS_NOINDEX, title: str = FIXTURE_TITLE) -> str:
@@ -1163,8 +1175,8 @@ class NamingSourcesTest(unittest.TestCase):
             self.assertIn(s, admin)
         verify = (self.REPO / "blog-src/scripts/verify_import.py").read_text(encoding="utf-8")
         self.assertIn('FOOTER_LIST_NAME = "Expert Insights"', verify)
-        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
-        self.assertIn("'assinar/')}>{EMAIL_LIST_NAME}</a>", base)  # o mesmo texto que o verify_import procura
+        # O mesmo texto que o verify_import procura, no rodapé que o Base.astro emite (#240).
+        self.assertEqual(base_astro_page().count('<a href="/blog/assinar/">Expert Insights</a>'), 1)
 
 
 class TrackingTest(unittest.TestCase):
@@ -1729,7 +1741,8 @@ class TrackingSourcesTest(unittest.TestCase):
         home = self.read("index.html")
         # #136: a home nova não tem CTA no hero nem o carrossel (foi para a /consultoria/); agendar e escrever ficam na
         # /consultoria/.
-        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 1)):
+        # #240: Agende e TalkWithData no quadro Para empresas; atalhos, temas e cursos marcam a posição dos cliques novos.
+        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 2), ("atalhos", 3), ("temas", 10), ("cursos", 4)):
             self.assertEqual(home.count(f'data-cta-location="{loc}"'), n, loc)
         self.assertEqual(self.read("portfolio/index.html").count('data-cta-location="chamada-final"'), 2)
         consulting = self.read(C.CONSULTING_PAGE)
@@ -1842,24 +1855,42 @@ class ToolsTest(unittest.TestCase):
         foot = "" if footer is None else f"<footer>{footer}</footer>"
         return f"<!DOCTYPE html><html><head>{self.GA if ga else ''}</head><body>{sec}<main></main>{foot}</body></html>"
 
+    def home(self, section=None, footer=None):
+        """A home com a seção (HOME_TOOLS_LINKS, #240) e o rodapé (TOOLS_LINKS) completos, salvo o que vier."""
+        return self.doc(self.links(C.HOME_TOOLS_LINKS) if section is None else section,
+                        self.links() if footer is None else footer)
+
     def test_home_and_blog_complete_pass(self):
-        self.assertEqual(C.check_tools("index.html", self.doc(self.links(), self.links())), [])
+        self.assertEqual(C.check_tools("index.html", self.home()), [])
         self.assertEqual(C.check_tools("blog/um-post/index.html", self.doc(footer=self.links())), [])
         self.assertEqual(C.check_tools("blog/index.html", self.doc(footer=self.links())), [])
 
     def test_each_link_missing_from_home_section_or_footer_fails(self):
+        for missing in C.HOME_TOOLS_LINKS:
+            rest = [h for h in C.HOME_TOOLS_LINKS if h != missing]
+            with self.subTest(section=missing):
+                sec = C.check_tools("index.html", self.home(section=self.links(rest)))
+                self.assertEqual(sec, [f'index.html: seção id="ferramentas" sem o link de Ferramentas e guias {missing}'])
         for missing in C.TOOLS_LINKS:
             rest = [h for h in C.TOOLS_LINKS if h != missing]
             with self.subTest(missing=missing):
-                sec = C.check_tools("index.html", self.doc(self.links(rest), self.links()))
-                self.assertTrue(any("seção" in p and missing in p for p in sec), sec)
-                foot = C.check_tools("index.html", self.doc(self.links(), self.links(rest)))
+                foot = C.check_tools("index.html", self.home(footer=self.links(rest)))
                 self.assertTrue(any("rodapé" in p and missing in p for p in foot), foot)
                 blog = C.check_tools("blog/um-post/index.html", self.doc(footer=self.links(rest)))
                 self.assertTrue(any("rodapé" in p and missing in p for p in blog), blog)
 
     def test_home_without_section_fails(self):
         self.assertTrue(C.check_tools("index.html", self.doc(footer=self.links())))
+
+    def test_home_section_without_the_book_and_the_courses_hub(self):
+        # #240: o livro foi para /materiais/ e /cursos/ ganhou seção própria; os dois saem da seção de ferramentas, que
+        # leva as 4 ferramentas, /ferramentas/ e /materiais/.
+        self.assertEqual(C.HOME_TOOLS_LINKS, ("/ferramentas/", *C.TOOLS_INDEX_LINKS, "/materiais/"))
+        self.assertEqual(set(C.HOME_TOOLS_GONE), {C.BOOK_URL, C.COURSES_URL})
+        for gone in C.HOME_TOOLS_GONE:
+            with self.subTest(gone=gone):
+                got = C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (gone,))))
+                self.assertEqual(got, [f'index.html: seção id="ferramentas" não leva mais {gone} (#240)'])
 
     def missing(self, problems, where):
         """Os links que a regra deu como ausentes no bloco `where` ("rodapé" ou "seção")."""
@@ -1886,7 +1917,7 @@ class ToolsTest(unittest.TestCase):
             with self.subTest(name=name):
                 problems = C.check_tools("blog/um-post/index.html", self.doc(footer=footer))
                 self.assertEqual(self.missing(problems, "rodapé"), sorted(C.TOOLS_LINKS), problems)
-                problems = C.check_tools("index.html", self.doc(footer + self.links(), footer))
+                problems = C.check_tools("index.html", self.doc(footer + self.links(C.HOME_TOOLS_LINKS), footer))
                 self.assertEqual(self.missing(problems, "rodapé"), sorted(C.TOOLS_LINKS), problems)
                 self.assertEqual(self.missing(problems, "seção"), [], problems)
 
@@ -1901,8 +1932,8 @@ class ToolsTest(unittest.TestCase):
             with self.subTest(name=name):
                 problems = C.check_tools("blog/um-post/index.html", self.doc(footer=wrap(self.links())))
                 self.assertEqual(self.missing(problems, "rodapé"), sorted(C.TOOLS_LINKS), problems)
-                problems = C.check_tools("index.html", self.doc(wrap(self.links()), self.links()))
-                self.assertEqual(self.missing(problems, "seção"), sorted(C.TOOLS_LINKS), problems)
+                problems = C.check_tools("index.html", self.doc(wrap(self.links(C.HOME_TOOLS_LINKS)), self.links()))
+                self.assertEqual(self.missing(problems, "seção"), sorted(C.HOME_TOOLS_LINKS), problems)
 
     def test_links_after_a_closed_hidden_or_void_element_count(self):
         footer = f'<div hidden>x</div><img src="/x.png"><br/><template><a href="/y/">y</a></template>{self.links()}'
@@ -1920,13 +1951,13 @@ class ToolsTest(unittest.TestCase):
 
     def test_section_and_footer_do_not_stand_in_for_each_other(self):
         # Link da seção não vale pelo rodapé...
-        problems = C.check_tools("index.html", self.doc(self.links(), ""))
+        problems = C.check_tools("index.html", self.home(footer=""))
         self.assertEqual(len(problems), len(C.TOOLS_LINKS), problems)
         self.assertEqual(self.missing(problems, "rodapé"), sorted(C.TOOLS_LINKS), problems)
         # ...nem o do rodapé pela seção.
-        problems = C.check_tools("index.html", self.doc("", self.links()))
-        self.assertEqual(len(problems), len(C.TOOLS_LINKS), problems)
-        self.assertEqual(self.missing(problems, "seção"), sorted(C.TOOLS_LINKS), problems)
+        problems = C.check_tools("index.html", self.home(section=""))
+        self.assertEqual(len(problems), len(C.HOME_TOOLS_LINKS), problems)
+        self.assertEqual(self.missing(problems, "seção"), sorted(C.HOME_TOOLS_LINKS), problems)
 
     def test_repeated_link_in_block_fails(self):
         dup = self.links() + self.links(C.TOOLS_LINKS[:1])
@@ -2147,30 +2178,26 @@ class ToolsSourcesTest(unittest.TestCase):
         self.assertEqual(home.count(f'<section id="{C.TOOLS_SECTION_ID}">'), 1)
 
     def test_blog_footer(self):
-        footer = re.search(r"<footer>.*?</footer>", self.read("blog-src/src/layouts/Base.astro"), flags=re.S)
-        self.assertTrue(footer)
+        footer = R.FOOTER_RE.findall(base_astro_page())
+        self.assertEqual(len(footer), 1)
         for href in C.TOOLS_LINKS:
             with self.subTest(href=href):
-                self.assertEqual(footer.group(0).count(f'href="{href}"'), 1)
+                self.assertEqual(footer[0].count(f'href="{href}"'), 1)
                 # O destino é só em português; na home em inglês, o hreflang avisa (r1, agy P3).
-                self.assertEqual(footer.group(0).count(f'href="{href}" hreflang="pt-BR"'), 1)
+                self.assertEqual(footer[0].count(f'href="{href}" hreflang="pt-BR"'), 1)
+        self.assertEqual(C.check_tools("blog/index.html", base_astro_page()), [])
 
-    def test_home_has_two_navs_each_labelled(self):
-        # r1 (agy P3): com o nav do rodapé, o do topo também precisa de nome acessível, traduzido em inglês.
+    def test_home_has_one_nav_labelled(self):
+        # #240: o rodapé novo não usa <nav> (o track.js daria "menu" ao Contato do rodapé); o menu tem nome acessível,
+        # traduzido em inglês.
         home = self.read("index.html")
-        self.assertEqual(re.findall(r"<nav\b[^>]*>", home),
-                         ['<nav aria-label="Principal" data-i18n-aria="nav_aria">',
-                          '<nav class="footer-tools" aria-label="Ferramentas e guias" data-i18n-aria="ft_aria">'])
+        self.assertEqual(re.findall(r"<nav\b[^>]*>", home), ['<nav aria-label="Principal" data-i18n-aria="nav_aria">'])
         en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', home, re.S).group(1))
-        self.assertEqual((en["nav_aria"], en["ft_aria"]), ("Main", "Tools and guides"))
+        self.assertEqual(en["nav_aria"], "Main")
 
-    def test_both_footers_carry_the_same_tools_line(self):
-        def tools_nav(text):
-            m = re.search(r'<nav class="footer-tools".*?</nav>', text, flags=re.S)
-            self.assertTrue(m)
-            # A home traduz por data-i18n; o blog só tem português. O resto da linha é igual.
-            return re.sub(r' data-i18n(?:-aria)?="[^"]*"', "", m.group(0))
-        self.assertEqual(tools_nav(self.read("index.html")), tools_nav(self.read("blog-src/src/layouts/Base.astro")))
+    def test_home_and_blog_carry_the_same_footer(self):
+        # #240: um rodapé só para o site inteiro; a home e o Base.astro levam a mesma fonte.
+        self.assertEqual(R.FOOTER_RE.findall(self.read("index.html")), R.FOOTER_RE.findall(base_astro_page()))
 
     def test_targets_exist_in_sources(self):
         self.assertFalse((self.REPO / "tools").exists())
@@ -3800,9 +3827,9 @@ class NavSourcesTest(unittest.TestCase):
                 self.assertEqual(len(ctas), 1, ctas)
                 self.assertIn('href="/consultoria/#como-contratar"', ctas[0])
                 self.assertNotIn("target=", ctas[0])
-                if rel != "consultoria/index.html":
-                    foot = re.search(r"<footer>(.*?)</footer>", h, re.S).group(1)
-                    self.assertIn('href="/consultoria/"', foot)
+                foot = R.FOOTER_RE.findall(base_astro_page() if rel.endswith(".astro") else h)
+                self.assertEqual(len(foot), 1)
+                self.assertIn('href="/consultoria/"', foot[0])
 
     def test_root_pages_load_one_version_of_site_js(self):
         # #113 r4 (P3 do agy e do Claude): o #142 mudou o site.js e subiu o ?v=; página que entra por merge com a versão
@@ -4237,15 +4264,11 @@ class PaidConsultingTest(unittest.TestCase):
 
 
 class HomeHubTest(unittest.TestCase):
-    """#136 e #105: a home montada lista os últimos artigos, linka cada página de tema e traz a Person completa."""
+    """#105, #136 e #240: a home montada linka cada página de tema com o número de artigos dela, linka cada curso de
+    /cursos/, diz o número certo de projetos do portfólio e traz a Person completa."""
 
-    # 8 listados (mais que os 6 da home), um podcast indexável, um fora do índice e um "False" do YAML.
-    POSTS = (("a", "2026-11-20", ""), ("b", "2026-11-22T10:00:00Z", ""),
-             ("c", "2026-11-22T07:00:00-03:00", ""),  # 10h UTC: empata com b e vem depois pelo slug
-             ("pod", "2026-11-23", "type: podcast\n"), ("fora", "2026-11-24", "index: false\n"),
-             ("fora2", "2026-11-25", "index: False\n"), ("d", "2026-11-19", ""), ("e", "2026-11-18", ""),
-             ("f", "2026-11-17", ""), ("g", "2026-11-16", ""), ("velho", "2025-01-01", ""))
-    WANT6 = ("/blog/b/", "/blog/c/", "/blog/a/", "/blog/d/", "/blog/e/", "/blog/f/")
+    TOPICS = {"t1": 2, "t2": 5}
+    COURSES = ("/cursos/a", "/cursos/b/")
 
     @staticmethod
     def valid_person(**overrides) -> dict:
@@ -4270,91 +4293,127 @@ class HomeHubTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        r = Path(self.tmp.name)
-        self.site, self.posts = r / "_site", r / "posts"
-        self.posts.mkdir()
-        for slug, date, extra in self.POSTS:
-            (self.posts / f"{slug}.md").write_text(f"---\ntitle: t\nslug: {slug}\ndate: {date}\n{extra}---\nx\n",
-                                                   encoding="utf-8")
-        for t in ("t1", "t2"):
-            d = self.site / "blog" / "tema" / t
-            d.mkdir(parents=True)
-            (d / "index.html").write_text("<html></html>", encoding="utf-8")
+        self.site = Path(self.tmp.name) / "_site"
+        for t, n in self.TOPICS.items():
+            self.write(f"blog/tema/{t}/index.html", '<ol class="post-list topic-list">' +
+                       '<li class="post-item"><a href="/blog/x/">x</a></li>' * n + "</ol><!-- <li class=\"post-item\"> -->")
+        links = "".join(f'<a href="{c}">c</a>' for c in self.COURSES)
+        self.write(C.COURSES_PAGE, f'<nav><a href="/">i</a></nav><main><a href="/cursos/">todos</a>{links}</main>')
+        self.write(C.PORTFOLIO_PAGE, '<article class="project" id="a"></article><article class="project flip" id="b">'
+                   '</article><article class="project">c</article><!-- <article class="project"> -->')
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def home(self, latest=WANT6, topics=("/blog/tema/t1/", "/blog/tema/t2/"), extra="", n=6, head: str | None = None) -> list[str]:
-        lis = "".join(f'<li><a href="{h}">x</a></li>' for h in latest)
-        tl = "".join(f'<a href="{h}">t</a>' for h in topics)
-        ld = self.person_script() if head is None else head
-        (self.site / "index.html").write_text(
-            f'<html><head>{ld}</head><body><!-- ultimos-artigos --><ul class="latest-list">{lis}</ul><!-- /ultimos-artigos -->'
-            f'<section id="temas">{tl}</section>{extra}</body></html>', encoding="utf-8")
-        return C.check_home(self.site, self.posts, n)
+    def write(self, rel: str, html: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(html, encoding="utf-8")
 
-    def test_expected_list_order_and_selection(self):
-        self.assertEqual(C.expected_home_latest(self.posts, 6), list(self.WANT6))
-        self.assertEqual(C.expected_home_latest(self.posts, 2), ["/blog/b/", "/blog/c/"])
-        self.assertEqual(len(C.expected_home_latest(self.posts, 100)), 8)
+    @staticmethod
+    def topic_li(t: str, n) -> str:
+        count = "" if n is None else f'<span data-tema-artigos="{t}">{n}</span> artigos'
+        return f'<li><a href="/blog/tema/{t}/">T</a><a class="tema-n" href="/blog/tema/{t}/">{count}</a></li>'
+
+    def home(self, topics=None, courses=COURSES, portfolio="3 projetos no portfólio", extra="", head: str | None = None,
+             temas: str | None = None) -> list[str]:
+        topics = self.TOPICS if topics is None else topics
+        tl = "".join(self.topic_li(t, n) for t, n in topics.items()) if temas is None else temas
+        cl = "".join(f'<a href="{c}">c</a>' for c in courses)
+        ld = self.person_script() if head is None else head
+        self.write("index.html",
+                   f'<html><head>{ld}</head><body><section id="temas"><ul>{tl}</ul></section>'
+                   f'<section id="cursos">{cl}</section><section id="consulting"><p>{portfolio}</p></section>'
+                   f"{extra}</body></html>")
+        return C.check_home(self.site)
 
     def test_complete_home_passes(self):
         self.assertEqual(self.home(), [])
+        # "N sistemas de dados e IA" também é número do portfólio, e o certo passa.
+        self.assertEqual(self.home(extra="<p>3 sistemas de dados e IA para empresas</p>"), [])
 
-    def test_latest_list_wrong_fails(self):
-        for name, latest in (("vazia", ()), ("ordem", ("/blog/c/", "/blog/b/") + self.WANT6[2:]),
-                             ("com podcast indexável", ("/blog/pod/",) + self.WANT6[:5]),
-                             ("com index False", ("/blog/fora2/",) + self.WANT6[:5]),
-                             ("faltando um", self.WANT6[:5]), ("um a mais", self.WANT6 + ("/blog/g/",))):
-            with self.subTest(name):
-                got = self.home(latest=latest)
-                self.assertEqual(len(got), 1, got)
-                self.assertIn("os últimos artigos da home precisam ser", got[0])
-
-    def test_count_comes_from_the_argument(self):
-        self.assertEqual(self.home(latest=self.WANT6[:3], n=3), [])
-        self.assertTrue(self.home(latest=self.WANT6, n=7))
-
-    def test_read_home_latest_from_consts(self):
-        consts = Path(self.tmp.name) / "consts.ts"
-        consts.write_text("export const RSS_LIMIT = 50;\nexport const HOME_LATEST = 6;\n", encoding="utf-8")
-        self.assertEqual(C.read_home_latest(consts), 6)
-        consts.write_text("// export const HOME_LATEST = 6;\n", encoding="utf-8")
-        self.assertIsNone(C.read_home_latest(consts))
-        self.assertIn("sem export const HOME_LATEST", self.home(n=None)[0])
-        repo = Path(__file__).resolve().parent.parent / "blog-src" / "src" / "consts.ts"
-        self.assertEqual(C.read_home_latest(repo), 6)
-
-    def test_unreadable_date_is_reported(self):
-        (self.posts / "ruim.md").write_text("---\ntitle: t\nslug: ruim\ndate: ontem\n---\nx\n", encoding="utf-8")
-        self.assertEqual(self.home(), ["posts: ruim.md com date ilegível no frontmatter"])
-
-    def test_list_without_markers_or_commented_fails(self):
-        (self.site / "index.html").write_text(
-            f'<head>{self.person_script()}</head><section id="temas"><a href="/blog/tema/t1/">t</a>'
-            '<a href="/blog/tema/t2/">t</a></section>', encoding="utf-8")
-        self.assertIn("são None", C.check_home(self.site, self.posts, 6)[0])
-        self.assertEqual(self.home(), [])
-        html = (self.site / "index.html").read_text(encoding="utf-8")
-        (self.site / "index.html").write_text(html.replace('<ul class="latest-list">', '<!--<ul class="latest-list">')
-                                              .replace("</ul>", "</ul>-->"), encoding="utf-8")
-        self.assertIn("são []", C.check_home(self.site, self.posts, 6)[0])
-
-    def test_topics_each_published_page_once(self):
-        for name, topics, n in (("faltando", ("/blog/tema/t1/",), 0), ("repetido", ("/blog/tema/t1/",) * 2 +
-                                ("/blog/tema/t2/",), 2)):
+    def test_topic_count_must_be_the_number_of_posts_on_the_topic_page(self):
+        cases = {
+            "número errado": ({"t1": 3, "t2": 5}, "o tema t1 precisa mostrar uma vez o número de artigos da página dele (2), mostra ['3']"),
+            "número vazio": ({"t1": "", "t2": 5}, "(2), mostra ['']"),
+            "sem o número": ({"t1": None, "t2": 5}, "(2), mostra []"),
+        }
+        for name, (topics, needle) in cases.items():
             with self.subTest(name):
                 got = self.home(topics=topics)
                 self.assertEqual(len(got), 1, got)
-                self.assertIn(f"linka {n}", got[0])
-        # tema linkado fora da seção não conta
-        got = self.home(topics=("/blog/tema/t1/",), extra='<a href="/blog/tema/t2/">t</a>')
-        self.assertIn("/blog/tema/t2/ uma vez, linka 0", got[0])
+                self.assertIn(needle, got[0])
+
+    def test_topic_count_twice_or_outside_the_section_or_commented(self):
+        twice = self.topic_li("t1", 2) + self.topic_li("t1", 2) + self.topic_li("t2", 5)
+        self.assertIn("mostra ['2', '2']", self.home(temas=twice)[0])
+        outside = self.home(topics={"t1": None, "t2": 5}, extra='<span data-tema-artigos="t1">2</span>')
+        self.assertIn("(2), mostra []", outside[0])
+        commented = self.topic_li("t1", None) + '<!-- <span data-tema-artigos="t1">2</span> -->' + self.topic_li("t2", 5)
+        self.assertIn("(2), mostra []", self.home(temas=commented)[0])
+
+    def test_count_of_a_topic_without_page_or_off_format_fails(self):
+        got = self.home(topics={"t1": 2, "t2": 5, "velho": 9})
+        self.assertEqual(got, ["index.html: contagem de artigos do tema velho, que não tem página publicada"])
+        bad = self.topic_li("t1", 2).replace('data-tema-artigos="t1"', "data-tema-artigos='t1'") + self.topic_li("t2", 5)
+        got = self.home(temas=bad)
+        self.assertIn('index.html: data-tema-artigos fora do formato <span data-tema-artigos="<id>">N</span>', got)
+
+    def test_each_topic_page_needs_a_link_in_the_section(self):
+        no_link = '<li><span data-tema-artigos="t1">2</span></li>' + self.topic_li("t2", 5)
+        self.assertEqual(self.home(temas=no_link), ['index.html: a seção id="temas" precisa linkar /blog/tema/t1/'])
+        # link fora da seção não conta
+        got = self.home(temas=no_link, extra='<a href="/blog/tema/t1/">t</a>')
+        self.assertEqual(got, ['index.html: a seção id="temas" precisa linkar /blog/tema/t1/'])
 
     def test_no_published_topic_page_fails(self):
-        import shutil
         shutil.rmtree(self.site / "blog" / "tema")
-        self.assertEqual(self.home(topics=()), ["blog/tema/: nenhuma página de tema publicada para a home linkar"])
+        self.assertEqual(self.home(topics={}), ["blog/tema/: nenhuma página de tema publicada para a home linkar"])
+
+    def test_every_course_of_the_courses_page_has_a_link_in_the_section(self):
+        self.assertEqual(self.home(courses=self.COURSES[:1]),
+                         ['index.html: a seção id="cursos" precisa linkar o curso /cursos/b/, que está em /cursos/'])
+        # link fora da seção, ou só no menu de /cursos/, não conta
+        got = self.home(courses=(), extra=f'<a href="{self.COURSES[0]}">c</a><a href="{self.COURSES[1]}">c</a>')
+        self.assertEqual(len(got), 2, got)
+        self.write(C.COURSES_PAGE, '<nav><a href="/cursos/novo/">n</a></nav><main><a href="/cursos/a">a</a></main>')
+        self.assertEqual(self.home(courses=("/cursos/a",)), [])
+
+    def test_courses_section_or_courses_missing(self):
+        self.write("index.html", f"<html><head>{self.person_script()}</head><body></body></html>")
+        self.write(C.COURSES_PAGE, f'<main>{"".join(f"<a href={c!r}>c</a>" for c in self.COURSES)}</main>')
+        self.assertIn('index.html: sem a seção id="cursos" com os cursos de /cursos/', C.check_home(self.site))
+        self.write(C.COURSES_PAGE, '<main><a href="/cursos/">todos</a></main>')
+        self.assertIn(f"{C.COURSES_PAGE}: nenhum curso em <main> para a home linkar", self.home())
+
+    def test_portfolio_numbers_match_the_projects(self):
+        self.assertEqual(self.home(portfolio="22 projetos no portfólio"), ["index.html: a home diz 22 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(extra="<p>4 sistemas de dados e IA</p>"), ["index.html: a home diz 4 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(portfolio="2 projetos no portfólio"), ["index.html: a home diz 2 projetos, o portfólio tem 3"])
+        # r1 do #243: a tradução em inglês também (os dois textos e cada número separado).
+        en = '<script type="application/json" id="i18n-en">{{"apps_n": "{} projects in the portfolio", ' \
+             '"projects_intro": "{} data and AI systems for companies"}}</script>'
+        self.assertEqual(self.home(extra=en.format(3, 3)), [])
+        self.assertEqual(self.home(extra=en.format(22, 3)), ["index.html: a tradução em inglês diz 22 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(extra=en.format(3, 2)), ["index.html: a tradução em inglês diz 2 projetos, o portfólio tem 3"])
+        self.assertEqual(self.home(extra=en.format(22, 3).replace('id="i18n-en"', 'id="outro"')), [])
+        self.assertEqual(self.home(portfolio="projetos no portfólio"),
+                         ['index.html: sem o número de projetos do portfólio ("N projetos no portfólio")'])
+        self.assertEqual(self.home(portfolio="<!-- 3 projetos no portfólio -->"),
+                         ['index.html: sem o número de projetos do portfólio ("N projetos no portfólio")'])
+        (self.site / C.PORTFOLIO_PAGE).unlink()
+        self.assertEqual(self.home(), [f"{C.PORTFOLIO_PAGE}: portfólio ausente no site montado"])
+
+    def test_repo_home_source_has_one_empty_count_per_topic_and_the_portfolio_number(self):
+        home = (Path(__file__).resolve().parent.parent / "index.html").read_text(encoding="utf-8")
+        sec = C._home_section(home, C.HOME_TOPICS_ID)
+        spans = C.HOME_TOPIC_COUNT.findall(sec)
+        self.assertEqual([t for t, _ in spans], ["ia-sobre-dados-da-empresa", "custos-e-modelos-de-ia", "agentes-de-ia",
+                                                 "implantacao-de-ia"])
+        self.assertEqual({n for _, n in spans}, {""})  # o número vem do build do blog, nunca escrito à mão
+        portfolio = (Path(__file__).resolve().parent.parent / C.PORTFOLIO_PAGE).read_text(encoding="utf-8")
+        n = len(C.PORTFOLIO_PROJECT.findall(portfolio))
+        self.assertEqual(sorted(set(int(x) for x in C.HOME_PORTFOLIO_COUNT.findall(home))), [n])
 
     def test_home_person_requires_disambiguation_fields(self):
         def without(field: str) -> str:
@@ -4411,12 +4470,12 @@ class HomeHubTest(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", disamb))
 
     def test_missing_home_fails_and_main_runs_the_rule(self):
-        self.assertEqual(C.check_home(self.site, self.posts, 6), ["index.html: home ausente no site montado"])
+        self.assertEqual(C.check_home(self.site), ["index.html: home ausente no site montado"])
         consts = Path(self.tmp.name) / "consts.ts"
-        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\nexport const HOME_LATEST = 6;\n", encoding="utf-8")
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
         err = io.StringIO()
         with isolate_main_rule("check_home"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            code = C.main(["--site", str(self.site), "--posts", str(self.posts), "--consts", str(consts)])
+            code = C.main(["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)])
         self.assertEqual(code, 1)
         self.assertEqual(err.getvalue().splitlines(), ["ERRO: index.html: home ausente no site montado"])
 
@@ -4639,17 +4698,14 @@ class LegalSourcesTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_legal_footer(rel, html), [])
                 self.assertNotIn("/blog/privacidade", html)
-                if 'id="lang-toggle"' in html:
-                    self.assertIn('"ft_privacy": "Privacy"', html)
-                    self.assertIn('"ft_terms": "Terms"', html)
-                    self.assertIn('href="/privacidade/" hreflang="pt-BR" data-i18n="ft_privacy"', html)
-                    self.assertIn('href="/termos/" hreflang="pt-BR" data-i18n="ft_terms"', html)
-        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
-        foot = re.search(r"<footer>(.*?)</footer>", base, re.S).group(1)
-        self.assertIn('<a href="/privacidade/">Privacidade</a>', foot)
-        self.assertIn('<a href="/termos/">Termos</a>', foot)
+                # #240: o rodapé traz a própria tradução (data-i18n-en), que o site.js usa nas páginas com o botão EN.
+                self.assertIn('href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" '
+                              'data-i18n-en="Privacy">Privacidade</a>', html)
+                self.assertIn('href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a>', html)
+        foot = R.FOOTER_RE.findall(base_astro_page())[0]
+        self.assertEqual(C.check_legal_footer("blog/index.html", base_astro_page()), [])
         self.assertIn('<a href="/privacidade/#cookies" data-consent-open>Cookies</a>', foot)
-        self.assertNotIn("/blog/privacidade", base)
+        self.assertNotIn("/blog/privacidade", (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8"))
 
     def test_terms_not_in_forms_or_cookie_banner(self):
         self.assertNotIn("/termos/", (self.REPO / "assets/consent.js").read_text(encoding="utf-8"))
@@ -4881,16 +4937,12 @@ class CoursesSourcesTest(unittest.TestCase):
             html = f.read_text(encoding="utf-8")
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_courses_footer(rel, html), [])
-                if rel != C.COURSES_PAGE and 'id="lang-toggle"' in html:
-                    self.assertIn('"ft_courses": "Courses"', html)
-                    self.assertIn('href="/cursos/" hreflang="pt-BR" data-i18n="ft_courses"', html)
-                    en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', html, re.S).group(1))
-                    self.assertEqual(en["ft_courses"], "Courses")
+                self.assertIn('href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a>',
+                              html)
         home = (self.REPO / "index.html").read_text(encoding="utf-8")
         en_home = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', home, re.S).group(1))
-        self.assertEqual(en_home["tools_courses"], "Courses &#8594;")
-        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
-        self.assertEqual(C.check_courses_footer("blog/index.html", base), [])
+        self.assertEqual(en_home["courses_all"], "See all courses &#8594;")
+        self.assertEqual(C.check_courses_footer("blog/index.html", base_astro_page()), [])
 
 
 class MaterialsIndexTest(unittest.TestCase):
@@ -5102,16 +5154,69 @@ class MaterialsIndexSourcesTest(unittest.TestCase):
             html = f.read_text(encoding="utf-8")
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_materials_footer(rel, html), [])
-                if rel != C.MATERIALS_INDEX_PAGE and 'id="lang-toggle"' in html:
-                    self.assertIn('href="/materiais/" hreflang="pt-BR" data-i18n="ft_materials"', html)
-                    en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', html, re.S).group(1))
-                    self.assertEqual(en["ft_materials"], "Materials")
+                self.assertIn('href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">'
+                              'Materiais</a>', html)
         home = (self.REPO / "index.html").read_text(encoding="utf-8")
         self.assertIn('<a href="/materiais/" hreflang="pt-BR" data-i18n="tools_materials">Materiais &#8594;</a>', home)
         en_home = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', home, re.S).group(1))
         self.assertEqual(en_home["tools_materials"], "Materials &#8594;")
-        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
-        self.assertEqual(C.check_materials_footer("blog/index.html", base), [])
+        self.assertEqual(C.check_materials_footer("blog/index.html", base_astro_page()), [])
+
+
+class FooterSameTest(unittest.TestCase):
+    """#240: toda página do site montado (fora os mockups do portfólio) tem um rodapé só, igual à fonte única; a página
+    sem o GA4 leva o link Cookies sem data-consent-open."""
+
+    GA = TrackingTest.GA
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "_site"
+        self.write("index.html", f"<html><head>{self.GA}</head><body><main></main>\n    {R.rodape(True)}\n</body></html>")
+        self.write("404.html", f"<html><head></head><body>{R.rodape(False)}</body></html>")
+        self.write("blog/um-post/index.html", f"<html><head>{self.GA}</head><body>{R.rodape(True)}</body></html>")
+        self.write("portfolio/mockups/crm.html", "<html><body>sem rodapé</body></html>")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel: str, html: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(html, encoding="utf-8")
+
+    def test_same_footer_everywhere_passes(self):
+        self.assertEqual(C.check_footer(self.site), [])
+
+    def test_other_footer_missing_two_or_wrong_variant_fails(self):
+        old = '<footer><p><a href="/privacidade/">Privacidade</a></p></footer>'
+        cases = {
+            "rodapé antigo": (f"<html><head>{self.GA}</head><body>{old}</body></html>", 1),
+            "sem rodapé": (f"<html><head>{self.GA}</head><body></body></html>", 0),
+            "dois rodapés": (f"<html><head>{self.GA}</head><body>{R.rodape(True) * 2}</body></html>", 2),
+            "variante sem GA4 em página com GA4": (f"<html><head>{self.GA}</head><body>{R.rodape(False)}</body></html>", 1),
+            "um link a menos": (f"<html><head>{self.GA}</head><body>"
+                                f"{R.rodape(True).replace('<li><a href=\"/blog/\">Insights</a></li>', '')}</body></html>", 1),
+        }
+        for name, (html, n) in cases.items():
+            with self.subTest(name):
+                self.write("blog/um-post/index.html", html)
+                self.assertEqual(C.check_footer(self.site), [
+                    f"blog/um-post/index.html: rodapé diferente da fonte única (blog-src/src/partials/rodape.html; "
+                    f"{n} <footer> na página): rode scripts/rodape.py"])
+        self.write("blog/um-post/index.html", f"<html><head>{self.GA}</head><body>{R.rodape(True)}</body></html>")
+        self.write("404.html", f"<html><head></head><body>{R.rodape(True)}</body></html>")
+        self.assertEqual(len(C.check_footer(self.site)), 1)
+
+    def test_main_runs_the_rule(self):
+        self.write("404.html", "<html><body></body></html>")
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        err = io.StringIO()
+        with isolate_main_rule("check_footer"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = C.main(["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)])
+        self.assertEqual(code, 1)
+        self.assertIn("404.html: rodapé diferente da fonte única", err.getvalue())
 
 
 class YoutubeFooterTest(unittest.TestCase):
@@ -5257,14 +5362,13 @@ class YoutubeFooterSourcesTest(unittest.TestCase):
         for rel, f in self.root_html_files():
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_youtube_footer(rel, f.read_text(encoding="utf-8")), [])
-        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
-        self.assertEqual(C.check_youtube_footer("blog/index.html", base), [])
+        self.assertEqual(C.check_youtube_footer("blog/index.html", base_astro_page()), [])
 
     def test_expected_footers_point_to_ia_para_leigos(self):
         for rel in self.EXPECTED_WITH_YT:
             with self.subTest(rel=rel):
                 p = C._LegalFooter()
-                p.feed((self.REPO / rel).read_text(encoding="utf-8"))
+                p.feed(base_astro_page() if rel.endswith(".astro") else (self.REPO / rel).read_text(encoding="utf-8"))
                 p.close()
                 yt_links = [href for href, _, _ in p.links if C._is_youtube_url(href)]
                 self.assertEqual(yt_links, [C.YOUTUBE_FOOTER_URL], rel)
@@ -6348,6 +6452,7 @@ MAIN_RULES = {
     "check_llms_txt": lambda *a, **k: [],
     "check_courses": lambda *a, **k: [],
     "check_materials_index": lambda *a, **k: [],
+    "check_footer": lambda *a, **k: [],
     "check_course_sutskever": lambda *a, **k: [],
     "check_youtube": lambda *a, **k: [],
     "check_old_youtube_handle": lambda *a, **k: [],

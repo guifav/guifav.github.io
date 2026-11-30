@@ -149,6 +149,20 @@
         .consent button{font:inherit;font-weight:600;padding:7px 18px;border-radius:8px;cursor:pointer;border:1px solid transparent}.consent-yes{background:#2563eb;color:#fff}.consent-yes:hover{background:#1d4ed8}.consent-no{background:#e5e5e5;color:#404040}.consent-no:hover{background:#d4d4d4}
         .dark .consent{border-color:#262626;background:#171717;color:#fafafa;box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 40px -16px rgba(0,0,0,.7)}
         .dark .consent a{color:#a3a3a3}
+
+        /* Rodapé do site (scripts/rodape.py, #240): as regras .ft do assets/site.css, com as cores desta página nos dois
+           temas, porque ela não carrega o site.css. */
+        footer.ft{margin-top:32px;padding:40px 0 28px;border-top:1px solid #e5e7eb;line-height:1.6}
+        .ft-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 28px}
+        .ft .ft-h{font-size:12px;font-weight:700;line-height:1.6;text-transform:uppercase;letter-spacing:1.2px;color:#171717;margin:0 0 10px}
+        .ft ul{list-style:none;margin:0;padding:0}.ft li{font-size:13px;line-height:1.5;margin:0 0 7px}
+        .ft .ft-sub{margin:7px 0 0;padding-left:12px;border-left:1px solid #e5e7eb}
+        .ft a{color:#6b7280;text-decoration:none}.ft a:hover{color:#ffbe00}
+        .ft-legal{margin-top:28px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;text-align:center}
+        .dark footer.ft,.dark .ft-sub,.dark .ft-legal{border-color:#1f2937}
+        .dark .ft .ft-h{color:#fff}.dark .ft a,.dark .ft-legal{color:#9ca3af}.dark .ft a:hover{color:#ffbe00}
+        @media(max-width:720px){.ft-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:330px){.ft-cols{grid-template-columns:1fr}}
     </style>
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -814,23 +828,51 @@
             </div>
         </section>
 
-        <!-- Footer -->
-        <footer class="border-t border-gray-200 dark:border-gray-800 pt-8 mt-12">
+        <!-- Créditos do framework (o rodapé do site, igual em todas as páginas, vem logo abaixo: #240) -->
+        <div class="border-t border-gray-200 dark:border-gray-800 pt-8 mt-12">
             <div class="text-center text-gray-500 text-sm">
                 <p class="mb-2"><strong class="text-black dark:text-white">Framework SEO + AEO/GEO</strong></p>
                 <p>Versão 1.0 — Dezembro 2025</p>
                 <p class="mt-4">Atualizar trimestralmente conforme evolução dos algoritmos</p>
-                <p class="mt-6 text-xs">
-                    <a href="https://guifav.dev/" class="hover:text-brand">guifav.dev</a> · 
-                    Guilherme Favaron · 
-                    <a href="/cursos/" class="hover:text-brand">Cursos</a> ·
-                    <a href="/materiais/" class="hover:text-brand">Materiais</a> ·
-                    <a href="/privacidade/" class="hover:text-brand">Privacidade</a> · 
-                    <a href="/termos/" class="hover:text-brand">Termos</a> · 
-                    <a href="/privacidade/#cookies" data-consent-open class="hover:text-brand">Cookies</a>
-                </p>
+                <p class="mt-6 text-xs"><a href="https://guifav.dev/" class="hover:text-brand">guifav.dev</a> · Guilherme Favaron</p>
             </div>
-        </footer>
+        </div>
+
+        <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
 
     </main>
 
