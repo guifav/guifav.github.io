@@ -4,11 +4,13 @@ subtitle: "O outro extremo do \"por onde começar com IA\": matemática, estatí
 description: "O outro extremo do \"por onde começar com IA\": matemática, estatística e machine learning em 54 notebooks abertos, pra quem escreve código."
 summary: "Para quem já constrói com IA e quer sair do tutorial hell, o caminho proposto é o math-statistics-for-ai, repositório aberto com licença MIT e 54 notebooks Jupyter em português. Os sete módulos cobrem matemática, estatística, data science, machine learning, deep learning, domínios aplicados e MLOps, e cada notebook intercala teoria e código executável, com exercícios cuja solução fica separada. É material de meses, na escala de centenas de horas."
 date: 2026-06-11T14:10:58.207Z
-updated: 2026-06-11T14:14:22.485Z
+updated: 2026-11-30T12:00:00.000Z
 slug: por-onde-se-aprofundar-em-ia
 cover: img/por-onde-se-aprofundar-em-ia/capa.jpg
 type: newsletter
 ---
+
+*Atualização de 30/11/2026: o repositório tem hoje 58 notebooks e 2.232 células, depois de uma revisão técnica que corrigiu demonstrações, fórmulas e conclusões em todos os módulos. Os números deste texto descrevem a edição de junho. Para instalar, siga o README do repositório, que hoje usa Python 3.11 ou 3.12 e CUDA 12.4.*
 
 Oi, bom tê-los de novo por aqui.
 
