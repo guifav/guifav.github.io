@@ -2364,9 +2364,9 @@ class CursoSiteD1Test(unittest.TestCase):
         with self.assertRaisesRegex(H.SyncError, "curso sem fonte D1"):
             H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "chatgpt-no-dia-a-dia")
 
-    def test_marcas_sem_evento_anterior_apagam_o_progresso_e_nada_vai_ao_twenty(self):
-        # Marca gravada antes da primeira rodada do job (sem nenhum evento no D1): o progresso some, sem Pessoa nem
-        # Inscrição no Twenty; o outro email segue normal.
+    def test_marca_de_curso_esquecido_sem_evento_apaga_o_progresso_e_oposicao_so_tira_a_nota(self):
+        # Marca de curso esquecido gravada antes da primeira rodada do job (sem nenhum evento no D1): o progresso some,
+        # sem Pessoa nem Inscrição no Twenty. Oposição (decisão A do Gui): progresso e Inscrição seguem, sem nota.
         f = Fake()
         self._prog(f, "esq@corp.com", [0, 4])
         self._prog(f, "opt@corp.com", [0, 4], uid="UidOpt")
@@ -2377,13 +2377,15 @@ class CursoSiteD1Test(unittest.TestCase):
                      (H.heating_optout_hmac("opt@corp.com", FORGET_KEY), ago(days=0)))
         run_job(f, apply=True)
         left = {r[0] for r in f.db.execute("SELECT DISTINCT email FROM curso_progresso").fetchall()}
-        self.assertEqual(left, {"ok@corp.com"})
+        self.assertEqual(left, {"ok@corp.com", "opt@corp.com"})
         enr = [e for e in f.enrolls.values() if e["curso"] == "SUTSKEVER_30"]
-        self.assertEqual(len(enr), 1)
+        self.assertEqual(len(enr), 2)
+        self.assertEqual({e["status"] for e in enr}, {"ATIVO"})
         emails = {(p.get("emails") or {}).get("primaryEmail") for p in f.people.values()}
-        self.assertNotIn("opt@corp.com", emails)
         self.assertNotIn("esq@corp.com", emails)
         self.assertIn("ok@corp.com", emails)
+        self.assertIn("opt@corp.com", emails)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'opt@corp.com'").fetchone()[0], 0)
         self.assertEqual({k[1] for k in f.heating_rows() if k[0] == self.CTX}, {"ok@corp.com"})
 
     def test_marca_de_curso_esquecido_apaga_progresso_que_sobrou(self):
@@ -2399,13 +2401,16 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'outra@corp.com'").fetchone()[0], 2)
         self.assertNotIn((self.CTX, "e@corp.com"), f.heating_rows())
 
-    def test_optout_e_forget_curso_apagam_o_progresso(self):
+    def test_optout_tira_a_nota_e_forget_curso_apaga_o_progresso(self):
         f = Fake()
         self._prog(f, "a@corp.com", [0, 1])
         self._prog(f, "b@corp.com", [0, 2])
         run_job(f, apply=True)
         H.optout(TS.Clients(ENV, f, sleep=lambda s: None), "a@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
-        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 0)
+        # Oposição (decisão A do Gui): some a nota e os eventos do curso; o progresso fica.
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'a@corp.com'").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM heating WHERE email = 'a@corp.com'").fetchone()[0], 0)
         dry = io.StringIO()
         cd = H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=False, out=dry, forget_key=FORGET_KEY)
         self.assertEqual(cd["progresso_apagado"], 2)
@@ -2413,10 +2418,12 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertNotIn("Firestore", dry.getvalue())
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'b@corp.com'").fetchone()[0], 2, "simulação não apaga")
         H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
-        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso").fetchone()[0], 0)
-        # O job seguinte não recria nada do curso para os dois.
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'b@corp.com'").fetchone()[0], 0)
+        # O job seguinte não pontua nenhum dos dois; a de oposição segue inscrita, com o progresso.
         run_job(f, apply=True)
         self.assertFalse(any(k[0] == self.CTX for k in f.heating_rows()))
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'a@corp.com'").fetchone()[0], 0)
 
 class CliAndOutputTest(unittest.TestCase):
     def setUp(self):

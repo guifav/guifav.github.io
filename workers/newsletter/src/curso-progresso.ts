@@ -2,8 +2,9 @@
 //   POST /curso/progresso   grava a inscrição (aula=0) ou uma aula assistida (aula=1..N) do email do ID token
 //   GET  /curso/progresso   devolve só o progresso do email do ID token: {"inscrito": bool, "aulas": [n, ...]}
 // Decisões do Gui (29/11): inscrição = primeiro login feito dentro do curso; aula assistida = 80% do vídeo de fato
-// assistido (medido na página); grava com ou sem o aceite dos cookies, como o /identidade, e respeita a oposição
-// (heating_optout) e a remoção do curso (curso_esquecido), respondendo 409 sem gravar.
+// assistido (medido na página); grava com ou sem o aceite dos cookies, como o /identidade. A oposição ao heating
+// (heating_optout) vale só para a nota do curso, que o heating_sync.py não calcula (decisão A do Gui, 30/11): o
+// progresso segue gravado. Só a remoção do curso (curso_esquecido, --forget-curso) barra, com 409 sem gravar.
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
 // restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até CURSO_BODY_MAX bytes.
 import { verifyIdToken, extractBearer, type IdentidadeEnv, type IdentidadeDeps } from './identidade.ts';
@@ -13,7 +14,7 @@ import { verifyIdToken, extractBearer, type IdentidadeEnv, type IdentidadeDeps }
 export interface CursoProgressoEnv extends IdentidadeEnv {
   RL_CURSO: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
-import { emailHmac, heatingOptoutHmac } from './forget.ts';
+import { emailHmac } from './forget.ts';
 import { motivo } from './conversoes.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
@@ -129,17 +130,15 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
   const aulas = aula === 0 ? [0] : [0, aula as number];
   let changes = -1;
   try {
-    const optout = await heatingOptoutHmac(v.email, env.FORGET_HMAC_KEY);
     const esquecido = await cursoEsquecidoHmac(curso, v.email, env.FORGET_HMAC_KEY);
     for (const n of aulas) {
-      // A guarda da oposição e da remoção do curso vai na mesma instrução do INSERT (sem corrida com --optout/--forget-curso).
+      // A guarda da remoção do curso vai na mesma instrução do INSERT (sem corrida com o --forget-curso).
       const res = await env.DB
         .prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
           SELECT ?, ?, ?, ?, ?
-          WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
-            AND NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
+          WHERE NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
           ON CONFLICT(curso, email, aula) DO NOTHING`)
-        .bind(curso, v.email, n, v.uid, when, optout, `curso:${curso}`, esquecido)
+        .bind(curso, v.email, n, v.uid, when, `curso:${curso}`, esquecido)
         .run();
       const c = res?.meta?.changes;
       if (typeof c !== 'number') {
@@ -152,12 +151,11 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
       // A aula pedida (a última instrução) não gravou: repetição ou guarda (que pode entrar entre a linha 0 e a aula).
       // Só a guarda responde 409.
       const barrado = await env.DB
-        .prepare(`SELECT (EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
-            OR EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)) AS b`)
-        .bind(optout, `curso:${curso}`, esquecido)
+        .prepare(`SELECT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?) AS b`)
+        .bind(`curso:${curso}`, esquecido)
         .first<{ b: number }>();
       if (barrado?.b) {
-        console.error('curso/progresso recusado: oposicao');
+        console.error('curso/progresso recusado: curso removido');
         return empty(409, h);
       }
     }

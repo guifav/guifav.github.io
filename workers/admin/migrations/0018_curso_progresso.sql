@@ -7,11 +7,12 @@
 -- no vídeo ou no material). `aula` de 1 a 999 é uma aula assistida (80% do vídeo de fato assistido); o teto de cada
 -- curso fica no catálogo do Worker. `assistida_em` da linha 0 é a data da inscrição.
 -- Quem grava: Worker `blog-newsletter` (`POST /curso/progresso`), com o ID token do Firebase verificado no tenant
--- `guifav-dev-g6dp4` e sem oposição em `heating_optout` nem marca em `curso_esquecido` para o curso.
+-- `guifav-dev-g6dp4` e sem marca em `curso_esquecido` para o curso. A oposição em `heating_optout` não barra: no curso
+-- ela vale só para a nota (o progresso é dado do curso, separado dos dados do site; decisão do Gui de 30/11).
 -- Quem lê: o mesmo Worker (`GET /curso/progresso`, só as linhas do email do token) e `blog-src/scripts/heating_sync.py`.
--- Remoção: `heating_sync.py --optout` (todas as linhas do email) e `--forget-curso` (só as do curso), e o job diário
--- com as marcas de `heating_optout` e `curso_esquecido`. O `conversoes_sync.py --forget` (dados do site) não toca
--- aqui: dados de curso e do site são apagados separadamente (política de privacidade).
+-- Remoção: `heating_sync.py --forget-curso` (só as linhas do curso) e o job diário com a marca de `curso_esquecido`.
+-- O `conversoes_sync.py --forget` (dados do site) e o `--optout` não tocam aqui: dados de curso e do site são
+-- apagados separadamente (política de privacidade).
 CREATE TABLE IF NOT EXISTS curso_progresso (
   curso TEXT NOT NULL
     CHECK (length(curso) BETWEEN 1 AND 64 AND curso GLOB '[a-z0-9]*' AND curso NOT GLOB '*[^a-z0-9-]*'),

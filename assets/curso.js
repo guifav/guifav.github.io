@@ -25,7 +25,7 @@
 //     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e só quando o tempo
 //     do vídeo avança no máximo o que o relógio permite (com a velocidade do player e 1,5 s de folga): pular ou
 //     arrastar não soma, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
-//     uma vez ao POST (sem retentativa; 409, a oposição, não marca nada). Pausa ou carregamento recomeça a contagem
+//     uma vez ao POST (sem retentativa; 409, curso removido a pedido, não marca nada). Pausa ou carregamento recomeça a contagem
 //     no tempo seguinte; sem conta nada é enviado; entrar, sair ou trocar de conta zera a medição e descarta a leitura
 //     pendente; o material aberto nesta aba depois do login espera a inscrição sair (até 2 s);
 //   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e

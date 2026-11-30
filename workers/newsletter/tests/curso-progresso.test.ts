@@ -192,21 +192,22 @@ test('sem token, token inválido, de outro tenant ou sem email verificado: 401 s
   assert.deepEqual(s.prog(), antes);
 });
 
-test('oposição ao heating: 409 sem gravar (mesmo para quem já tinha inscrição)', async () => {
+test('oposição ao heating (gravada também pelo --forget do site) não barra o progresso: vale só para a nota (decisão A)', async () => {
   const s = setup();
   await post(s, 'curso=sutskever-30&aula=1');
   s.db.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(await heatingOptoutHmac('leitor@exemplo.com', FORGET_KEY), NOW_ISO);
   for (const body of ['curso=sutskever-30&aula=2', 'curso=sutskever-30&aula=1', 'curso=sutskever-30&aula=0']) {
-    assert.equal((await post(s, body)).status, 409, body);
+    assert.equal((await post(s, body)).status, 204, body);
   }
-  assert.deepEqual(s.prog().map((r) => r.aula), [0, 1]);
+  assert.deepEqual(s.prog().map((r) => r.aula), [0, 1, 2]);
+  assert.deepEqual(await (await get(s)).json(), { inscrito: true, aulas: [1, 2] });
 });
 
-test('oposição que entra entre a linha 0 e a aula: 409, nunca 204 com a aula não gravada', async () => {
-  const optout = await heatingOptoutHmac('leitor@exemplo.com', FORGET_KEY);
-  const s = setup({ entreInserts: async (raw) => { raw.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(optout, NOW_ISO); } });
+test('remoção do curso que entra entre a linha 0 e a aula: 409, nunca 204 com a aula não gravada', async () => {
+  const esq = await cursoEsquecidoHmac('sutskever-30', 'leitor@exemplo.com', FORGET_KEY);
+  const s = setup({ entreInserts: async (raw) => { raw.prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)').run('curso:sutskever-30', esq, NOW_ISO); } });
   assert.equal((await post(s, 'curso=sutskever-30&aula=7')).status, 409);
-  assert.deepEqual(s.prog().map((r) => r.aula), [0], 'a linha 0 gravou antes da oposição; a aula não');
+  assert.deepEqual(s.prog().map((r) => r.aula), [0], 'a linha 0 gravou antes da marca; a aula não');
 });
 
 test('curso esquecido (--forget-curso): 409 sem gravar nesse curso; marca de outro curso não barra', async () => {

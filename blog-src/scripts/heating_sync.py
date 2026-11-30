@@ -1587,11 +1587,6 @@ def run(
                 if do_site:
                     esquecido_d1_delete.add((ctx, email))
                 continue
-            if is_optout(email) and do_site:
-                # Curso do site com oposição: nada vai ao Twenty e o progresso é apagado com os eventos do email.
-                optout_seen.add(email)
-                optout_emails_d1_delete.add(email)
-                continue
             kept[email] = insc
             if is_optout(email):
                 optout_seen.add(email)
@@ -2004,7 +1999,6 @@ def run(
             for i in range(0, len(del_list), DELETE_CHUNK):
                 part = del_list[i:i + DELETE_CHUNK]
                 c.d1(f"DELETE FROM engagement_events WHERE email IN ({','.join('?' * len(part))})", part)
-                c.d1(f"DELETE FROM curso_progresso WHERE email IN ({','.join('?' * len(part))})", part)
         if optout_identities_delete:
             # Apagar `site_identities` dispara o trigger da 0014 e enfileira cada uid em `ga4_purge_queue`.
             id_del_list = sorted(optout_identities_delete)
@@ -2097,7 +2091,6 @@ def run(
                     c.d1(f"DELETE FROM engagement_events WHERE email IN ({ph})", part)
                     c.d1(f"DELETE FROM heating WHERE email IN ({ph})", part)
                     c.d1(f"DELETE FROM site_identities WHERE email IN ({ph})", part)
-                    c.d1(f"DELETE FROM curso_progresso WHERE email IN ({ph})", part)
 
                 person_heating_present = [k for k in PERSON_HEATING_FIELDS if k in meta["person"]]
                 updated_pids = {pid for pid, _ in person_updates}
@@ -2240,7 +2233,6 @@ def optout(
                 c.twenty("PATCH", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", patch_e, op="limpar heating da inscrição")
         c.d1("DELETE FROM engagement_events WHERE email = ?", [norm])
         c.d1("DELETE FROM heating WHERE email = ?", [norm])
-        c.d1("DELETE FROM curso_progresso WHERE email = ?", [norm])
         if raw_identities:
             c.d1("DELETE FROM site_identities WHERE email = ?", [norm])
             if c.d1("SELECT count(*) AS n FROM site_identities WHERE email = ?", [norm])[0]["n"] != 0:
