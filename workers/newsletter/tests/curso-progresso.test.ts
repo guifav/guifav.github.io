@@ -1,0 +1,238 @@
+// Testes da inscrição e das aulas assistidas dos cursos do site (issue #221, parte 2): migração 0018 e /curso/progresso.
+// Rodar em workers/newsletter/: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { handle, type Env } from '../src/index.ts';
+import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
+import { CURSOS_PROGRESSO, CURSO_BODY_MAX, cursoEsquecidoHmac } from '../src/curso-progresso.ts';
+import { heatingOptoutHmac } from '../src/forget.ts';
+import { d1, rows, capturaErros } from './d1.ts';
+
+const NOW = Date.UTC(2026, 10, 29, 18, 0, 0);
+const NOW_SEC = Math.floor(NOW / 1000);
+const NOW_ISO = new Date(NOW).toISOString();
+const FORGET_KEY = 'chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789';
+const TOML = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf-8');
+const tomlVar = (k: string) => TOML.match(new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm'))![1];
+const enc = new TextEncoder();
+const b64urlJson = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf-8').toString('base64url');
+
+const pair = await crypto.subtle.generateKey(
+  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+  true, ['sign', 'verify']);
+const pub = await crypto.subtle.exportKey('jwk', pair.publicKey);
+const JWK = { kty: pub.kty, n: pub.n, e: pub.e, alg: 'RS256', use: 'sig', kid: 'kid-curso' };
+
+async function token(over: Record<string, unknown> = {}): Promise<string> {
+  const payload = {
+    iss: FIREBASE_ISSUER, aud: FIREBASE_PROJECT_ID, sub: 'UidCurso123', iat: NOW_SEC - 60, exp: NOW_SEC + 3600,
+    email: 'Leitor@Exemplo.com', email_verified: true, firebase: { tenant: FIREBASE_TENANT_ID, sign_in_provider: 'google.com' },
+    ...over,
+  };
+  const input = `${b64urlJson({ alg: 'RS256', typ: 'JWT', kid: JWK.kid })}.${b64urlJson(payload)}`;
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, enc.encode(input)));
+  return `${input}.${Buffer.from(sig).toString('base64url')}`;
+}
+
+function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp } = {}) {
+  resetJwksCache();
+  const db = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
+  const rl: string[] = [];
+  const fetchFn = async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === JWKS_URL) {
+      return new Response(JSON.stringify({ keys: [JWK] }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' } });
+    }
+    return new Response('inesperado', { status: 500 });
+  };
+  const env: Env = {
+    RESEND_API_KEY: 're_teste', TURNSTILE_SECRET: 'ts_teste', CONFIRM_SECRET: FORGET_KEY,
+    FORGET_HMAC_KEY: 'forgetKey' in opts ? (opts.forgetKey as string) : FORGET_KEY,
+    FROM: tomlVar('FROM'), MATERIAL_FROM: tomlVar('MATERIAL_FROM'), REPLY_TO: tomlVar('REPLY_TO'),
+    SEGMENT_ID: 'seg-1', TOPIC_ID: 'topic-1', SITE_ORIGIN: tomlVar('SITE_ORIGIN'), BLOG_URL: tomlVar('BLOG_URL'),
+    WORKER_URL: tomlVar('WORKER_URL'), TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
+    RL_EMAIL: { limit: async () => ({ success: true }) },
+    RL_IP: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) },
+    DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
+  };
+  const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: () => {} });
+  return { run, db: db.raw, rl, prog: () => rows(db.raw, 'curso_progresso') };
+}
+
+function req(o: { method?: string; origin?: string | null; tok?: string | null; body?: string | Uint8Array; query?: string; ip?: string } = {}) {
+  const headers: Record<string, string> = {};
+  if (o.origin !== null) headers.origin = o.origin ?? 'https://guifav.dev';
+  if (o.tok) headers.authorization = `Bearer ${o.tok}`;
+  if (o.ip) headers['cf-connecting-ip'] = o.ip;
+  const method = o.method ?? 'POST';
+  if (method === 'POST' && typeof o.body === 'string') headers['content-type'] = 'application/x-www-form-urlencoded';
+  return new Request(`https://insights.guifav.dev/curso/progresso${o.query ?? ''}`, { method, headers, body: o.body });
+}
+const post = async (s: ReturnType<typeof setup>, body: string, tok?: string | null) =>
+  s.run(req({ body, tok: tok === undefined ? await token() : tok }));
+const get = async (s: ReturnType<typeof setup>, query = '?curso=sutskever-30', tok?: string | null) =>
+  s.run(req({ method: 'GET', query, tok: tok === undefined ? await token() : tok }));
+
+test('migração 0018: curso_progresso aceita só curso, aula, email, uid e data nos formatos do contrato', () => {
+  const s = setup();
+  const ins = (v: unknown[]) => s.db.prepare('INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em) VALUES (?, ?, ?, ?, ?)').run(...(v as never[]));
+  ins(['sutskever-30', 'a@x.com', 0, 'Uid1', NOW_ISO]);
+  ins(['sutskever-30', 'a@x.com', 30, 'Uid1', NOW_ISO]);
+  for (const [motivo, v] of [
+    ['curso com maiúscula', ['Sutskever-30', 'a@x.com', 1, 'Uid1', NOW_ISO]],
+    ['curso começando por hífen', ['-sutskever', 'a@x.com', 1, 'Uid1', NOW_ISO]],
+    ['email com maiúscula', ['sutskever-30', 'A@x.com', 1, 'Uid1', NOW_ISO]],
+    ['aula negativa', ['sutskever-30', 'a@x.com', -1, 'Uid1', NOW_ISO]],
+    ['aula acima de 999', ['sutskever-30', 'a@x.com', 1000, 'Uid1', NOW_ISO]],
+    // Texto numérico ('2') vira inteiro pela afinidade da coluna; o que não for inteiro é recusado.
+    ['aula fracionária', ['sutskever-30', 'a@x.com', 2.5, 'Uid1', NOW_ISO]],
+    ['aula em texto não numérico', ['sutskever-30', 'a@x.com', 'dois', 'Uid1', NOW_ISO]],
+    ['uid com símbolo', ['sutskever-30', 'a@x.com', 3, 'Uid-1', NOW_ISO]],
+    ['data sem milissegundos', ['sutskever-30', 'a@x.com', 4, 'Uid1', '2026-11-29T18:00:00Z']],
+    ['data com fuso', ['sutskever-30', 'a@x.com', 5, 'Uid1', '2026-11-29T18:00:00.000+03']],
+  ] as const) {
+    assert.throws(() => ins([...v]), /CHECK constraint failed/, motivo);
+  }
+  assert.throws(() => ins(['sutskever-30', 'a@x.com', 0, 'Uid2', NOW_ISO]), /UNIQUE|PRIMARY KEY/);
+});
+
+test('catálogo: sutskever-30 com 30 aulas e o HMAC de curso_esquecido igual ao do heating_sync.py', async () => {
+  assert.deepEqual({ ...CURSOS_PROGRESSO }, { 'sutskever-30': 30 });
+  // Vetor calculado com heating_sync.curso_esquecido_hmac('curso:sutskever-30', 'leitor@exemplo.com', FORGET_KEY).
+  assert.equal(await cursoEsquecidoHmac('sutskever-30', 'Leitor@Exemplo.com', FORGET_KEY),
+    '902d608e5366e650f1bfab4b11bb9341419350e8ffe02d4cb931cc698d48a0c8');
+});
+
+test('POST aula=0 grava a inscrição do email do token (normalizado), com o uid e a hora; responde 204 com CORS', async () => {
+  const s = setup();
+  const r = await post(s, 'curso=sutskever-30&aula=0');
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(s.prog(), [{ curso: 'sutskever-30', email: 'leitor@exemplo.com', aula: 0, uid: 'UidCurso123', assistida_em: NOW_ISO }]);
+});
+
+test('POST de uma aula grava também a inscrição; a repetição não duplica nem muda a data', async () => {
+  const s = setup();
+  assert.equal((await post(s, 'curso=sutskever-30&aula=14')).status, 204);
+  assert.deepEqual(s.prog().map((r) => r.aula), [0, 14]);
+  s.db.prepare("UPDATE curso_progresso SET assistida_em = '2026-11-01T00:00:00.000Z'").run();
+  assert.equal((await post(s, 'curso=sutskever-30&aula=14')).status, 204);
+  assert.equal((await post(s, 'curso=sutskever-30&aula=0')).status, 204);
+  assert.deepEqual(s.prog().map((r) => [r.aula, r.assistida_em]), [[0, '2026-11-01T00:00:00.000Z'], [14, '2026-11-01T00:00:00.000Z']]);
+  assert.equal((await post(s, 'curso=sutskever-30&aula=30')).status, 204);
+  assert.deepEqual(s.prog().map((r) => r.aula), [0, 14, 30]);
+});
+
+test('GET devolve só o progresso do email do token, em ordem numérica', async () => {
+  const s = setup();
+  for (const a of [14, 3, 10]) await post(s, `curso=sutskever-30&aula=${a}`);
+  await post(s, 'curso=sutskever-30&aula=7', await token({ sub: 'OutroUid', email: 'outra@exemplo.com' }));
+  const r = await get(s);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+  assert.deepEqual(await r.json(), { inscrito: true, aulas: [3, 10, 14] });
+  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'OutroUid', email: 'outra@exemplo.com' }))).json(), { inscrito: true, aulas: [7] });
+  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'Novo', email: 'nova@exemplo.com' }))).json(), { inscrito: false, aulas: [] });
+});
+
+test('curso fora do catálogo ou aula fora de 0..30 responde 400 sem gravar', async () => {
+  const s = setup();
+  for (const body of ['curso=chatgpt-no-dia-a-dia&aula=0', 'curso=Sutskever-30&aula=0', 'curso=&aula=0', 'aula=0',
+    'curso=sutskever-30%20&aula=0', 'curso=constructor&aula=0', 'curso=__proto__&aula=0', 'curso=toString&aula=0']) {
+    const r = await post(s, body);
+    assert.equal(r.status, 400, body);
+    assert.equal(await r.text(), 'curso inválido', body);
+  }
+  for (const aula of ['31', '-1', '01', '1.0', '+1', ' 1', '1e1', '', '1000', 'um', '0x1']) {
+    const r = await post(s, `curso=sutskever-30&aula=${encodeURIComponent(aula)}`);
+    assert.equal(r.status, 400, aula);
+    assert.equal(await r.text(), 'aula inválida', aula);
+  }
+  assert.equal((await post(s, 'curso=sutskever-30')).status, 400);
+  for (const q of ['', '?curso=chatgpt-no-dia-a-dia', '?curso=SUTSKEVER-30', '?curso=hasOwnProperty']) {
+    const r = await get(s, q);
+    assert.equal(r.status, 400, q);
+  }
+  assert.deepEqual(s.prog(), []);
+});
+
+test('sem token, token inválido, de outro tenant ou sem email verificado: 401 sem gravar nem ler', async () => {
+  const s = setup();
+  await post(s, 'curso=sutskever-30&aula=2');
+  const antes = s.prog();
+  const ruins: Array<string | null> = [null, 'abc.def.ghi', await token({ firebase: { tenant: 'outro-tenant' } }),
+    await token({ email_verified: false }), await token({ exp: NOW_SEC - 1 }), await token({ aud: 'outro-projeto' })];
+  for (const t of ruins) {
+    const logs = await capturaErros(async () => {
+      assert.equal((await post(s, 'curso=sutskever-30&aula=5', t)).status, 401);
+      assert.equal((await get(s, '?curso=sutskever-30', t)).status, 401);
+    });
+    assert.ok(logs.every((l) => l.startsWith('curso/progresso recusado: ')), logs.join('|'));
+  }
+  assert.deepEqual(s.prog(), antes);
+});
+
+test('oposição ao heating: 409 sem gravar (mesmo para quem já tinha inscrição)', async () => {
+  const s = setup();
+  await post(s, 'curso=sutskever-30&aula=1');
+  s.db.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(await heatingOptoutHmac('leitor@exemplo.com', FORGET_KEY), NOW_ISO);
+  for (const body of ['curso=sutskever-30&aula=2', 'curso=sutskever-30&aula=1', 'curso=sutskever-30&aula=0']) {
+    assert.equal((await post(s, body)).status, 409, body);
+  }
+  assert.deepEqual(s.prog().map((r) => r.aula), [0, 1]);
+});
+
+test('curso esquecido (--forget-curso): 409 sem gravar nesse curso; marca de outro curso não barra', async () => {
+  const s = setup();
+  const ins = (ctx: string, h: string) => s.db.prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)').run(ctx, h, NOW_ISO);
+  ins('curso:chatgpt-no-dia-a-dia', await cursoEsquecidoHmac('sutskever-30', 'leitor@exemplo.com', FORGET_KEY));
+  assert.equal((await post(s, 'curso=sutskever-30&aula=3')).status, 204);
+  s.db.prepare('DELETE FROM curso_progresso').run();
+  ins('curso:sutskever-30', await cursoEsquecidoHmac('sutskever-30', 'leitor@exemplo.com', FORGET_KEY));
+  assert.equal((await post(s, 'curso=sutskever-30&aula=3')).status, 409);
+  assert.equal((await post(s, 'curso=sutskever-30&aula=0')).status, 409);
+  assert.deepEqual(s.prog(), []);
+});
+
+test('CORS: OPTIONS só da origem do site; outra origem ou sem origem é 403; método fora de GET/POST é 405', async () => {
+  const s = setup();
+  const pre = await s.run(req({ method: 'OPTIONS' }));
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, POST');
+  assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
+  assert.equal((await s.run(req({ method: 'OPTIONS', origin: 'https://evil.example' }))).status, 403);
+  assert.equal((await s.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), origin: 'https://evil.example' }))).status, 403);
+  assert.equal((await s.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), origin: null }))).status, 403);
+  assert.equal((await s.run(req({ method: 'GET', query: '?curso=sutskever-30', tok: await token(), origin: null }))).status, 403);
+  const put = await s.run(req({ method: 'PUT', body: 'x', tok: await token() }));
+  assert.equal(put.status, 405);
+  assert.equal(put.headers.get('allow'), 'GET, POST, OPTIONS');
+  assert.deepEqual(s.prog(), []);
+});
+
+test('corpo acima do teto é 413, UTF-8 inválido é 400; limite por IP é 429; Worker sem chave é 500', async () => {
+  const s = setup();
+  const grande = 'curso=sutskever-30&aula=0&x=' + 'a'.repeat(CURSO_BODY_MAX);
+  assert.equal((await post(s, grande)).status, 413);
+  assert.equal((await s.run(req({ body: new Uint8Array([0x63, 0x3d, 0xff, 0xfe]), tok: await token() }))).status, 400);
+  const lim = setup({ rlIp: false });
+  assert.equal((await lim.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), ip: '203.0.113.9' }))).status, 429);
+  assert.deepEqual(lim.rl, ['203.0.113.9']);
+  const semChave = setup({ forgetKey: 'curta' });
+  assert.equal((await post(semChave, 'curso=sutskever-30&aula=0')).status, 500);
+  assert.deepEqual(s.prog(), []);
+});
+
+test('falha do D1 ao gravar ou ler: 500, com log sem o email', async () => {
+  const s = setup({ d1Falha: /curso_progresso/ });
+  let logs = await capturaErros(async () => assert.equal((await post(s, 'curso=sutskever-30&aula=4')).status, 500));
+  assert.ok(logs.some((l) => l.startsWith('curso/progresso não gravado: ')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+  logs = await capturaErros(async () => assert.equal((await get(s)).status, 500));
+  assert.ok(logs.some((l) => l.startsWith('curso/progresso não lido: ')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});

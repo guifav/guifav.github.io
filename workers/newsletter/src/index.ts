@@ -5,6 +5,7 @@
 //   GET  /material/download  link assinado do email (7 dias): entrega o arquivo (bundle ou R2) e grava a conversão (issue #97)
 //   POST /resend/webhook     webhook do Resend (svix): grava eventos de email em engagement_events para o heating (#197)
 //   POST /identidade         vínculo uid -> email das sessões logadas (Firebase ID token RS256 -> site_identities, #197 corte 2)
+//   GET|POST /curso/progresso inscrição e aulas assistidas dos cursos do site (ID token -> curso_progresso, #221 parte 2)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
@@ -20,6 +21,7 @@ import { checkForgotten } from './forget.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
+import { handleCursoProgresso } from './curso-progresso.ts';
 
 export { normalizeEmail };
 
@@ -376,6 +378,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   }
   if (url.pathname === '/identidade') {
     return handleIdentidade(req, env, deps);
+  }
+  if (url.pathname === '/curso/progresso') {
+    return handleCursoProgresso(req, env, deps);
   }
   if (url.pathname === '/material' || url.pathname === '/material/download') {
     if (url.pathname === '/material' && req.method !== 'POST') return plain(405, 'método não permitido', { allow: 'POST' });
