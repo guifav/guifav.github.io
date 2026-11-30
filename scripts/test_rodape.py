@@ -4,7 +4,10 @@ Rodar: python3 scripts/test_rodape.py
 """
 import contextlib
 import io
+import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -149,6 +152,68 @@ class RealSourceTest(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.assertEqual(R.main(["--check"]), 0, out.getvalue())
+
+
+SITE_JS_HARNESS = r"""
+const fs = require('fs'), vm = require('vm');
+const [path, dictJson] = process.argv.slice(1);
+function el(attrs, html) {
+  return { attrs: Object.assign({}, attrs), innerHTML: html, textContent: '', listeners: {}, style: {},
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    hasAttribute(k) { return k in this.attrs; },
+    addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
+    closest() { return null; },
+    click() { (this.listeners.click || []).forEach((f) => f({})); } };
+}
+const theme = el({}, ''), lang = el({}, 'EN');
+const els = [el({ 'data-i18n': 'own' }, 'Próprio'),
+  el({ 'data-i18n': 'rodape_x', 'data-i18n-en': 'Footer EN' }, 'Rodapé PT'),
+  el({ 'data-i18n': 'shared', 'data-i18n-en': 'Footer loses' }, 'Comum'),
+  el({ 'data-i18n': 'sem' }, 'Sem tradução')];
+const byId = { 'theme-toggle': theme, 'lang-toggle': lang };
+if (dictJson !== 'null') { byId['i18n-en'] = el({}, ''); byId['i18n-en'].textContent = dictJson; }
+const all = (sel) => sel === '[data-i18n]' ? els
+  : sel === '[data-i18n][data-i18n-en]' ? els.filter((e) => e.hasAttribute('data-i18n') && e.hasAttribute('data-i18n-en'))
+  : [];
+const document = { body: el({}, ''), documentElement: { lang: 'pt-BR' }, getElementById: (id) => byId[id] || null,
+  querySelectorAll: all, addEventListener() {}, createElement: () => el({}, '') };
+const store = {};
+const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } };
+const ctx = { document, localStorage, window: { matchMedia: () => ({ matches: false }), addEventListener() {}, location: {} } };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path, 'utf8'), ctx);
+const snap = () => els.map((e) => e.innerHTML);
+const out = { pt: snap() };
+lang.click(); out.en = snap(); out.lang = document.documentElement.lang;
+lang.click(); out.back = snap();
+console.log(JSON.stringify(out));
+"""
+
+
+class SiteJsI18nTest(unittest.TestCase):
+    """#240: o assets/site.js usa a tradução que o rodapé traz em data-i18n-en; a do JSON da página vale mais."""
+
+    def run_site_js(self, page_dict):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node ausente")
+        js = R.ROOT / "assets" / "site.js"
+        r = subprocess.run([node, "-e", SITE_JS_HARNESS, str(js), json.dumps(page_dict)],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_footer_translation_comes_from_the_element_and_the_page_wins(self):
+        got = self.run_site_js({"own": "Own EN", "shared": "Page wins"})
+        self.assertEqual(got["pt"], ["Próprio", "Rodapé PT", "Comum", "Sem tradução"])
+        self.assertEqual(got["en"], ["Own EN", "Footer EN", "Page wins", "Sem tradução"])
+        self.assertEqual(got["lang"], "en")
+        self.assertEqual(got["back"], got["pt"])
+
+    def test_page_without_its_own_dictionary_still_translates_the_footer(self):
+        got = self.run_site_js(None)
+        self.assertEqual(got["en"], ["Próprio", "Footer EN", "Footer loses", "Sem tradução"])
 
 
 if __name__ == "__main__":

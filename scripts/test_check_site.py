@@ -5122,6 +5122,62 @@ class MaterialsIndexSourcesTest(unittest.TestCase):
         self.assertEqual(C.check_materials_footer("blog/index.html", base_astro_page()), [])
 
 
+class FooterSameTest(unittest.TestCase):
+    """#240: toda página do site montado (fora os mockups do portfólio) tem um rodapé só, igual à fonte única; a página
+    sem o GA4 leva o link Cookies sem data-consent-open."""
+
+    GA = TrackingTest.GA
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "_site"
+        self.write("index.html", f"<html><head>{self.GA}</head><body><main></main>\n    {R.rodape(True)}\n</body></html>")
+        self.write("404.html", f"<html><head></head><body>{R.rodape(False)}</body></html>")
+        self.write("blog/um-post/index.html", f"<html><head>{self.GA}</head><body>{R.rodape(True)}</body></html>")
+        self.write("portfolio/mockups/crm.html", "<html><body>sem rodapé</body></html>")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel: str, html: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(html, encoding="utf-8")
+
+    def test_same_footer_everywhere_passes(self):
+        self.assertEqual(C.check_footer(self.site), [])
+
+    def test_other_footer_missing_two_or_wrong_variant_fails(self):
+        old = '<footer><p><a href="/privacidade/">Privacidade</a></p></footer>'
+        cases = {
+            "rodapé antigo": (f"<html><head>{self.GA}</head><body>{old}</body></html>", 1),
+            "sem rodapé": (f"<html><head>{self.GA}</head><body></body></html>", 0),
+            "dois rodapés": (f"<html><head>{self.GA}</head><body>{R.rodape(True) * 2}</body></html>", 2),
+            "variante sem GA4 em página com GA4": (f"<html><head>{self.GA}</head><body>{R.rodape(False)}</body></html>", 1),
+            "um link a menos": (f"<html><head>{self.GA}</head><body>"
+                                f"{R.rodape(True).replace('<li><a href=\"/blog/\">Insights</a></li>', '')}</body></html>", 1),
+        }
+        for name, (html, n) in cases.items():
+            with self.subTest(name):
+                self.write("blog/um-post/index.html", html)
+                self.assertEqual(C.check_footer(self.site), [
+                    f"blog/um-post/index.html: rodapé diferente da fonte única (blog-src/src/partials/rodape.html; "
+                    f"{n} <footer> na página): rode scripts/rodape.py"])
+        self.write("blog/um-post/index.html", f"<html><head>{self.GA}</head><body>{R.rodape(True)}</body></html>")
+        self.write("404.html", f"<html><head></head><body>{R.rodape(True)}</body></html>")
+        self.assertEqual(len(C.check_footer(self.site)), 1)
+
+    def test_main_runs_the_rule(self):
+        self.write("404.html", "<html><body></body></html>")
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        err = io.StringIO()
+        with isolate_main_rule("check_footer"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = C.main(["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)])
+        self.assertEqual(code, 1)
+        self.assertIn("404.html: rodapé diferente da fonte única", err.getvalue())
+
+
 class YoutubeFooterTest(unittest.TestCase):
     """#166: todo link de YouTube dentro de <footer> (fora mockups) aponta para https://www.youtube.com/@ia-para-leigos."""
 
