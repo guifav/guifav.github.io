@@ -1122,7 +1122,8 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 def _resolve_url(base: str, ref: str) -> str | None:
-    ref = re.sub(r"[\t\n\r]", "", ref).strip("".join(chr(i) for i in range(33)))
+    # Tab e quebra de linha no meio somem no urlsplit (Python 3.9.5+), como no navegador.
+    ref = ref.strip("".join(chr(i) for i in range(33)))
     # Nos esquemas http(s), a barra invertida antes da query vale como barra (outro esquema devolve None adiante).
     m = re.search(r"[?#]", ref)
     head, rest = (ref[:m.start()], ref[m.start():]) if m else (ref, "")
