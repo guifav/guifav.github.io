@@ -184,7 +184,10 @@ Resumo do que a CI verifica e do que fica na revisão editorial:
    posts". A resolução de URL é feita pelo URL do Node, o parser WHATWG real
    (scripts/resolve_urls.mjs). A leitura de HTML usa o html.parser do Python, que não é um
    parser HTML5: ele lê o HTML que os templates e a limpeza do render produzem, não emula o
-   navegador. O alarme de conteúdo ativo que ele carrega é secundário e pega regressão de
+   navegador. A exceção são os `<script>` que rodam (`_live_scripts`, usado pelas regras do
+   GA4, do Clarity e do consentimento): eles são lidos com o html5lib 1.1, instalado na CI,
+   que monta a árvore como o navegador, e a regra "toda página mede" é conferida contra o
+   Chromium na fixture scripts/fixtures/ga-live-chromium.json (#223). O alarme de conteúdo ativo que ele carrega é secundário e pega regressão de
    template; ele não é a barreira de segurança.
 
 ## Como classificar achados
