@@ -571,6 +571,31 @@ class ReguaTest(unittest.TestCase):
         rc = H.calcular_heating_contexto(CTX_CURSO, evs_c, NOW, email_desde=ago(days=100))
         self.assertEqual((rc["score"], rc["band"]), (20, "morno"))
 
+    def test_navegacao_do_curso_pontos_teto_por_dia_e_passivos(self):
+        # #224 (régua do Gui, 30/11): aula aberta 1 ponto e prompt copiado 2, cada um 1 por dia UTC.
+        evs = [
+            self._ev("a1", "curso_aula_aberta", seconds=10, context=CTX_CURSO, ref="day-01"),
+            self._ev("a2", "curso_aula_aberta", seconds=20, context=CTX_CURSO, ref="day-02"),
+            self._ev("p1", "curso_prompt", seconds=10, context=CTX_CURSO, ref="day-01"),
+            self._ev("p2", "curso_prompt", seconds=30, context=CTX_CURSO, ref="day-02"),
+        ]
+        r = H.calcular_heating_contexto(CTX_CURSO, evs, NOW)
+        self.assertEqual(r["score"], 3)
+        self.assertEqual(
+            [(s["rotulo"], s["pontos"]) for s in r["signals_list"]],
+            [("Prompt copiado no curso", 2.0), ("Aula aberta no curso", 1.0)],
+        )
+        # Os sinais de navegação não contam no site.
+        self.assertIsNone(H.calcular_heating_contexto("site", [dict(evs[0], context="site")], NOW))
+        # Aula aberta é passiva: 30 dias seguidos de aula aberta + 40 de abertura de email param juntos em 20, na
+        # proporção; prompt copiado não é passivo e fica fora do teto.
+        evs_c = [self._ev(f"ab{d}", "curso_aula_aberta", days=d, context=CTX_CURSO, ref="day-01") for d in range(30)]
+        evs_c += [self._ev(f"oc{d}", "email_aberto", days=d, context=CTX_CURSO, ref=f"em-{d}") for d in range(40)]
+        rc = H.calcular_heating_contexto(CTX_CURSO, evs_c, NOW, email_desde=ago(days=100))
+        self.assertEqual(rc["score"], 20)
+        evs_p = evs_c + [self._ev("pp", "curso_prompt", days=0, context=CTX_CURSO, ref="day-01")]
+        self.assertEqual(H.calcular_heating_contexto(CTX_CURSO, evs_p, NOW, email_desde=ago(days=100))["score"], 22)
+
     def test_material_maior_ponto_e_materiais_distintos(self):
         # Mesmo material: pedido (2) + download (12) -> só 12 conta; dois downloads -> só o mais recente conta.
         evs = [
@@ -1475,6 +1500,81 @@ class HeatingSyncTest(unittest.TestCase):
         self.assertIn(("curso:outro-curso", "aluna@corp.com"), f.heating_rows())
         self.assertIn(("site", "aluna@corp.com"), f.heating_rows())
 
+    def test_navegacao_e_origem_do_curso_no_job(self):
+        # #224: aula aberta e prompt copiado depois da ligação viram sinais do curso (um por sinal e dia); as visitas de
+        # antes da ligação, a aula fechada (`gated`) e os eventos fora do formato ficam fora; a origem da inscrição vai
+        # para a Inscrição em curso e nunca é sobrescrita.
+        f = Fake(people=[person("p1", "aluna@corp.com")], schema=True)
+        ligado = ago(days=3)
+        nav = [
+            {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": ago(days=2, seconds=50), "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "day-02", "gated": False, "em": ago(days=2, seconds=10), "ligadoEm": ligado},
+            {"tipo": "prompt_copied", "dayId": "day-02", "gated": None, "em": ago(days=2, seconds=5), "ligadoEm": ligado},
+            {"tipo": "prompt_copied", "dayId": "day-03", "gated": None, "em": ago(days=1), "ligadoEm": ligado},
+            # Antes da ligação (visita anônima), aula fechada e entradas fora do formato.
+            {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": ago(days=4), "ligadoEm": ligado},
+            {"tipo": "prompt_copied", "dayId": "day-09", "gated": None, "em": ago(days=3, seconds=1), "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "day-04", "gated": True, "em": ago(days=1), "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "day-05", "em": ago(days=1), "ligadoEm": ligado},
+            {"tipo": "day_completed", "dayId": "day-01", "em": ago(days=1), "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "Dia 1", "gated": False, "em": ago(days=1), "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": "ontem", "ligadoEm": ligado},
+            {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": ago(days=1), "ligadoEm": None},
+            "não é dict",
+        ]
+        origem = {"canal": "email", "fonte": None, "utmSource": "expert-insights", "utmMedium": "email",
+                  "utmCampaign": "lancamento-guifav-dev", "entrada": "/cursos/chatgpt-no-dia-a-dia"}
+        docs = [{"email": "aluna@corp.com", "status": "active", "googleUid": "uid_aluna", "name": "Aluna",
+                 "createdAt": ago(days=3), "aulas": [], "navegacao": nav, "origem": origem}]
+        counts, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
+        self.assertEqual(counts["curso_navegacao_invalida"], 5)
+        self.assertEqual(counts["curso_invalido"], 0)
+        sha16 = H.email_sha256_32("aluna@corp.com")[:16]
+        dia2, dia1 = ago(days=2)[:10].replace("-", ""), ago(days=1)[:10].replace("-", "")
+        evs = {r["id"]: (r["signal"], r["ref"], r["occurred_at"]) for r in
+               f.db.execute("SELECT id, signal, ref, occurred_at FROM engagement_events WHERE signal IN ('curso_aula_aberta','curso_prompt')")}
+        self.assertEqual(evs, {
+            f"cu:{SLUG}:abr:{sha16}:{dia2}": ("curso_aula_aberta", "day-01", ago(days=2, seconds=50)),
+            f"cu:{SLUG}:cop:{sha16}:{dia2}": ("curso_prompt", "day-02", ago(days=2, seconds=5)),
+            f"cu:{SLUG}:cop:{sha16}:{dia1}": ("curso_prompt", "day-03", ago(days=1)),
+        })
+        enr = next(iter(f.enrolls.values()))
+        self.assertEqual(enr["sinais"], "Cadastro no curso; Prompt copiado no curso; Aula aberta no curso")
+        self.assertEqual(
+            {k: enr.get(k) for k in H.ENROLL_ORIGEM_KEYS},
+            {"origemCanal": "EMAIL", "origemFonte": None, "utmSource": "expert-insights", "utmMedium": "email",
+             "utmCampaign": "lancamento-guifav-dev", "paginaEntrada": "/cursos/chatgpt-no-dia-a-dia"},
+        )
+        # Idempotente: a mesma leitura não grava nada novo.
+        again, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
+        self.assertEqual((again["eventos_curso_novos"], again["inscricoes_atualizadas"]), (0, 0))
+
+        # A origem só cresce: outra origem no Firestore (ou origem sumida) não mexe na gravada.
+        docs2 = [dict(docs[0], origem={"canal": "busca", "fonte": "google", "utmSource": None, "utmMedium": None,
+                                       "utmCampaign": None, "entrada": "/"})]
+        run_job(f, apply=True, ler_curso=lambda _s: docs2)
+        run_job(f, apply=True, ler_curso=lambda _s: [dict(docs[0], origem=None)])
+        self.assertEqual(next(iter(f.enrolls.values()))["origemCanal"], "EMAIL")
+        # Inscrição sem origem recebe a primeira origem válida; origem fora do formato não entra e é contada.
+        enr_id = next(iter(f.enrolls))
+        f.enrolls[enr_id].update(dict.fromkeys(H.ENROLL_ORIGEM_KEYS))
+        ruins = [{"canal": "telepatia"}, {"canal": "direto", "fonte": "google"}, {"canal": "email", "utmSource": "Com Espaço"},
+                 {"canal": "email", "entrada": "x" * 10}, {"fonte": "google"}, "email", ["email"]]
+        for ruim in ruins:
+            c_ruim, _ = run_job(f, apply=True, ler_curso=lambda _s, o=ruim: [dict(docs[0], origem=o)])
+            self.assertEqual(c_ruim["curso_origem_invalida"], 1, ruim)
+            self.assertIsNone(f.enrolls[enr_id].get("origemCanal"), ruim)
+        run_job(f, apply=True, ler_curso=lambda _s: docs2)
+        self.assertEqual((f.enrolls[enr_id]["origemCanal"], f.enrolls[enr_id]["origemFonte"]), ("BUSCA", "GOOGLE"))
+
+        # O esquecimento do curso tira os sinais de navegação e não os rematerializa.
+        H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), SLUG, "aluna@corp.com", apply=True,
+                       out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE context = ?", (CTX_CURSO,)).fetchone()[0], 0)
+        depois, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
+        self.assertEqual((depois["eventos_curso_novos"], depois["inscricoes_criadas"]), (0, 0))
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE context = ?", (CTX_CURSO,)).fetchone()[0], 0)
+
     def test_forget_curso_com_sobra_no_twenty_mantem_d1_intacto(self):
         f = Fake(people=[person("p1", "aluna@corp.com")], schema=True)
         f.enrolls["e1"] = {"id": "e1", "inscricaoId": H.inscricao_id(SLUG, "aluna@corp.com"), "pessoaId": "p1"}
@@ -2266,6 +2366,90 @@ class HeatingSyncTest(unittest.TestCase):
 
         # 5) Mapeamento de exceções em ler_curso_firestore.
         import types
+
+        # 5a) Leitura feliz (#224): navegação dos visitantes ligados pela inscrição ou pela conta, e a origem.
+        class _Doc:
+            def __init__(self, did, data):
+                self.id, self._d = did, data
+
+            def to_dict(self):
+                return dict(self._d)
+
+        class _Col:
+            def __init__(self, store, path):
+                self.store, self.path = store, path
+
+            def stream(self):
+                pre = self.path + "/"
+                return [_Doc(k[len(pre):], v) for k, v in sorted(self.store.items())
+                        if k.startswith(pre) and "/" not in k[len(pre):]]
+
+            def document(self, did):
+                return _Ref(self.store, f"{self.path}/{did}")
+
+        class _Ref:
+            def __init__(self, store, path):
+                self.store, self.path = store, path
+
+            def collection(self, name):
+                return _Col(self.store, f"{self.path}/{name}")
+
+        loja = {
+            "drip_subscribers/kA": {"email": "a@corp.com", "status": "active", "googleUid": "uidA",
+                                    "createdAt": "2026-11-01T00:00:00.000Z", "origem": {"canal": "direto"}},
+            "drip_subscribers/kB": {"email": "b@corp.com", "status": "active", "googleUid": None,
+                                    "createdAt": "2026-11-01T00:00:00.000Z"},
+            "users/uidA/progress/day-01": {"completed": True, "updatedAt": "2026-11-02T00:00:00.000Z"},
+            "analytics_visitors/v1": {"linkedSubscriberKey": "kA", "linkedAt": "2026-11-01T10:00:00.000Z"},
+            "analytics_visitors/v2": {"linkedUid": "uidA", "linkedAt": "2026-11-05T10:00:00.000Z"},
+            "analytics_visitors/v3": {"linkedSubscriberKey": "kB", "linkedAt": "2026-11-01T10:00:00.000Z"},
+            "analytics_visitors/v4": {},
+            "analytics_events/e1": {"type": "day_view", "visitorId": "v1", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-01", "gated": False}},
+            "analytics_events/e2": {"type": "prompt_copied", "visitorId": "v2", "receivedAt": "2026-11-06T00:00:00.000Z",
+                                    "props": {"day_id": "day-02"}},
+            "analytics_events/e3": {"type": "session_start", "visitorId": "v1", "receivedAt": "2026-11-02T00:00:00.000Z"},
+            "analytics_events/e4": {"type": "day_view", "visitorId": "v3", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-01", "gated": False}},
+            "analytics_events/e5": {"type": "day_view", "visitorId": "v4", "receivedAt": "2026-11-02T00:00:00.000Z",
+                                    "props": {"day_id": "day-01", "gated": False}},
+        }
+
+        class _Client:
+            def __init__(self, **_kw):
+                pass
+
+            def collection(self, name):
+                return _Col(loja, name)
+
+        ok_mods = {k: types.ModuleType(k) for k in ("google", "google.cloud", "google.cloud.firestore", "google.oauth2",
+                                                    "google.oauth2.service_account")}
+        ok_mods["google.oauth2.service_account"].Credentials = type(
+            "C", (), {"from_service_account_file": staticmethod(lambda _p: object())})
+        ok_mods["google.cloud.firestore"].Client = _Client
+        ok_mods["google.cloud"].firestore = ok_mods["google.cloud.firestore"]
+        ok_mods["google.oauth2"].service_account = ok_mods["google.oauth2.service_account"]
+        ok_mods["google"].cloud, ok_mods["google"].oauth2 = ok_mods["google.cloud"], ok_mods["google.oauth2"]
+        guardados = {k: sys.modules.get(k) for k in ok_mods}
+        sys.modules.update(ok_mods)
+        try:
+            lidos = {d["email"]: d for d in H.ler_curso_firestore(SLUG, sa_file="/tmp/fake.json")}
+        finally:
+            for k, v in guardados.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.assertEqual(lidos["a@corp.com"]["navegacao"], [
+            {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": "2026-11-02T00:00:00.000Z",
+             "ligadoEm": "2026-11-01T10:00:00.000Z"},
+            {"tipo": "prompt_copied", "dayId": "day-02", "gated": None, "em": "2026-11-06T00:00:00.000Z",
+             "ligadoEm": "2026-11-05T10:00:00.000Z"},
+        ])
+        self.assertEqual(lidos["a@corp.com"]["origem"], {"canal": "direto"})
+        self.assertEqual(lidos["a@corp.com"]["aulas"][0]["dayId"], "day-01")
+        self.assertEqual([e["dayId"] for e in lidos["b@corp.com"]["navegacao"]], ["day-01"])
+        self.assertIsNone(lidos["b@corp.com"]["origem"])
 
         with self.assertRaisesRegex(H.SyncError, "curso desconhecido"):
             H.ler_curso_firestore("inexistente", sa_file="/tmp/fake.json")
