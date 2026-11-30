@@ -291,6 +291,14 @@ def _href(raw: str) -> str:
     return raw
 
 
+# Email simples (#229, decisão do Gui): só negrito, itálico, sublinhado, espaço e indentação. Nada de fonte, tamanho,
+# cor ou fundo; links sem estilo saem sublinhados no azul padrão do leitor de email.
+S_P = "margin:0 0 16px;"
+S_TITULO = "margin:32px 0 16px;"  # título do Doc: parágrafo em negrito, com uma linha em branco antes
+S_LISTA = "margin:0 0 16px;padding-left:24px;"
+S_LI = "margin:0 0 6px;"
+
+
 class Doc:
     """Converte o HTML exportado do Google Docs (lista fechada: p, span, a, br, ul/ol/li, h1-h3) em blocos do email."""
 
@@ -300,7 +308,7 @@ class Doc:
             raise SyncError("documento sem corpo")
         self.root = N.parse_html(m.group(1))
 
-    def inline(self, node, bold=False, ital=False) -> tuple[str, str]:
+    def inline(self, node, bold=False, ital=False, sub=False) -> tuple[str, str]:
         if isinstance(node, str):
             t = node
             h = H.escape(t, quote=False)
@@ -308,6 +316,8 @@ class Doc:
                 h = f"<strong>{h}</strong>"
             if ital and t.strip():
                 h = f"<em>{h}</em>"
+            if sub and t.strip():
+                h = f"<u>{h}</u>"
             return h, t
         t = node.tag
         if t == "span":
@@ -315,19 +325,21 @@ class Doc:
             w = st.get("font-weight", "")
             b = bold or w == "bold" or (w.isdigit() and int(w) >= 600)
             i = ital or st.get("font-style") == "italic"
-            parts = [self.inline(c, b, i) for c in node.children]
+            u = sub or "underline" in st.get("text-decoration", "")
+            parts = [self.inline(c, b, i, u) for c in node.children]
             return "".join(p[0] for p in parts), "".join(p[1] for p in parts)
         if t == "a":
+            # o link já sai sublinhado pelo leitor de email; o sublinhado que o Docs põe no texto do link é descartado
             parts = [self.inline(c, bold, ital) for c in node.children]
             h, txt = "".join(p[0] for p in parts), "".join(p[1] for p in parts)
             if not txt.strip("\u00a0 \t\n"):
                 return h, txt  # link só com espaço: fica o espaço, sem link
             href = _href(node.attrs.get("href", ""))
-            return f'<a href="{N._attr(href)}" style="{N.STYLE["a"]}">{h}</a>', (txt if txt.strip() == href else f"{txt} ({href})")
+            return f'<a href="{N._attr(href)}">{h}</a>', (txt if txt.strip() == href else f"{txt} ({href})")
         if t == "br":
             return "<br>", "\n"
         if t in ("b", "strong", "i", "em"):
-            parts = [self.inline(c, bold or t in ("b", "strong"), ital or t in ("i", "em")) for c in node.children]
+            parts = [self.inline(c, bold or t in ("b", "strong"), ital or t in ("i", "em"), sub) for c in node.children]
             return "".join(p[0] for p in parts), "".join(p[1] for p in parts)
         raise SyncError(f"elemento fora da lista no documento: <{t}>")
 
@@ -380,13 +392,12 @@ class Doc:
                     assunto = m.group(1).strip()
                     continue
                 if t == "p":
-                    blocos.append((f'<p style="{N.S_P}">{h}</p>', txt))
+                    blocos.append((f'<p style="{S_P}">{h}</p>', txt))
                 else:
-                    tag = {"h1": "h2", "h2": "h3", "h3": "h4"}[t]
-                    blocos.append((f'<{tag} style="{N.STYLE[tag]}">{h}</{tag}>', txt))
+                    blocos.append((f'<p style="{S_TITULO}"><strong>{h}</strong></p>', txt))
                 continue
             if t == "hr":
-                blocos.append((f'<hr style="{N.STYLE["hr"]}">', "* * *"))
+                blocos.append((f'<p style="{S_P}">* * *</p>', "* * *"))
                 continue
             raise SyncError(f"elemento fora da lista no documento: <{t}>")
         fecha_lista()
@@ -412,11 +423,11 @@ def _render_lista(itens: list[tuple[str, int, str, str]]) -> tuple[str, str]:
             tg, aberto, _ = pilha.pop()
             out.append(("</li>" if aberto else "") + f"</{tg}>")
         if len(pilha) == nivel:
-            out.append(f'<{tag} style="{N.STYLE[tag]}">')
+            out.append(f'<{tag} style="{S_LISTA}">')
             pilha.append([tag, False, 0])
         elif pilha[-1][1]:
             out.append("</li>")
-        out.append(f'<li style="{N.STYLE["li"]}">{h}')
+        out.append(f'<li style="{S_LI}">{h}')
         pilha[-1][1] = True
         pilha[-1][2] += 1
         texto.append("  " * nivel + (f"{pilha[-1][2]}. " if tag == "ol" else "- ") + t)
@@ -436,17 +447,13 @@ def render(assunto: str, blocos: list[tuple[str, str]]) -> tuple[str, str]:
         '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{e(assunto)}</title></head>'
-        '<body style="margin:0;padding:0;background:#f5f5f5;">'
-        f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(pre)}</div>'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;"><tr><td align="center" style="padding:24px 12px;">'
-        '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;">'
-        '<tr><td style="padding:28px 20px 8px;font-family:Georgia,\'Times New Roman\',serif;overflow-wrap:break-word;word-wrap:break-word;word-break:break-word;">'
-        f'{corpo}</td></tr>'
-        '<tr><td style="padding:24px 20px 28px;border-top:1px solid #eee;font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#777;">'
-        f'{e(FOOTER)}<br>'
-        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#777;">Sair da lista</a> &middot; '
-        f'<a href="{N.SITE}/privacidade/" style="color:#777;">Privacidade</a>'
-        '</td></tr></table></td></tr></table></body></html>'
+        '<body>'
+        f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(pre)}</div>'  # pré-cabeçalho, invisível
+        f'<div style="overflow-wrap:break-word;word-wrap:break-word;">{corpo}'
+        f'<p style="margin:32px 0 0;">{e(FOOTER)}<br>'
+        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Sair da lista</a> &middot; '
+        f'<a href="{N.SITE}/privacidade/">Privacidade</a></p>'
+        '</div></body></html>'
     )
     texto = "\n\n".join(t.replace("\u00a0", " ") for _, t in blocos)
     texto += ("\n\n" + FOOTER + "\nSair da lista: {{{RESEND_UNSUBSCRIBE_URL}}}\n"

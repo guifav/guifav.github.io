@@ -920,7 +920,7 @@ class DocTest(unittest.TestCase):
         self.assertEqual(assunto, "Juntei tudo")
         html = "".join(b[0] for b in blocos)
         texto = "\n\n".join(b[1] for b in blocos)
-        self.assertIn('<a href="https://guifav.dev/?utm_source=x" style="', html)
+        self.assertIn('<a href="https://guifav.dev/?utm_source=x">guifav.dev</a>', html)  # #229: sem estilo, azul do leitor
         self.assertEqual(html.count("<a "), 1)  # o link só com espaço vira espaço
         self.assertIn("<strong>Blog</strong>", html)
         self.assertIn("<em>Abraço,</em><br>Guilherme", html)
@@ -957,6 +957,30 @@ class DocTest(unittest.TestCase):
         _, blocos = D.Doc(doc).convert()
         self.assertEqual(blocos[0][0].count("<ul "), 1)
         self.assertEqual(blocos[0][1], "- fundo")
+
+    def test_plain_email_only_bold_italic_underline_spacing_and_indent(self):
+        # #229 (decisão do Gui): sem fundo, cartão, fonte, tamanho ou cor; títulos em negrito no tamanho do texto, com
+        # uma linha em branco antes; sublinhado do Doc vira <u>; linha horizontal vira * * *.
+        doc = ('<html><body><p><span>Assunto: a</span></p>'
+               '<h1><span>Título</span></h1><h2><span style="font-weight:400">Sub</span></h2>'
+               '<p><span style="text-decoration:underline">sublinhado</span><span> e </span>'
+               '<span style="font-weight:700;font-style:italic;text-decoration:underline">tudo</span></p><hr>'
+               '<ul class="lst-kix_a-0"><li><span>item</span></li></ul></body></html>')
+        _, blocos = D.Doc(doc).convert()
+        corpo = "".join(b[0] for b in blocos)
+        self.assertIn('<p style="margin:32px 0 16px;"><strong>Título</strong></p>', corpo)
+        self.assertIn('<p style="margin:32px 0 16px;"><strong>Sub</strong></p>', corpo)
+        self.assertIn("<u>sublinhado</u> e ", corpo)
+        self.assertRegex(corpo, r"<(strong|em|u)>(<(strong|em|u)>){2}tudo(</(strong|em|u)>){3}")
+        self.assertIn('<p style="margin:0 0 16px;">* * *</p>', corpo)
+        self.assertIn('<ul style="margin:0 0 16px;padding-left:24px;"><li style="margin:0 0 6px;">item</li></ul>', corpo)
+        self.assertNotRegex(corpo, r"<h[1-6]|<hr|font-|color|background")
+        self.assertEqual([b[1] for b in blocos], ["Título", "Sub", "sublinhado e tudo", "* * *", "- item"])
+        html, _ = D.render("a", blocos)
+        self.assertNotRegex(html, r"font-|color|background|<table|border|Georgia|max-width:600")
+        self.assertIn('<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Sair da lista</a>', html)
+        self.assertIn('<a href="https://guifav.dev/privacidade/">Privacidade</a>', html)
+        self.assertLess(html.index("* * *"), html.index(D.FOOTER))
 
     def test_render_is_a_letter_with_footer(self):
         html, texto = D.render("Assunto", [("<p>x</p>", "x" * 50)])
