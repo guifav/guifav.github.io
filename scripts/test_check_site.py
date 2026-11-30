@@ -6304,6 +6304,7 @@ class CourseSutskeverTest(unittest.TestCase):
         for rel, html in self.pages.items():
             self.w(rel, html)
         self.w("sitemap-site.xml", self.sitemap(self.pages))
+        self.w("assets/cursos/sutskever-30-capa.png", "png")
 
     def w(self, rel, content):
         p = self.site / rel
@@ -6373,9 +6374,34 @@ class CourseSutskeverTest(unittest.TestCase):
         self.assertEqual(got, [f"{self.T}: precisa de um player com data-video=vAB59XLDCe0, tem ['NXp7gy91xhY']"])
         got = self.edit(self.T, 'id="aula-player"', 'id="outro"')
         self.assertIn("tem []", got[0])
-        # a abertura mostra a aula 01 no player
-        got = self.edit(self.L, 'data-video="Yf740gruRr8"', 'data-video="vAB59XLDCe0"')
-        self.assertEqual(got, [f"{self.L}: precisa de um player com data-video=Yf740gruRr8, tem ['vAB59XLDCe0']"])
+
+    def test_landing_shows_the_course_cover_not_the_player(self):
+        # Decisão do Gui de 30/11: a abertura mostra a capa do curso, estática, e ela é a imagem de compartilhamento.
+        L, CAPA = self.L, "/assets/cursos/sutskever-30-capa.png"
+        self.assertEqual(C.SUTSKEVER_CAPA, CAPA)
+        self.assertEqual(self.pages[L].count(f'<img src="{CAPA}"'), 1)
+        player = ('<div class="player" id="aula-player" data-video="Yf740gruRr8"><img src="https://i.ytimg.com/vi/Yf740gruRr8/hqdefault.jpg">'
+                  '<button type="button"></button></div>')
+        got = self.edit(L, '<div class="player capa" id="curso-capa"', player + '<div class="player capa" id="curso-capa"')
+        self.assertEqual(got, [f"{L}: a abertura mostra a capa do curso, sem player (decisão de 30/11), tem ['Yf740gruRr8']",
+                               f"{L}: a abertura mostra a capa {CAPA} e nenhuma imagem de i.ytimg.com, tem "
+                               f"['https://i.ytimg.com/vi/Yf740gruRr8/hqdefault.jpg', '{CAPA}']"])
+        got = self.edit(L, 'id="curso-capa"', 'id="outra"')
+        self.assertEqual(got, [f"{L}: precisa de uma #curso-capa com data-curso=sutskever-30, tem []"])
+        got = self.edit(L, 'id="curso-capa" data-curso="sutskever-30"', 'id="curso-capa" data-curso="outro"')
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de uma #curso-capa", got[0])
+        got = self.edit(L, f'<img src="{CAPA}"', '<img src="/assets/outra.png"')
+        self.assertEqual(got, [f"{L}: a abertura mostra a capa {CAPA} e nenhuma imagem de i.ytimg.com, tem ['/assets/outra.png']"])
+        for prop in ("og:image", "twitter:image"):
+            with self.subTest(prop):
+                html = self.pages[L]
+                old = re.search(rf'<meta (?:property|name)="{prop}" content="[^"]*"/>', html).group(0)
+                got = self.edit(L, old, old.replace(CAPA, "/og-image.png"))
+                self.assertEqual(got, [f"{L}: {prop} precisa ser https://guifav.dev{CAPA}, tem ['https://guifav.dev/og-image.png']"])
+        self.edit(L, "<head>", "<head>")
+        (self.site / CAPA.lstrip("/")).unlink()
+        self.assertEqual(C.check_course_sutskever(self.site), [f"{CAPA.lstrip('/')}: capa do curso ausente no site montado"])
 
     def test_material(self):
         got = self.edit(self.T, 'href="https://arxiv.org/pdf/1706.03762"', 'href="https://guifav.dev/copia.pdf"')

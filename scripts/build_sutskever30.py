@@ -4,7 +4,8 @@
     python3 scripts/build_sutskever30.py           # reescreve cursos/sutskever-30/
     python3 scripts/build_sutskever30.py --check   # falha se as páginas commitadas diferirem do gerador (CI)
 
-Saída: cursos/sutskever-30/index.html (abertura do curso, com a aula 01 no player) e
+Saída: cursos/sutskever-30/index.html (abertura do curso, com a capa do curso no alto, imagem estática servida pelo
+site, e o convite para a aula 01) e
 cursos/sutskever-30/<NN-slug>/index.html (uma por aula). As páginas são a fonte publicada; não edite à mão.
 
 O cabeçalho do GA4, do consentimento e do Clarity, o menu, o rodapé, o CSS do site e os scripts com versão vêm do
@@ -14,6 +15,8 @@ cursos/index.html, para as páginas do curso ficarem iguais ao resto do site. O 
 Decisões do Gui na #221: player com fachada e login no clique (assets/curso.js + window.guifavAuthGate do
 assets/auth.js); material com link direto ao arquivo na origem (nunca cópia no site); páginas indexáveis, com JSON-LD
 Course na abertura e VideoObject em cada aula; descrição do vídeo sem o rodapé da série e sem hashtags.
+Decisão do Gui de 30/11: a abertura mostra a capa do curso (CAPA), não o player clicável da aula 01, e a mesma capa é
+a imagem de compartilhamento (og:image e twitter:image) da abertura; as aulas seguem com a capa do vídeo.
 """
 from __future__ import annotations
 
@@ -39,7 +42,7 @@ NIVEL = "Avançado"
 DESCRIPTION_MAX = 160
 
 # Textos da página (ok do Gui na #221).
-SUB = "Os 30 artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, na ordem dos pré-requisitos."
+SUB = "Os artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, na ordem dos pré-requisitos."
 LOGIN_HINT = "Para assistir e baixar o material, entre com sua conta Google."
 NOTA_SERIE = ("Narração em voz sintética (ElevenLabs). Animações geradas por código a partir do roteiro, com revisão "
               "factual contra o texto original. Implementações em NumPy de todos os artigos, por Paul Pajo:")
@@ -47,6 +50,9 @@ IMPL_URL = "https://github.com/pageman/sutskever-30-implementations"
 # Progresso da pessoa (#221, parte 2; 4B). Os textos ficam no HTML ou no curso.js e vão para o ok do Gui.
 CURSO_SLUG = "sutskever-30"  # igual ao catálogo do Worker (CURSOS_PROGRESSO) e a CURSOS no heating_sync.py
 BADGE_ASSISTIDA = "Aula assistida"
+# Capa do curso (ok do Gui em 30/11): arquivo em assets/cursos/, texto da imagem no alt.
+CAPA = "/assets/cursos/sutskever-30-capa.png"
+CAPA_ALT = "Sutskever 30, leituras de IA: a lista de Ilya, explicada em português"
 
 E = html.escape
 
@@ -178,6 +184,7 @@ CSS = """
     .aula-status{color:var(--text);font-weight:600}
     .lesson-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--hl-text);margin:22px 0 8px}
     .lesson-title{font-size:26px;font-weight:750;letter-spacing:-.6px;line-height:1.25;margin-bottom:10px}
+    .lesson-title.convite{margin:22px 0 4px}
     .lesson-title a{color:var(--text);text-decoration:none}.lesson-title a:hover{color:var(--hl-text)}
     .lesson-meta{font-size:14px;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:20px}
     .material{border:1px solid var(--border);border-left:4px solid var(--hl);border-radius:10px;background:var(--bg-card);padding:18px 20px;margin-bottom:28px;display:grid;grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"doc k btns" "doc ref btns" "doc src btns";gap:2px 16px;align-items:center}
@@ -289,6 +296,23 @@ def player(aula: dict) -> str:
 """
 
 
+def capa() -> str:
+    """Capa estática da abertura: sem botão nem player (nada do YouTube carrega aqui). O data-curso deixa o curso.js
+    ler o progresso da pessoa logada (lista e contador), sem inscrição nem medição."""
+    return f"""          <div class="player capa" id="curso-capa" data-curso="{CURSO_SLUG}">
+            <img src="{CAPA}" alt="{E(CAPA_ALT, quote=True)}" width="1280" height="720">
+          </div>
+"""
+
+
+def convite(aula: dict) -> str:
+    """'Comece pela aula 01: CS231n, como uma rede neural aprende a ver' (texto aprovado pelo Gui em 30/11)."""
+    nome, sep, resto = aula["titulo"].partition(": ")
+    if not sep or not nome.strip() or not resto.strip():
+        raise BuildError(f"título da aula {aula['n']} sem o formato 'Nome: assunto': {aula['titulo']!r}")
+    return f"Comece pela aula {aula['n']:02d}: {nome}, {resto}"
+
+
 def sidebar(snap: dict, by_n: dict, total: str, current: int | None) -> str:
     rows = []
     for act in snap["atos"]:
@@ -357,6 +381,7 @@ def course_ld(snap: dict) -> dict:
         "inLanguage": "pt-BR",
         "educationalLevel": NIVEL,
         "isAccessibleForFree": True,
+        "image": SITE + CAPA,
         "provider": {"@id": PERSON_ID},
         "author": {"@id": PERSON_ID},
         "offers": {"@type": "Offer", "price": 0, "priceCurrency": "BRL", "category": "Free"},
@@ -381,7 +406,8 @@ def render(snap: dict, parts: dict, js_version: str, aula: dict | None) -> str:
         desc = description(" ".join(aula["abertura"]))
         ld = lesson_ld(aula)
         og_type = "video.other"
-    out = [head(parts, title, desc, page_url(aula), og_type, thumb(shown["video_id"]), ld)]
+    image = SITE + CAPA if landing else thumb(shown["video_id"])
+    out = [head(parts, title, desc, page_url(aula), og_type, image, ld)]
     out.append(f"""<body>
   <div class="container wide">
 {parts['nav']}
@@ -389,12 +415,10 @@ def render(snap: dict, parts: dict, js_version: str, aula: dict | None) -> str:
     <main>
 {course_head(snap, total, landing)}      <div class="course-layout">
         <article>
-{player(shown)}          <div class="lesson-eyebrow">Aula {shown['n']:02d} de {len(snap['aulas'])} · {E(shown['ato'])}</div>
 """)
     if landing:
         about = "".join(f"<p>{E(p)}</p>" for p in snap["sobre"])
-        out.append(f"""          <h2 class="lesson-title"><a href="{BASE}{shown['slug']}/">{E(shown['titulo'])}</a></h2>
-          <div class="lesson-meta"><span>{minutes(shown['duracao_s'])}</span><span>Original de {shown['ano']}</span><span class="aula-assistida" id="aula-assistida" hidden>{BADGE_ASSISTIDA}</span></div>
+        out.append(f"""{capa()}          <h2 class="lesson-title convite"><a href="{BASE}{shown['slug']}/">{E(convite(shown))}</a></h2>
           <div class="desc">
             <h2>Sobre o curso</h2>
             {about}
@@ -413,7 +437,8 @@ def render(snap: dict, parts: dict, js_version: str, aula: dict | None) -> str:
             pager.append(f'<a href="{BASE}{prev_a["slug"]}/"><small>&#8592; Aula anterior</small>{prev_a["n"]:02d} {E(prev_a["nome_curto"])}</a>')
         if next_a:
             pager.append(f'<a class="next" href="{BASE}{next_a["slug"]}/"><small>Próxima aula &#8594;</small>{next_a["n"]:02d} {E(next_a["nome_curto"])}</a>')
-        out.append(f"""          <h1 class="lesson-title">{E(aula['titulo'])}</h1>
+        out.append(f"""{player(aula)}          <div class="lesson-eyebrow">Aula {aula['n']:02d} de {len(snap['aulas'])} · {E(aula['ato'])}</div>
+          <h1 class="lesson-title">{E(aula['titulo'])}</h1>
           <div class="lesson-meta"><span>{minutes(aula['duracao_s'])}</span><span>Original de {aula['ano']}</span><span class="aula-assistida" id="aula-assistida" hidden>{BADGE_ASSISTIDA}</span></div>
 {material(aula)}          <div class="desc">
             {intro}
