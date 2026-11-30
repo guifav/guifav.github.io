@@ -114,8 +114,10 @@ class Helpers(unittest.TestCase):
         self.assertIn("content_group:'cursos'", parts["analytics"])
         self.assertIn("guifavClarity", parts["analytics"])
         self.assertTrue(parts["footer"].strip().startswith("<footer>"))
-        self.assertIn('<a href="/ferramentas/">Ferramentas</a> &middot; <a href="/cursos/">Cursos</a> &middot; <a href="/consultoria/">', parts["footer"])
+        self.assertIn('<a href="/ferramentas/">Ferramentas</a> &middot; <a href="/cursos/">Cursos</a> &middot; '
+                      '<a href="/materiais/">Materiais</a> &middot; <a href="/consultoria/">', parts["footer"])
         self.assertEqual(parts["footer"].count('href="/cursos/"'), 1)
+        self.assertEqual(parts["footer"].count('href="/materiais/"'), 1)
         with self.assertRaises(B.BuildError):
             B.shared_parts(index.replace('<a href="/ferramentas/">Ferramentas</a> &middot; ', ""))
         for broken in (index.replace('<nav aria-label="Principal">', "<nav>"), index.replace("<footer>", "<div>"),

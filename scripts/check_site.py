@@ -669,6 +669,15 @@ MATERIALS = {
     BOOK_ID: f"materiais/{BOOK_ID}",
 }
 MATERIAL_PAGES = {f"{path}/{p}index.html" for path in MATERIALS.values() for p in ("", "enviado/")}
+# Página /materiais/ (decisão do Gui de 30/11): indexável e no sitemap, lista só os materiais que moram em /materiais/;
+# os de /ferramentas/ continuam lá e não entram na lista. Fica nos rodapés e na home, fora do menu principal.
+MATERIALS_INDEX_PAGE = "materiais/index.html"
+MATERIALS_INDEX_URL = "/materiais/"
+MATERIALS_INDEX_TITLE = "Materiais" + TITLE_SEP + SITE_NAME
+MATERIALS_INDEX_LINKS = tuple(f"/{p}/" for p in MATERIALS.values() if p.startswith("materiais/"))
+# Nada abaixo de /ferramentas/ entra na lista de /materiais/ (o que mora lá continua lá); o link para o índice
+# /ferramentas/ em si é permitido.
+TOOLS_PREFIX = "/ferramentas/"
 # Ferramentas sem material para baixar (issues #113, #151 e #166): grupo próprio, para não misturar com o funil dos materiais.
 TOOLS_INDEX_PAGE = "ferramentas/index.html"
 LLM_RANKING_PAGE = "ferramentas/llm-ranking/index.html"
@@ -723,7 +732,7 @@ def expected_content_group(rel: str) -> str | None:
         return "insights-lista"
     if rel in EXPERT_INSIGHTS_PAGES:
         return "expert-insights"
-    if rel in MATERIAL_PAGES:
+    if rel in MATERIAL_PAGES or rel == MATERIALS_INDEX_PAGE:
         return "materiais"
     if rel in TOOLS_PAGES or rel == FRAMEWORK_PAGE:
         return "ferramentas"
@@ -1215,7 +1224,7 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                "/ferramentas/llm-ranking/",
                BOOK_URL,
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
-               COURSES_URL)
+               COURSES_URL, MATERIALS_INDEX_URL)
 TOOLS_SECTION_ID = "ferramentas"
 
 
@@ -3399,26 +3408,37 @@ class _CoursesLinks(HTMLParser):
                 return
 
 
-def check_courses_footer(rel: str, html: str) -> list[str]:
-    """#166: /cursos/ entra em todos os rodapés (fora /cursos/ e mockups) e não entra no menu principal."""
+def _hub_footer(rel: str, html: str, url: str, own_page: str) -> list[str]:
+    """Link `url` uma vez (sem nofollow) no rodapé de toda página, fora a própria página do hub e os mockups, e nunca
+    no menu principal."""
     if rel.startswith(TITLE_EXEMPT_PREFIXES):
         return []
     p = _CoursesLinks()
     p.feed(html)
     p.close()
     problems: list[str] = []
-    if any(h in (COURSES_URL, SITE_ORIGIN + COURSES_URL) for h, _ in p.found["nav"]):
-        problems.append(f"{rel}: {COURSES_URL} não entra no menu principal")
-    if rel == COURSES_PAGE:
+    if any(h in (url, SITE_ORIGIN + url) for h, _ in p.found["nav"]):
+        problems.append(f"{rel}: {url} não entra no menu principal")
+    if rel == own_page:
         return problems
     if p.footers == 0:
-        return problems + [f"{rel}: página sem <footer> com o link {COURSES_URL}"]
-    matches = [r for h, r in p.found["footer"] if h == COURSES_URL]
+        return problems + [f"{rel}: página sem <footer> com o link {url}"]
+    matches = [r for h, r in p.found["footer"] if h == url]
     if len(matches) != 1:
-        problems.append(f"{rel}: rodapé precisa do link {COURSES_URL} uma vez, tem {len(matches)}")
+        problems.append(f"{rel}: rodapé precisa do link {url} uma vez, tem {len(matches)}")
     elif "nofollow" in matches[0]:
-        problems.append(f"{rel}: rodapé com o link {COURSES_URL} em rel=nofollow")
+        problems.append(f"{rel}: rodapé com o link {url} em rel=nofollow")
     return problems
+
+
+def check_courses_footer(rel: str, html: str) -> list[str]:
+    """#166: /cursos/ entra em todos os rodapés (fora /cursos/ e mockups) e não entra no menu principal."""
+    return _hub_footer(rel, html, COURSES_URL, COURSES_PAGE)
+
+
+def check_materials_footer(rel: str, html: str) -> list[str]:
+    """/materiais/ (30/11) entra em todos os rodapés (fora /materiais/ e mockups) e não entra no menu principal."""
+    return _hub_footer(rel, html, MATERIALS_INDEX_URL, MATERIALS_INDEX_PAGE)
 
 
 def check_courses(site: Path) -> list[str]:
@@ -3460,6 +3480,60 @@ def check_courses(site: Path) -> list[str]:
     for f in html_files(site):
         rel = f.relative_to(site).as_posix()
         problems += check_courses_footer(rel, f.read_text(encoding="utf-8"))
+    return problems
+
+
+def check_materials_index(site: Path) -> list[str]:
+    """/materiais/ (decisão do Gui de 30/11): existe, indexável e no sitemap, com canonical próprio, título e um link
+    (sem nofollow) em <main> para cada material que mora em /materiais/; não lista os materiais de /ferramentas/, que
+    continuam lá; /materiais/ está nos rodapés do site e fora do menu principal."""
+    page_rel, url = MATERIALS_INDEX_PAGE, MATERIALS_INDEX_URL
+    problems: list[str] = []
+    entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
+    if entries is not None and SITE_ORIGIN + url not in {loc for loc, _ in entries}:
+        problems.append(f"sitemap-site.xml: {SITE_ORIGIN}{url} é indexável e precisa estar no sitemap")
+    page = site / page_rel
+    if not page.is_file():
+        problems.append(f"{page_rel}: página de materiais ausente no site montado (site-manifest.txt)")
+    else:
+        html = page.read_text(encoding="utf-8")
+        p = _Page()
+        p.feed(html)
+        p.close()
+        if any(_robots_noindex(r) for r in p.robots):
+            problems.append(f"{page_rel}: página de materiais não pode ter noindex")
+        if not p.canonicals or not canonical_is_self(p.canonicals, url):
+            problems.append(f"{page_rel}: página de materiais precisa de canonical próprio ({SITE_ORIGIN}{url}), "
+                            f"tem {p.canonicals}")
+        m = re.search(r"<title[^>]*>(.*?)</title\s*>", _visible_html(html), flags=re.S | re.I)
+        title = unescape(m.group(1)).strip() if m else None
+        if title != MATERIALS_INDEX_TITLE:
+            problems.append(f"{page_rel}: o título precisa ser {MATERIALS_INDEX_TITLE!r}: {title!r}")
+        links = _CoursesLinks()
+        links.feed(html)
+        links.close()
+        main = links.found["main"]
+        for link in MATERIALS_INDEX_LINKS:
+            found = [r for h, r in main if h == link]
+            if len(found) != 1:
+                problems.append(f"{page_rel}: página de materiais precisa do link {link} uma vez em <main>, "
+                                f"tem {len(found)}")
+            elif "nofollow" in found[0]:
+                problems.append(f"{page_rel}: link {link} em rel=nofollow")
+        # Cada href resolvido como o navegador resolve (relativo, sem esquema, host em maiúsculas, ../, %2e), contra o
+        # endereço da própria página; query e fragmento não contam, então /ferramentas/#x é o índice.
+        site_host = urlsplit(SITE_ORIGIN).hostname
+        for h, _ in main:
+            resolved = _resolve_url(SITE_ORIGIN + url, h)
+            if resolved is None:
+                continue
+            u = urlsplit(resolved)
+            path = unquote(u.path)
+            if u.hostname == site_host and path.startswith(TOOLS_PREFIX) and path != TOOLS_PREFIX:
+                problems.append(f"{page_rel}: {path} continua em /ferramentas/ e não entra na lista de materiais")
+    for f in html_files(site):
+        rel = f.relative_to(site).as_posix()
+        problems += check_materials_footer(rel, f.read_text(encoding="utf-8"))
     return problems
 
 
@@ -4007,6 +4081,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_date_placeholder(Path(args.site))
         problems += check_llms_txt(Path(args.site), Path(args.posts))
         problems += check_courses(Path(args.site))
+        problems += check_materials_index(Path(args.site))
         problems += check_course_sutskever(Path(args.site))
         problems += check_youtube(Path(args.site))
         problems += check_old_youtube_handle(Path(args.site))
