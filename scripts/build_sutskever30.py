@@ -44,6 +44,9 @@ LOGIN_HINT = "Para assistir e baixar o material, entre com sua conta Google."
 NOTA_SERIE = ("Narração em voz sintética (ElevenLabs). Animações geradas por código a partir do roteiro, com revisão "
               "factual contra o texto original. Implementações em NumPy de todos os artigos, por Paul Pajo:")
 IMPL_URL = "https://github.com/pageman/sutskever-30-implementations"
+# Progresso da pessoa (#221, parte 2; 4B). Os textos ficam no HTML ou no curso.js e vão para o ok do Gui.
+CURSO_SLUG = "sutskever-30"  # igual ao catálogo do Worker (CURSOS_PROGRESSO) e a CURSOS no heating_sync.py
+BADGE_ASSISTIDA = "Aula assistida"
 
 E = html.escape
 
@@ -168,6 +171,10 @@ CSS = """
     .player button:hover .play,.player button:focus-visible .play{transform:scale(1.06)}
     .player .play svg{width:30px;height:30px;margin-left:5px;fill:#171717}
     .aula-login,.aula-status{font-size:13px;color:var(--text-secondary);margin-top:10px}
+    .curso-progresso{font-size:13px;font-weight:650;color:var(--hl-text);margin-top:6px}
+    .aula-assistida{color:var(--hl-text);font-weight:650}.aula-assistida::before{content:"\\2713\\00a0"}
+    .ep.assistida .dur::before{content:"\\2713\\00a0";color:var(--hl-text);font-weight:700}
+    .sr-assistida{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
     .aula-status{color:var(--text);font-weight:600}
     .lesson-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--hl-text);margin:22px 0 8px}
     .lesson-title{font-size:26px;font-weight:750;letter-spacing:-.6px;line-height:1.25;margin-bottom:10px}
@@ -265,6 +272,7 @@ def course_head(snap: dict, total: str, landing: bool) -> str:
         <div>
           {name}
           <p class="sub">{E(SUB)}</p>
+          <p class="curso-progresso" id="curso-progresso" role="status" hidden></p>
         </div>
         <div class="course-chips"><span class="pill">{NIVEL}</span><span class="pill">Gratuito</span><span class="pill">{len(snap['aulas'])} aulas</span><span class="pill">{total}</span></div>
       </header>
@@ -272,7 +280,7 @@ def course_head(snap: dict, total: str, landing: bool) -> str:
 
 
 def player(aula: dict) -> str:
-    return f"""          <div class="player" id="aula-player" data-video="{E(aula['video_id'])}" data-titulo="{E(f"Aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}">
+    return f"""          <div class="player" id="aula-player" data-video="{E(aula['video_id'])}" data-curso="{CURSO_SLUG}" data-aula="{aula['n']}" data-titulo="{E(f"Aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}">
             <img src="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg" srcset="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg 480w, {E(thumb(aula['video_id']), quote=True)} 1280w" sizes="(max-width: 900px) 100vw, 800px" alt="" width="1280" height="720">
             <button type="button" aria-label="{E(f"Assistir à aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}"><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l15 8-15 8z"/></svg></span></button>
           </div>
@@ -288,7 +296,7 @@ def sidebar(snap: dict, by_n: dict, total: str, current: int | None) -> str:
         for n in act["aulas"]:
             a = by_n[n]
             cur = ' aria-current="page"' if n == current else ""
-            rows.append(f'<a class="ep" href="{BASE}{a["slug"]}/"{cur}><span class="num">{n:02d}</span>'
+            rows.append(f'<a class="ep" href="{BASE}{a["slug"]}/" data-aula-num="{n}"{cur}><span class="num">{n:02d}</span>'
                         f'<span>{E(a["nome_curto"])}</span><span class="dur">{minutes(a["duracao_s"])}</span></a>')
     return f"""        <aside>
           <details class="aula-lista" open>
@@ -386,7 +394,7 @@ def render(snap: dict, parts: dict, js_version: str, aula: dict | None) -> str:
     if landing:
         about = "".join(f"<p>{E(p)}</p>" for p in snap["sobre"])
         out.append(f"""          <h2 class="lesson-title"><a href="{BASE}{shown['slug']}/">{E(shown['titulo'])}</a></h2>
-          <div class="lesson-meta"><span>{minutes(shown['duracao_s'])}</span><span>Original de {shown['ano']}</span></div>
+          <div class="lesson-meta"><span>{minutes(shown['duracao_s'])}</span><span>Original de {shown['ano']}</span><span class="aula-assistida" id="aula-assistida" hidden>{BADGE_ASSISTIDA}</span></div>
           <div class="desc">
             <h2>Sobre o curso</h2>
             {about}
@@ -406,7 +414,7 @@ def render(snap: dict, parts: dict, js_version: str, aula: dict | None) -> str:
         if next_a:
             pager.append(f'<a class="next" href="{BASE}{next_a["slug"]}/"><small>Próxima aula &#8594;</small>{next_a["n"]:02d} {E(next_a["nome_curto"])}</a>')
         out.append(f"""          <h1 class="lesson-title">{E(aula['titulo'])}</h1>
-          <div class="lesson-meta"><span>{minutes(aula['duracao_s'])}</span><span>Original de {aula['ano']}</span></div>
+          <div class="lesson-meta"><span>{minutes(aula['duracao_s'])}</span><span>Original de {aula['ano']}</span><span class="aula-assistida" id="aula-assistida" hidden>{BADGE_ASSISTIDA}</span></div>
 {material(aula)}          <div class="desc">
             {intro}
             <h2>Nesta aula</h2>

@@ -1109,7 +1109,19 @@
     logged: function () {
       return validTenantUser(currentUser);
     },
-    require: gateRequire
+    require: gateRequire,
+    // Progresso dos cursos (#221, parte 2): o uid da conta atual do tenant (troca de conta) e o ID token dela, que o
+    // Worker verifica antes de gravar ou devolver o progresso. Sem conta do tenant: null.
+    uid: function () {
+      return validTenantUser(currentUser) ? currentUser.uid : null;
+    },
+    idToken: function () {
+      var u = validTenantUser(currentUser) ? currentUser : null;
+      if (!u || typeof u.getIdToken !== 'function') return Promise.resolve(null);
+      return Promise.resolve(u.getIdToken()).then(function (t) {
+        return validTenantUser(currentUser) && currentUser.uid === u.uid && typeof t === 'string' && t ? t : null;
+      }, function () { return null; });
+    }
   };
   emitWindowEvent('guifav-auth-gate');
 })();

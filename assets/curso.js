@@ -18,6 +18,17 @@
 // - A dica e o link acompanham o login e a saída feitos nesta aba (evento guifav-auth-change do auth.js) e em outra
 //   aba (storage).
 // - Lista das aulas: aberta no desktop, fechada no celular (largura até 900 px).
+// - Progresso (#221, parte 2; decisões 1A, 2A e 4B do Gui), só com data-curso e data-aula válidos no player:
+//   - inscrição: a primeira ação liberada pelo login (vídeo, capítulo ou material) manda aula=0 ao
+//     POST /curso/progresso do insights.guifav.dev, com o ID token do site (window.guifavAuthGate.idToken);
+//   - aula assistida: com o vídeo aberto, o iframe vai com enablejsapi=1 e a página ouve as mensagens do player
+//     (só de www.youtube-nocookie.com e só desse iframe). Cada segundo do vídeo conta uma vez, e só quando o tempo
+//     do vídeo avança no máximo o que o relógio permite (com a velocidade do player e 1,5 s de folga): pular ou
+//     arrastar não soma, e rever o mesmo trecho não soma de novo. Com 80% dos segundos do vídeo vistos, a aula vai
+//     uma vez ao POST (até 3 tentativas, de 30 em 30 s; 409, a oposição, encerra sem marcar nada);
+//   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e
+//     " (assistida)" para leitor de tela), mostra "Aula assistida" na aula aberta e "N de M aulas assistidas" no
+//     topo do curso. Sem conta, ou depois de sair, nada disso aparece. Troca de conta lê de novo.
 (function () {
   var d = document;
   var w = window;
@@ -25,6 +36,14 @@
   var VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
   var MSG_OPENING = 'Abrindo o login com o Google...';
   var MSG_FAILED = 'O login não foi concluído. Tente de novo.';
+  var PROGRESS_URL = 'https://insights.guifav.dev/curso/progresso';
+  var YT_ORIGIN = 'https://www.youtube-nocookie.com';
+  var CURSO_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+  var AULA_RE = /^[1-9][0-9]{0,2}$/;
+  var WATCHED_FRACTION = 0.8;
+  var SEEK_SLACK_S = 1.5;
+  var RETRY_MS = 30000;
+  var MAX_TRIES = 3;
 
   var player = d.getElementById('aula-player');
   if (!player) return;
@@ -33,6 +52,17 @@
   var status = d.getElementById('aula-status');
   var hint = d.getElementById('aula-login');
   var busy = false;
+  var curso = player.getAttribute('data-curso') || '';
+  var aulaAttr = player.getAttribute('data-aula') || '';
+  var progressOn = CURSO_RE.test(curso) && AULA_RE.test(aulaAttr);
+  var aulaNum = progressOn ? Number(aulaAttr) : 0;
+  var badge = d.getElementById('aula-assistida');
+  var counter = d.getElementById('curso-progresso');
+  var eps = progressOn ? d.querySelectorAll('a[data-aula-num]') : [];
+  var progressFor = null; // uid cujo progresso está na tela (ou sendo lido)
+  var progressSeq = 0;
+  var enrolled = false;
+  var watchedSent = false;
 
   function setStatus(text) {
     if (!status) return;
@@ -81,6 +111,198 @@
       if (!real) continue;
       materials[i].setAttribute('href', on ? real : w.location.pathname);
     }
+    syncProgress(on);
+  }
+
+  // ---- Progresso (inscrição, aulas assistidas e o que a pessoa vê) ----
+
+  function gateCall(name) {
+    var g = w.guifavAuthGate;
+    try {
+      return g && typeof g[name] === 'function' ? g[name]() : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Promise<string|null>: o ID token da conta atual do site, ou null.
+  function idToken() {
+    return Promise.resolve(gateCall('idToken')).then(function (t) {
+      return typeof t === 'string' && t ? t : null;
+    }, function () { return null; });
+  }
+
+  // Promise<number>: o status HTTP do pedido, ou 0 sem token, sem fetch ou com falha de rede.
+  function progressFetch(method, aula) {
+    if (typeof w.fetch !== 'function') return Promise.resolve(0);
+    return idToken().then(function (token) {
+      if (!token) return { status: 0 };
+      var init = { method: method, headers: { Authorization: 'Bearer ' + token } };
+      var url = PROGRESS_URL + '?curso=' + curso;
+      if (method === 'POST') {
+        url = PROGRESS_URL;
+        init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        init.body = 'curso=' + curso + '&aula=' + aula;
+      }
+      return w.fetch(url, init);
+    }).then(function (res) { return res; }, function () { return { status: 0 }; });
+  }
+
+  // Cada tentativa só sai com a mesma conta que originou o envio (troca de conta no meio encerra sem enviar).
+  function sendProgress(aula, uid, tries, done) {
+    if (gateCall('uid') !== uid) return;
+    progressFetch('POST', aula).then(function (res) {
+      var st = (res && res.status) || 0;
+      if (st === 204) return done && done();
+      if (st === 409 || st === 400 || st === 401 || tries + 1 >= MAX_TRIES) return;
+      w.setTimeout(function () { sendProgress(aula, uid, tries + 1, done); }, RETRY_MS);
+    });
+  }
+
+  // 1A: a primeira ação liberada pelo login nesta página inscreve (o servidor ignora a repetição).
+  function enroll() {
+    var uid = gateCall('uid');
+    if (!progressOn || enrolled || typeof uid !== 'string' || !uid) return;
+    enrolled = true;
+    sendProgress(0, uid, 0, null);
+  }
+
+  function showProgress(aulas) {
+    var seen = {};
+    var n = 0;
+    for (var i = 0; i < aulas.length; i++) {
+      var a = aulas[i];
+      if (typeof a === 'number' && a >= 1 && a % 1 === 0 && !seen[a]) { seen[a] = true; n++; }
+    }
+    for (var j = 0; j < eps.length; j++) {
+      var ep = eps[j];
+      var on = seen[Number(ep.getAttribute('data-aula-num'))] === true;
+      var cls = (ep.getAttribute('class') || '').split(' ').filter(function (c) { return c && c !== 'assistida'; });
+      if (on) cls.push('assistida');
+      ep.setAttribute('class', cls.join(' '));
+      var sr = ep.querySelector('.sr-assistida');
+      if (on && !sr) {
+        sr = d.createElement('span');
+        sr.setAttribute('class', 'sr-assistida');
+        sr.textContent = ' (assistida)';
+        ep.appendChild(sr);
+      } else if (!on && sr) {
+        ep.removeChild(sr);
+      }
+    }
+    if (badge) badge.hidden = !seen[aulaNum];
+    if (counter) {
+      counter.textContent = n ? n + ' de ' + eps.length + ' aulas assistidas' : '';
+      counter.hidden = !n;
+    }
+  }
+
+  function syncProgress(on) {
+    if (!progressOn) return;
+    var uid = on ? gateCall('uid') : null;
+    if (typeof uid !== 'string' || !uid) uid = null;
+    if (uid === progressFor) return;
+    // Saiu ou trocou de conta: o que foi visto e enviado até aqui era da conta anterior.
+    if (progressFor !== null) resetWatch();
+    progressFor = uid;
+    showProgress([]);
+    if (uid) loadProgress();
+  }
+
+  function loadProgress() {
+    progressSeq += 1;
+    var seq = progressSeq;
+    progressFetch('GET').then(function (res) {
+      if (seq !== progressSeq || !res || res.status !== 200 || typeof res.json !== 'function') return null;
+      return res.json();
+    }).then(function (body) {
+      if (seq !== progressSeq || !body || !Array.isArray(body.aulas)) return;
+      showProgress(body.aulas);
+    }, function () {});
+  }
+
+  function markWatched() {
+    var uid = gateCall('uid');
+    if (watchedSent || typeof uid !== 'string' || !uid) return;
+    watchedSent = true;
+    sendProgress(aulaNum, uid, 0, function () {
+      // Só marca na tela se a mesma conta continua logada e o progresso na tela é dela.
+      if (uid === gateCall('uid') && uid === progressFor) {
+        if (badge) badge.hidden = false;
+        loadProgress();
+      }
+    });
+  }
+
+  function resetWatch() {
+    enrolled = false;
+    watchedSent = false;
+    if (covered) {
+      var n = covered.length;
+      covered = [];
+      covered.length = n;
+    }
+    coveredCount = 0;
+    lastT = null;
+    lastPlaying = false;
+  }
+
+  // 2A: cobertura por segundo do vídeo, a partir das mensagens do player (infoDelivery).
+  var frame = null;
+  var covered = null;
+  var coveredCount = 0;
+  var lastT = null;
+  var lastWall = 0;
+  var lastPlaying = false;
+  var heard = false;
+  var rate = 1;
+
+  function onPlayerMessage(e) {
+    if (!frame || !e || e.origin !== YT_ORIGIN || e.source !== frame.contentWindow) return;
+    var msg = e.data;
+    if (typeof msg === 'string') {
+      try { msg = JSON.parse(msg); } catch (x) { return; }
+    }
+    if (!msg || (msg.event !== 'infoDelivery' && msg.event !== 'initialDelivery' && msg.event !== 'onReady')) return;
+    heard = true;
+    var info = msg.info || {};
+    var dur = Number(info.duration);
+    if (!covered && dur > 0 && isFinite(dur)) {
+      covered = [];
+      covered.length = Math.floor(dur);
+    }
+    var playing = 'playerState' in info ? info.playerState === 1 : lastPlaying;
+    if (typeof info.currentTime === 'number' && isFinite(info.currentTime)) {
+      var t = info.currentTime;
+      var now = Date.now();
+      if (Number(info.playbackRate) > 0) rate = Number(info.playbackRate);
+      if (covered && lastPlaying && playing && lastT !== null && t > lastT
+        && t - lastT <= ((now - lastWall) / 1000) * rate + SEEK_SLACK_S) {
+        for (var s = Math.floor(lastT); s < Math.floor(t) && s < covered.length; s++) {
+          if (!covered[s]) { covered[s] = true; coveredCount++; }
+        }
+      }
+      lastT = t;
+      lastWall = now;
+    } else if (Number(info.playbackRate) > 0) {
+      rate = Number(info.playbackRate);
+    }
+    lastPlaying = playing;
+    if (covered && covered.length && coveredCount >= covered.length * WATCHED_FRACTION) markWatched();
+  }
+
+  function listen(f, tries) {
+    if (heard || f !== frame || tries >= 10 || !f.contentWindow || typeof f.contentWindow.postMessage !== 'function') return;
+    f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'aula-' + aulaNum, channel: 'widget' }), YT_ORIGIN);
+    w.setTimeout(function () { listen(f, tries + 1); }, 1000);
+  }
+
+  function watch(f) {
+    frame = f;
+    heard = false;
+    lastT = null;
+    lastPlaying = false;
+    f.addEventListener('load', function () { listen(f, 0); });
   }
 
   // Promise<boolean>: true com a conta do site; false quando o login não termina ou o gatilho não chega.
@@ -118,6 +340,7 @@
     if (logged()) {
       setStatus('');
       action();
+      enroll();
       return;
     }
     if (busy) return;
@@ -129,6 +352,7 @@
       if (ok) {
         setStatus('');
         action();
+        enroll();
       } else {
         setStatus(MSG_FAILED);
       }
@@ -138,13 +362,18 @@
   function loadVideo(start) {
     var t = Math.max(0, Math.floor(Number(start) || 0));
     var f = d.createElement('iframe');
-    f.setAttribute('src', 'https://www.youtube-nocookie.com/embed/' + videoId + '?autoplay=1&rel=0' + (t ? '&start=' + t : ''));
+    var origin = (w.location && w.location.origin) || '';
+    var api = progressOn && /^https:\/\/[a-z0-9.-]+$/.test(origin);
+    f.setAttribute('src', YT_ORIGIN + '/embed/' + videoId + '?autoplay=1&rel=0' + (t ? '&start=' + t : '')
+      + (api ? '&enablejsapi=1&origin=' + encodeURIComponent(origin) : ''));
     f.setAttribute('title', player.getAttribute('data-titulo') || 'Aula');
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     f.setAttribute('allowfullscreen', '');
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     while (player.firstChild) player.removeChild(player.firstChild);
     player.appendChild(f);
+    // A cobertura continua entre capítulos do mesmo vídeo (o iframe troca, o vídeo é o mesmo).
+    if (api) watch(f);
   }
 
   var play = player.querySelector('button');
@@ -173,6 +402,7 @@
         if (logged()) {
           // logado: o link abre como sempre (aba nova), com o endereço real mesmo que a resposta do login seja recente
           if (href) a.setAttribute('href', href);
+          enroll();
           return;
         }
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -199,4 +429,5 @@
   w.addEventListener('guifav-auth-gate', syncAuth);
   w.addEventListener('guifav-auth-change', syncAuth);
   w.addEventListener('storage', syncAuth);
+  if (progressOn) w.addEventListener('message', onPlayerMessage);
 })();
