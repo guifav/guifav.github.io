@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="robots" content="noindex">
   <title>Link enviado | Guilherme Favaron</title>
-  <link rel="stylesheet" href="/assets/site.css?v=202611232330">
+  <link rel="stylesheet" href="/assets/site.css?v=202611301500">
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
   <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'materiais'});</script>
   <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
@@ -36,16 +36,43 @@
         <a class="btn" href="https://calendar.app.google/VyG67Nq5p6zsstAt8" target="_blank" rel="noopener" data-cta-location="hero" data-i18n="cta">Agende um horário</a>
       </div>
     </header>
-    <footer><p><a href="/" data-i18n="ft_home">Início</a> &middot; <a href="/ferramentas/" data-i18n="ft_tools">Ferramentas</a> &middot; <a href="/cursos/" hreflang="pt-BR" data-i18n="ft_courses">Cursos</a> &middot; <a href="/materiais/" hreflang="pt-BR" data-i18n="ft_materials">Materiais</a> &middot; <a href="/consultoria/" data-i18n="nav_consulting">Consultoria</a> &middot; <a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a> &middot; <a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a> &middot; <a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a> &middot; <a href="mailto:contact@guifav.dev" data-i18n="nav_contact">Contato</a> &middot; <a href="/blog/assinar/">Expert Insights</a> &middot; <a href="/privacidade/" hreflang="pt-BR" data-i18n="ft_privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="ft_terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p></footer>
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
   </div>
   <script type="application/json" id="i18n-en">{
-      "nav_contact": "Contact",
-      "ft_home": "Home",
-      "ft_tools": "Tools",
-      "ft_courses": "Courses",
-      "ft_materials": "Materials",
-      "ft_privacy": "Privacy",
-      "ft_terms": "Terms",
       "nav_portfolio": "Portfolio",
       "nav_consulting": "Consulting",
       "nav_blog": "Insights",
@@ -56,7 +83,7 @@
       "back": "Back to the page",
       "cta": "Schedule a chat"
   }</script>
-  <script src="/assets/site.js?v=202611241500"></script>
+  <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202611300300"></script>
   <script src="/assets/consent.js?v=202611271230"></script>
 </body>

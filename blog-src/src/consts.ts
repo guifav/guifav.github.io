@@ -28,8 +28,6 @@ export const CONSENT_SRC = '/assets/consent.js?v=202611271230';
 export const DRAFT_PREVIEW = process.env.DRAFT_PREVIEW === '1';
 export const POSTS_PER_PAGE = 20;
 export const RSS_LIMIT = 50;
-// Quantos artigos a home do site mostra (issue #136), em /blog/ultimos-artigos.json.
-export const HOME_LATEST = 6;
 
 // Antes do cutover (issue #24) o blog inteiro saía com noindex e nada no site apontava para ele. Em 2026-11-11
 // o Gui antecipou essa parte: o blog entra no menu da home e do portfólio e passa a ser indexável. Podcasts
@@ -43,8 +41,5 @@ export const INDEXABLE_SINCE = '2026-11-11T23:27:33Z';
 // Formulário de inscrição (issue #21). Fica desligado até o Worker estar no ar e testado; o PR que
 // liga também preenche a chave pública do Turnstile.
 export const NEWSLETTER_FORM_ENABLED = true;
-// Link "Newsletter" do rodapé: o Substack enquanto o formulário novo está desligado (é o único jeito de
-// assinar até lá); com o formulário ligado, a página de assinatura do blog. Sem passo manual no cutover.
-export const NEWSLETTER_SUBSTACK_URL = 'https://guilhermefavaron.com.br';
 export const NEWSLETTER_ENDPOINT = 'https://insights.guifav.dev/subscribe';
 export const TURNSTILE_SITE_KEY = '0x4AAAAAAF8raRhCn4ciudgW';

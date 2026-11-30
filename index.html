@@ -20,14 +20,8 @@
   <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
   <meta property="og:type" content="profile">
   <link rel="canonical" href="https://guifav.dev/">
-  <link rel="stylesheet" href="/assets/site.css?v=202611232330">
+  <link rel="stylesheet" href="/assets/site.css?v=202611301500">
   <style>
-    .latest-list{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px}
-    .latest-list li{border:1px solid var(--border);border-radius:10px;padding:20px 24px;background:var(--bg-card)}
-    .latest-list a{font-size:16px;font-weight:650;line-height:1.4;color:var(--text);text-decoration:none}
-    .latest-list a:hover{color:var(--hl-text)}
-    .latest-list time{display:block;font-size:12px;color:var(--text-secondary);margin:6px 0 8px}
-    .latest-list p{font-size:14px;line-height:1.6;color:var(--text-secondary)}
     .hero-split{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:40px;align-items:center}
     .flow{width:100%;max-width:480px;justify-self:end;margin:0}
     .flow svg{display:block;width:100%;height:auto}
@@ -121,6 +115,32 @@
     @media(prefers-reduced-motion:reduce){.dflow *{animation:none!important}.dflow .d-token{display:none}}
     .card-ico{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);margin-bottom:14px;color:var(--hl-text)}
     .card-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+    section[id]{scroll-margin-top:48px}
+    .paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .path{display:flex;flex-direction:column;gap:6px;border:1px solid var(--border);border-radius:10px;padding:16px 18px;background:var(--bg-card);text-decoration:none;color:var(--text);transition:border-color .15s}
+    .path:hover{border-color:var(--hl)}
+    .path-k{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--hl-text)}
+    .path-d{font-size:14px;color:var(--text-secondary);flex:1}
+    .path-a{font-size:13px;font-weight:600;color:var(--text)}
+    @media(max-width:720px){.paths{grid-template-columns:1fr}}
+    .dflow-legend a.tema-n{display:inline-block;margin-top:8px;font-size:13px;font-weight:600;color:var(--hl-text)}
+    .courses-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px}
+    .courses-list .card{display:flex;flex-direction:column}
+    .courses-list .card p{flex:1}
+    .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .card-head .card-ico{margin-bottom:0}
+    .course-status{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;color:var(--text-secondary);border:1px solid var(--border);white-space:nowrap}
+    .course-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+    .course-chips .pill{margin:0}
+    .biz{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
+    .biz .section-intro{margin-bottom:12px}
+    .biz-port{border-left:1px solid var(--border);padding-left:24px}
+    .biz-k{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-secondary);margin-bottom:8px}
+    .biz-cta{grid-column:1/-1;margin:0;padding-top:20px;border-top:1px solid var(--border)}
+    .biz a.btn{font-size:14px;color:var(--text)}
+    .biz a.btn-primary{color:#171717}
+    @media(max-width:720px){.biz{grid-template-columns:1fr}.biz-port{border-left:0;border-top:1px solid var(--border);padding:20px 0 0}}
+    .follow{margin-top:16px}
   </style>
   <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
@@ -185,16 +205,17 @@
       </figure>
     </div>
 
-    <section id="artigos">
-      <div class="section-label" data-i18n="section_latest">Últimos artigos</div>
-      <!-- ultimos-artigos --><!-- /ultimos-artigos -->
-      <div class="section-cta">
-        <a href="/blog/" data-i18n="latest_all">Ver todos os artigos &#8594;</a>
+    <section id="caminhos">
+      <div class="section-label" data-i18n="section_paths">Por onde começar</div>
+      <div class="paths">
+        <a class="path" href="#consulting" data-cta-location="atalhos"><span class="path-k" data-i18n="path_biz_k">Para sua empresa</span><span class="path-d" data-i18n="path_biz_d">Consultoria para decidir onde dados e IA geram resultado e colocar isso em operação.</span><span class="path-a" data-i18n="path_biz_a">Consultoria e portfólio &#8595;</span></a>
+        <a class="path" href="#cursos" data-cta-location="atalhos"><span class="path-k" data-i18n="path_learn_k">Para aprender</span><span class="path-d" data-i18n="path_learn_d">Cursos online e gratuitos, do ChatGPT no trabalho aos 30 artigos da lista de Ilya Sutskever.</span><span class="path-a" data-i18n="path_learn_a">Cursos &#8595;</span></a>
+        <a class="path" href="#content" data-cta-location="atalhos"><span class="path-k" data-i18n="path_news_k">Para se atualizar</span><span class="path-d" data-i18n="path_news_d">Artigos com testes medidos, por email no Expert Insights, no LinkedIn e no YouTube.</span><span class="path-a" data-i18n="path_news_a">Artigos e canais &#8595;</span></a>
       </div>
     </section>
 
     <section id="temas">
-      <div class="section-label" data-i18n="section_topics">Temas</div>
+      <div class="section-label" data-i18n="section_topics">Artigos por tema</div>
       <p class="section-intro" data-i18n="topics_intro">O ciclo de dados e de IA de uma empresa, que se retroalimenta: o uso gera dados novos e aprimora as ferramentas. Abaixo, os temas em que tenho mais experiência, com os artigos de cada um.</p>
       <figure class="dflow">
         <div class="dflow-wrap">
@@ -204,12 +225,45 @@
         </div>
       </figure>
       <ul class="dflow-legend">
-        <li><a href="/blog/tema/ia-sobre-dados-da-empresa/" hreflang="pt-BR" data-i18n="tp_dados_t">IA sobre os dados da empresa</a><p data-i18n="tp_dados_d">Como a IA lê os dados da empresa com permissão: Text-to-SQL sobre o dado de negócio, RAG sobre os documentos e MCP para os sistemas.</p></li>
-        <li><a href="/blog/tema/custos-e-modelos-de-ia/" hreflang="pt-BR" data-i18n="tp_custos_t">Custos, ROI e escolha de modelo</a><p data-i18n="tp_custos_d">Qual modelo usar em cada tarefa e quanto ele custa em produção.</p></li>
-        <li><a href="/blog/tema/agentes-de-ia/" hreflang="pt-BR" data-i18n="tp_agentes_t">Agentes de IA em produção</a><p data-i18n="tp_agentes_d">Agentes que executam tarefas e agem nos sistemas da empresa pelo MCP, com permissão e revisão.</p></li>
-        <li><a href="/blog/tema/implantacao-de-ia/" hreflang="pt-BR" data-i18n="tp_impl_t">Implantação de IA: sistemas legados e arquitetura de dados</a><p data-i18n="tp_impl_d">A base: integração com os sistemas que já existem e as camadas de dados que vêm antes do modelo.</p></li>
-        <li><a href="/portfolio/" data-i18n="apps_t">Aplicações em operação</a><p data-i18n="apps_d">Quando a empresa precisa da solução pronta: a aplicação desenhada e colocada em operação, com usuários de verdade. Os projetos estão no portfólio.</p></li>
+        <li><a href="/blog/tema/ia-sobre-dados-da-empresa/" hreflang="pt-BR" data-cta-location="temas" data-i18n="tp_dados_t">IA sobre os dados da empresa</a><p data-i18n="tp_dados_d">Como a IA lê os dados da empresa com permissão: Text-to-SQL sobre o dado de negócio, RAG sobre os documentos e MCP para os sistemas.</p><a class="tema-n" href="/blog/tema/ia-sobre-dados-da-empresa/" hreflang="pt-BR" data-cta-location="temas"><span data-tema-artigos="ia-sobre-dados-da-empresa"></span> <span data-i18n="tp_artigos">artigos</span> &#8594;</a></li>
+        <li><a href="/blog/tema/custos-e-modelos-de-ia/" hreflang="pt-BR" data-cta-location="temas" data-i18n="tp_custos_t">Custos, ROI e escolha de modelo</a><p data-i18n="tp_custos_d">Qual modelo usar em cada tarefa e quanto ele custa em produção.</p><a class="tema-n" href="/blog/tema/custos-e-modelos-de-ia/" hreflang="pt-BR" data-cta-location="temas"><span data-tema-artigos="custos-e-modelos-de-ia"></span> <span data-i18n="tp_artigos">artigos</span> &#8594;</a></li>
+        <li><a href="/blog/tema/agentes-de-ia/" hreflang="pt-BR" data-cta-location="temas" data-i18n="tp_agentes_t">Agentes de IA em produção</a><p data-i18n="tp_agentes_d">Agentes que executam tarefas e agem nos sistemas da empresa pelo MCP, com permissão e revisão.</p><a class="tema-n" href="/blog/tema/agentes-de-ia/" hreflang="pt-BR" data-cta-location="temas"><span data-tema-artigos="agentes-de-ia"></span> <span data-i18n="tp_artigos">artigos</span> &#8594;</a></li>
+        <li><a href="/blog/tema/implantacao-de-ia/" hreflang="pt-BR" data-cta-location="temas" data-i18n="tp_impl_t">Implantação de IA: sistemas legados e arquitetura de dados</a><p data-i18n="tp_impl_d">A base: integração com os sistemas que já existem e as camadas de dados que vêm antes do modelo.</p><a class="tema-n" href="/blog/tema/implantacao-de-ia/" hreflang="pt-BR" data-cta-location="temas"><span data-tema-artigos="implantacao-de-ia"></span> <span data-i18n="tp_artigos">artigos</span> &#8594;</a></li>
+        <li><a href="/portfolio/" data-cta-location="temas" data-i18n="apps_t">Aplicações em operação</a><p data-i18n="apps_d">Quando a empresa precisa da solução pronta: a aplicação desenhada e colocada em operação, com usuários de verdade. Os projetos estão no portfólio.</p><a class="tema-n" href="/portfolio/" data-cta-location="temas" data-i18n="apps_n">22 projetos no portfólio &#8594;</a></li>
       </ul>
+      <div class="section-cta">
+        <a href="/blog/" data-i18n="latest_all">Ver todos os artigos &#8594;</a>
+      </div>
+    </section>
+
+    <section id="cursos">
+      <div class="section-label" data-i18n="section_courses">Cursos</div>
+      <p class="section-intro" data-i18n="courses_intro">Cursos online, no seu ritmo e gratuitos, construídos a partir do que eu uso no meu próprio trabalho. O nível e o formato estão em cada card.</p>
+      <div class="courses-list">
+        <article class="card">
+          <div class="card-head">
+            <span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5Z"/><path d="M6.5 11.4V16c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3v-4.6"/><path d="M21.5 9.5V15"/></svg></span>
+            <span class="course-status" data-i18n="course_updating">Em atualização</span>
+          </div>
+          <h3>ChatGPT no dia a dia</h3>
+          <div class="course-chips"><span class="pill" data-i18n="course_basic">Básico</span><span class="pill" data-i18n="course_free">Gratuito</span><span class="pill" data-i18n="course_chatgpt_n">30 aulas em texto</span></div>
+          <p data-i18n="course_chatgpt_d">Para quem já é bom no que faz e tem a agenda cheia. São 30 aulas curtas em texto, uma por dia, para tirar peso de emails, reuniões, documentos e pesquisa, feitas no ChatGPT gratuito, com o passo a passo equivalente para Claude, Gemini e Copilot.</p>
+          <a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR" data-cta-location="cursos" data-i18n="course_open">Abrir o curso &#8594;</a>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9.2v5.6l4.8-2.8z"/></svg></span>
+          </div>
+          <h3>Sutskever 30</h3>
+          <div class="course-chips"><span class="pill" data-i18n="course_advanced">Avançado</span><span class="pill" data-i18n="course_free">Gratuito</span><span class="pill" data-i18n="course_sutskever_n">30 aulas em vídeo</span></div>
+          <p data-i18n="course_sutskever_d">Os 30 artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, um por aula e na ordem dos pré-requisitos: das redes que aprendem a ver até RAG e superinteligência. Cada aula traz o raciocínio completo, as equações passo a passo e o artigo original para baixar.</p>
+          <a href="/cursos/sutskever-30/" hreflang="pt-BR" data-cta-location="cursos" data-i18n="course_open">Abrir o curso &#8594;</a>
+        </article>
+      </div>
+      <div class="section-cta">
+        <a href="/cursos/" hreflang="pt-BR" data-cta-location="cursos" data-i18n="courses_all">Ver todos os cursos &#8594;</a>
+        <a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener" data-cta-location="cursos" data-i18n="courses_videos">Vídeos no IA para Leigos &#8599;</a>
+      </div>
     </section>
 
     <section id="ferramentas">
@@ -218,13 +272,31 @@
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 21V11"/><path d="M12 11L6 5M12 11l6-6"/><path d="M4 5h4M16 5h4"/></svg></span><h3 data-i18n="tools_map_t">Mapa de decisão: RAG, Text-to-SQL ou contexto longo</h3><p data-i18n="tools_map_d">Quatro perguntas de triagem, uma matriz de decisão e a conta do custo por pergunta, para escolher a arquitetura antes de aprovar o projeto.</p><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="tools_map_a">Abrir o mapa &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9 4v16M15 4v16"/></svg></span><h3 data-i18n="tools_sheet_t">Planilha de custos de IA em produção</h3><p data-i18n="tools_sheet_d">Compara o custo mensal de API, assinatura por usuário, GPU própria e plataforma em 1 mil, 10 mil e 100 mil consultas.</p><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="tools_sheet_a">Abrir a planilha &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 19h16"/><rect x="5" y="11" width="3.5" height="8" rx="1"/><rect x="10.25" y="5" width="3.5" height="14" rx="1"/><rect x="15.5" y="8" width="3.5" height="11" rx="1"/></svg></span><h3 data-i18n="tools_llm_t">Ranking de LLMs (LMArena)</h3><p data-i18n="tools_llm_d">Os 100 melhores modelos de IA na arena de texto, com margem de erro, votos, licença e recortes por tarefa e setor.</p><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="tools_llm_a">Abrir o ranking &#8594;</a></div>
-        <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg></span><h3 data-i18n="content_book_t">Livro: Desbloqueando a Inteligência Artificial</h3><p data-i18n="tools_book_d">Guia estratégico de IA para empresários (127 páginas, 6 capítulos), enviado em PDF gratuito por email.</p><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="tools_book_a">Ver o livro e receber o PDF &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/><path d="M8 10.5h5M10.5 8v5"/></svg></span><h3 data-i18n="tools_seo_t">Framework de SEO, AEO e GEO</h3><p data-i18n="tools_seo_d">Como ser encontrado no Google e citado pelo ChatGPT e pelo Perplexity, com checklist de publicação.</p><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="tools_seo_a">Abrir o framework &#8594;</a></div>
       </div>
       <div class="section-cta">
         <a href="/ferramentas/" hreflang="pt-BR" data-i18n="tools_all">Ver todas as ferramentas &#8594;</a>
-        <a href="/cursos/" hreflang="pt-BR" data-i18n="tools_courses">Cursos &#8594;</a>
         <a href="/materiais/" hreflang="pt-BR" data-i18n="tools_materials">Materiais &#8594;</a>
+      </div>
+    </section>
+
+    <section id="consulting">
+      <div class="section-label" data-i18n="section_business">Para empresas</div>
+      <div class="card card-hl biz">
+        <div>
+          <p class="section-intro" data-i18n="consulting_intro">Ajudo CEOs, CFOs e CTOs a decidir onde dados e IA geram resultado e a colocar isso em operação, com a mesma disciplina que aplico nos meus próprios produtos.</p>
+          <p class="section-intro" data-i18n="consulting_short">Trabalho em cinco formatos, e todos começam com uma conversa gratuita de 1 hora.</p>
+        </div>
+        <div class="biz-port">
+          <div class="biz-k" data-i18n="biz_portfolio">Portfólio</div>
+          <p class="section-intro" data-i18n="projects_intro">22 sistemas de dados e IA para empresas, clientes e produtos próprios, cada um com o problema que resolve e o que mudou.</p>
+          <a href="/portfolio/" data-i18n="projects_cta">Ver o portfólio &#8594;</a>
+        </div>
+        <div class="hero-cta biz-cta">
+          <a href="https://calendar.app.google/VyG67Nq5p6zsstAt8" target="_blank" rel="noopener" class="btn btn-primary" data-i18n="consulting_cta" data-cta-location="consultoria">Agende um horário &#8599;</a>
+          <a href="/consultoria/#formatos" class="btn" data-i18n="consulting_cta3">Ver formatos e como contratar</a>
+          <a href="https://talkwithdata.ai" target="_blank" rel="noopener" class="btn" data-i18n="biz_twd" data-cta-location="consultoria">Testar TalkWithData (em Beta) &#8599;</a>
+        </div>
       </div>
     </section>
 
@@ -247,24 +319,6 @@
       </div>
     </section>
 
-    <section id="projects">
-      <div class="section-label" data-i18n="section_projects">Projetos</div>
-      <p class="section-intro" data-i18n="projects_intro">22 sistemas de dados e IA para empresas, clientes e produtos próprios, cada um com o problema que resolve e o que mudou.</p>
-      <div class="section-cta">
-        <a href="/portfolio/" data-i18n="projects_cta">Ver o portfólio &#8594;</a>
-      </div>
-    </section>
-
-    <section id="consulting">
-      <div class="section-label" data-i18n="section_consulting">Consultoria</div>
-      <p class="section-intro" data-i18n="consulting_intro">Ajudo CEOs, CFOs e CTOs a decidir onde dados e IA geram resultado e a colocar isso em operação, com a mesma disciplina que aplico nos meus próprios produtos.</p>
-      <p class="section-intro" data-i18n="consulting_short">Trabalho em cinco formatos, e todos começam com uma conversa gratuita de 1 hora.</p>
-      <div class="section-cta">
-        <a href="/consultoria/" data-i18n="consulting_cta3">Ver formatos e como contratar &#8594;</a>
-        <a href="https://calendar.app.google/VyG67Nq5p6zsstAt8" target="_blank" rel="noopener" data-i18n="consulting_cta" data-cta-location="consultoria">Agende um horário &#8599;</a>
-      </div>
-    </section>
-
     <section id="research">
       <div class="section-label" data-i18n="section_research">Pesquisa</div>
       <div class="grid-2 cols-2">
@@ -274,19 +328,51 @@
     </section>
 
     <section id="content">
-      <div class="section-label" data-i18n="section_content">Conteúdo</div>
-      <div class="grid-2 cols-2">
-        <div class="card"><h3 data-i18n="content_news_t">Artigos por email: Expert Insights</h3><p data-i18n="content_news_d">Implementações reais de IA com código, arquitetura, custos, falhas e aprendizados.</p><a href="/blog/assinar/" data-i18n="content_news_a">Assinar</a></div>
-        <div class="card"><h3 data-i18n="content_li_t">Newsletter no LinkedIn: O CTO na Mesa</h3><p data-i18n="content_li_d">Tecnologia e IA vistas da mesa de quem decide: o que fazer, como fazer acontecer e o que aprendi construindo.</p><a href="https://www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345/" target="_blank" rel="noopener" data-i18n="content_li_a">Assinar &#8599;</a></div>
-        <div class="card"><h3>YouTube: @guifav</h3><p data-i18n="content_yt_d">Vídeos para quem decide sobre IA nas empresas, com comparações e testes medidos em uso real.</p><div class="card-links"><a href="https://www.youtube.com/@guifav" target="_blank" rel="noopener" data-i18n="content_yt_a">Assistir &#8599;</a><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener" data-i18n="content_yt_a2">Cursos e séries: IA para Leigos &#8599;</a></div></div>
+      <div class="section-label" data-i18n="section_follow">Acompanhe</div>
+      <div class="newsletter-box"><h3>Expert Insights</h3><p data-i18n="nl_desc">Artigos sobre IA aplicada, dados e engenharia de software, com código, arquiteturas de produção e decisões técnicas.</p><form class="subscribe-form" method="post" action="https://insights.guifav.dev/subscribe" data-clarity-mask="true"><label for="nl-email" data-i18n="nl_label">Seu email</label><div class="subscribe-row"><input id="nl-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com"><button type="submit" data-i18n="nl_btn">Assinar</button></div><div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="auto" data-size="compact"></div><p class="subscribe-note" data-i18n="nl_note">Um email a cada artigo novo. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair a qualquer momento. <a href="/privacidade/">Como seus dados são usados</a>.</p></form></div>
+      <div class="follow">
+        <div class="grid-2 cols-2">
+          <div class="card"><h3 data-i18n="content_li_t">Newsletter no LinkedIn: O CTO na Mesa</h3><p data-i18n="content_li_d">Tecnologia e IA vistas da mesa de quem decide: o que fazer, como fazer acontecer e o que aprendi construindo.</p><a href="https://www.linkedin.com/newsletters/o-cto-na-mesa-7085701437812281345/" target="_blank" rel="noopener" data-i18n="content_li_a">Assinar &#8599;</a></div>
+          <div class="card"><h3>YouTube: @guifav</h3><p data-i18n="content_yt_d">Vídeos para quem decide sobre IA nas empresas, com comparações e testes medidos em uso real.</p><div class="card-links"><a href="https://www.youtube.com/@guifav" target="_blank" rel="noopener" data-i18n="content_yt_a">Assistir &#8599;</a><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener" data-i18n="content_yt_a2">Cursos e séries: IA para Leigos &#8599;</a></div></div>
+        </div>
       </div>
     </section>
 
-    <section>
-      <div class="newsletter-box"><h3>Expert Insights</h3><p data-i18n="nl_desc">Artigos sobre IA aplicada, dados e engenharia de software, com código, arquiteturas de produção e decisões técnicas.</p><form class="subscribe-form" method="post" action="https://insights.guifav.dev/subscribe" data-clarity-mask="true"><label for="nl-email" data-i18n="nl_label">Seu email</label><div class="subscribe-row"><input id="nl-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com"><button type="submit" data-i18n="nl_btn">Assinar</button></div><div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="auto" data-size="compact"></div><p class="subscribe-note" data-i18n="nl_note">Um email a cada artigo novo. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair a qualquer momento. <a href="/privacidade/">Como seus dados são usados</a>.</p></form></div>
-    </section>
-
-    <footer><nav class="footer-tools" aria-label="Ferramentas e guias" data-i18n-aria="ft_aria"><p><span class="footer-label" data-i18n="ft_label">Ferramentas e guias:</span> <span><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="ft_map">Mapa de decisão de IA</a>&nbsp;&middot;</span> <span><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="ft_sheet">Planilha de custos de IA</a>&nbsp;&middot;</span> <span><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="ft_llm">Ranking de LLMs</a>&nbsp;&middot;</span> <span><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="ft_book">Livro gratuito de IA</a>&nbsp;&middot;</span> <span><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="ft_seo">Framework de SEO e AEO</a>&nbsp;&middot;</span> <span><a href="/ferramentas/" hreflang="pt-BR" data-i18n="ft_tools_all">Todas as ferramentas</a></span></p></nav><p><a href="/cursos/" hreflang="pt-BR" data-i18n="ft_courses">Cursos</a> &middot; <a href="/materiais/" hreflang="pt-BR" data-i18n="ft_materials">Materiais</a> &middot; <a href="/consultoria/" data-i18n="nav_consulting">Consultoria</a> &middot; <a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a> &middot; <a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a> &middot; <a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a> &middot; <a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a> &middot; <a href="mailto:contact@guifav.dev" data-i18n="nav_contact">Contato</a> &middot; <a href="/blog/assinar/">Expert Insights</a> &middot; <a href="/privacidade/" hreflang="pt-BR" data-i18n="ft_privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="ft_terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p></footer>
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
   </div>
   <script type="application/json" id="i18n-en">{
       "nav_aria": "Main",
@@ -303,25 +389,18 @@
       "stat_years": "years leading technology",
       "stat_role": "at GRI Institute, a global real estate and infrastructure think tank with a community of 20,000+ executives in 110+ countries",
       "stat_sales": "of the sales closed in 2026 by the companies I serve had AI supporting the rep before, during or after the deal",
-      "section_projects": "Projects",
       "projects_cta": "See the portfolio &#8594;",
-      "section_consulting": "Consulting",
       "consulting_intro": "I help CEOs, CFOs and CTOs decide where data and AI produce results and put that into operation, with the same discipline I apply to my own products.",
       "consulting_cta": "Schedule a chat &#8599;",
-      "consulting_cta3": "See formats and how to hire &#8594;",
+      "consulting_cta3": "See formats and how to hire",
       "section_research": "Research",
       "r_jepa_t": "Latent reasoning in LLMs (JEPA)",
       "r_jepa_d": "Research prototype that tests whether a JEPA-style latent prediction objective improves LLM reasoning. The protocol is open for critique, with no GPU results yet.",
       "r_caramelo_d": "An open Brazilian model, trained on my writing and served on CPU. It is the public proof of the thesis behind Tramline, the specialized models company I am building.",
       "r_caramelo_site": "Visit Caramelo &#8599;",
-      "section_content": "Content",
-      "content_news_t": "Articles by email: Expert Insights",
-      "content_news_d": "Real AI implementations with code, architecture, costs, failures and lessons.",
-      "content_news_a": "Subscribe",
       "content_li_t": "LinkedIn newsletter: O CTO na Mesa",
       "content_li_d": "Technology and AI seen from the table where decisions are made: what to do, how to make it happen and what I learned building.",
       "content_li_a": "Subscribe &#8599;",
-      "content_book_t": "Book: Desbloqueando a Inteligência Artificial",
       "section_tools": "Tools and guides",
       "tools_map_t": "Decision map: RAG, Text-to-SQL or long context",
       "tools_map_d": "Four triage questions, a decision matrix and the cost-per-question math, to choose the architecture before approving the project. In Portuguese.",
@@ -332,26 +411,11 @@
       "tools_llm_t": "LLM ranking (LMArena)",
       "tools_llm_d": "The top 100 AI models in the text arena, with margin of error, votes, license and breakdowns by task and sector. In Portuguese.",
       "tools_llm_a": "Open the ranking &#8594;",
-      "tools_book_d": "Strategic AI guide for business owners (127 pages, 6 chapters), sent as a free PDF by email. In Portuguese.",
-      "tools_book_a": "See the book and get the PDF &#8594;",
       "tools_seo_t": "SEO, AEO and GEO framework",
       "tools_seo_d": "How to be found on Google and cited by ChatGPT and Perplexity, with a publishing checklist. In Portuguese.",
       "tools_seo_a": "Open the framework &#8594;",
       "tools_all": "See all tools &#8594;",
-      "tools_courses": "Courses &#8594;",
       "tools_materials": "Materials &#8594;",
-      "ft_aria": "Tools and guides",
-      "ft_label": "Tools and guides:",
-      "ft_map": "AI decision map",
-      "ft_sheet": "AI cost spreadsheet",
-      "ft_llm": "LLM ranking",
-      "ft_book": "Free AI book",
-      "ft_seo": "SEO and AEO framework",
-      "ft_tools_all": "All tools",
-      "ft_courses": "Courses",
-      "ft_materials": "Materials",
-      "ft_privacy": "Privacy",
-      "ft_terms": "Terms",
       "content_yt_d": "Videos for people who make AI decisions in companies, with comparisons and tests measured in real use.",
       "content_yt_a": "Watch &#8599;",
       "content_yt_a2": "Courses and series: IA para Leigos &#8599;",
@@ -364,9 +428,8 @@
       "stat_contacts": "contacts and prospects enriched by AI, combining internal and external sources and web scraping",
       "hero_cta_blog": "Read the articles",
       "hero_cta_consulting": "Consulting",
-      "section_latest": "Latest articles, in Portuguese",
       "latest_all": "See all articles &#8594;",
-      "section_topics": "Topics",
+      "section_topics": "Articles by topic",
       "tp_dados_t": "AI on company data",
       "tp_dados_d": "How AI reads company data with permission: Text-to-SQL on business data, RAG on documents and MCP for the systems. In Portuguese.",
       "tp_custos_t": "Costs, ROI and model choice",
@@ -419,9 +482,38 @@
       "cy_fbm_3": "tune models, prompts and agents",
       "cy_title": "A company data and AI cycle that feeds back into itself",
       "cy_desc": "Sources, integration, data, permissioned access, AI and applications, in sequence. Using the applications creates data that flows back into the sources and improves the tools, and governance covers the whole cycle.",
-      "cy_dl": "Download GIF (in Portuguese)"
+      "cy_dl": "Download GIF (in Portuguese)",
+      "section_paths": "Where to start",
+      "path_biz_k": "For your company",
+      "path_biz_d": "Consulting to decide where data and AI produce results and put that into operation.",
+      "path_biz_a": "Consulting and portfolio &#8595;",
+      "path_learn_k": "To learn",
+      "path_learn_d": "Free online courses, from ChatGPT at work to the 30 papers on Ilya Sutskever's list. In Portuguese.",
+      "path_learn_a": "Courses &#8595;",
+      "path_news_k": "To stay current",
+      "path_news_d": "Articles with measured tests, by email in Expert Insights, on LinkedIn and on YouTube. In Portuguese.",
+      "path_news_a": "Articles and channels &#8595;",
+      "tp_artigos": "articles",
+      "apps_n": "22 projects in the portfolio &#8594;",
+      "section_courses": "Courses",
+      "courses_intro": "Free online courses at your own pace, built from what I use in my own work. The level and the format are on each card. In Portuguese.",
+      "course_updating": "Being updated",
+      "course_basic": "Beginner",
+      "course_free": "Free",
+      "course_advanced": "Advanced",
+      "course_chatgpt_n": "30 text lessons",
+      "course_chatgpt_d": "For people who are already good at what they do and have a full calendar. 30 short text lessons, one a day, to take the weight off emails, meetings, documents and research, done in free ChatGPT, with the equivalent steps for Claude, Gemini and Copilot. In Portuguese.",
+      "course_sutskever_n": "30 video lessons",
+      "course_sutskever_d": "The 30 papers on the reading list attributed to Ilya Sutskever, explained in Portuguese, one per lesson and in order of prerequisites: from networks that learn to see to RAG and superintelligence. Each lesson brings the full reasoning, the equations step by step and the original paper to download.",
+      "course_open": "Open the course &#8594;",
+      "courses_all": "See all courses &#8594;",
+      "courses_videos": "Videos on IA para Leigos &#8599;",
+      "section_business": "For companies",
+      "biz_portfolio": "Portfolio",
+      "biz_twd": "Try TalkWithData (in Beta) &#8599;",
+      "section_follow": "Follow along"
   }</script>
-  <script src="/assets/site.js?v=202611241500"></script>
+  <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202611300300"></script>
   <script src="/assets/consent.js?v=202611271230"></script>
 </body>

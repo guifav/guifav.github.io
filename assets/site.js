@@ -1,6 +1,7 @@
 // Tema claro/escuro, troca PT/EN e vitrine de projetos, compartilhados pelas páginas do site.
 // Cada página traz as traduções em <script type="application/json" id="i18n-en">,
-// com uma chave para cada data-i18n (innerHTML), data-i18n-alt (alt) e data-i18n-aria (aria-label).
+// com uma chave para cada data-i18n (innerHTML), data-i18n-alt (alt) e data-i18n-aria (aria-label);
+// o rodapé (#240) traz as dele no próprio elemento, em data-i18n-en.
 (function () {
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -24,6 +25,11 @@
   var en = {};
   var src = document.getElementById('i18n-en');
   if (src) en = JSON.parse(src.textContent);
+  // O rodapé é o mesmo em todas as páginas (#240) e traz a própria tradução em data-i18n-en; a da página vale mais.
+  document.querySelectorAll('[data-i18n][data-i18n-en]').forEach(function (el) {
+    var k = el.getAttribute('data-i18n');
+    if (en[k] === undefined) en[k] = el.getAttribute('data-i18n-en');
+  });
 
   var html = document.querySelectorAll('[data-i18n]');
   var alts = document.querySelectorAll('[data-i18n-alt]');

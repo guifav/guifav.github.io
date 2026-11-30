@@ -1155,7 +1155,7 @@ def main(argv=None) -> int:
         got = Counter(v for _, v in refs if is_old(v, page_base[rel]))
         if not form_on and FOOTER_NEWSLETTER in t:
             got["https://guilhermefavaron.com.br"] -= 1
-        if form_on and "<footer>" in t and t.count(FOOTER_SUBSCRIBE) != 1:
+        if form_on and "<footer" in t and t.count(FOOTER_SUBSCRIBE) != 1:
             problems.append(f"G3 {rel}: com o formulário ligado, o rodapé precisa apontar para /blog/assinar/ "
                             f"({t.count(FOOTER_SUBSCRIBE)} links)")
         slug = rel.split(os.sep)[0] if rel.endswith(os.sep + "index.html") else None
