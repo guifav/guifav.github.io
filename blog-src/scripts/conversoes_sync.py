@@ -25,7 +25,8 @@ Regras:
 - Idempotente: a Conversão é identificada pelo eventoId (campo único no Twenty); a que já existe não é criada de novo, e
   a linha é marcada com `synced_at` depois que a Pessoa e as Conversões do email foram gravadas.
 - siteInteresses só ganha valores, nunca perde: uma tag tirada à mão volta se a pessoa tiver uma conversão nova com o tema.
-  Um interesse novo no catálogo vira opção nova das duas multi-seleções, com o rótulo do catálogo.
+  Um interesse novo no catálogo vira opção nova das duas multi-seleções, com o rótulo do catálogo adaptado às regras do
+  Twenty (`twenty_sync.option_label`: vírgula vira " / ", até 63 caracteres; issue #233).
 - Linha malformada (ação, email, datas, interesses ou ids fora do formato que o Worker grava; o email com a mesma regra
   do `normalizeEmail` do Worker) não é gravada nem marcada, e é contada em `linha_invalida` (o wrapper alerta).
 - Lê e valida tudo (D1, metadados, Pessoas e Conversões) antes de qualquer escrita. A saída tem só contagens, nunca emails.
@@ -570,7 +571,7 @@ def ensure_schema(c: TS.Clients, meta: dict, labels: dict[str, str]) -> None:
         data = c.twenty("POST", "/metadata", {"query": m, "variables": {"input": {"object": OBJ}}}, op="criar objeto")
         meta["conv_id"] = data["data"]["createOneObject"]["id"]
     new_opts = lambda field: [  # noqa: E731
-        {"value": v, "label": labels[v], "color": COLORS[(len(_option_values(field)) + i) % len(COLORS)],
+        {"value": v, "label": TS.option_label(labels[v]), "color": COLORS[(len(_option_values(field)) + i) % len(COLORS)],
          "position": len(_option_values(field)) + i}
         for i, v in enumerate(sorted(v for v in labels if v not in _option_values(field)))]
     for obj_key, obj_id, spec in (("person", meta["person_id"], PERSON_FIELDS), ("conv", meta["conv_id"], CONV_FIELDS)):
