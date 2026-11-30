@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import functools
 import json
 import os
 import re
@@ -424,6 +425,7 @@ def check(site: Path, posts: Path, pre_cutover: bool) -> list[str]:
         if GA4_TAG in text and not _has_clarity(text):
             problems.append(f"{f.relative_to(site).as_posix()}: tem o GA4 mas não o Microsoft Clarity")
         problems += check_titles_and_groups(f.relative_to(site).as_posix(), text)
+        problems += check_ga_everywhere(f.relative_to(site).as_posix(), text)
         problems += check_tracking(f.relative_to(site).as_posix(), text)
         problems += check_ga_host_guard(f.relative_to(site).as_posix(), text)
         problems += check_consent(f.relative_to(site).as_posix(), text)
@@ -558,17 +560,83 @@ def _valid_datetime(s: str) -> bool:
     return True
 
 
-def _live_scripts(html: str) -> list[tuple[str, str]]:
-    """(atributos, corpo) dos <script> que rodam: fora de comentário, template/noscript e sem type de dado (JSON-LD)."""
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
-    html = re.sub(r"<(template|noscript)\b[^>]*>.*?</\1\s*>", "", html, flags=re.S | re.I)
+# Tipos de <script> clássico que o navegador executa: os "JavaScript MIME type essence" do HTML. O type é comparado
+# sem os espaços das pontas; "module" é comparado sem tirar espaços (o Chromium não roda type=" module ").
+_JS_TYPES = frozenset((
+    "text/javascript", "application/javascript", "application/ecmascript", "application/x-ecmascript",
+    "application/x-javascript", "text/ecmascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+    "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
+    "text/x-ecmascript", "text/x-javascript",
+))
+_HTML_NS = "{http://www.w3.org/1999/xhtml}"
+_ASCII_WS = " \t\n\f\r"
+
+
+def _script_runs(attrs: dict[str, str]) -> bool:
+    """O navegador executa este <script> do HTML? Regras do "prepare the script element": type, language, nomodule e
+    o par legado for/event."""
+    if "type" in attrs:
+        t = attrs["type"]
+        if t.lower() == "module":
+            return True
+        classic = t == "" or t.strip(_ASCII_WS).lower() in _JS_TYPES
+    else:
+        lang = attrs.get("language", "")
+        classic = not lang or ("text/" + lang).lower() in _JS_TYPES
+    if not classic or "nomodule" in attrs:
+        return False
+    if "for" in attrs and "event" in attrs:
+        return (attrs["for"].strip(_ASCII_WS).lower() == "window"
+                and attrs["event"].strip(_ASCII_WS).lower() in ("onload", "onload()"))
+    return True
+
+
+@functools.lru_cache(maxsize=4)
+def _live_scripts(html: str) -> tuple[tuple[dict[str, str], str], ...]:
+    """(atributos, corpo) dos <script> que rodam, na ordem do documento.
+
+    O documento é lido pelo html5lib, que monta a árvore como o navegador (HTML5, com scripts ligados): comentários,
+    elementos de texto (style, textarea, title, noscript...), conteúdo estrangeiro (svg, math e os pontos de volta ao
+    HTML), template, tags autofechadas e atributos repetidos (vale o primeiro) seguem a especificação (rodada 5 do
+    #228). Ficam de fora os <script> do svg/math, os de dentro de <template> e o <script> que o documento não fecha."""
+    try:
+        import html5lib
+    except ImportError as e:  # pragma: no cover - mensagem para quem roda sem a dependência
+        raise SystemExit("check_site: falta o html5lib (python3 -m pip install html5lib==1.1)") from e
+    parser = html5lib.HTMLParser(namespaceHTMLElements=True)
+    # O <script> que o documento não fecha vai até o fim e o navegador não o executa. É o elemento aberto quando o
+    # html5lib chega ao fim do documento dentro de um <script> (fase "text"); com foster parenting, não é
+    # necessariamente o último da árvore.
+    unclosed = []
+
+    class _Text(type(parser.phases["text"])):
+        __slots__ = ()
+
+        def processEOF(self):  # noqa: N802 - nome da API do html5lib
+            node = self.tree.openElements[-1] if self.tree.openElements else None
+            if node is not None and node.name == "script" and node.namespace in (None, _HTML_NS[1:-1]):
+                unclosed.append(node._element)
+            return super().processEOF()
+
+    parser.phases["text"] = _Text(parser, parser.tree)
+    root = parser.parse(html, scripting=True)
     out = []
-    for attrs, body in re.findall(r"<script\b([^>]*)>(.*?)</script\s*>", html, flags=re.S | re.I):
-        m = re.search(r"""(?:^|\s)type\s*=\s*["']?([^"'\s>]+)""", attrs, flags=re.I)
-        if m and m.group(1).lower() not in ("text/javascript", "module", "application/javascript"):
-            continue
-        out.append((attrs, body))
-    return out
+    base = None  # o primeiro <base href> do documento, fora de template, vale para os scripts que vêm depois
+    stack = [(root, False)]
+    while stack:
+        el, inert = stack.pop()
+        tag = el.tag if isinstance(el.tag, str) else ""
+        if not inert and base is None and tag == _HTML_NS + "base" and "href" in el.attrib:
+            base = el.attrib["href"]
+        if tag == _HTML_NS + "script" and not inert and not any(el is u for u in unclosed):
+            attrs = dict(el.attrib)
+            if _script_runs(attrs):
+                if base is not None:
+                    attrs[_BASE_KEY] = base
+                out.append((attrs, "".join(el.itertext())))
+        child_inert = inert or tag == _HTML_NS + "template"
+        stack.extend((c, child_inert) for c in reversed(list(el)))
+    return tuple(out)
 
 
 def _exec_scripts(html: str) -> list[str]:
@@ -655,7 +723,7 @@ def expected_content_group(rel: str) -> str | None:
         return "expert-insights"
     if rel in MATERIAL_PAGES:
         return "materiais"
-    if rel in TOOLS_PAGES:
+    if rel in TOOLS_PAGES or rel == FRAMEWORK_PAGE:
         return "ferramentas"
     if rel == COURSES_PAGE or COURSE_SUBPAGE_RE.fullmatch(rel):
         return "cursos"
@@ -863,10 +931,13 @@ def _track_loads(html: str, path: str = TRACK_PATH) -> int:
     """Quantos <script> que rodam carregam o arquivo do site em `path` (relativo ou https://guifav.dev)."""
     n = 0
     for attrs, _ in _live_scripts(html):
-        m = re.search(r"""(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", attrs, flags=re.I)
-        if not m:
+        src = attrs.get("src")
+        if src is None:
             continue
-        u = urlsplit(unescape(next(g for g in m.groups() if g is not None)).strip())
+        try:
+            u = urlsplit(src.strip())
+        except ValueError:
+            continue
         if (u.scheme, u.netloc) in (("", ""), ("https", SITE_HOST)) and u.path == path:
             n += 1
     return n
@@ -1009,6 +1080,78 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
     if first_config is not None and guards[0] > first_config:
         return [f"{rel}: o ga-disable fora de {GA_HOST} precisa vir antes do primeiro gtag('config', ...)"]
     return []
+
+
+# Medição em toda página (#223): toda página HTML do site montado leva o GA4 (e, pelas regras acima, o consent.js, o
+# track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
+# a 404 (noindex, fora de grupo de conteúdo) e as telas de exemplo do portfólio, que aparecem dentro do portfólio.
+GA_EXEMPT_PAGES = frozenset({"404.html"})
+
+
+def check_ga_everywhere(rel: str, html: str) -> list[str]:
+    """#223: página do site sem o GA4 (fora da 404 e das telas de exemplo do portfólio)."""
+    if rel in GA_EXEMPT_PAGES or rel.startswith(TITLE_EXEMPT_PREFIXES):
+        return []
+    if not _has_live_gtag(html):
+        return [f"{rel}: página sem o GA4 (toda página do site mede a visita, #223)"]
+    return []
+
+
+GTAG_SRC = "https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"
+
+
+def _has_live_gtag(html: str) -> bool:
+    """O gtag.js de G-K7Y87QNCX8 num <script> que roda (veja _live_scripts), com o src que o navegador busca."""
+    return any(_script_src_url(attrs) == GTAG_SRC for attrs, _ in _live_scripts(html))
+
+
+def _script_src_url(attrs: dict[str, str]) -> str | None:
+    """A URL que o navegador busca, serializada como o Chromium: src resolvido contra o <base href> (ou a página),
+    sem tab/quebra de linha, barra invertida como barra antes da query, esquema e host em minúsculas, sem a porta
+    padrão e sem segmentos . e .. no caminho. URL que não se resolve devolve None."""
+    src = attrs.get("src")
+    if src is None:
+        return None
+    page = f"https://{SITE_HOST}/"
+    base = _resolve_url(page, attrs[_BASE_KEY]) if _BASE_KEY in attrs else None
+    return _resolve_url(base or page, src)
+
+
+_BASE_KEY = "\x00base"  # chave interna dos atributos de _live_scripts: o <base href> em vigor para o script
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _resolve_url(base: str, ref: str) -> str | None:
+    # Tab e quebra de linha no meio somem no urlsplit (Python 3.9.5+), como no navegador.
+    ref = ref.strip("".join(chr(i) for i in range(33)))
+    # Nos esquemas http(s), a barra invertida antes da query vale como barra (outro esquema devolve None adiante).
+    m = re.search(r"[?#]", ref)
+    head, rest = (ref[:m.start()], ref[m.start():]) if m else (ref, "")
+    try:
+        u = urlsplit(urljoin(base, head.replace("\\", "/") + rest))
+        port = u.port
+    except ValueError:
+        return None
+    scheme = u.scheme.lower()
+    host = u.hostname or ""  # o urlsplit já devolve o host em minúsculas
+    if not host or scheme not in _DEFAULT_PORTS:
+        return None
+    netloc = host if port in (None, _DEFAULT_PORTS[scheme]) else f"{host}:{port}"
+    if "@" in u.netloc:
+        netloc = u.netloc.rsplit("@", 1)[0] + "@" + netloc
+    segs: list[str] = []
+    raw = (u.path or "/").split("/")[1:]
+    for seg in raw:
+        if seg.lower() in (".", "%2e"):
+            continue
+        if seg.lower() in ("..", ".%2e", "%2e.", "%2e%2e"):
+            if segs:
+                segs.pop()
+            continue
+        segs.append(seg)
+    if raw and raw[-1].lower() in (".", "..", "%2e", ".%2e", "%2e.", "%2e%2e"):
+        segs.append("")  # /a/. e /a/b/.. terminam em barra
+    return f"{scheme}://{netloc}/" + "/".join(segs) + (f"?{u.query}" if u.query else "")
 
 
 def check_tracking(rel: str, html: str) -> list[str]:

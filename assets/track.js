@@ -39,7 +39,10 @@
   var ORIGIN_KEY = 'site_origin_v1';
   var WORKER_HOST = 'insights.guifav.dev';
   var ORIGIN_FORMS = { '/subscribe': 1, '/material': 1 };
-  // Login com Google One Tap e user_id no GA4 (épico #197, corte 2): carregado em idle, só em guifav.dev e fora de /admin.
+  // Login com Google One Tap e user_id no GA4 (épico #197, corte 2): carregado em idle, só em guifav.dev, fora de /admin
+  // e fora do curso ChatGPT no dia a dia, que tem login próprio no mesmo tenant e carrega este arquivo só pela origem
+  // da visita (#223, guifav/academia-ia#85): lá o auth.js subiria um segundo Firebase, o One Tap do site e o /identidade.
+  var NO_AUTH_PREFIXES = ['/admin', '/cursos/chatgpt-no-dia-a-dia'];
   var AUTH_SRC = '/assets/auth.js?v=202611291200';
 
   // ---- Origem da visita (issue #114). Listas iguais às de workers/newsletter/src/origem.ts e da migração 0006. ----
@@ -358,7 +361,10 @@
     var loc = window.location;
     if (!loc || loc.hostname !== 'guifav.dev') return;
     var p = String(loc.pathname || '/');
-    if (p === '/admin' || p.indexOf('/admin/') === 0) return;
+    for (var i = 0; i < NO_AUTH_PREFIXES.length; i++) {
+      var x = NO_AUTH_PREFIXES[i];
+      if (p === x || p.indexOf(x + '/') === 0) return;
+    }
     var load = function () {
       try {
         if (typeof d.createElement !== 'function') return;

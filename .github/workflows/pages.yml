@@ -58,6 +58,9 @@ jobs:
       - name: Instalar duckdb (executa a consulta diária do GA4 em test_heating_sync.py)
         run: python3 -m pip install --user --break-system-packages --only-binary=duckdb duckdb==1.4.4
 
+      - name: Instalar html5lib (o check_site lê os <script> do HTML como o navegador, #223)
+        run: python3 -m pip install --user --break-system-packages html5lib==1.1
+
       - name: Testes dos scripts de montagem
         run: |
           python3 scripts/test_assemble_site.py

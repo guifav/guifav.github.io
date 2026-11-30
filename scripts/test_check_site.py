@@ -47,6 +47,11 @@ RSS = '<?xml version="1.0"?><rss version="2.0"><channel><title>t</title></channe
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # As páginas mínimas destes testes não têm GA4; a regra "toda página mede" (#223) tem os próprios testes em
+        # GaEverywhereWiredTest, que desfaz este patch. Testes fora de Base (site real) rodam a regra de verdade.
+        patcher = mock.patch.object(C, "check_ga_everywhere", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.tmp = tempfile.TemporaryDirectory()
         r = Path(self.tmp.name)
         self.site = r / "_site"
@@ -1506,6 +1511,190 @@ class TrackingWiredTest(Base):
                             for p in self.problems(pre_cutover=False)))
 
 
+class GaEverywhereTest(unittest.TestCase):
+    """#223: toda página do site montado leva o GA4, fora a 404 e as telas de exemplo do portfólio."""
+
+    GA = TrackingTest.GA
+
+    def test_page_without_ga_is_flagged(self):
+        for rel in ("ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html", "blog/um-post/index.html",
+                    "pagina-nova/index.html", "portfolio/index.html", "portfolio/mockups.html", "405.html"):
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_ga_everywhere(rel, page("<p>x</p>")),
+                                 [f"{rel}: página sem o GA4 (toda página do site mede a visita, #223)"])
+
+    def test_page_with_ga_passes(self):
+        self.assertEqual(C.check_ga_everywhere("pagina-nova/index.html", page(self.GA)), [])
+
+    def test_exempt_pages(self):
+        for rel in ("404.html", "portfolio/mockups/crm.html", "portfolio/mockups/crm.en.html"):
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_ga_everywhere(rel, page("<p>x</p>")), [])
+
+    def test_inactive_tag_does_not_count(self):
+        # Rodada 1 do #228 (Kimi): a tag tem que estar num <script> que roda, com o src do gtag.js de G-K7Y87QNCX8.
+        tag = "https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"
+        for corpo in (f"<!-- {self.GA} -->",
+                      f"<template>{self.GA}</template>",
+                      f"<noscript>{self.GA}</noscript>",
+                      f"<p>{tag}</p>",
+                      f'<script type="text/plain" async src="{tag}"></script>',
+                      f'<link rel="preload" href="{tag}">',
+                      # Rodada 2 do #228 (Kimi): o navegador usa o primeiro src; src= dentro de outro atributo não vale.
+                      f'<script src="/assets/site.js" src="{tag}"></script>',
+                      f'<script data-x="src=\'{tag}\'" async></script>',
+                      f'<script data-src="{tag}"></script>',
+                      # Rodada 3 do #228 (Kimi): elementos de texto do HTML (RAWTEXT/RCDATA) não criam <script>.
+                      f"<style>{self.GA}</style>",
+                      f"<textarea>{self.GA}</textarea>",
+                      f"<title>{self.GA}</title>",
+                      f"<xmp>{self.GA}</xmp>",
+                      f"<iframe>{self.GA}</iframe>",
+                      f"<noembed>{self.GA}</noembed>",
+                      f"<noframes>{self.GA}</noframes>",
+                      f"<plaintext>{self.GA}",
+                      # O <plaintext> não fecha: tudo depois dele é texto, até um </plaintext> escrito.
+                      f"<plaintext></plaintext>{self.GA}",
+                      # Rodada 4 do #228 (Kimi e agy): tag e atributo lidos pelo tokenizador, não por regex.
+                      f"<div title='{self.GA}'></div>",
+                      f"<meta name='description' content='{self.GA}'>",
+                      f"<template><template></template>{self.GA}</template>",
+                      f"<template><!-- </template> -->{self.GA}</template>",
+                      f"<template><style></template></style>{self.GA}</template>",
+                      f'<script type=" text/plain " async src="{tag}"></script>',
+                      f'<script data-x="a type=text/javascript" type="text/plain" async src="{tag}"></script>',
+                      f'<script type="text/plain" type="text/javascript" async src="{tag}"></script>',
+                      f'<script nomodule async src="{tag}"></script>',
+                      # Fora do svg, a barra de <template/> não fecha: o que vem depois está dentro do template.
+                      f"<template/>{self.GA}",
+                      # Rodada 5 do #228 (agy e Kimi), conferidos no Chromium: script do svg/math não é o do HTML;
+                      # template e noscript valem também nos pontos de volta ao HTML; language e type=" module ".
+                      f"<svg><title/>{self.GA}</svg>",
+                      f"<math>{self.GA}</math>",
+                      f"<svg><foreignObject><template>{self.GA}</template></foreignObject></svg>",
+                      f"<svg><foreignObject><noscript>{self.GA}</noscript></foreignObject></svg>",
+                      f'<script language="vbscript" src="{tag}"></script>',
+                      f'<script type=" module " src="{tag}"></script>',
+                      f'<script src="" src="{tag}"></script>',
+                      f'<script async src="{tag}">'):
+            with self.subTest(corpo=corpo):
+                self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)),
+                                 ["x/index.html: página sem o GA4 (toda página do site mede a visita, #223)"])
+        for corpo in (self.GA, f"<script async src='{tag}'></script>", f'<script src="{tag}" async></script>',
+                      f'<script SRC="{tag}" async></script>', f'<script async src={tag}></script>',
+                      # Depois de um <style> fechado e de um script cujo corpo cita "<!--" e "<style>", a tag conta.
+                      f"<style>.a{{}}</style>{self.GA}",
+                      f"<script>var s='<!-- <style>';</script>{self.GA}",
+                      # Rodada 4 do #228: nomes de elemento de texto em atributo, em custom element ou no svg não
+                      # escondem a tag que vem depois; type vazio, com espaços ou só citado em outro atributo vale.
+                      f'<meta name="description" content="Exemplo de <title> no HTML">{self.GA}',
+                      f'<div data-x="<style>"></div>{self.GA}',
+                      f'<div data-x="<plaintext>"></div>{self.GA}',
+                      f'<div data-x="<!--"></div>{self.GA}',
+                      f"<style-guide>oi</style-guide>{self.GA}",
+                      f"<title-bar>oi</title-bar>{self.GA}",
+                      f"<template><template></template></template>{self.GA}",
+                      f"<svg><title/></svg>{self.GA}",
+                      f"<svg><title>x</title></svg>{self.GA}",
+                      f'<script type="" async src="{tag}"></script>',
+                      f'<script type=" text/javascript " async src="{tag}"></script>',
+                      f'<script data-x="a type=text/plain" async src="{tag}"></script>',
+                      f'<script type="module" nomodule async src="{tag}"></script>',
+                      f'<script data-x="a>b" async src="{tag}"></script>',
+                      f'<script/async src="{tag}"></script>',
+                      f"<svg><foreignObject>{self.GA}</foreignObject></svg>",
+                      f"<template><svg></template>{self.GA}",
+                      f'<script language="javascript" src="{tag}"></script>',
+                      f'<script type="MODULE" src="{tag}"></script>',
+                      f'<script async src=" {tag} "></script>',
+                      f'<script async src="//www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'):
+            with self.subTest(corpo=corpo):
+                self.assertEqual(C.check_ga_everywhere("x/index.html", page(corpo)), [])
+
+    def test_matches_chromium(self):
+        # Rodadas 5 e 6 do #228: os casos dos revisores das rodadas 4 a 6 e os desta classe, rodados no Chromium
+        # (chrome-headless-shell 1248, 29/11/2026): página https://guifav.dev/... com o caso no <body> e o gtag.js
+        # respondendo um script que marca a execução. "runs" é o que o Chromium executou. Para refazer a fixture:
+        # scripts/fixtures/ga-live-chromium.js (playwright-core e um Chromium, fora das dependências do repo).
+        casos = json.loads((Path(__file__).parent / "fixtures" / "ga-live-chromium.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(casos), 196)
+        for caso in casos:
+            with self.subTest(caso=caso["name"]):
+                self.assertEqual(C._has_live_gtag(caso["html"]), caso["runs"])
+
+    def test_ga_tag_in_text_only_counts_as_the_tag_string(self):
+        # A regra procura a tag do gtag.js de G-K7Y87QNCX8, como as outras regras de GA4: outro id não vale.
+        self.assertTrue(C.check_ga_everywhere(
+            "x/index.html", page('<script async src="https://www.googletagmanager.com/gtag/js?id=G-OUTRO"></script>')))
+
+
+class GaEverywhereWiredTest(Base):
+    def test_check_runs_the_rule(self):
+        mock.patch.stopall()
+        self.w("pagina-nova/index.html", page("<p>x</p>"))
+        got = self.problems(pre_cutover=False)
+        self.assertIn("pagina-nova/index.html: página sem o GA4 (toda página do site mede a visita, #223)", got)
+        # A 404 da fixture não tem GA4 e fica fora.
+        self.assertFalse(any(p.startswith("404.html: página sem o GA4") for p in got))
+
+
+class FrameworkMeasurementSourceTest(unittest.TestCase):
+    """#223: a página do framework de SEO, AEO e GEO mede como as outras páginas de ferramenta."""
+
+    REPO = Path(__file__).resolve().parent.parent
+    REL = "ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html"
+
+    def setUp(self):
+        self.t = (self.REPO / self.REL).read_text(encoding="utf-8")
+
+    def test_passes_every_measurement_rule(self):
+        self.assertEqual(C.FRAMEWORK_PAGE, self.REL)
+        self.assertEqual(C.expected_content_group(self.REL), "ferramentas")
+        for rule in (C.check_ga_everywhere, C.check_titles_and_groups, C.check_tracking, C.check_ga_host_guard,
+                     C.check_consent, C.check_ga_uid_snippet):
+            with self.subTest(rule=rule.__name__):
+                self.assertEqual(rule(self.REL, self.t), [])
+
+    def test_same_scripts_as_the_other_pages(self):
+        consts = (self.REPO / "blog-src/src/consts.ts").read_text(encoding="utf-8")
+        track = re.search(r"export const TRACK_SRC = '([^']+)';", consts).group(1)
+        consent = re.search(r"CONSENT_SRC = '([^']+)'", consts).group(1)
+        self.assertEqual(self.t.count(f'<script src="{track}"></script>'), 1)
+        self.assertEqual(self.t.count(f'<script src="{consent}"></script>'), 1)
+        self.assertEqual(self.t.count(C.GA4_TAG), 1)
+        # O mesmo bloco inline do GA4 e do Clarity da página do LLM ranking (mesmo grupo de conteúdo).
+        llm = (self.REPO / C.LLM_RANKING_PAGE).read_text(encoding="utf-8")
+        for marker in ("window['ga-disable-G-K7Y87QNCX8']", "window.guifavClarity=function"):
+            line = next(l.strip() for l in llm.splitlines() if marker in l)
+            self.assertEqual(self.t.count(line), 1, marker)
+        # O GA4 vem antes do Tailwind e o track.js depois do script de tema da própria página.
+        self.assertLess(self.t.index(C.GA4_TAG), self.t.index("cdn.tailwindcss.com"))
+        self.assertLess(self.t.index("localStorage.setItem('theme', theme)"), self.t.index(track))
+
+    def test_banner_styles_in_both_themes(self):
+        # A página não carrega o site.css: as regras do banner moram no <style> dela, com o tema escuro.
+        self.assertNotIn("/assets/site.css", self.t)
+        style = re.search(r"<style>(.*?)</style>", self.t, flags=re.S).group(1)
+        for sel in (".consent{", ".consent[hidden]{display:none}", ".consent-yes{", ".consent-no{", ".dark .consent{",
+                    ".dark .consent a{"):
+            with self.subTest(sel=sel):
+                self.assertIn(sel, style)
+
+    def test_theme_reaches_track_js(self):
+        # Rodada 1 do #228: o track.js lê o tema em body[data-theme] (site_theme e theme_change); a página alterna
+        # html.dark e precisa espelhar o tema no body, nos dois ramos, antes do track.js.
+        m = re.search(r"function applyTheme\(theme\) \{(.*?)\n        \}\n", self.t, flags=re.S)
+        self.assertTrue(m)
+        self.assertIn("document.body.setAttribute('data-theme', theme);", m.group(1))
+        self.assertLess(self.t.index("applyTheme(getThemePreference());"), self.t.index('<script src="/assets/track.js'))
+
+    def test_account_button_styled(self):
+        # Rodada 1 do #228: o auth.js põe o botão Entrar (classe nav-btn) ao lado do botão de tema; sem o site.css, a
+        # página traz a regra do nav-btn no <style>.
+        style = re.search(r"<style>(.*?)</style>", self.t, flags=re.S).group(1)
+        self.assertRegex(style, r"\.nav-btn\{[^}]*border:1px solid[^}]*\}")
+
+
 class TrackingSourcesTest(unittest.TestCase):
     """Fontes: track.js com a mesma versão nas três origens, CTAs da home e do portfólio e o marcador do sign_up."""
 
@@ -1555,8 +1744,21 @@ class TrackingSourcesTest(unittest.TestCase):
     def test_privacy_mentions_events(self):
         t = self.read("privacidade/index.html")
         self.assertIn("alguns cliques: contato, agendamento, links do rodapé, troca de idioma e de tema, a "
-                      "confirmação da inscrição, o pedido e o download de materiais e o download do GIF do "
-                      "diagrama da home (sem o email)", t)
+                      "confirmação da inscrição, o pedido e o download de materiais, a inscrição num curso e o "
+                      "download do GIF do diagrama da home (sem o email)", t)
+        # #223: o GA4 mede também os cursos; a inscrição num curso guarda a origem (só com os cookies aceitos), as
+        # visitas registradas pelo curso entram na base legal e no pedido de apagar.
+        for must in ("mede as visitas às páginas do site, do blog e dos cursos, e alguns cliques:",
+                     "entra no site com a sua conta Google pela primeira vez ou se inscreve num curso, guardo",
+                     "e no login com a conta Google e na inscrição num curso, quando você aceitou os cookies.",
+                     "para o registro das visitas ao curso, o registro no CRM e a nota do curso.",
+                     "apago a inscrição, o progresso, as visitas registradas pelo curso e, se você pedir, a sua conta "
+                     "de login.",
+                     # Rodada 1 do #228: a origem da inscrição num curso ainda não vai ao CRM (#224).
+                     "A origem vai junto com o registro para o meu CRM e é apagada com ele, a pedido; a da inscrição num "
+                     "curso fica no banco de dados do curso e é apagada com a inscrição."):
+            with self.subTest(must=must):
+                self.assertIn(must, t)
 
     def test_privacy_discloses_google_ads(self):
         # #64: GA4 vinculado ao Google Ads com publicidade personalizada (Gui, 13/11/2026). A política diz o recurso,
@@ -1571,7 +1773,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221) e destino do link clicado (#226)
+        self.assertIn("Atualizada em 29 de novembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -4599,7 +4801,9 @@ class CoursesTest(unittest.TestCase):
         self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=""))
         self.w("404.html", page('<a href="/">home</a>', robots='<meta name="robots" content="noindex">'))
         (self.site / "portfolio/mockups/crm.html").unlink()
-        with mock.patch.object(C, "resolve_urls", fake_resolve):
+        # Páginas mínimas sem GA4: a regra "toda página mede" (#223) tem testes próprios.
+        with mock.patch.object(C, "resolve_urls", fake_resolve), \
+                mock.patch.object(C, "check_ga_everywhere", return_value=[]):
             self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
             for bad in ("/cursos/chatgpt-no-dia-a-dia-errado", "/cursos/chatgpt-no-dia-a-dia/",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
@@ -5592,7 +5796,12 @@ class PrioritySourcesTest(unittest.TestCase):
             "carregado nas páginas que têm formulário: a home, os materiais para baixar e os artigos do blog)",
             "o registro de engajamento da prioridade de contato e as marcas de oposição",
             "Guardo o seu email, o nome que vem da conta Google, a data de entrada e as aulas concluídas num banco de "
-            "dados do Google (Firestore). A abertura e o clique nos emails do curso ficam no registro de engajamento, "
+            "dados do Google (Firestore), com a origem da visita da inscrição, se você aceitou os cookies (veja De onde "
+            "você chegou). O curso também registra as suas visitas às páginas dele nesse banco de dados, com ou sem o "
+            "aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
+            "ligam as páginas e aulas abertas; um fica até você limpar os dados do site, e o outro some ao fechar a aba "
+            "e separa uma visita da outra. Quando você entra com a conta Google ou se inscreve, essas visitas ficam "
+            "ligadas à sua inscrição. A abertura e o clique nos emails do curso ficam no registro de engajamento, "
             'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
             "com a nota de engajamento, fica no meu CRM, ligada ao seu contato.",
             # 11a: restrição aos emails no parágrafo do registro.
@@ -5617,8 +5826,8 @@ class PrioritySourcesTest(unittest.TestCase):
             "clique em Cookies no rodapé e responda Não. Você pode pedir que eu apague o que já foi registrado, inclusive "
             "no Google Analytics.",
             # #206 (28/11): a origem da visita também vai no login, só com o aceite dos cookies.
-            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google, "
-            "quando você aceitou os cookies. O link de confirmação",
+            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google "
+            "e na inscrição num curso, quando você aceitou os cookies. O link de confirmação",
             # 11d: Firebase Auth, GIS, gstatic, accounts.google.com, apis.google.com no clique, carregamento condicional e cookie g_state.
             "<strong>Google Identity Platform e Firestore</strong>: o login com a conta Google e o banco de dados com "
             "os dados do curso (inscrição e progresso). O login do site usa o Firebase Authentication e, para o login "
