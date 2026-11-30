@@ -993,6 +993,12 @@ class TitleAndGroupTest(unittest.TestCase):
             html = self.doc("<title>Ferramentas | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'materiais'}"))
             self.assertTrue(any("esperado ['ferramentas']" in p for p in self.check(rel, html)), rel)
 
+    def test_materials_index_is_materiais(self):
+        html = self.doc("<title>Materiais | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'materiais'}"))
+        self.assertEqual(self.check("materiais/index.html", html), [])
+        html = self.doc("<title>Materiais | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
+        self.assertTrue(any("esperado ['materiais']" in p for p in self.check("materiais/index.html", html)))
+
     def test_courses_page_is_cursos(self):
         html = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'cursos'}"))
         self.assertEqual(self.check("cursos/index.html", html), [])
@@ -4886,6 +4892,197 @@ class CoursesSourcesTest(unittest.TestCase):
         self.assertEqual(C.check_courses_footer("blog/index.html", base), [])
 
 
+class MaterialsIndexTest(unittest.TestCase):
+    """/materiais/ (decisão do Gui de 30/11): indexável, no sitemap, canonical próprio, título e um link (sem nofollow) em
+    <main> para cada material que mora em /materiais/; nenhum material de /ferramentas/ na lista (eles continuam lá);
+    /materiais/ aparece em todos os rodapés (fora /materiais/ e mockups) e nunca no menu principal."""
+
+    BOOK = "/materiais/livro-desbloqueando-a-inteligencia-artificial/"
+    BODY = f'<p>As ferramentas ficam em <a href="/ferramentas/">Ferramentas</a>.</p><a href="{BOOK}">Ver o livro</a>'
+    SITEMAP = ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-30T12:00:00-03:00</lastmod></url>'
+               '<url><loc>https://guifav.dev/materiais/</loc><lastmod>2026-11-30T12:00:00-03:00</lastmod></url>'
+               "</urlset>")
+    GA = TrackingTest.GA
+    FOOT = '<footer><p><a href="/materiais/">Materiais</a></p></footer>'
+    NAV = CoursesTest.NAV
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "_site"
+        self.site.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def w(self, rel: str, content: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    def page_doc(self, title: str = "Materiais | Guilherme Favaron", robots: str = "",
+                 canonical: str | None = "https://guifav.dev/materiais/", body: str | None = None,
+                 nav: str | None = None, foot: str = '<footer><p><a href="/">Início</a></p></footer>') -> str:
+        c = "" if canonical is None else f'<link rel="canonical" href="{canonical}">'
+        body = self.BODY if body is None else body
+        return (f'<!DOCTYPE html><html lang="pt-BR"><head><title>{title}</title>{robots}{c}{self.GA}</head>'
+                f'<body>{self.NAV if nav is None else nav}<main>{body}</main>{foot}</body></html>')
+
+    def build_valid_site(self) -> None:
+        self.w("materiais/index.html", self.page_doc())
+        self.w("index.html", f"<!DOCTYPE html><html><head>{self.GA}</head><body>{self.NAV}{self.FOOT}</body></html>")
+        self.w("404.html", f"<!DOCTYPE html><html><head></head><body>{self.NAV}{self.FOOT}</body></html>")
+        self.w("portfolio/mockups/crm.html", "<!DOCTYPE html><html><head></head><body>mockup</body></html>")
+        self.w("sitemap-site.xml", self.SITEMAP)
+
+    def test_constants_follow_the_catalog(self):
+        self.assertEqual(C.MATERIALS_INDEX_LINKS, (self.BOOK,))
+        self.assertEqual(set(C.TOOLS_MATERIAL_LINKS), {"/ferramentas/planilha-custos-ia/", "/ferramentas/mapa-decisao-ia/"})
+
+    def test_complete_site_passes(self):
+        self.build_valid_site()
+        self.assertEqual(C.check_materials_index(self.site), [])
+
+    def test_missing_page_or_missing_from_sitemap_fails(self):
+        self.build_valid_site()
+        (self.site / "materiais/index.html").unlink()
+        self.assertTrue(any("materiais/index.html" in p and "ausente" in p for p in C.check_materials_index(self.site)))
+        self.build_valid_site()
+        self.w("sitemap-site.xml", self.SITEMAP.replace(
+            '<url><loc>https://guifav.dev/materiais/</loc><lastmod>2026-11-30T12:00:00-03:00</lastmod></url>', ""))
+        self.assertEqual(C.check_materials_index(self.site),
+                         ["sitemap-site.xml: https://guifav.dev/materiais/ é indexável e precisa estar no sitemap"])
+
+    def test_page_requirements(self):
+        self.build_valid_site()
+        self.w("materiais/index.html", self.page_doc(robots=ROBOTS_INDEX))
+        self.assertEqual(C.check_materials_index(self.site), [], "index, follow explícito também vale")
+        b = self.BOOK
+        for name, kw, needle in (
+            ("noindex", {"robots": ROBOTS_NOINDEX}, "não pode ter noindex"),
+            ("noindex só para robôs", {"robots": '<meta name="robots" content="noindex">'}, "não pode ter noindex"),
+            ("sem canonical", {"canonical": None}, "canonical"),
+            ("canonical errado", {"canonical": "https://guifav.dev/materiais"}, "canonical"),
+            ("título errado", {"title": "Materiais de IA | Guilherme Favaron"}, "o título precisa ser"),
+            ("sem link do livro", {"body": '<a href="/ferramentas/">F</a>'}, f"precisa do link {b} uma vez em <main>, tem 0"),
+            ("livro duplicado", {"body": f'<a href="{b}">1</a><a href="{b}">2</a>'}, f"precisa do link {b} uma vez"),
+            ("livro sem a barra", {"body": f'<a href="{b[:-1]}">1</a>'}, f"precisa do link {b} uma vez"),
+            ("livro nofollow", {"body": f'<a href="{b}" rel="nofollow">1</a>'}, f"link {b} em rel=nofollow"),
+            ("livro fora do main", {"body": "", "foot": f'<footer><p><a href="{b}">x</a></p></footer>'}, f"precisa do link {b} uma vez"),
+            ("livro comentado", {"body": f'<!-- <a href="{b}">1</a> -->'}, f"precisa do link {b} uma vez"),
+            ("livro hidden", {"body": f'<a href="{b}" hidden>1</a>'}, f"precisa do link {b} uma vez"),
+            ("planilha listada", {"body": f'<a href="{b}">1</a><a href="/ferramentas/planilha-custos-ia/">2</a>'},
+             "/ferramentas/planilha-custos-ia/ continua em /ferramentas/"),
+            ("mapa listado", {"body": f'<a href="{b}">1</a><a href="/ferramentas/mapa-decisao-ia/">2</a>'},
+             "/ferramentas/mapa-decisao-ia/ continua em /ferramentas/"),
+        ):
+            with self.subTest(case=name):
+                self.build_valid_site()
+                self.w("materiais/index.html", self.page_doc(**kw))
+                got = C.check_materials_index(self.site)
+                self.assertTrue(any(needle in p for p in got), got)
+
+    def test_footer_and_nav_rules(self):
+        doc = lambda body: f"<!DOCTYPE html><html><head></head><body>{body}</body></html>"
+        self.assertEqual(C.check_materials_footer("index.html", doc(self.NAV + self.FOOT)), [])
+        in_footer_nav = '<footer><nav class="footer-tools"><a href="/materiais/">Materiais</a></nav></footer>'
+        self.assertEqual(C.check_materials_footer("index.html", doc(self.NAV + in_footer_nav)), [])
+        self.assertEqual(C.check_materials_footer("portfolio/mockups/crm.html", doc("<p>x</p>")), [])
+        self.assertEqual(C.check_materials_footer("materiais/index.html", doc(self.NAV + "<footer></footer>")), [])
+        self.assertTrue(any("menu principal" in p for p in C.check_materials_footer(
+            "materiais/index.html", doc('<nav><a href="/materiais/">Materiais</a></nav><footer></footer>'))))
+        # O rodapé de /cursos/ continua exigindo só o link de cursos, e vice-versa.
+        self.assertEqual(C.check_courses_footer("index.html", doc(self.NAV + CoursesTest.FOOT_COURSES)), [])
+        self.assertTrue(any("/materiais/ uma vez, tem 0" in p for p in C.check_materials_footer(
+            "index.html", doc(self.NAV + CoursesTest.FOOT_COURSES))))
+        for name, body, needle in (
+            ("sem footer", "<main></main>", "sem <footer>"),
+            ("falta link", "<footer><a href='/'>Início</a></footer>", "uma vez, tem 0"),
+            ("duplicado", '<footer><a href="/materiais/">1</a><a href="/materiais/">2</a></footer>', "uma vez, tem 2"),
+            ("fora do footer", '<main><a href="/materiais/">M</a></main><footer></footer>', "uma vez, tem 0"),
+            ("comentado", '<footer><!-- <a href="/materiais/">M</a> --></footer>', "uma vez, tem 0"),
+            ("hidden no pai", '<footer><div hidden><a href="/materiais/">M</a></div></footer>', "uma vez, tem 0"),
+            ("nofollow", '<footer><a href="/materiais/" rel="nofollow">M</a></footer>', "rel=nofollow"),
+            ("no menu principal", '<nav><a href="/materiais/">M</a></nav>' + self.FOOT, "menu principal"),
+            ("no menu principal absoluto", '<nav><a href="https://guifav.dev/materiais/">M</a></nav>' + self.FOOT, "menu principal"),
+        ):
+            with self.subTest(case=name):
+                got = C.check_materials_footer("portfolio/index.html", doc(body))
+                self.assertTrue(any(needle in p for p in got), got)
+
+    def test_site_wide_footer_rule_runs_over_every_page(self):
+        self.build_valid_site()
+        self.w("portfolio/index.html", f"<!DOCTYPE html><html><head></head><body>{self.NAV}<footer></footer></body></html>")
+        self.assertEqual(C.check_materials_index(self.site),
+                         ["portfolio/index.html: rodapé precisa do link /materiais/ uma vez, tem 0"])
+
+    def test_main_runs_the_rule(self):
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        err = io.StringIO()
+        with isolate_main_rule("check_materials_index"), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = C.main(["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)])
+        self.assertEqual(code, 1)
+        self.assertIn("materiais/index.html: página de materiais ausente", err.getvalue())
+        self.build_valid_site()
+        with isolate_main_rule("check_materials_index"), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)]), 0)
+
+
+class MaterialsIndexSourcesTest(unittest.TestCase):
+    """/materiais/ nas fontes reais: página no manifesto passando as regras de página, rodapés e rótulos em inglês."""
+
+    REPO = CoursesSourcesTest.REPO
+    root_html_files = CoursesSourcesTest.root_html_files
+
+    def test_materials_index_page_passes_all_checks(self):
+        manifest = [l.strip() for l in (self.REPO / "site-manifest.txt").read_text(encoding="utf-8").splitlines()
+                    if l.strip() and not l.startswith("#")]
+        self.assertIn("materiais/", manifest)
+        page = C.MATERIALS_INDEX_PAGE
+        html = (self.REPO / page).read_text(encoding="utf-8")
+        site_css = (self.REPO / "assets/site.css").read_text(encoding="utf-8")
+        self.assertEqual(C.check_titles_and_groups(page, html), [])
+        self.assertEqual(C.check_tracking(page, html), [])
+        self.assertEqual(C.check_ga_host_guard(page, html), [])
+        self.assertEqual(C.check_consent(page, html), [])
+        self.assertEqual(C.check_legal_footer(page, html), [])
+        self.assertEqual(C.check_courses_footer(page, html), [])
+        self.assertEqual(C.check_materials_footer(page, html), [])
+        styles = re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I)
+        self.assertEqual(C.contrast_problems([site_css, *styles]), [])
+        self.assertNotIn("\u2014", html)
+        self.assertNotIn("\u2013", html)
+        ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
+        items = ld["@graph"][0]["mainEntity"]["itemListElement"]
+        self.assertEqual([i["url"] for i in items], [C.SITE_ORIGIN + u for u in C.MATERIALS_INDEX_LINKS])
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d)
+            dst = site / page
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(html, encoding="utf-8")
+            (site / "sitemap-site.xml").write_text(MaterialsIndexTest.SITEMAP, encoding="utf-8")
+            self.assertEqual(C.check_materials_index(site), [])
+
+    def test_every_root_page_and_blog_layout_has_materials_footer_and_english_label(self):
+        for rel, f in self.root_html_files():
+            html = f.read_text(encoding="utf-8")
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_materials_footer(rel, html), [])
+                if rel != C.MATERIALS_INDEX_PAGE and 'id="lang-toggle"' in html:
+                    self.assertIn('href="/materiais/" hreflang="pt-BR" data-i18n="ft_materials"', html)
+                    en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', html, re.S).group(1))
+                    self.assertEqual(en["ft_materials"], "Materials")
+        home = (self.REPO / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<a href="/materiais/" hreflang="pt-BR" data-i18n="tools_materials">Materiais &#8594;</a>', home)
+        en_home = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', home, re.S).group(1))
+        self.assertEqual(en_home["tools_materials"], "Materials &#8594;")
+        base = (self.REPO / "blog-src/src/layouts/Base.astro").read_text(encoding="utf-8")
+        self.assertEqual(C.check_materials_footer("blog/index.html", base), [])
+
+
 class YoutubeFooterTest(unittest.TestCase):
     """#166: todo link de YouTube dentro de <footer> (fora mockups) aponta para https://www.youtube.com/@ia-para-leigos."""
 
@@ -6118,6 +6315,7 @@ MAIN_RULES = {
     "check_date_placeholder": lambda *a, **k: [],
     "check_llms_txt": lambda *a, **k: [],
     "check_courses": lambda *a, **k: [],
+    "check_materials_index": lambda *a, **k: [],
     "check_course_sutskever": lambda *a, **k: [],
     "check_youtube": lambda *a, **k: [],
     "check_old_youtube_handle": lambda *a, **k: [],
