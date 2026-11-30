@@ -6,6 +6,7 @@ e o Twenty falso guarda estado como o servidor (lixeira, campos únicos `emails`
 e relação `pessoa`). A `site_identities` vem da migração real 0013 (PR #203).
 """
 import contextlib
+import collections
 import copy
 import fcntl
 import hashlib
@@ -2459,12 +2460,19 @@ class HeatingSyncTest(unittest.TestCase):
         self.assertEqual(lidos["a@corp.com"]["navegacao"], [
             {"tipo": "day_view", "dayId": "day-01", "gated": False, "em": "2026-11-02T00:00:00.000Z",
              "ligadoEm": "2026-11-01T10:00:00.000Z"},
+            {"tipo": ["day_view"], "dayId": "day-05", "gated": False, "em": "2026-11-02T00:00:00.000Z",
+             "ligadoEm": "2026-11-01T10:00:00.000Z"},
             {"tipo": "prompt_copied", "dayId": "day-02", "gated": None, "em": "2026-11-06T00:00:00.000Z",
              "ligadoEm": "2026-11-05T10:00:00.000Z"},
         ])
         self.assertEqual(lidos["a@corp.com"]["origem"], {"canal": "direto"})
         self.assertEqual(lidos["a@corp.com"]["aulas"][0]["dayId"], "day-01")
         self.assertEqual([e["dayId"] for e in lidos["b@corp.com"]["navegacao"]], ["day-01", "day-04"])
+        # O tipo fora do formato chega ao parser, que o conta como inválido.
+        self.assertEqual([e["tipo"] for e in lidos["a@corp.com"]["navegacao"] if not isinstance(e["tipo"], str)], [["day_view"]])
+        cont = collections.Counter()
+        H._parse_navegacao(SLUG, "a@corp.com", lidos["a@corp.com"]["navegacao"], cont)
+        self.assertEqual(cont["curso_navegacao_invalida"], 1)
         self.assertEqual((lidos["d@corp.com"]["navegacao"], lidos["e@corp.com"]["navegacao"]), ([], []))
         self.assertIsNone(lidos["b@corp.com"]["origem"])
 

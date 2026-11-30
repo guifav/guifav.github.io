@@ -666,7 +666,8 @@ def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
         for edoc in db.collection("analytics_events").stream():
             ed = edoc.to_dict() or {}
             tipo = ed.get("type")
-            if not isinstance(tipo, str) or tipo not in NAVEGACAO_SINAIS or not isinstance(ed.get("visitorId"), str):
+            # Tipo fora do formato segue para _parse_navegacao, que o conta em `curso_navegacao_invalida`.
+            if (isinstance(tipo, str) and tipo not in NAVEGACAO_SINAIS) or not isinstance(ed.get("visitorId"), str):
                 continue
             props = ed.get("props") if isinstance(ed.get("props"), dict) else {}
             eventos_por_visitante.setdefault(ed["visitorId"], []).append({
