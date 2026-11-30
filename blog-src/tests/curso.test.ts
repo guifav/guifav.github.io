@@ -884,3 +884,21 @@ test('r3: microsaltos dentro da folga (1,5 s a cada 100 ms) não somam: o crédi
   await flush();
   assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
 });
+
+test('r4: pedaços de segundo que cruzam a fronteira (0,97; 1,97; ... a cada 100 ms) não viram segundos inteiros', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0.97, playerState: 1, playbackRate: 1 }));
+  for (let k = 1; k <= 80; k++) { s.advance(100); s.msg(info({ currentTime: k + 0.97 })); }
+  await flush();
+  assert.ok(!postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('r4: reprodução contínua com mensagens fora de fase e relógio 1 ms atrasado ainda chega aos 80%', async () => {
+  const s = setup({ logged: true, progress: {} });
+  await abrirVideo(s, 100);
+  s.msg(info({ currentTime: 0, playerState: 1, playbackRate: 1 }));
+  for (let t = 0.25; t <= 82; t += 0.25) { s.advance(249); s.msg(info({ currentTime: t })); }
+  await flush();
+  assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});

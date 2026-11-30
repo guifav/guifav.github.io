@@ -277,7 +277,7 @@
     lastT = null;
   }
 
-  // 2A: cobertura por segundo do vídeo, a partir das mensagens do player (infoDelivery).
+  // 2A: cobertura por segundo do vídeo (fração vista de cada segundo), a partir das mensagens do player (infoDelivery).
   var frame = null;
   var covered = null;
   var coveredCount = 0;
@@ -309,9 +309,13 @@
       if (covered && lastT !== null && t > lastT) {
         // O crédito nunca passa do tempo de relógio desde a mensagem anterior (na velocidade do player): pulo,
         // arrasto ou microsaltos somam no máximo o que o relógio andou.
+        // Cada segundo guarda a fração vista (até 1), então pedaços de segundo não viram segundos inteiros.
         var end = Math.min(t, lastT + ((now - lastWall) / 1000) * rate);
-        for (var s = Math.floor(lastT); s < Math.floor(end) && s < covered.length; s++) {
-          if (!covered[s]) { covered[s] = true; coveredCount++; }
+        for (var s = Math.floor(lastT); s < end && s < covered.length; s++) {
+          var part = Math.min(end, s + 1) - Math.max(lastT, s);
+          var got = covered[s] || 0;
+          var add = Math.min(1 - got, part);
+          if (add > 0) { covered[s] = got + add; coveredCount += add; }
         }
       }
       lastT = t;
