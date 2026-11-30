@@ -31,6 +31,37 @@ MIGRATIONS = os.path.join(HERE, "..", "..", "workers", "admin", "migrations")
 CUSTO = {"id": "CUSTO_IA", "rotulo": "Custo de IA"}
 ARQ = {"id": "ARQUITETURA_IA", "rotulo": "Arquitetura de IA (RAG, SQL, contexto longo)"}
 EXPERT = {"id": "EXPERT_INSIGHTS", "rotulo": "Expert Insights"}
+# Rótulo de ARQ como o Twenty aceita (vírgula vira " / "): o mesmo da opção criada à mão em produção (issue #233).
+ARQ_TWENTY = "Arquitetura de IA (RAG / SQL / contexto longo)"
+
+
+def _js_len(s: str) -> int:
+    """`length` do JS: unidades UTF-16."""
+    return len(s.encode("utf-16-le")) // 2
+
+
+def twenty_options_error(options):
+    """Validação de opções de SELECT/MULTI_SELECT do Twenty em produção (validate-enum-flat-field-metadata.util.js,
+    lida em 29/11, issue #233): rótulo obrigatório, aparado não vazio, sem vírgula, até 63 unidades UTF-16; valor, id e
+    posição sem repetição. Recusa como o Twenty: HTTP 200 com `errors` (códigos METADATA_VALIDATION_FAILED e
+    INVALID_FIELD_INPUT) e nada gravado. None quando as opções passam."""
+    bad = []
+    for o in options or []:
+        lbl = o.get("label")
+        s = lbl.strip() if isinstance(lbl, str) else None
+        if not s or s == " " or "," in s or _js_len(s) > 63:
+            bad.append(lbl)
+    for key in ("value", "id", "position"):
+        vals = [o.get(key) for o in options or [] if key != "id" or o.get("id") is not None]
+        if len(set(map(str, vals))) != len(vals):
+            bad.append(f"duplicado:{key}")
+    if not bad:
+        return None
+    return 200, {"errors": [{"message": "Multiple validation errors occurred while updating field", "extensions": {
+        "code": "METADATA_VALIDATION_FAILED",
+        "errors": {"fieldMetadata": [{"status": "fail", "errors": [
+            {"code": "INVALID_FIELD_INPUT", "message": "Label must not contain a comma", "value": b} for b in bad]}]},
+        "userFriendlyMessage": "Label must not contain a comma"}}], "data": None}
 
 
 def hexid(n: int) -> str:
@@ -137,6 +168,8 @@ class Fake:
                 f = v["input"]["field"]
                 target = self.person_fields if f["objectMetadataId"] == "obj-person" else self.conv_fields
                 assert f["objectMetadataId"] in ("obj-person", "obj-conv") and f["name"] not in target
+                if f.get("options") is not None and (err := twenty_options_error(f["options"])):
+                    return err
                 opts = [{"id": f"opt-{f['name']}-{o['value']}", **o} for o in f.get("options") or []] or None
                 node = {"id": f"fid-{f['name']}", "name": f["name"], "type": f["type"], "options": opts, "_spec": f}
                 target[f["name"]] = node
@@ -153,6 +186,8 @@ class Fake:
                             old = {o["id"] for o in node["options"] or []}
                             sent = i["update"]["options"]
                             assert old <= {o.get("id") for o in sent}, "opção antiga sumiu"
+                            if err := twenty_options_error(sent):
+                                return err
                             node["options"] = [o if o.get("id") else {"id": f"opt-{node['name']}-{o['value']}", **o} for o in sent]
                             return 200, {"data": {"updateOneField": {"id": node["id"], "options": node["options"]}}}
                 return 200, {"errors": [{"message": "campo não encontrado"}]}
@@ -389,11 +424,45 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(f.people["p1"]["siteInteresses"], ["ARQUITETURA_IA"])  # só volta com conversão do tema
         for field in (f.person_fields["siteInteresses"], f.conv_fields["interesses"]):
             self.assertEqual([(o["value"], o["label"]) for o in field["options"]],
-                             [("CUSTO_IA", "Custo de IA"), ("ARQUITETURA_IA", "Arquitetura de IA (RAG, SQL, contexto longo)")])
+                             [("CUSTO_IA", "Custo de IA"), ("ARQUITETURA_IA", ARQ_TWENTY)])
             self.assertEqual(field["options"][0]["id"], f"opt-{field['name']}-CUSTO_IA")  # a antiga ficou com o mesmo id
         f.add(3, "a@x.com", when="2026-11-26T10:00:00.000Z")
         run(f, apply=True)
         self.assertEqual(f.people["p1"]["siteInteresses"], ["ARQUITETURA_IA", "CUSTO_IA"])
+
+    def test_new_interest_label_is_adapted_to_twenty_rules(self):
+        # Issue #233: o Twenty recusa vírgula e mais de 63 caracteres no rótulo; o D1 aceita até MAX_LABEL (120).
+        longo = {"id": "TEMA_LONGO", "rotulo": "Tema, " + "x" * (S.MAX_LABEL - 6)}
+        f = Fake(people=[person("p1", "a@x.com")], schema=True)
+        f.add(1, "a@x.com", interests=(ARQ, longo), material="mapa-decisao-ia")
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["opcoes_a_criar"], len(f.convs), f.pending()), (4, 1, []))
+        want = [("CUSTO_IA", "Custo de IA"), ("ARQUITETURA_IA", ARQ_TWENTY), ("TEMA_LONGO", "Tema / " + "x" * 56)]
+        for field in (f.person_fields["siteInteresses"], f.conv_fields["interesses"]):
+            self.assertEqual(sorted((o["value"], o["label"]) for o in field["options"]), sorted(want))
+
+    def test_new_field_options_are_adapted_to_twenty_rules(self):
+        # Campo MULTI_SELECT criado já com as opções novas (esquema ausente): mesma regra de rótulo.
+        f = Fake(people=[person("p1", "a@x.com")])
+        f.add(1, "a@x.com", interests=(ARQ,), material="mapa-decisao-ia")
+        run(f, apply=True)
+        for field in (f.person_fields["siteInteresses"], f.conv_fields["interesses"]):
+            self.assertEqual([(o["value"], o["label"]) for o in field["options"]], [("ARQUITETURA_IA", ARQ_TWENTY)])
+
+    def test_static_select_options_pass_twenty_rules(self):
+        for name, spec in list(S.CONV_FIELDS.items()) + list(S.PERSON_FIELDS.items()) + list(TS.FIELDS.items()):
+            if spec.get("options"):
+                with self.subTest(name=name):
+                    self.assertIsNone(twenty_options_error(spec["options"]))
+
+    def test_twenty_refusal_stops_before_any_conversion_and_shows_the_code(self):
+        f = Fake(people=[person("p1", "a@x.com")], schema=True)
+        f.add(1, "a@x.com", interests=(ARQ,), material="mapa-decisao-ia")
+        f.fail = lambda m, p, d: twenty_options_error([{"label": "a,b"}]) if p == "/metadata" and "updateOneField" in d["query"] else None
+        with self.assertRaises(TS.SyncError) as cm:
+            run(f, apply=True)
+        self.assertEqual(str(cm.exception), "Twenty respondeu 200 em POST (criar opção): METADATA_VALIDATION_FAILED/INVALID_FIELD_INPUT")
+        self.assertEqual((len(f.convs), len(f.pending())), (0, 1))
 
     def test_two_emails_of_one_person_make_one_write_with_the_union(self):
         f = Fake(people=[person("p1", "a@x.com", extra=["b@x.com"])])

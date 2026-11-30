@@ -57,6 +57,59 @@ class SyncError(Exception):
     pass
 
 
+# Rótulo de opção de SELECT/MULTI_SELECT: o Twenty recusa vazio, vírgula e mais de 63 caracteres contados como o `length`
+# do JS (IDENTIFIER_MAX_CHAR_LENGTH; validate-enum-flat-field-metadata.util.js da versão em produção, issue #233).
+OPTION_LABEL_MAX = 63
+_COMMAS = re.compile(r"(?:\s*,)+\s*")
+
+
+def option_label(label: str) -> str:
+    """Rótulo no formato que o Twenty aceita: cada sequência de vírgulas vira " / ", sem espaço nas pontas, cortado em
+    63 unidades UTF-16 (um caractere fora do plano básico conta 2 e nunca é partido)."""
+    s = _COMMAS.sub(" / ", label).strip()
+    out, units = [], 0
+    for ch in s:
+        units += 2 if ord(ch) > 0xFFFF else 1
+        if units > OPTION_LABEL_MAX:
+            break
+        out.append(ch)
+    s = "".join(out).rstrip()
+    if not s:
+        raise SyncError("rótulo de opção vazio")
+    return s
+
+
+# Códigos de erro do Twenty que podem ir para a mensagem: só identificadores (nunca texto livre, que pode trazer email).
+_ERROR_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+def error_codes(data) -> list[str]:
+    """Códigos da resposta de erro do Twenty, sem repetição e na ordem: `errors[].extensions.code` e os códigos dos erros
+    de validação de metadados (`extensions.errors.<entidade>[].errors[].code`) no GraphQL; o nome do erro (`error`) na REST."""
+    found: list[str] = []
+
+    def add(v):
+        if isinstance(v, str) and _ERROR_CODE.fullmatch(v) and v not in found:
+            found.append(v)
+
+    if not isinstance(data, dict):
+        return found
+    add(data.get("error"))
+    errors = data.get("errors")
+    for e in errors if isinstance(errors, list) else []:
+        ext = e.get("extensions") if isinstance(e, dict) else None
+        if not isinstance(ext, dict):
+            continue
+        add(ext.get("code"))
+        inner = ext.get("errors")
+        for items in inner.values() if isinstance(inner, dict) else []:
+            for item in items if isinstance(items, list) else []:
+                sub = item.get("errors") if isinstance(item, dict) else None
+                for ie in sub if isinstance(sub, list) else []:
+                    add(ie.get("code") if isinstance(ie, dict) else None)
+    return found
+
+
 def _transport(method, url, headers, body):
     req = urllib.request.Request(url, data=body.encode("utf-8") if body else None, method=method, headers=headers)
     try:
@@ -116,7 +169,8 @@ class Clients:
                 self.sleep(RETRY_429_S)
                 continue
             if st not in (200, 201) or (isinstance(data, dict) and data.get("errors")):
-                raise SyncError(f"Twenty respondeu {st} em {method} ({op})")
+                codes = error_codes(data)
+                raise SyncError(f"Twenty respondeu {st} em {method} ({op})" + (": " + "/".join(codes) if codes else ""))
             return data if isinstance(data, dict) else {}
         raise SyncError(f"Twenty 429 persistente em {method} ({op})")
 

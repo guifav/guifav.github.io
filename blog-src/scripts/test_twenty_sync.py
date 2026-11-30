@@ -323,5 +323,61 @@ class OutputTest(unittest.TestCase):
         self.assertEqual((T.iso(""), T.iso("lixo")), ("", ""))
 
 
+
+class TwentyRulesTest(unittest.TestCase):
+    """Regras do Twenty que o sync respeita (issue #233)."""
+
+    def test_option_label_has_no_comma(self):
+        for raw, want in (("Arquitetura de IA (RAG, SQL, contexto longo)", "Arquitetura de IA (RAG / SQL / contexto longo)"),
+                          ("a,b", "a / b"), ("a ,  b", "a / b"), ("a,,b", "a / b"), ("a, ,b", "a / b"),
+                          (", a,", "/ a /"), (",", "/"), ("Custo de IA", "Custo de IA"), ("  x  ", "x")):
+            with self.subTest(raw=raw):
+                self.assertEqual(T.option_label(raw), want)
+
+    def test_option_label_is_cut_at_63_js_units(self):
+        self.assertEqual(T.option_label("a" * 63), "a" * 63)
+        self.assertEqual(T.option_label("a" * 64), "a" * 63)
+        self.assertEqual(T.option_label("a" * 120), "a" * 63)
+        self.assertEqual(T.option_label("a" * 62 + " b"), "a" * 62)  # sem espaço sobrando depois do corte
+        self.assertEqual(T.option_label("a" * 60 + ", b"), "a" * 60 + " /")  # a vírgula vira " / " antes do corte
+        # Fora do plano básico conta 2 (length do JS): 61 + 1 astral = 63 cabe; 62 + 1 astral = 64 corta o astral inteiro.
+        self.assertEqual(T.option_label("a" * 61 + "\U0001F600"), "a" * 61 + "\U0001F600")
+        self.assertEqual(T.option_label("a" * 62 + "\U0001F600"), "a" * 62)
+        self.assertEqual(T.option_label("é" * 63), "é" * 63)
+
+    def test_option_label_never_empty(self):
+        for raw in ("", "   "):
+            with self.subTest(raw=raw), self.assertRaisesRegex(T.SyncError, "rótulo de opção vazio"):
+                T.option_label(raw)
+
+    def test_twenty_error_carries_codes_but_no_free_text(self):
+        body = {"errors": [{"message": "erro com segredo@x.com", "extensions": {
+            "code": "METADATA_VALIDATION_FAILED", "userFriendlyMessage": "segredo@x.com",
+            "errors": {"fieldMetadata": [{"status": "fail", "errors": [
+                {"code": "INVALID_FIELD_INPUT", "message": "segredo@x.com", "value": "segredo@x.com"},
+                {"code": "INVALID_FIELD_INPUT", "message": "outra"},
+                {"code": "segredo@x.com"}]}]}}}], "data": None}
+        c = T.Clients(ENV, lambda *a: (200, body), sleep=lambda s: None, now=lambda: 0.0)
+        with self.assertRaises(T.SyncError) as cm:
+            c.twenty("POST", "/metadata", {"query": "x"}, op="criar opção")
+        self.assertEqual(str(cm.exception),
+                         "Twenty respondeu 200 em POST (criar opção): METADATA_VALIDATION_FAILED/INVALID_FIELD_INPUT")
+
+    def test_twenty_rest_error_name_is_shown(self):
+        c = T.Clients(ENV, lambda *a: (400, {"statusCode": 400, "error": "BadRequestException", "messages": ["segredo@x.com"]}),
+                      sleep=lambda s: None, now=lambda: 0.0)
+        with self.assertRaises(T.SyncError) as cm:
+            c.twenty("POST", "/rest/people", {}, op="criar pessoa")
+        self.assertEqual(str(cm.exception), "Twenty respondeu 400 em POST (criar pessoa): BadRequestException")
+
+    def test_twenty_error_without_codes_keeps_the_old_message(self):
+        for st, body in ((500, {"errors": [{"message": "x"}]}), (502, "html"), (200, {"errors": "x"}), (404, {})):
+            with self.subTest(st=st):
+                c = T.Clients(ENV, lambda *a, b=body, s=st: (s, b), sleep=lambda s: None, now=lambda: 0.0)
+                with self.assertRaises(T.SyncError) as cm:
+                    c.twenty("GET", "/rest/people", op="ler")
+                self.assertEqual(str(cm.exception), f"Twenty respondeu {st} em GET (ler)")
+
+
 if __name__ == "__main__":
     unittest.main()
