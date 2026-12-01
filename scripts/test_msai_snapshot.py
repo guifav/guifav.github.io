@@ -213,6 +213,7 @@ class HeaderTest(unittest.TestCase):
             ([md(text.replace("# Título da Aula", "Título"))], "um '# título', tem 0"),
             ([md(text + "\n# Outro título")], "um '# título', tem 2"),
             ([md(text.replace("**Descrição:**", "**Resumo:**"))], r"\*\*Descrição:\*\*, tem 0"),
+            ([md(text + "\n**Descrição:** Outra descrição.")], r"\*\*Descrição:\*\*, tem 2"),
             ([md(text.replace(S.COLAB + ARQ1, S.COLAB + ARQ2))], "selo do Colab precisa apontar"),
             ([md(text.replace("blob/main/", "blob/dev/"))], "selo do Colab precisa apontar"),
             ([md(text + f"\n[![Colab](x)]({S.COLAB}{ARQ1})")], "selo do Colab precisa apontar"),
@@ -241,7 +242,7 @@ class TopicsTest(unittest.TestCase):
         self.assertEqual(self.t(body), ["Do título"])
 
     def test_numbered_headings_without_index(self):
-        body = [md("## Pré-requisitos e Fio Narrativo"), md('## <a id="s1"></a>1. Vetores em ML\n'),
+        body = [md("## Pré-requisitos e Fio Narrativo"), md("## Intuição: por que vetores?"), md('## <a id="s1"></a>1. Vetores em ML\n'),
                 md("## 2. Produto [Interno](#x)"), md("## 9. Exercícios Práticos"), md("## 10. Erros Comuns e Armadilhas"),
                 md("## 11. Resumo e Conexões"), md("## 12. Soluções (Self-contained)"), md("## 13. Melhores Práticas e Resumo"),
                 md("## Próximos Passos"), md("### 3. Subtítulo não conta")]
@@ -315,7 +316,7 @@ class MainTest(unittest.TestCase):
         self.out.write_text("antigo", encoding="utf-8")
         rc, _, err = self.run_main("--commit", "b" * 40)
         self.assertEqual(rc, 1)
-        self.assertIn("nada foi gravado", err)
+        self.assertIn(f"notebooks/catalogo.json ausente no commit {'b' * 40}; nada foi gravado", err)
         self.assertEqual(self.out.read_text(encoding="utf-8"), "antigo")
 
 
