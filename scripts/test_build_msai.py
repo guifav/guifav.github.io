@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_msai as B  # noqa: E402
@@ -154,7 +155,7 @@ class BuildTest(unittest.TestCase):
         self.assertIn("Ver no GitHub", t)
         self.assertIn("Antes desta aula", t)
         self.assertIn("Nesta aula", t)
-        self.assertIn(f'<a href="{BASE}pre-calculo-funcoes-ml-parte-2/"><span class="c">0_1</span>', h)
+        self.assertIn(f'<a href="{BASE}pre-calculo-funcoes-ml-parte-2/"><span class="c">0_1</span> Pré-Cálculo', h)
         self.assertIn("← Aula anterior", t)
         self.assertIn("Próxima aula →", t)
         self.assertIn(f'<a class="prev" href="{BASE}algebra-linear-matrizes/">', h)
@@ -170,7 +171,8 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(ld["isPartOf"], {"@id": "https://guifav.dev" + BASE + "#curso"})
         self.assertEqual(ld["position"], 5)
         self.assertEqual(ld["timeRequired"], "PT10H")
-        self.assertEqual(ld["associatedMedia"]["contentUrl"], "https://github.com/guifav/math-statistics-for-ai/blob/main/" + a["arquivo"])
+        self.assertEqual(ld["associatedMedia"]["contentUrl"], "https://raw.githubusercontent.com/guifav/math-statistics-for-ai/main/" + a["arquivo"])
+        self.assertEqual(ld["associatedMedia"]["encodingFormat"], "application/x-ipynb+json")
         self.assertNotIn("`", json.dumps(ld["teaches"]))
 
     def test_first_and_last_lesson_pager_and_prereqs(self):
@@ -186,8 +188,9 @@ class BuildTest(unittest.TestCase):
         a = self.by_slug["tutorial-from-scratch"]
         self.assertEqual(a["pre"], [{"modulo": "02"}])
         first_02 = next(x for x in SNAP["aulas"] if x["modulo"] == "02")
-        self.assertIn(f'<a href="{BASE}{first_02["slug"]}/"><span class="c">Módulo 02</span>Data Science</a>',
+        self.assertIn(f'<a href="{BASE}{first_02["slug"]}/"><span class="c">Módulo 02</span> Data Science</a>',
                       self.page("tutorial-from-scratch"))
+        self.assertIn("Módulo 02 Data Science", text(self.page("tutorial-from-scratch")))
 
     def test_submodule_label(self):
         self.assertIn("Aula 44 de 58 · Módulo 05C · Generative AI", text(self.page("gans")))
@@ -267,6 +270,15 @@ class ValidateTest(unittest.TestCase):
             (lambda s: A(2)(s).update(pre=[{"aula": A(5)(s)["slug"]}]), "não é uma aula anterior"),
             (lambda s: A(2)(s).update(pre=[{"aula": A(2)(s)["slug"]}]), "não é uma aula anterior"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "09"}]), "pré-requisito de módulo '09' da aula 3 fora do snapshot"),
+            (lambda s: A(2)(s).update(pre=[{}]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(2)(s).update(pre=[{"aula": A(1)(s)["slug"], "modulo": "00"}]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(2)(s).update(pre=[{"outro": "x"}]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(2)(s).update(pre=["00"]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(2)(s).update(pre=[{"modulo": "00"}]), "pré-requisito de módulo '00' da aula 3 precisa estar inteiro antes"),
+            (lambda s: A(2)(s).update(pre=[{"modulo": "02"}]), "pré-requisito de módulo '02' da aula 3 precisa estar inteiro antes"),
+            (lambda s: A(30)(s).update(pre=[{"modulo": "05"}]), "pré-requisito de módulo '05' da aula 31 precisa estar inteiro antes"),
+            (lambda s: s["modulos"].append({"id": "05E", "titulo": "Vazio", "pai": "05"}) or A(57)(s).update(pre=[{"modulo": "05E"}]),
+             "pré-requisito de módulo '05E' da aula 58 precisa estar inteiro antes"),
             (lambda s: A(2)(s).update(modulo="01"), "diferente da capa"),
             (lambda s: s["aulas"].append(dict(A(57)(s), n=59, slug="extra")), "diferente da capa"),
         ]
@@ -278,6 +290,13 @@ class ValidateTest(unittest.TestCase):
         mods = {"05A": {"id": "05A", "pai": "05B"}, "05B": {"id": "05B", "pai": "05A"}}
         with self.assertRaisesRegex(B.BuildError, "ciclo de modulo_pai"):
             B.topo(mods, "05A")
+        self.assertEqual(B.cadeia({"05": {"id": "05"}, "05A": {"id": "05A", "pai": "05"}}, "05A"), ["05A", "05"])
+
+    def test_submodule_prerequisite_counts_for_parent(self):
+        snap = copy.deepcopy(SNAP)
+        last = snap["aulas"][-1]
+        last["pre"] = [{"modulo": "05"}, {"modulo": "05C"}]
+        B.validate(snap)
 
 
 class SharedPartsTest(unittest.TestCase):
@@ -304,6 +323,7 @@ class MainTest(unittest.TestCase):
             rc, so, _ = self.run_main(out)
             self.assertEqual(rc, 0)
             self.assertFalse((out / "velha").exists())
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"], "sem árvore temporária nem velha sobrando")
             rc, so, _ = self.run_main(out, "--check")
             self.assertEqual((rc, "59 páginas iguais" in so), (0, True))
             (out / "gans" / "index.html").write_text("mexido")
@@ -315,6 +335,39 @@ class MainTest(unittest.TestCase):
             rc, _, err = self.run_main(out, "--check")
             self.assertEqual(rc, 1)
             self.assertIn("extra.html", err)
+
+    def test_failed_write_keeps_the_old_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "curso"
+            self.assertEqual(self.run_main(out)[0], 0)
+            before = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            real = Path.write_text
+            calls = {"n": 0}
+
+            def flaky(path, *a, **k):
+                calls["n"] += 1
+                if calls["n"] == 6:
+                    raise OSError("disco cheio (simulado)")
+                return real(path, *a, **k)
+
+            snap = copy.deepcopy(SNAP)
+            snap["aulas"][0]["descricao"] = "Outra descrição."
+            with mock.patch.object(Path, "write_text", flaky):
+                rc, _, err = self.run_main(out, snapshot=write_snap(tmp, snap))
+            self.assertEqual(rc, 1)
+            self.assertIn("disco cheio (simulado); a árvore anterior ficou como estava", err)
+            after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
+            self.assertEqual([p.name for p in Path(tmp).iterdir() if p.name.startswith(".curso")], [])
+
+    def test_check_with_non_utf8_extra_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "curso"
+            self.assertEqual(self.run_main(out)[0], 0)
+            (out / "lixo.bin").write_bytes(b"\xff\xfe\x00\x01")
+            rc, _, err = self.run_main(out, "--check")
+            self.assertEqual(rc, 1)
+            self.assertIn("lixo.bin", err)
 
     def test_build_error_returns_1(self):
         snap = copy.deepcopy(SNAP)

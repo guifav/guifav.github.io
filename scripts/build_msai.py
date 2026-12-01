@@ -22,8 +22,11 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from rodape import rodape
@@ -44,6 +47,7 @@ REPO = "guifav/math-statistics-for-ai"
 REPO_URL = f"https://github.com/{REPO}"
 COLAB = f"https://colab.research.google.com/github/{REPO}/blob/main/"
 GITHUB_BLOB = f"{REPO_URL}/blob/main/"
+RAW = f"https://raw.githubusercontent.com/{REPO}/main/"
 LICENCA = "https://opensource.org/licenses/MIT"
 DESCRIPTION_MAX = 160
 
@@ -60,9 +64,10 @@ SOBRE = (  # 3 e 4
     "entender o que acontece dentro dos modelos. São 58 notebooks Jupyter em sete módulos: matemática, estatística, "
     "data science, machine learning, deep learning, domínios aplicados (visão computacional, NLP, IA generativa e "
     "séries temporais) e MLOps.",
-    "Cada notebook é uma aula: teoria intercalada com código que roda, exercícios marcados como TAREFA DO ALUNO e "
-    "soluções em células separadas, para você tentar antes de conferir. Todos abrem no Google Colab sem instalar "
-    "nada; para rodar na sua máquina, siga o README do repositório.",
+    "Cada notebook é uma aula, com teoria intercalada com código que roda. Os exercícios vêm marcados como TAREFA DO "
+    "ALUNO, com a solução em célula separada, para você tentar antes de conferir; nas aulas divididas em duas partes, "
+    "eles ficam na segunda. Todos abrem no Google Colab sem instalar nada; para rodar na sua máquina, siga o README "
+    "do repositório.",
 )
 COMECAR = ("Não é preciso seguir as 58 aulas em ordem. Escolha a trilha mais próxima do seu objetivo; cada aula "
            "mostra os pré-requisitos dela.")  # 5
@@ -165,13 +170,17 @@ def github_url(aula: dict) -> str:
 
 def topo(modulos: dict, mid: str) -> str:
     """O módulo de primeiro nível (05A -> 05)."""
-    seen = set()
-    while modulos[mid].get("pai"):
-        if mid in seen:
+    return cadeia(modulos, mid)[-1]
+
+
+def cadeia(modulos: dict, mid: str) -> list[str]:
+    """O módulo e os pais dele (05A -> [05A, 05])."""
+    out = [mid]
+    while modulos[out[-1]].get("pai"):
+        if modulos[out[-1]]["pai"] in out:
             raise BuildError(f"módulo {mid} em ciclo de modulo_pai")
-        seen.add(mid)
-        mid = modulos[mid]["pai"]
-    return mid
+        out.append(modulos[out[-1]]["pai"])
+    return out
 
 
 def mod_label(modulos: dict, mid: str) -> str:
@@ -196,10 +205,17 @@ def validate(snap: dict) -> None:
             raise BuildError(f"aula {a['n']} sem tópicos")
         before = set(slugs[: a["n"] - 1])
         for p in a["pre"]:
+            if not isinstance(p, dict) or len(p) != 1 or not ({"aula", "modulo"} & set(p)):
+                raise BuildError(f"pré-requisito da aula {a['n']} precisa ser {{'aula': ...}} ou {{'modulo': ...}}: {p!r}")
             if "aula" in p and p["aula"] not in before:
                 raise BuildError(f"pré-requisito {p['aula']!r} da aula {a['n']} não é uma aula anterior")
-            if "modulo" in p and p["modulo"] not in modulos:
-                raise BuildError(f"pré-requisito de módulo {p['modulo']!r} da aula {a['n']} fora do snapshot")
+            if "modulo" in p:
+                mid = p["modulo"]
+                if mid not in modulos:
+                    raise BuildError(f"pré-requisito de módulo {mid!r} da aula {a['n']} fora do snapshot")
+                dentro = [x["n"] for x in aulas if mid in cadeia(modulos, x["modulo"])]
+                if not dentro or max(dentro) >= a["n"]:
+                    raise BuildError(f"pré-requisito de módulo {mid!r} da aula {a['n']} precisa estar inteiro antes dela")
     contagem: dict[str, int] = {}
     for a in aulas:
         k = topo(modulos, a["modulo"])
@@ -365,10 +381,10 @@ def pre_list(aula: dict, by_slug: dict, modulos: dict, first_of: dict) -> str:
     for p in aula["pre"]:
         if "aula" in p:
             a = by_slug[p["aula"]]
-            items.append(f'<li><a href="{BASE}{a["slug"]}/"><span class="c">{E(a["codigo"])}</span>{E(a["titulo"])}</a></li>')
+            items.append(f'<li><a href="{BASE}{a["slug"]}/"><span class="c">{E(a["codigo"])}</span> {E(a["titulo"])}</a></li>')
         else:
             mid = p["modulo"]
-            items.append(f'<li><a href="{BASE}{first_of[mid]["slug"]}/"><span class="c">Módulo {E(mid)}</span>'
+            items.append(f'<li><a href="{BASE}{first_of[mid]["slug"]}/"><span class="c">Módulo {E(mid)}</span> '
                          f'{E(modulos[mid]["titulo"])}</a></li>')
     return "".join(items)
 
@@ -401,8 +417,9 @@ def lesson_ld(aula: dict) -> dict:
         "author": {"@id": PERSON_ID},
         "isPartOf": {"@id": COURSE_ID},
         "position": aula["n"],
+        # contentUrl são os bytes do notebook (raw), não a página HTML do GitHub.
         "associatedMedia": {"@type": "MediaObject", "name": aula["arquivo"].rsplit("/", 1)[1],
-                            "contentUrl": github_url(aula), "encodingFormat": "application/x-ipynb+json"},
+                            "contentUrl": RAW + aula["arquivo"], "encodingFormat": "application/x-ipynb+json"},
     }
 
 
@@ -527,10 +544,33 @@ def build(snapshot: Path = SNAPSHOT, index: Path = COURSES_INDEX) -> dict[str, s
     return pages
 
 
-def existing(out: Path) -> dict[str, str]:
+def existing(out: Path) -> dict[str, bytes]:
+    """Bytes (não texto): um arquivo estranho que não é UTF-8 vira diferença no --check, não exceção."""
     if not out.is_dir():
         return {}
-    return {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in sorted(out.rglob("*")) if p.is_file()}
+    return {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+
+
+def write_tree(out: Path, pages: dict[str, str]) -> None:
+    """Grava tudo numa árvore temporária ao lado e só então troca pela atual: uma falha no meio deixa a árvore antiga
+    intacta (nada de página apagada nem gravada pela metade)."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}.novo-", dir=out.parent))
+    old = out.parent / f".{out.name}.velho-{os.getpid()}"
+    try:
+        for k, text in pages.items():
+            p = tmp / k
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        if out.exists():
+            out.rename(old)
+        tmp.rename(out)
+    except BaseException:
+        if old.exists() and not out.exists():
+            old.rename(out)
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def main(argv: list[str] | None = None, out: Path = OUT, **kw) -> int:
@@ -542,24 +582,25 @@ def main(argv: list[str] | None = None, out: Path = OUT, **kw) -> int:
     except (BuildError, OSError, KeyError, ValueError, TypeError) as e:
         print(f"build_msai: {e}", file=sys.stderr)
         return 1
-    have = existing(out)
+    try:
+        have = existing(out)
+    except OSError as e:
+        print(f"build_msai: {e}", file=sys.stderr)
+        return 1
     if a.check:
-        diff = sorted(k for k in set(pages) | set(have) if pages.get(k) != have.get(k))
+        want = {k: v.encode("utf-8") for k, v in pages.items()}
+        diff = sorted(k for k in set(want) | set(have) if want.get(k) != have.get(k))
         if diff:
             print(f"build_msai: {len(diff)} arquivo(s) de cursos/{SLUG}/ diferente(s) do gerador "
                   f"(rode scripts/build_msai.py): {', '.join(diff[:5])}", file=sys.stderr)
             return 1
         print(f"build_msai: {len(pages)} páginas iguais ao gerador")
         return 0
-    for k in sorted(set(have) - set(pages)):
-        (out / k).unlink()
-    for k, text in pages.items():
-        p = out / k
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
-    for d in sorted((p for p in out.rglob("*") if p.is_dir()), reverse=True):
-        if not any(d.iterdir()):
-            d.rmdir()
+    try:
+        write_tree(out, pages)
+    except OSError as e:
+        print(f"build_msai: {e}; a árvore anterior ficou como estava", file=sys.stderr)
+        return 1
     print(f"build_msai: {len(pages)} páginas em {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     return 0
 

@@ -29,9 +29,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -186,6 +188,17 @@ def build_snapshot(read: Callable[[str], bytes], commit: str) -> dict:
             raise SnapshotError(f"{CATALOGO}: módulo {mid} com modulo_pai {pai!r} que não vem antes")
         ids.add(mid)
         modulos.append({"id": mid, "titulo": titulo.strip(), **({"pai": pai} if pai else {})})
+    pais = {m["id"]: m.get("pai") for m in modulos}
+    # Última posição de cada módulo (um submódulo conta também para o pai): pré-requisito de módulo precisa estar
+    # inteiro antes da aula que o pede.
+    ultima: dict[str, int] = {}
+    for n, entry in enumerate(cat["notebooks"], 1):
+        mid = entry.get("modulo") if isinstance(entry, dict) else None
+        vistos: set[str] = set()
+        while isinstance(mid, str) and mid in pais and mid not in vistos:
+            vistos.add(mid)
+            ultima[mid] = n  # n cresce: fica a última aula do módulo
+            mid = pais[mid]
     aulas: list[dict] = []
     by_stem: dict[str, dict] = {}
     slugs: set[str] = set()
@@ -209,6 +222,8 @@ def build_snapshot(read: Callable[[str], bytes], commit: str) -> dict:
             if p in by_stem:
                 pre.append({"aula": by_stem[p]["slug"]})
             elif p in ids:
+                if ultima.get(p, n) >= n:
+                    raise SnapshotError(f"{arquivo}: pré-requisito de módulo {p!r} precisa estar inteiro antes desta aula")
                 pre.append({"modulo": p})
             else:
                 raise SnapshotError(f"{arquivo}: pré-requisito {p!r} não é aula anterior nem módulo")
@@ -270,7 +285,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"msai_snapshot: {a.out} já está igual ao commit {a.commit[:12]}")
         return 0
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(text, encoding="utf-8")
+    # Temporário no mesmo diretório + os.replace: uma falha de escrita deixa o JSON anterior intacto.
+    fd, tmp = tempfile.mkstemp(prefix=f".{a.out.name}.", dir=a.out.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, a.out)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     print(f"msai_snapshot: {a.out} gravado a partir de {REPO}@{a.commit[:12]}")
     return 0
 

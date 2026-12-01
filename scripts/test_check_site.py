@@ -6981,6 +6981,13 @@ class CourseMsaiTest(unittest.TestCase):
         self.assertEqual(got, [f"{L}: a abertura do curso não tem link de notebook"])
         got = self.edit(L, '"@type":"Course"', '"@type":"WebPage"')
         self.assertEqual(got, [f"{L}: falta o JSON-LD Course com url https://guifav.dev/{C.MSAI_DIR}/"])
+        got = self.edit(L, f'"url":"https://guifav.dev/{C.MSAI_DIR}/","inLanguage"', '"url":"https://guifav.dev/x/","inLanguage"')
+        self.assertEqual(got, [f"{L}: falta o JSON-LD Course com url https://guifav.dev/{C.MSAI_DIR}/"])
+        capa = re.search(r'<div class="capa" id="curso-capa">.*?</div>', self.pages[L], re.S).group(0)
+        got = self.edit(L, capa, capa + capa)
+        self.assertEqual(len(got), 1)
+        self.assertIn("a abertura mostra uma #curso-capa", got[0])
+        self.assertIn("tem 2 capa(s)", got[0])
 
     def test_notebook_links(self):
         T, colab, gh = self.T, C.MSAI_COLAB + self.NB, C.MSAI_GITHUB + self.NB

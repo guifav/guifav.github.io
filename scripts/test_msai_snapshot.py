@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -140,6 +141,28 @@ class SnapshotTest(unittest.TestCase):
                 cat["notebooks"][1]["pre_requisitos"] = bad
                 with self.assertRaisesRegex(S.SnapshotError, "não é aula anterior nem módulo"):
                     self.r.snap()
+
+    def test_module_prerequisite_must_be_entirely_before(self):
+        cat = self.r.files[S.CATALOGO]
+        cat["notebooks"][1]["pre_requisitos"] = ["00"]  # a aula 2 é do próprio módulo 00, ainda não concluído
+        with self.assertRaisesRegex(S.SnapshotError, "pré-requisito de módulo '00' precisa estar inteiro antes"):
+            self.r.snap()
+        cat["notebooks"][1]["pre_requisitos"] = ["01"]  # módulo futuro
+        with self.assertRaisesRegex(S.SnapshotError, "pré-requisito de módulo '01' precisa estar inteiro antes"):
+            self.r.snap()
+        cat["modulos"].append({"id": "02", "titulo": "Vazio", "pasta": "notebooks/02"})
+        cat["notebooks"][1]["pre_requisitos"] = ["02"]  # módulo sem aula
+        with self.assertRaisesRegex(S.SnapshotError, "pré-requisito de módulo '02' precisa estar inteiro antes"):
+            self.r.snap()
+
+    def test_submodule_counts_for_parent(self):
+        cat = self.r.files[S.CATALOGO]
+        cat["modulos"].insert(1, {"id": "00A", "titulo": "Sub", "pasta": "notebooks/00/00A", "modulo_pai": "00"})
+        cat["notebooks"][1]["modulo"] = "00A"
+        self.assertEqual(self.r.snap()["aulas"][2]["pre"], [{"modulo": "00"}, {"aula": "vetores"}])
+        cat["notebooks"][2]["modulo"] = "00A"  # agora a aula 3 está dentro do 00 que ela pede
+        with self.assertRaisesRegex(S.SnapshotError, "pré-requisito de módulo '00' precisa estar inteiro antes"):
+            self.r.snap()
 
     def test_tempo_rules(self):
         cat = self.r.files[S.CATALOGO]
@@ -311,6 +334,30 @@ class MainTest(unittest.TestCase):
         rc, out, _ = self.run_main("--commit", self.sha)
         self.assertEqual(rc, 0)
         self.assertIn("já está igual", out)
+
+    def test_failed_write_keeps_old_file(self):
+        self.out.write_text("antigo", encoding="utf-8")
+        real = __import__("os").fdopen
+
+        class Broken:
+            def __init__(self, f):
+                self.f = f
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.f.close()
+
+            def write(self, text):
+                self.f.write(text[:10])
+                raise OSError("disco cheio (simulado)")
+
+        with unittest.mock.patch.object(S.os, "fdopen", lambda *a, **k: Broken(real(*a, **k))):
+            with self.assertRaisesRegex(OSError, "disco cheio"):
+                self.run_main("--commit", self.sha)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), "antigo")
+        self.assertEqual([p.name for p in self.out.parent.iterdir() if p.name.startswith(".out.json")], [])
 
     def test_error_keeps_old_file(self):
         self.out.write_text("antigo", encoding="utf-8")
