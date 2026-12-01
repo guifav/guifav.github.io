@@ -282,7 +282,8 @@ class ValidateTest(unittest.TestCase):
             # 05A -> 05B -> 07: 05A vem antes de 05B na lista; o pai inexistente aparece no segundo salto
             (lambda s: [m.update(pai={"05A": "05B", "05B": "07"}[m["id"]]) for m in s["modulos"] if m["id"] in ("05A", "05B")],
              "módulo 05B com modulo_pai '07' fora do snapshot"),
-            (lambda s: [m.update(pai={"05A": "05B", "05B": "05A"}[m["id"]]) for m in s["modulos"] if m["id"] in ("05A", "05B")],
+            # ciclo entre módulos sem aula: nenhuma outra regra passa por eles
+            (lambda s: s["modulos"].extend([{"id": "05X", "titulo": "X", "pai": "05Y"}, {"id": "05Y", "titulo": "Y", "pai": "05X"}]),
              "ciclo de modulo_pai"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "00"}]), "pré-requisito de módulo '00' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "02"}]), "pré-requisito de módulo '02' da aula 3 precisa estar inteiro antes"),
@@ -408,6 +409,23 @@ class MainTest(unittest.TestCase):
                 rc, _, err = self.run_main(out)
             self.assertEqual(rc, 1)
             self.assertIn("a árvore anterior ficou como estava", err)
+            after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
+
+            # Falha depois de todas as páginas gravadas, na troca: é aqui que uma limpeza antecipada perderia o backup.
+            out.rename(backup)
+            real_rename = Path.rename
+
+            def rename_fails_on_swap(path, target):
+                if path.name.startswith(".curso.novo-"):
+                    raise OSError("troca falhou (simulado)")
+                return real_rename(path, target)
+
+            with mock.patch.object(Path, "rename", rename_fails_on_swap):
+                rc, _, err = self.run_main(out)
+            self.assertEqual(rc, 1)
+            self.assertIn("troca falhou (simulado)", err)
             after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
             self.assertEqual(after, before)
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
