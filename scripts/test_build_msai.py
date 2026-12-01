@@ -274,6 +274,7 @@ class ValidateTest(unittest.TestCase):
             (lambda s: A(2)(s).update(pre=[{"aula": A(1)(s)["slug"], "modulo": "00"}]), "pré-requisito da aula 3 precisa ser"),
             (lambda s: A(2)(s).update(pre=[{"outro": "x"}]), "pré-requisito da aula 3 precisa ser"),
             (lambda s: A(2)(s).update(pre=["00"]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(2)(s).update(pre=[["aula"]]), "pré-requisito da aula 3 precisa ser"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "00"}]), "pré-requisito de módulo '00' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "02"}]), "pré-requisito de módulo '02' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(30)(s).update(pre=[{"modulo": "05"}]), "pré-requisito de módulo '05' da aula 31 precisa estar inteiro antes"),
