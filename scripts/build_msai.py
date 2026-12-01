@@ -194,6 +194,7 @@ def validate(snap: dict) -> None:
     for mid, m in modulos.items():
         if m.get("pai") and m["pai"] not in modulos:
             raise BuildError(f"módulo {mid} com modulo_pai {m['pai']!r} fora do snapshot")
+    for mid in modulos:  # só depois de todos os pais existirem: a cadeia anda por mais de um salto
         cadeia(modulos, mid)  # ciclo de modulo_pai
     slugs = [a["slug"] for a in aulas]
     if len(set(slugs)) != len(slugs):
@@ -566,13 +567,15 @@ def write_tree(out: Path, pages: dict[str, str]) -> None:
     os.umask(umask)
     tmp.chmod(0o777 & ~umask)  # mkdtemp cria 0700; a árvore final segue a umask, como um mkdir comum
     old = out.parent / f".{out.name}.velho-{os.getpid()}"
-    shutil.rmtree(old, ignore_errors=True)  # sobra de uma execução interrompida com o mesmo pid
     try:
         for k, text in pages.items():
             p = tmp / k
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
         if out.exists():
+            # Com a árvore atual no lugar, uma sobra de execução interrompida é lixo e bloquearia o rename. Sem a
+            # árvore atual, a sobra é a única cópia da versão anterior: fica até a troca dar certo (ou volta na falha).
+            shutil.rmtree(old, ignore_errors=True)
             out.rename(old)
         tmp.rename(out)
     except BaseException:

@@ -279,6 +279,12 @@ class ValidateTest(unittest.TestCase):
             (lambda s: A(57)(s).update(modulo="09"), "módulo '09' da aula 58 fora do snapshot"),
             (lambda s: next(m for m in s["modulos"] if m["id"] == "05A").update(pai="07"),
              "módulo 05A com modulo_pai '07' fora do snapshot"),
+            # 05A -> 05B -> 07: 05A vem antes de 05B na lista; o pai inexistente aparece no segundo salto
+            (lambda s: [m.update(pai={"05A": "05B", "05B": "07"}[m["id"]]) for m in s["modulos"] if m["id"] in ("05A", "05B")],
+             "módulo 05B com modulo_pai '07' fora do snapshot"),
+            # ciclo entre módulos sem aula: nenhuma outra regra passa por eles
+            (lambda s: s["modulos"].extend([{"id": "05X", "titulo": "X", "pai": "05Y"}, {"id": "05Y", "titulo": "Y", "pai": "05X"}]),
+             "ciclo de modulo_pai"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "00"}]), "pré-requisito de módulo '00' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "02"}]), "pré-requisito de módulo '02' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(30)(s).update(pre=[{"modulo": "05"}]), "pré-requisito de módulo '05' da aula 31 precisa estar inteiro antes"),
@@ -380,6 +386,48 @@ class MainTest(unittest.TestCase):
             finally:
                 os.umask(prev)
             self.assertEqual(out.stat().st_mode & 0o777, 0o755)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
+
+    def test_failed_write_with_only_the_backup_restores_it(self):
+        # Execução anterior interrompida entre os dois renames: a árvore não existe e o backup é a única cópia.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "curso"
+            self.assertEqual(self.run_main(out)[0], 0)
+            before = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            backup = Path(tmp) / f".curso.velho-{os.getpid()}"
+            out.rename(backup)
+            real = Path.write_text
+            calls = {"n": 0}
+
+            def flaky(path, *a, **k):
+                calls["n"] += 1
+                if calls["n"] == 6:
+                    raise OSError("disco cheio (simulado)")
+                return real(path, *a, **k)
+
+            with mock.patch.object(Path, "write_text", flaky):
+                rc, _, err = self.run_main(out)
+            self.assertEqual(rc, 1)
+            self.assertIn("a árvore anterior ficou como estava", err)
+            after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
+
+            # Falha depois de todas as páginas gravadas, na troca: é aqui que uma limpeza antecipada perderia o backup.
+            out.rename(backup)
+            real_rename = Path.rename
+
+            def rename_fails_on_swap(path, target):
+                if path.name.startswith(".curso.novo-"):
+                    raise OSError("troca falhou (simulado)")
+                return real_rename(path, target)
+
+            with mock.patch.object(Path, "rename", rename_fails_on_swap):
+                rc, _, err = self.run_main(out)
+            self.assertEqual(rc, 1)
+            self.assertIn("troca falhou (simulado)", err)
+            after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
 
     def test_check_with_non_utf8_extra_file(self):
