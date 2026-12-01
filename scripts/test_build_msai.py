@@ -369,12 +369,14 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "curso"
             stale = Path(tmp) / f".curso.velho-{os.getpid()}"
-            stale.mkdir()
-            (stale / "x").write_text("x")
             prev = os.umask(0o022)
             try:
                 self.assertEqual(self.run_main(out)[0], 0)
-                self.assertEqual(self.run_main(out)[0], 0)  # segunda troca: precisa do backup livre
+                # Sobra de execução interrompida no caminho do backup, com a árvore já existente: sem a limpeza,
+                # o rename da árvore atual para cima de uma pasta não vazia falha.
+                stale.mkdir()
+                (stale / "x").write_text("x")
+                self.assertEqual(self.run_main(out)[0], 0)
             finally:
                 os.umask(prev)
             self.assertEqual(out.stat().st_mode & 0o777, 0o755)
