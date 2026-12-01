@@ -12,6 +12,8 @@ type: newsletter
 
 *Atualização de 30/11/2026: o repositório tem hoje 58 notebooks e 2.232 células, depois de uma revisão técnica que corrigiu demonstrações, fórmulas e conclusões em todos os módulos. Os números deste texto descrevem a edição de junho. Para instalar, siga o README do repositório, que hoje usa Python 3.11 ou 3.12 e CUDA 12.4.*
 
+*O conteúdo do repositório também virou um curso gratuito aqui no site: [Matemática e Estatística para IA](/cursos/matematica-e-estatistica-para-ia/).*
+
 Oi, bom tê-los de novo por aqui.
 
 Há algumas semanas eu publiquei o [Por onde eu começo?](/blog/por-onde-comecar-com-ia/), contando da academia-ia, a trilha gratuita de 30 dias pra quem sempre se prometeu entender IA e nunca passou do módulo três de curso nenhum. No meio daquele texto, quase como nota de rodapé, eu deixei um aviso:
