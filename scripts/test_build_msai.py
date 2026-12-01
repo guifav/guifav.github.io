@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import tempfile
+import os
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -275,6 +276,9 @@ class ValidateTest(unittest.TestCase):
             (lambda s: A(2)(s).update(pre=[{"outro": "x"}]), "pré-requisito da aula 3 precisa ser"),
             (lambda s: A(2)(s).update(pre=["00"]), "pré-requisito da aula 3 precisa ser"),
             (lambda s: A(2)(s).update(pre=[["aula"]]), "pré-requisito da aula 3 precisa ser"),
+            (lambda s: A(57)(s).update(modulo="09"), "módulo '09' da aula 58 fora do snapshot"),
+            (lambda s: next(m for m in s["modulos"] if m["id"] == "05A").update(pai="07"),
+             "módulo 05A com modulo_pai '07' fora do snapshot"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "00"}]), "pré-requisito de módulo '00' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(2)(s).update(pre=[{"modulo": "02"}]), "pré-requisito de módulo '02' da aula 3 precisa estar inteiro antes"),
             (lambda s: A(30)(s).update(pre=[{"modulo": "05"}]), "pré-requisito de módulo '05' da aula 31 precisa estar inteiro antes"),
@@ -360,6 +364,21 @@ class MainTest(unittest.TestCase):
             after = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
             self.assertEqual(after, before)
             self.assertEqual([p.name for p in Path(tmp).iterdir() if p.name.startswith(".curso")], [])
+
+    def test_tree_follows_umask_and_clears_stale_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "curso"
+            stale = Path(tmp) / f".curso.velho-{os.getpid()}"
+            stale.mkdir()
+            (stale / "x").write_text("x")
+            prev = os.umask(0o022)
+            try:
+                self.assertEqual(self.run_main(out)[0], 0)
+                self.assertEqual(self.run_main(out)[0], 0)  # segunda troca: precisa do backup livre
+            finally:
+                os.umask(prev)
+            self.assertEqual(out.stat().st_mode & 0o777, 0o755)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["curso"])
 
     def test_check_with_non_utf8_extra_file(self):
         with tempfile.TemporaryDirectory() as tmp:

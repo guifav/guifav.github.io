@@ -65,8 +65,8 @@ SOBRE = (  # 3 e 4
     "data science, machine learning, deep learning, domínios aplicados (visão computacional, NLP, IA generativa e "
     "séries temporais) e MLOps.",
     "Cada notebook é uma aula, com teoria intercalada com código que roda. Os exercícios vêm marcados como TAREFA DO "
-    "ALUNO, com a solução em célula separada, para você tentar antes de conferir; nas aulas divididas em duas partes, "
-    "eles ficam na segunda. Todos abrem no Google Colab sem instalar nada; para rodar na sua máquina, siga o README "
+    "ALUNO, com a solução em célula separada, para você tentar antes de conferir; algumas aulas divididas em duas "
+    "partes deixam os exercícios para a segunda. Todos abrem no Google Colab sem instalar nada; para rodar na sua máquina, siga o README "
     "do repositório.",
 )
 COMECAR = ("Não é preciso seguir as 58 aulas em ordem. Escolha a trilha mais próxima do seu objetivo; cada aula "
@@ -191,6 +191,10 @@ def validate(snap: dict) -> None:
     aulas, modulos = snap["aulas"], {m["id"]: m for m in snap["modulos"]}
     if [a["n"] for a in aulas] != list(range(1, len(aulas) + 1)):
         raise BuildError("as aulas precisam vir numeradas de 1 a N, em ordem")
+    for mid, m in modulos.items():
+        if m.get("pai") and m["pai"] not in modulos:
+            raise BuildError(f"módulo {mid} com modulo_pai {m['pai']!r} fora do snapshot")
+        cadeia(modulos, mid)  # ciclo de modulo_pai
     slugs = [a["slug"] for a in aulas]
     if len(set(slugs)) != len(slugs):
         raise BuildError("endereço de aula repetido")
@@ -203,6 +207,8 @@ def validate(snap: dict) -> None:
             raise BuildError(f"módulo {a['modulo']!r} da aula {a['n']} fora do snapshot")
         if not a["topicos"]:
             raise BuildError(f"aula {a['n']} sem tópicos")
+    # Pré-requisitos só depois de todas as aulas terem módulo válido: a regra de módulo percorre a lista inteira.
+    for a in aulas:
         before = set(slugs[: a["n"] - 1])
         for p in a["pre"]:
             if not isinstance(p, dict) or len(p) != 1 or not ({"aula", "modulo"} & set(p)):
@@ -556,7 +562,11 @@ def write_tree(out: Path, pages: dict[str, str]) -> None:
     intacta (nada de página apagada nem gravada pela metade)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}.novo-", dir=out.parent))
+    umask = os.umask(0)
+    os.umask(umask)
+    tmp.chmod(0o777 & ~umask)  # mkdtemp cria 0700; a árvore final segue a umask, como um mkdir comum
     old = out.parent / f".{out.name}.velho-{os.getpid()}"
+    shutil.rmtree(old, ignore_errors=True)  # sobra de uma execução interrompida com o mesmo pid
     try:
         for k, text in pages.items():
             p = tmp / k
