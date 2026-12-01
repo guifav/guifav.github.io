@@ -1014,12 +1014,18 @@ class TitleAndGroupTest(unittest.TestCase):
     def test_courses_page_is_cursos(self):
         html = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'cursos'}"))
         self.assertEqual(self.check("cursos/index.html", html), [])
-        for rel in ("cursos/sutskever-30/index.html", "cursos/sutskever-30/14-transformer/index.html"):
+        for rel in ("cursos/sutskever-30/index.html", "cursos/sutskever-30/14-transformer/index.html",
+                    "cursos/matematica-e-estatistica-para-ia/index.html",
+                    "cursos/matematica-e-estatistica-para-ia/calculo-derivadas/index.html",
+                    "cursos/matematica-e-estatistica-para-ia/rag-aplicacoes-llm-parte-1/index.html"):
             self.assertEqual(self.check(rel, html), [], rel)
             bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
             self.assertTrue(any("esperado ['cursos']" in p for p in self.check(rel, bad)), rel)
         for rel in ("cursos/sutskever-30/14-transformer/extra/index.html", "cursos/Sutskever/index.html", "cursos/sutskever-30/x.html",
-                    "cursos/outro-curso/index.html", "cursos/sutskever-30/transformer/index.html"):
+                    "cursos/outro-curso/index.html", "cursos/sutskever-30/transformer/index.html",
+                    "cursos/matematica-e-estatistica-para-ia/gans/extra/index.html", "cursos/matematica-e-estatistica-para-ia/x.html",
+                    "cursos/matematica-e-estatistica-para-ia/Gans/index.html", "cursos/matematica-e-estatistica-para-ia/-gans/index.html",
+                    "cursos/matematica-e-estatistica-para-ia/gans-/index.html", "cursos/matematica-e-estatistica-para-ia/a--b/index.html"):
             self.assertTrue(any("sem grupo de conteúdo" in p for p in self.check(rel, html)), rel)
         bad = self.doc("<title>Cursos | Guilherme Favaron</title>", self.GA + self.cfg(",{content_group:'ferramentas'}"))
         self.assertTrue(any("esperado ['cursos']" in p for p in self.check("cursos/index.html", bad)))
@@ -1077,7 +1083,7 @@ class ClaritySourcesTest(unittest.TestCase):
         return (self.REPO / rel).read_text(encoding="utf-8")
 
     def test_root_pages(self):
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertIn(C.GA4_TAG, t)
@@ -1497,7 +1503,7 @@ class ConsentSourcesTest(unittest.TestCase):
     def test_consent_js_same_version_everywhere(self):
         src = re.search(r"CONSENT_SRC = '([^']+)'", self.read("blog-src/src/consts.ts")).group(1)
         self.assertRegex(src, r"^/assets/consent\.js\?v=\d{12}$")
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 self.assertEqual(self.read(rel).count(f'<script src="{src}"></script>'), 1)
         self.assertEqual(self.read("blog-src/src/layouts/Base.astro").count(
@@ -1727,7 +1733,7 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertTrue(m)
         src = m.group(1)
         self.assertTrue(src.startswith(C.TRACK_PATH + "?v="))
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertEqual(t.count(f'<script src="{src}"></script>'), 1)
@@ -4782,11 +4788,12 @@ class LegalSourcesTest(unittest.TestCase):
 
 
 class CoursesTest(unittest.TestCase):
-    """#166 e #221: /cursos/ existe indexável, no sitemap, com canonical próprio, título e um link para cada curso
-    (/cursos/chatgpt-no-dia-a-dia e /cursos/sutskever-30/); /cursos/ aparece em todos os rodapés (fora /cursos/ e
-    mockups) e nunca no menu principal."""
+    """#166, #221 e #246: /cursos/ existe indexável, no sitemap, com canonical próprio, título e um link para cada curso
+    (/cursos/chatgpt-no-dia-a-dia, /cursos/sutskever-30/ e /cursos/matematica-e-estatistica-para-ia/); /cursos/
+    aparece em todos os rodapés (fora /cursos/ e mockups) e nunca no menu principal."""
 
-    BODY = '<a href="/cursos/chatgpt-no-dia-a-dia">Abrir</a><a href="/cursos/sutskever-30/">Abrir</a>'
+    MSAI = '<a href="/cursos/matematica-e-estatistica-para-ia/">Abrir</a>'
+    BODY = '<a href="/cursos/chatgpt-no-dia-a-dia">Abrir</a><a href="/cursos/sutskever-30/">Abrir</a>' + MSAI
     SITEMAP = ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
                '<url><loc>https://guifav.dev/cursos/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
@@ -4846,6 +4853,7 @@ class CoursesTest(unittest.TestCase):
         self.assertEqual(C.check_courses(self.site), [], "index, follow explícito também vale")
         sk = "/cursos/sutskever-30/"
         chat = '<a href="/cursos/chatgpt-no-dia-a-dia">1</a>'
+        ms = "/cursos/matematica-e-estatistica-para-ia/"
         for name, kw, needle in (
             ("noindex", {"robots": ROBOTS_NOINDEX}, "não pode ter noindex"),
             ("noindex só para robôs", {"robots": '<meta name="robots" content="noindex">'}, "não pode ter noindex"),
@@ -4854,6 +4862,10 @@ class CoursesTest(unittest.TestCase):
             ("Sutskever 30 sem a barra", {"body": chat + '<a href="/cursos/sutskever-30">1</a>'}, f"precisa do link {sk} uma vez"),
             ("Sutskever 30 nofollow", {"body": chat + f'<a href="{sk}" rel="nofollow">1</a>'}, f"link {sk} em rel=nofollow"),
             ("Sutskever 30 fora do main", {"body": chat, "foot": f'<footer><p><a href="{sk}">x</a></p></footer>'}, f"precisa do link {sk} uma vez"),
+            ("sem link do curso de matemática", {"body": chat + f'<a href="{sk}">1</a>'}, f"precisa do link {ms} uma vez em <main>, tem 0"),
+            ("curso de matemática duplicado", {"body": chat + f'<a href="{sk}">1</a><a href="{ms}">1</a><a href="{ms}">2</a>'}, f"precisa do link {ms} uma vez"),
+            ("curso de matemática sem a barra", {"body": chat + f'<a href="{sk}">1</a><a href="{ms[:-1]}">1</a>'}, f"precisa do link {ms} uma vez"),
+            ("curso de matemática nofollow", {"body": chat + f'<a href="{sk}">1</a><a href="{ms}" rel="nofollow">1</a>'}, f"link {ms} em rel=nofollow"),
             ("sem canonical", {"canonical": None}, "canonical"),
             ("canonical errado", {"canonical": "https://guifav.dev/cursos"}, "canonical"),
             ("título errado", {"title": "Cursos de IA | Guilherme Favaron"}, "o título precisa ser"),
@@ -6172,7 +6184,7 @@ class PrioritySourcesTest(unittest.TestCase):
             site = Path(d)
             for rel in (
                 "index.html", "404.html", "portfolio/index.html", C.CONSULTING_PAGE,
-                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+                *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -6403,14 +6415,14 @@ class AuthCheckTest(unittest.TestCase):
                 got = C.check_ga_uid_snippet("index.html", f"<html><head>{ga_tag}<script>{js}</script></head></html>")
                 self.assertEqual(len(got), 1, (name, got))
 
-        # Todas as 46 páginas HTML raiz (15 escritas à mão e as 31 do curso Sutskever 30, #221) e Base.astro do
-        # repositório precisam passar na verificação exata.
+        # Todas as 105 páginas HTML raiz (15 escritas à mão, as 31 do curso Sutskever 30, #221, e as 59 do curso
+        # Matemática e Estatística para IA, #246) e Base.astro do repositório precisam passar na verificação exata.
         root_pages = (
             "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
             *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-            C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+            C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES,
         )
-        self.assertEqual(len(root_pages), 46)
+        self.assertEqual(len(root_pages), 105)
         for rel in root_pages:
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_ga_uid_snippet(rel, (self.REPO / rel).read_text(encoding="utf-8")), [])
@@ -6427,7 +6439,7 @@ class AuthCheckTest(unittest.TestCase):
                 "assets/track.js", "assets/auth.js", "404.html",
                 "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
                 *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
-                C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.LEGAL_PAGES,
+                C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -6519,6 +6531,7 @@ MAIN_RULES = {
     "check_materials_index": lambda *a, **k: [],
     "check_footer": lambda *a, **k: [],
     "check_course_sutskever": lambda *a, **k: [],
+    "check_course_msai": lambda *a, **k: [],
     "check_youtube": lambda *a, **k: [],
     "check_old_youtube_handle": lambda *a, **k: [],
     "check_series": lambda *a, **k: [],
@@ -6861,6 +6874,181 @@ class CourseSutskeverTest(unittest.TestCase):
         with isolate_main_rule("check_course_sutskever"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(C.main(args), 1)
         self.assertIn(f"{self.T}: página do curso ausente", err.getvalue())
+
+class CourseMsaiTest(unittest.TestCase):
+    """#246: páginas do curso Matemática e Estatística para IA (scripts/build_msai.py) contra o snapshot
+    dados/matematica-e-estatistica-para-ia.json."""
+
+    REPO = Path(__file__).resolve().parent.parent
+    T = "cursos/matematica-e-estatistica-para-ia/calculo-derivadas/index.html"
+    L = "cursos/matematica-e-estatistica-para-ia/index.html"
+    NB = "notebooks/00-matematica/0_4_calculo_derivadas.ipynb"
+    CAPA = "/assets/cursos/matematica-e-estatistica-para-ia-capa.png"
+
+    @classmethod
+    def setUpClass(cls):
+        import build_msai as B
+        cls.pages = {f"{C.MSAI_DIR}/{k}": v for k, v in B.build().items()}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.site = Path(self.tmp.name)
+        for rel, html in self.pages.items():
+            self.w(rel, html)
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap(self.pages))
+        self.w(self.CAPA.lstrip("/"), "png")
+
+    def w(self, rel, content):
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    def edit(self, rel, old, new, count=1):
+        """Volta o site ao gerado e aplica uma única mudança em rel."""
+        for r, h in self.pages.items():
+            self.w(r, h)
+        html = self.pages[rel]
+        self.assertEqual(html.count(old), count, old)
+        self.w(rel, html.replace(old, new))
+        return C.check_course_msai(self.site)
+
+    def test_generated_site_passes_and_page_set_follows_the_snapshot(self):
+        self.assertEqual(C.check_course_msai(self.site), [])
+        self.assertEqual(len(C.msai_pages()), 59)
+        self.assertEqual(set(C.msai_pages()), set(self.pages))
+        self.assertEqual(C.MSAI_CAPA, self.CAPA)
+        self.assertIn(C.MSAI_URL, C.COURSE_LINKS)
+
+    def test_missing_extra_and_sitemap(self):
+        (self.site / self.T).unlink()
+        self.assertEqual(C.check_course_msai(self.site), [f"{self.T}: página do curso ausente no site montado"])
+        self.setUp()
+        self.w(f"{C.MSAI_DIR}/extra/index.html", "<!DOCTYPE html><html></html>")
+        self.assertEqual(C.check_course_msai(self.site),
+                         [f"{C.MSAI_DIR}/extra/index.html: página do curso fora do snapshot (rode scripts/build_msai.py)"])
+        self.setUp()
+        self.w(f"{C.MSAI_DIR}/x.Html", "<!DOCTYPE html><html></html>")
+        self.assertEqual(C.check_course_msai(self.site),
+                         [f"{C.MSAI_DIR}/x.Html: página do curso fora do snapshot (rode scripts/build_msai.py)"])
+        self.setUp()
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap([r for r in self.pages if r != self.T]))
+        self.assertEqual(C.check_course_msai(self.site), [f"sitemap-site.xml: falta https://guifav.dev/{C.MSAI_DIR}/calculo-derivadas/"])
+        self.setUp()
+        (self.site / self.CAPA.lstrip("/")).unlink()
+        self.assertEqual(C.check_course_msai(self.site), [f"{self.CAPA.lstrip('/')}: capa do curso ausente no site montado"])
+
+    def test_indexable_and_canonical(self):
+        for rel in (self.T, self.L):
+            with self.subTest(rel):
+                got = self.edit(rel, "<head>", '<head><meta name="robots" content="noindex, follow">')
+                self.assertEqual(got, [f"{rel}: página do curso não pode ter noindex (decisão 2A da #246)"])
+        got = self.edit(self.T, f'<link rel="canonical" href="https://guifav.dev/{C.MSAI_DIR}/calculo-derivadas/">',
+                        f'<link rel="canonical" href="https://guifav.dev/{C.MSAI_DIR}/">')
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de canonical próprio", got[0])
+
+    def test_no_iframe_no_curso_js(self):
+        for rel in (self.T, self.L):
+            with self.subTest(rel):
+                got = self.edit(rel, "</main>", '<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe></main>')
+                self.assertEqual(len(got), 1)
+                self.assertIn("iframe no HTML", got[0])
+                got = self.edit(rel, "</body>", '<script src="/assets/curso.js?v=0123456789ab"></script></body>')
+                self.assertEqual(got, [f"{rel}: /assets/curso.js fora da decisão 3a/4a da #246 (acesso livre, progresso na fase 2)"])
+        got = self.edit(self.T, "</main>", '<!-- <iframe src="x"></iframe><script src="/assets/curso.js"></script> --></main>')
+        self.assertEqual(got, [], "comentário não conta")
+
+    def test_share_image_is_the_cover_on_every_page(self):
+        for rel in (self.T, self.L):
+            for prop in ("og:image", "twitter:image"):
+                with self.subTest(rel=rel, prop=prop):
+                    old = re.search(rf'<meta (?:property|name)="{prop}" content="[^"]*"/>', self.pages[rel]).group(0)
+                    got = self.edit(rel, old, old.replace(self.CAPA, "/og-image.png"))
+                    self.assertEqual(got, [f"{rel}: {prop} precisa ser https://guifav.dev{self.CAPA}, tem ['https://guifav.dev/og-image.png']"])
+
+    def test_landing(self):
+        L = self.L
+        got = self.edit(L, 'id="curso-capa"', 'id="outra"')
+        self.assertEqual(len(got), 1)
+        self.assertIn("a abertura mostra uma #curso-capa", got[0])
+        got = self.edit(L, f'<img src="{self.CAPA}"', '<img src="/assets/outra.png"')
+        self.assertEqual(len(got), 1)
+        self.assertIn("a abertura mostra uma #curso-capa", got[0])
+        got = self.edit(L, '<div class="desc">', f'<div class="desc"><a href="{C.MSAI_COLAB}{self.NB}" data-aula-colab>x</a>')
+        self.assertEqual(got, [f"{L}: a abertura do curso não tem link de notebook"])
+        got = self.edit(L, '<div class="desc">', f'<div class="desc"><a href="{C.MSAI_GITHUB}{self.NB}" data-aula-github>x</a>')
+        self.assertEqual(got, [f"{L}: a abertura do curso não tem link de notebook"])
+        got = self.edit(L, '"@type":"Course"', '"@type":"WebPage"')
+        self.assertEqual(got, [f"{L}: falta o JSON-LD Course com url https://guifav.dev/{C.MSAI_DIR}/"])
+
+    def test_notebook_links(self):
+        T, colab, gh = self.T, C.MSAI_COLAB + self.NB, C.MSAI_GITHUB + self.NB
+        got = self.edit(T, f'href="{colab}"', 'href="https://colab.research.google.com/github/outro/repo/blob/main/x.ipynb"')
+        self.assertEqual(got, [f"{T}: precisa de um link Colab com href {colab}, tem "
+                               "['https://colab.research.google.com/github/outro/repo/blob/main/x.ipynb']"])
+        got = self.edit(T, f'href="{gh}"', f'href="{gh.replace("blob/main", "blob/dev")}"')
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de um link GitHub", got[0])
+        got = self.edit(T, " data-aula-colab>", ">")
+        self.assertEqual(got, [f"{T}: precisa de um link Colab com href {colab}, tem []"])
+        got = self.edit(T, '<div class="desc">', f'<div class="desc"><a href="{gh}" target="_blank" rel="noopener" data-aula-github>2</a>')
+        self.assertEqual(got, [f"{T}: precisa de um link GitHub com href {gh}, tem ['{gh}', '{gh}']"])
+        for kind, attr in (("Colab", "data-aula-colab"), ("GitHub", "data-aula-github")):
+            for old, new in ((f'target="_blank" rel="noopener" {attr}', f'rel="noopener" {attr}'),
+                             (f'target="_blank" rel="noopener" {attr}', f'target="_blank" rel="nofollow" {attr}')):
+                with self.subTest(kind=kind, new=new):
+                    got = self.edit(T, old, new)
+                    self.assertEqual(got, [f"{T}: link {kind} precisa de https, target=_blank e rel=noopener"])
+
+    def test_lesson_json_ld(self):
+        url = f"https://guifav.dev/{C.MSAI_DIR}/calculo-derivadas/"
+        course = f"https://guifav.dev/{C.MSAI_DIR}/#curso"
+        want = [f"{self.T}: falta o JSON-LD LearningResource com url {url}, parte de {course}"]
+        self.assertEqual(self.edit(self.T, '"@type":"LearningResource"', '"@type":"WebPage"'), want)
+        self.assertEqual(self.edit(self.T, f'"isPartOf":{{"@id":"{course}"}}', '"isPartOf":{"@id":"https://guifav.dev/x"}'), want)
+        self.assertEqual(self.edit(self.T, f'"isPartOf":{{"@id":"{course}"}}', f'"isPartOf":"{course}"'), want)
+        self.assertEqual(self.edit(self.T, f'"url":"{url}"', '"url":"https://guifav.dev/x/"'), want)
+
+    def test_unreadable_snapshot(self):
+        bad = Path(self.tmp.name) / "s.json"
+        bad.write_text("{", encoding="utf-8")
+        got = C.check_course_msai(self.site, bad)
+        self.assertEqual(len(got), 1)
+        self.assertIn("snapshot do curso ilegível", got[0])
+
+    def test_generated_pages_pass_the_page_rules(self):
+        site_css = (self.REPO / "assets/site.css").read_text(encoding="utf-8")
+        for rel in (self.L, self.T, f"{C.MSAI_DIR}/rag-aplicacoes-llm-parte-2/index.html", f"{C.MSAI_DIR}/vaes/index.html"):
+            html = self.pages[rel]
+            with self.subTest(rel):
+                self.assertEqual(C.check_titles_and_groups(rel, html), [])
+                self.assertEqual(C.check_tracking(rel, html), [])
+                self.assertEqual(C.check_ga_host_guard(rel, html), [])
+                self.assertEqual(C.check_consent(rel, html), [])
+                self.assertEqual(C.check_legal_footer(rel, html), [])
+                self.assertEqual(C.check_courses_footer(rel, html), [])
+                self.assertEqual(C.check_youtube_footer(rel, html), [])
+                styles = re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I)
+                self.assertEqual(C.contrast_problems([site_css, *styles]), [])
+
+    def test_committed_pages_equal_the_generator(self):
+        for rel, html in self.pages.items():
+            self.assertEqual((self.REPO / rel).read_text(encoding="utf-8"), html, rel)
+
+    def test_main_runs_the_rule(self):
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        args = ["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)]
+        with isolate_main_rule("check_course_msai"), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 0)
+        (self.site / self.T).unlink()
+        err = io.StringIO()
+        with isolate_main_rule("check_course_msai"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 1)
+        self.assertIn(f"{self.T}: página do curso ausente", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

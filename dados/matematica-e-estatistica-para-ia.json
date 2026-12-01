@@ -1,0 +1,2057 @@
+{
+ "fonte": {
+  "repositorio": "guifav/math-statistics-for-ai",
+  "commit": "6dcc6bbf51483448b9a814692f6348b0173c4d06"
+ },
+ "modulos": [
+  {
+   "id": "00",
+   "titulo": "Matemática"
+  },
+  {
+   "id": "01",
+   "titulo": "Estatística"
+  },
+  {
+   "id": "02",
+   "titulo": "Data Science"
+  },
+  {
+   "id": "03",
+   "titulo": "Machine Learning"
+  },
+  {
+   "id": "04",
+   "titulo": "Deep Learning"
+  },
+  {
+   "id": "05",
+   "titulo": "Domínios Aplicados"
+  },
+  {
+   "id": "05A",
+   "titulo": "Computer Vision",
+   "pai": "05"
+  },
+  {
+   "id": "05B",
+   "titulo": "NLP",
+   "pai": "05"
+  },
+  {
+   "id": "05C",
+   "titulo": "Generative AI",
+   "pai": "05"
+  },
+  {
+   "id": "05D",
+   "titulo": "Séries Temporais",
+   "pai": "05"
+  },
+  {
+   "id": "06",
+   "titulo": "MLOps"
+  }
+ ],
+ "aulas": [
+  {
+   "n": 1,
+   "arquivo": "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb",
+   "slug": "pre-calculo-funcoes-ml-parte-1",
+   "codigo": "0_1",
+   "titulo": "Pré-Cálculo e Funções para Machine Learning (Parte 1)",
+   "descricao": "Revisão de álgebra básica, conceitos de funções, funções lineares, polinomiais, exponenciais, softmax e learning rate decay.",
+   "modulo": "00",
+   "tempo_h": [
+    3,
+    4
+   ],
+   "pre": [],
+   "celulas": 47,
+   "exercicios": 0,
+   "topicos": [
+    "Por que Matemática para ML?",
+    "Revisão de Álgebra Básica",
+    "Funções: Conceitos Fundamentais",
+    "Funções Lineares → Regressão Linear",
+    "Funções Quadráticas e Polinomiais → Features Polinomiais",
+    "Funções Exponenciais → Softmax e Decaimento"
+   ]
+  },
+  {
+   "n": 2,
+   "arquivo": "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte2.ipynb",
+   "slug": "pre-calculo-funcoes-ml-parte-2",
+   "codigo": "0_1",
+   "titulo": "Pré-Cálculo e Funções para Machine Learning (Parte 2)",
+   "descricao": "Funções logarítmicas, cross-entropy, entropia, sigmoid, funções de ativação em redes neurais e exercícios práticos.",
+   "modulo": "00",
+   "tempo_h": [
+    3,
+    4
+   ],
+   "pre": [
+    {
+     "aula": "pre-calculo-funcoes-ml-parte-1"
+    }
+   ],
+   "celulas": 27,
+   "exercicios": 4,
+   "topicos": [
+    "Funções Logarítmicas → Cross-Entropy e Entropia",
+    "Sigmoid e Funções de Ativação → Redes Neurais"
+   ]
+  },
+  {
+   "n": 3,
+   "arquivo": "notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb",
+   "slug": "algebra-linear-vetores",
+   "codigo": "0_2",
+   "titulo": "Álgebra Linear I: Vetores e Operações",
+   "descricao": "Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML.",
+   "modulo": "00",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "pre-calculo-funcoes-ml-parte-2"
+    }
+   ],
+   "celulas": 41,
+   "exercicios": 3,
+   "topicos": [
+    "Vetores em Machine Learning",
+    "Definição e Representação",
+    "Operações Básicas com Vetores",
+    "Produto Interno (Dot Product)",
+    "Norma de Vetores (L1, L2, Lp)",
+    "Distância entre Vetores",
+    "Ângulos e Similaridade de Cosseno",
+    "Vetores Unitários e Normalização",
+    "Espaços Vetoriais (Conceitos)",
+    "Projeção de Vetores → PCA (Intuição)"
+   ]
+  },
+  {
+   "n": 4,
+   "arquivo": "notebooks/00-matematica/0_3_algebra_linear_matrizes.ipynb",
+   "slug": "algebra-linear-matrizes",
+   "codigo": "0_3",
+   "titulo": "Álgebra Linear II: Matrizes e Transformações",
+   "descricao": "Matrizes, transformações lineares, sistemas, autovalores, PCA, SVD e recomendação.",
+   "modulo": "00",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-vetores"
+    }
+   ],
+   "celulas": 55,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução e Setup",
+    "Tipos de Matrizes",
+    "Operações Básicas",
+    "Multiplicação (A@B)",
+    "Transformações Lineares em 2D",
+    "Sistemas Lineares Ax=b",
+    "Determinante",
+    "Rank de Matriz",
+    "Inversa e Pseudo-inversa",
+    "Autovalores/Autovetores",
+    "PCA do Zero",
+    "SVD",
+    "Compressão com SVD",
+    "Recomendação com SVD",
+    "Matrizes em ML"
+   ]
+  },
+  {
+   "n": 5,
+   "arquivo": "notebooks/00-matematica/0_4_calculo_derivadas.ipynb",
+   "slug": "calculo-derivadas",
+   "codigo": "0_4",
+   "titulo": "Cálculo I: Derivadas e Diferenciação",
+   "descricao": "Limites, derivadas, gradientes, Jacobiano, Hessiano, gradient descent e backpropagation.",
+   "modulo": "00",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "pre-calculo-funcoes-ml-parte-2"
+    },
+    {
+     "aula": "algebra-linear-vetores"
+    },
+    {
+     "aula": "algebra-linear-matrizes"
+    }
+   ],
+   "celulas": 69,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução e Motivação",
+    "Limites e Continuidade",
+    "Derivada: Definição Formal",
+    "Derivadas de Funções Básicas",
+    "Regras de Diferenciação",
+    "Regra da Cadeia (Fundamental para Backprop!)",
+    "Derivadas Numéricas e Gradient Checking",
+    "Funções de Ativação e suas Derivadas",
+    "Máximos, Mínimos e Segunda Derivada",
+    "Derivadas Parciais",
+    "Gradiente",
+    "Gradient Descent",
+    "Jacobiano e Hessiano",
+    "Backpropagation"
+   ]
+  },
+  {
+   "n": 6,
+   "arquivo": "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb",
+   "slug": "calculo-integrais-series",
+   "codigo": "0_5",
+   "titulo": "Cálculo II: Integrais e Séries",
+   "descricao": "Integrais, séries, métodos numéricos, AUC, Taylor, Monte Carlo e conexões com probabilidade.",
+   "modulo": "00",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "pre-calculo-funcoes-ml-parte-2"
+    },
+    {
+     "aula": "calculo-derivadas"
+    }
+   ],
+   "celulas": 73,
+   "exercicios": 5,
+   "topicos": [
+    "Introdução e Motivação",
+    "Integral Definida: Área Sob a Curva",
+    "Teorema Fundamental do Cálculo",
+    "Integrais de Funções Básicas",
+    "Técnicas de Integração",
+    "Integrais Múltiplas",
+    "Séries Numéricas",
+    "Série de Taylor",
+    "Integrais em Probabilidade",
+    "Distribuição Normal",
+    "Métodos Numéricos de Integração",
+    "AUC-ROC: Integral na Avaliação de Classificadores",
+    "Integração Monte Carlo"
+   ]
+  },
+  {
+   "n": 7,
+   "arquivo": "notebooks/00-matematica/0_6_probabilidade_fundamentos.ipynb",
+   "slug": "probabilidade-fundamentos",
+   "codigo": "0_6",
+   "titulo": "Probabilidade I: Fundamentos para ML",
+   "descricao": "Eventos, probabilidade condicional, Bayes, variáveis aleatórias e distribuições fundamentais.",
+   "modulo": "00",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "pre-calculo-funcoes-ml-parte-2"
+    },
+    {
+     "aula": "calculo-integrais-series"
+    }
+   ],
+   "celulas": 63,
+   "exercicios": 6,
+   "topicos": [
+    "Introdução: Probabilidade como linguagem da incerteza",
+    "Espaço amostral, eventos e axiomas de Kolmogorov",
+    "Regras de probabilidade (União, Complemento)",
+    "Probabilidade condicional",
+    "Regra de Bayes",
+    "Independência de eventos e Naive Bayes",
+    "Variáveis aleatórias discretas (PMF, CDF)",
+    "Distribuição Bernoulli",
+    "Distribuição Binomial",
+    "Distribuição Poisson",
+    "Variáveis aleatórias contínuas (PDF, CDF)",
+    "Distribuição Normal (Gaussiana)",
+    "Distribuição Exponencial",
+    "Esperança e Variância",
+    "Lei dos Grandes Números"
+   ]
+  },
+  {
+   "n": 8,
+   "arquivo": "notebooks/00-matematica/0_7_probabilidade_avancada.ipynb",
+   "slug": "probabilidade-avancada",
+   "codigo": "0_7",
+   "titulo": "Probabilidade II: Tópicos Avançados para ML",
+   "descricao": "Distribuições conjuntas, MLE, inferência bayesiana, normal multivariada e GMM.",
+   "modulo": "00",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "calculo-integrais-series"
+    },
+    {
+     "aula": "probabilidade-fundamentos"
+    }
+   ],
+   "celulas": 60,
+   "exercicios": 4,
+   "topicos": [
+    "Introdução: De probabilidade básica a modelos generativos",
+    "Distribuições conjuntas e marginais",
+    "Covariância e correlação de Pearson",
+    "Correlação vs Causalidade (confundidores)",
+    "Distribuições condicionais e slicing",
+    "Lei dos Grandes Números (demonstração)",
+    "Teorema Central do Limite",
+    "Estimação de parâmetros e propriedades",
+    "Máxima Verossimilhança (MLE)",
+    "Conexão MLE e Cross-Entropy Loss",
+    "Inferência Bayesiana",
+    "Regularização como Prior Gaussiano",
+    "Distribuição Normal Multivariada",
+    "Mistura de Gaussianas (GMM)"
+   ]
+  },
+  {
+   "n": 9,
+   "arquivo": "notebooks/00-matematica/0_8_otimizacao_ml.ipynb",
+   "slug": "otimizacao-ml",
+   "codigo": "0_8",
+   "titulo": "Otimização para Machine Learning",
+   "descricao": "Funções de custo, convexidade, GD, SGD, Momentum, AdaGrad, RMSprop, Adam e regularização.",
+   "modulo": "00",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "calculo-integrais-series"
+    },
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    }
+   ],
+   "celulas": 56,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução: ML como Otimização",
+    "Funções de Custo Comuns",
+    "Convexidade",
+    "Gradient Descent",
+    "Learning Rate",
+    "Batch vs SGD vs Mini-batch",
+    "SGD com Momentum",
+    "AdaGrad",
+    "RMSprop",
+    "Adam",
+    "Regularização (L1/L2)",
+    "Vanishing e Exploding Gradients",
+    "Aplicação: Regressão Linear do Zero",
+    "Aplicação: Regressão Logística do Zero"
+   ]
+  },
+  {
+   "n": 10,
+   "arquivo": "notebooks/01-estatistica/1_1_estatistica_descritiva.ipynb",
+   "slug": "estatistica-descritiva",
+   "codigo": "1_1",
+   "titulo": "Estatística Descritiva e Exploratória",
+   "descricao": "Medidas de tendência, dispersão, outliers, visualizações e análise bivariada.",
+   "modulo": "01",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    },
+    {
+     "aula": "otimizacao-ml"
+    }
+   ],
+   "celulas": 47,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução: Descritiva vs Inferencial",
+    "Medidas de Tendência Central",
+    "Medidas de Dispersão",
+    "Medidas de Forma (Skewness e Kurtosis)",
+    "Percentis, Quartis e Detecção de Outliers",
+    "Visualização de Distribuições (Histograma, KDE, Violin)",
+    "Análise Bivariada: Correlação",
+    "Análise Bivariada: Variáveis Categóricas",
+    "Pair Plots e Exploração Multivariada",
+    "EDA Sistemática: Dataset Titanic"
+   ]
+  },
+  {
+   "n": 11,
+   "arquivo": "notebooks/01-estatistica/1_2_estatistica_inferencial.ipynb",
+   "slug": "estatistica-inferencial",
+   "codigo": "1_2",
+   "titulo": "Estatística Inferencial e Testes de Hipótese",
+   "descricao": "Amostragem, intervalos de confiança, testes, ANOVA, bootstrap e múltiplos testes.",
+   "modulo": "01",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "calculo-integrais-series"
+    },
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    },
+    {
+     "aula": "estatistica-descritiva"
+    }
+   ],
+   "celulas": 45,
+   "exercicios": 3,
+   "topicos": [
+    "Fundamentos: População, Amostra e Distribuição Amostral",
+    "Intervalos de Confiança",
+    "Teste de Hipótese: Framework Completo",
+    "Teste t de Student",
+    "Teste Qui-Quadrado",
+    "ANOVA: Comparar 3+ Grupos",
+    "A/B Testing Completo",
+    "Bootstrap: Estimação Sem Pressupostos",
+    "Teste de Correlação",
+    "Múltiplos Testes e Correção de Bonferroni"
+   ]
+  },
+  {
+   "n": 12,
+   "arquivo": "notebooks/01-estatistica/1_3_estatistica_bayesiana.ipynb",
+   "slug": "estatistica-bayesiana",
+   "codigo": "1_3",
+   "titulo": "Estatística Bayesiana para ML",
+   "descricao": "Priors, likelihood, posterior, modelos conjugados, Naive Bayes, MAP e regularização.",
+   "modulo": "01",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    },
+    {
+     "aula": "estatistica-inferencial"
+    }
+   ],
+   "celulas": 43,
+   "exercicios": 3,
+   "topicos": [
+    "Frequentista vs Bayesiano: Perspectivas Filosóficas",
+    "Teorema de Bayes Revisitado",
+    "Conjugate Priors: Beta-Binomial",
+    "Atualização Bayesiana Sequencial",
+    "Naive Bayes: Classificador Probabilístico",
+    "Naive Bayes para Texto",
+    "Classificador de Spam Completo",
+    "Credible Intervals vs Confidence Intervals",
+    "MAP e Conexão com Regularização"
+   ]
+  },
+  {
+   "n": 13,
+   "arquivo": "notebooks/01-estatistica/1_4_regressao_estatistica.ipynb",
+   "slug": "regressao-estatistica",
+   "codigo": "1_4",
+   "titulo": "Regressão Estatística: Teoria e Diagnóstico",
+   "descricao": "OLS, diagnóstico de resíduos, multicolinearidade, regularização e learning curves.",
+   "modulo": "01",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "estatistica-descritiva"
+    },
+    {
+     "aula": "estatistica-inferencial"
+    },
+    {
+     "aula": "estatistica-bayesiana"
+    }
+   ],
+   "celulas": 42,
+   "exercicios": 3,
+   "topicos": [
+    "Regressão Linear Simples",
+    "Regressão Linear Múltipla",
+    "Diagnóstico de Resíduos",
+    "Multicolinearidade e VIF",
+    "Regularização: Ridge, Lasso, ElasticNet",
+    "Seleção de Modelos com Validação Cruzada",
+    "Regressão Polinomial e Overfitting",
+    "Learning Curves: Diagnóstico de Viés/Variância"
+   ]
+  },
+  {
+   "n": 14,
+   "arquivo": "notebooks/01-estatistica/1_5_design_experimentos.ipynb",
+   "slug": "design-experimentos",
+   "codigo": "1_5",
+   "titulo": "Design de Experimentos e Análise Estatística",
+   "descricao": "Randomização, poder estatístico, A/B testing, causalidade, DAGs e validação temporal.",
+   "modulo": "01",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "estatistica-inferencial"
+    },
+    {
+     "aula": "estatistica-bayesiana"
+    },
+    {
+     "aula": "regressao-estatistica"
+    }
+   ],
+   "celulas": 38,
+   "exercicios": 3,
+   "topicos": [
+    "Tamanho Amostral e Poder Estatístico",
+    "A/B Testing Bayesiano",
+    "Stopping Rule: Sequential Testing",
+    "A/B/C Testing (Multivariado)",
+    "Causalidade: DAGs e Confounding",
+    "Cross-Validation como Design Experimental"
+   ]
+  },
+  {
+   "n": 15,
+   "arquivo": "notebooks/02-data-science/2_1_python_data_science.ipynb",
+   "slug": "python-data-science",
+   "codigo": "2_1",
+   "titulo": "Python para Data Science",
+   "descricao": "NumPy, Pandas, visualização, limpeza, feature engineering e pipeline exploratório.",
+   "modulo": "02",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "estatistica-descritiva"
+    }
+   ],
+   "celulas": 42,
+   "exercicios": 3,
+   "topicos": [
+    "NumPy: Arrays e Operações",
+    "Pandas: Series e Data Frames",
+    "Leitura e Escrita de Dados",
+    "Limpeza de Dados",
+    "Feature Engineering com Pandas",
+    "Matplotlib: Visualizações Estáticas",
+    "Seaborn: Visualizações Estatísticas",
+    "Plotly: Gráficos Interativos"
+   ]
+  },
+  {
+   "n": 16,
+   "arquivo": "notebooks/02-data-science/2_2_eda_completa.ipynb",
+   "slug": "eda-completa",
+   "codigo": "2_2",
+   "titulo": "Análise Exploratória de Dados Completa",
+   "descricao": "Framework de EDA, missing values, outliers, relações multivariadas e leakage.",
+   "modulo": "02",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "estatistica-descritiva"
+    },
+    {
+     "aula": "python-data-science"
+    }
+   ],
+   "celulas": 42,
+   "exercicios": 3,
+   "topicos": [
+    "Perguntas e Primeiras Inspeções",
+    "Análise Univariada",
+    "Detecção de Outliers e Valores Ausentes",
+    "Análise Bivariada",
+    "Análise Multivariada",
+    "Feature Engineering Exploratório",
+    "Detecção de Data Leakage",
+    "Relatório EDA Automático"
+   ]
+  },
+  {
+   "n": 17,
+   "arquivo": "notebooks/02-data-science/2_3_sql_e_apis.ipynb",
+   "slug": "sql-e-apis",
+   "codigo": "2_3",
+   "titulo": "SQL e APIs para Coleta de Dados em ML",
+   "descricao": "SQL, joins, window functions, REST APIs, paginação, retry, JSON e scraping básico.",
+   "modulo": "02",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "python-data-science"
+    },
+    {
+     "aula": "eda-completa"
+    }
+   ],
+   "celulas": 42,
+   "exercicios": 3,
+   "topicos": [
+    "SQL Básico com SQLite",
+    "SQL Avançado para ML",
+    "REST APIs e Autenticação",
+    "JSON Parsing e Normalização",
+    "Coleta com Paginação",
+    "Rate Limiting e Retry Logic",
+    "Tratamento de Erros em APIs",
+    "Web Scraping Básico"
+   ]
+  },
+  {
+   "n": 18,
+   "arquivo": "notebooks/02-data-science/2_4_acesso_banco_dados.ipynb",
+   "slug": "acesso-banco-dados",
+   "codigo": "2_4",
+   "titulo": "Bancos de Dados para Projetos de ML",
+   "descricao": "SQLite, PostgreSQL, ORM, feature store, Parquet, pipelines e segurança de dados.",
+   "modulo": "02",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "python-data-science"
+    },
+    {
+     "aula": "eda-completa"
+    },
+    {
+     "aula": "sql-e-apis"
+    }
+   ],
+   "celulas": 41,
+   "exercicios": 3,
+   "topicos": [
+    "Quando Usar Cada Tipo de Banco",
+    "SQLite: Banco Local para Prototipagem",
+    "Postgres e ORM com SQLAlchemy",
+    "Feature Store: Armazenar Features Computadas",
+    "Parquet: Formato Otimizado para ML",
+    "Pipeline de Dados para ML",
+    "Versionamento e Auditoria de Dados",
+    "Boas Práticas de Arquitetura de Dados"
+   ]
+  },
+  {
+   "n": 19,
+   "arquivo": "notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb",
+   "slug": "tutorial-from-scratch",
+   "codigo": "3_0",
+   "titulo": "Tutorial: Classificação do Zero com NumPy",
+   "descricao": "Fluxo completo de classificação, da preparação dos dados à avaliação de modelos.",
+   "modulo": "03",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "modulo": "02"
+    }
+   ],
+   "celulas": 53,
+   "exercicios": 6,
+   "topicos": [
+    "Introdução e Configuração",
+    "Gerar Dataset Sintético de Classificação",
+    "Análise Exploratória (EDA)",
+    "Pré-processamento e Normalização",
+    "Métricas de Classificação",
+    "Modelo 1: Logistic Regression (do Zero)",
+    "Modelo 2: K-Nearest Neighbors (do Zero)",
+    "Comparação: Decision Boundaries",
+    "Validação Cruzada (Manual)",
+    "Tuning de Hiperparâmetros (Grid Search Manual)",
+    "Análise de Erros Comuns"
+   ]
+  },
+  {
+   "n": 20,
+   "arquivo": "notebooks/03-machine-learning/3_1_classificacao_completa.ipynb",
+   "slug": "classificacao-completa",
+   "codigo": "3_1",
+   "titulo": "Classificação em Machine Learning",
+   "descricao": "Regressão logística, árvores, Random Forest, métricas, ROC, PR curve e validação.",
+   "modulo": "03",
+   "tempo_h": [
+    12,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-vetores"
+    },
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "otimizacao-ml"
+    },
+    {
+     "aula": "python-data-science"
+    },
+    {
+     "aula": "eda-completa"
+    }
+   ],
+   "celulas": 51,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução à Classificação",
+    "Regressão Logística",
+    "Árvores de Decisão",
+    "Random Forest",
+    "Support Vector Machines (SVM)",
+    "Naive Bayes",
+    "Métricas de Classificação",
+    "Curva ROC e Precision-Recall",
+    "Cross-Validation",
+    "Hiperparâmetros e Grid Search"
+   ]
+  },
+  {
+   "n": 21,
+   "arquivo": "notebooks/03-machine-learning/3_2_regressao_modelos.ipynb",
+   "slug": "regressao-modelos",
+   "codigo": "3_2",
+   "titulo": "Regressão: Modelos e Técnicas",
+   "descricao": "Regressão linear, regularização, árvores, boosting, métricas e diagnóstico de modelos.",
+   "modulo": "03",
+   "tempo_h": [
+    10,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "regressao-estatistica"
+    },
+    {
+     "aula": "eda-completa"
+    },
+    {
+     "aula": "tutorial-from-scratch"
+    },
+    {
+     "aula": "classificacao-completa"
+    }
+   ],
+   "celulas": 46,
+   "exercicios": 3,
+   "topicos": [
+    "Linear Regression Revisitada",
+    "Regularização: Ridge, Lasso e Elastic Net",
+    "Polynomial Regression",
+    "Ensemble Methods para Regressão",
+    "SVR (Support Vector Regression)",
+    "Learning Curves e Bias-Variance",
+    "Métricas de Regressão",
+    "Pipeline Completo"
+   ]
+  },
+  {
+   "n": 22,
+   "arquivo": "notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb",
+   "slug": "arvores-ensemble",
+   "codigo": "3_3",
+   "titulo": "Árvores de Decisão e Métodos Ensemble",
+   "descricao": "Decision trees, bagging, Random Forest, AdaBoost, Gradient Boosting e trade-offs.",
+   "modulo": "03",
+   "tempo_h": [
+    12,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "classificacao-completa"
+    },
+    {
+     "aula": "regressao-modelos"
+    }
+   ],
+   "celulas": 41,
+   "exercicios": 3,
+   "topicos": [
+    "Árvores de Decisão: Algoritmo CART",
+    "Overfitting em Árvores",
+    "Bagging (Bootstrap Aggregating)",
+    "Random Forest",
+    "AdaBoost (Adaptive Boosting)",
+    "Gradient Boosting",
+    "Comparação e Stacking"
+   ]
+  },
+  {
+   "n": 23,
+   "arquivo": "notebooks/03-machine-learning/3_4_svm_kernel.ipynb",
+   "slug": "svm-kernel",
+   "codigo": "3_4",
+   "titulo": "Support Vector Machines e Kernel Trick",
+   "descricao": "Margens, vetores de suporte, kernels, gamma, C e classificação não linear.",
+   "modulo": "03",
+   "tempo_h": [
+    10,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-vetores"
+    },
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "classificacao-completa"
+    }
+   ],
+   "celulas": 40,
+   "exercicios": 3,
+   "topicos": [
+    "Separabilidade Linear e Hiperplano Ótimo",
+    "Hard Margin vs Soft Margin (Parâmetro C)",
+    "Kernel Trick: Não Linearidade",
+    "Comparação Detalhada de Kernels",
+    "RBF Kernel: O Parâmetro Gamma",
+    "Grid Search para SVM",
+    "SVR (Support Vector Regression)"
+   ]
+  },
+  {
+   "n": 24,
+   "arquivo": "notebooks/03-machine-learning/3_5_clustering.ipynb",
+   "slug": "clustering",
+   "codigo": "3_5",
+   "titulo": "Aprendizado Não Supervisionado: Clustering",
+   "descricao": "K-Means, DBSCAN, clustering hierárquico, GMM e avaliação de clusters.",
+   "modulo": "03",
+   "tempo_h": [
+    10,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-vetores"
+    },
+    {
+     "aula": "eda-completa"
+    }
+   ],
+   "celulas": 38,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução a Clustering",
+    "K-Means",
+    "Limitações do K-Means",
+    "DBSCAN (Density-Based Spatial Clustering)",
+    "Métricas de Avaliação de Clusters",
+    "Clustering Hierárquico e GMM"
+   ]
+  },
+  {
+   "n": 25,
+   "arquivo": "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb",
+   "slug": "reducao-dimensionalidade",
+   "codigo": "3_6",
+   "titulo": "Redução de Dimensionalidade",
+   "descricao": "Maldição da dimensionalidade, PCA, Kernel PCA, t-SNE, LDA e visão conceitual de UMAP.",
+   "modulo": "03",
+   "tempo_h": [
+    10,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-vetores"
+    },
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "clustering"
+    }
+   ],
+   "celulas": 38,
+   "exercicios": 3,
+   "topicos": [
+    "Maldição da Dimensionalidade",
+    "PCA: Análise de Componentes Principais",
+    "PCA para Compressão de Dados",
+    "Kernel PCA",
+    "t-SNE: Visualização de Alta Dimensão",
+    "LDA: Análise Discriminante Linear"
+   ]
+  },
+  {
+   "n": 26,
+   "arquivo": "notebooks/04-deep-learning/4_1_fundamentos_redes_neurais.ipynb",
+   "slug": "fundamentos-redes-neurais",
+   "codigo": "4_1",
+   "titulo": "Fundamentos de Redes Neurais",
+   "descricao": "Neurônios, ativações, perceptron, MLP, backpropagation e treinamento básico.",
+   "modulo": "04",
+   "tempo_h": [
+    12,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "classificacao-completa"
+    }
+   ],
+   "celulas": 38,
+   "exercicios": 3,
+   "topicos": [
+    "Neurônio Artificial e Funções de Ativação",
+    "Perceptron: O Neurônio que Aprende (Do Zero vs PyTorch)",
+    "XOR: A Limitação que Motivou Redes Profundas",
+    "MLP (Multi-Layer Perceptron) em PyTorch + Checagem de Backpropagation",
+    "Visualização da Convergência e Fronteira de Decisão",
+    "Comparação de Arquiteturas MLP em PyTorch",
+    "Regularização L2 e Weight Decay em Redes Neurais"
+   ]
+  },
+  {
+   "n": 27,
+   "arquivo": "notebooks/04-deep-learning/4_2_arquiteturas_deep.ipynb",
+   "slug": "arquiteturas-deep",
+   "codigo": "4_2",
+   "titulo": "Arquiteturas de Deep Learning",
+   "descricao": "CNNs, RNNs, Transformers, profundidade, conectividade e hierarquia de features.",
+   "modulo": "04",
+   "tempo_h": [
+    14,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "fundamentos-redes-neurais"
+    }
+   ],
+   "celulas": 41,
+   "exercicios": 3,
+   "topicos": [
+    "Hierarquia de Features em Redes Profundas",
+    "Convolução 2D: A Operação Fundamental",
+    "Max Pooling e Redução Espacial",
+    "Evolução das Arquiteturas CNN",
+    "RNN: Redes Recorrentes para Sequências",
+    "LSTM: Resolvendo o Vanishing Gradient",
+    "Mecanismo de Attention",
+    "Transformer: A Arquitetura que Mudou Tudo"
+   ]
+  },
+  {
+   "n": 28,
+   "arquivo": "notebooks/04-deep-learning/4_3_treinamento_deep.ipynb",
+   "slug": "treinamento-deep",
+   "codigo": "4_3",
+   "titulo": "Treinamento de Redes Neurais Profundas",
+   "descricao": "Inicialização, otimizadores, regularização, normalização, schedules e diagnóstico.",
+   "modulo": "04",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "otimizacao-ml"
+    },
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "arquiteturas-deep"
+    }
+   ],
+   "celulas": 39,
+   "exercicios": 3,
+   "topicos": [
+    "Batch Normalization: Estabilizando Ativações",
+    "Dropout: Regularização Estocástica",
+    "Inicialização de Pesos: O Ponto de Partida Importa",
+    "Otimizadores em PyTorch e Data Augmentation",
+    "Learning Rate Scheduling: A Arte de Desacelerar",
+    "Early Stopping: Parar na Hora Certa",
+    "Gradient Clipping: Domando Gradientes Explosivos"
+   ]
+  },
+  {
+   "n": 29,
+   "arquivo": "notebooks/04-deep-learning/4_4_transfer_learning.ipynb",
+   "slug": "transfer-learning",
+   "codigo": "4_4",
+   "titulo": "Transfer Learning e Fine-tuning",
+   "descricao": "Feature extraction, fine-tuning, congelamento de camadas e adaptação de modelos.",
+   "modulo": "04",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "arquiteturas-deep"
+    },
+    {
+     "aula": "treinamento-deep"
+    }
+   ],
+   "celulas": 35,
+   "exercicios": 3,
+   "topicos": [
+    "O Conceito de Transfer Learning",
+    "Feature Extraction: Congelar e Reutilizar",
+    "Fine-tuning: Adaptar o Modelo ao Novo Problema",
+    "Domain Adaptation: Cruzando Domínios",
+    "Few-Shot Learning: Aprender com Pouquíssimos Exemplos"
+   ]
+  },
+  {
+   "n": 30,
+   "arquivo": "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb",
+   "slug": "aceleracao-hardware",
+   "codigo": "4_5",
+   "titulo": "Aceleração de Hardware e Treinamento Eficiente",
+   "descricao": "GPU, batching, precisão mista, memória, paralelismo e otimização de treino.",
+   "modulo": "04",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "treinamento-deep"
+    },
+    {
+     "aula": "transfer-learning"
+    }
+   ],
+   "celulas": 36,
+   "exercicios": 3,
+   "topicos": [
+    "CPU vs GPU vs TPU: Escolhendo o Hardware Certo",
+    "Profiling: Encontrar o Gargalo",
+    "Otimização de Data Loader: Alimentar a GPU sem Fome",
+    "Mixed Precision Training: Mais Rápido com Menos Bits",
+    "Quantização: Comprimir Modelos para Deploy"
+   ]
+  },
+  {
+   "n": 31,
+   "arquivo": "notebooks/04-deep-learning/4_6_otimizacao_python.ipynb",
+   "slug": "otimizacao-python",
+   "codigo": "4_6",
+   "titulo": "Otimização de Código Python para ML",
+   "descricao": "Profiling, vetorização, memória, paralelismo e melhoria de performance em pipelines.",
+   "modulo": "04",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "python-data-science"
+    },
+    {
+     "aula": "aceleracao-hardware"
+    }
+   ],
+   "celulas": 35,
+   "exercicios": 3,
+   "topicos": [
+    "Profiling: Encontrar Antes de Otimizar",
+    "Vetorização NumPy: A Otimização Mais Importante",
+    "Caching: Não Recalcule o que Já Sabe",
+    "Multiprocessing: Usar Todos os Cores da CPU",
+    "Otimização de Pandas: Dados Tabulares Mais Rápidos"
+   ]
+  },
+  {
+   "n": 32,
+   "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_1_cnn_fundamentos.ipynb",
+   "slug": "cnn-fundamentos",
+   "codigo": "5A_1",
+   "titulo": "CNNs: Fundamentos e Arquiteturas",
+   "descricao": "Convolução, pooling, feature maps, receptive field e blocos de CNNs.",
+   "modulo": "05A",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "arquiteturas-deep"
+    },
+    {
+     "aula": "treinamento-deep"
+    }
+   ],
+   "celulas": 43,
+   "exercicios": 3,
+   "topicos": [
+    "Por que CNNs para Imagens?",
+    "Operação de Convolução",
+    "Pooling: Reduzir Mantendo o Essencial",
+    "Arquiteturas Clássicas: A Evolução das CNNs",
+    "ResNet e Skip Connections",
+    "Arquiteturas Modernas e Tendências",
+    "Data Augmentation para Visão"
+   ]
+  },
+  {
+   "n": 33,
+   "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb",
+   "slug": "classificacao-imagens",
+   "codigo": "5A_2",
+   "titulo": "Classificação de Imagens: Pipeline Completo",
+   "descricao": "Dados de imagem, augmentations, desbalanceamento, avaliação e interpretabilidade.",
+   "modulo": "05A",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "treinamento-deep"
+    },
+    {
+     "aula": "transfer-learning"
+    },
+    {
+     "aula": "cnn-fundamentos"
+    }
+   ],
+   "celulas": 35,
+   "exercicios": 3,
+   "topicos": [
+    "Transfer Learning para Classificação",
+    "Training Recipes Modernos",
+    "Loss Functions Avançadas",
+    "Métricas e Avaliação",
+    "Problemas Específicos de Classificação"
+   ]
+  },
+  {
+   "n": 34,
+   "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb",
+   "slug": "deteccao-objetos",
+   "codigo": "5A_3",
+   "titulo": "Detecção de Objetos",
+   "descricao": "Bounding boxes, IoU, NMS, anchor boxes, YOLO, R-CNN e métricas de detecção.",
+   "modulo": "05A",
+   "tempo_h": [
+    16,
+    18
+   ],
+   "pre": [
+    {
+     "aula": "classificacao-completa"
+    },
+    {
+     "aula": "cnn-fundamentos"
+    },
+    {
+     "aula": "classificacao-imagens"
+    }
+   ],
+   "celulas": 44,
+   "exercicios": 3,
+   "topicos": [
+    "Bounding Boxes, IoU, GIoU e mAP (PyTorch e `torchvision.ops`)",
+    "Two-Stage Detectors (R-CNN family)",
+    "One-Stage Detectors (YOLO, SSD, RetinaNet) + Detector Single-Stage Real em PyTorch",
+    "Anchor Boxes e Feature Pyramid Networks",
+    "Non-Maximum Suppression (NMS) em PyTorch",
+    "Data Augmentation para Detecção"
+   ]
+  },
+  {
+   "n": 35,
+   "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb",
+   "slug": "segmentacao",
+   "codigo": "5A_4",
+   "titulo": "Segmentação de Imagens",
+   "descricao": "Segmentação semântica, instance segmentation, panoptic segmentation, U-Net e métricas.",
+   "modulo": "05A",
+   "tempo_h": [
+    10,
+    12
+   ],
+   "pre": [
+    {
+     "aula": "cnn-fundamentos"
+    },
+    {
+     "aula": "deteccao-objetos"
+    }
+   ],
+   "celulas": 40,
+   "exercicios": 3,
+   "topicos": [
+    "Tipos de Segmentação",
+    "Encoder-Decoder e U-Net Real em PyTorch (com vs sem Skip Connections)",
+    "Atrous Convolutions (PyTorch `dilation`) e DeepLab",
+    "Instance e Panoptic Segmentation",
+    "Loss Functions (`BCEWithLogitsLoss` + Dice Loss) e Métricas (IoU, Dice)"
+   ]
+  },
+  {
+   "n": 36,
+   "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb",
+   "slug": "vision-transformers",
+   "codigo": "5A_5",
+   "titulo": "Vision Transformers e Modelos Modernos",
+   "descricao": "Patches, self-attention visual, ViT, Swin, DETR e modelos vision-language.",
+   "modulo": "05A",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "cnn-fundamentos"
+    },
+    {
+     "aula": "classificacao-imagens"
+    }
+   ],
+   "celulas": 37,
+   "exercicios": 3,
+   "topicos": [
+    "Por que Transformers para Visão",
+    "Vision Transformer (ViT)",
+    "Variantes de ViT",
+    "Self-Supervised Learning para Visão",
+    "CLIP e Vision-Language Models",
+    "Foundation Models para Visão"
+   ]
+  },
+  {
+   "n": 37,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_1_nlp_classico.ipynb",
+   "slug": "nlp-classico",
+   "codigo": "5B_1",
+   "titulo": "NLP Clássico e Pré-processamento de Texto",
+   "descricao": "Tokenização, normalização, bag-of-words, TF-IDF, n-grams e classificação clássica.",
+   "modulo": "05B",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "modulo": "02"
+    },
+    {
+     "modulo": "03"
+    }
+   ],
+   "celulas": 37,
+   "exercicios": 3,
+   "topicos": [
+    "Fundamentos de NLP",
+    "Pré-processamento de Texto",
+    "Representações Sparse: Bag of Words e TF-IDF",
+    "N-gramas e Modelos de Linguagem",
+    "Classificação de Texto",
+    "Análise de Sentimento"
+   ]
+  },
+  {
+   "n": 38,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_2_word_embeddings.ipynb",
+   "slug": "word-embeddings",
+   "codigo": "5B_2",
+   "titulo": "Word Embeddings",
+   "descricao": "Word2Vec (Skip-Gram e CBOW em PyTorch), GloVe, FastText com subwords, similaridade semântica, analogias e projeção PCA/SVD.",
+   "modulo": "05B",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "nlp-classico"
+    }
+   ],
+   "celulas": 27,
+   "exercicios": 3,
+   "topicos": [
+    "Limitações de Representações Sparse",
+    "Word2Vec em PyTorch (Skip-Gram com Negative Sampling e CBOW)",
+    "GloVe (Global Vectors)",
+    "FastText (Subword Embeddings)",
+    "Visualização e Avaliação de Embeddings",
+    "Limitações de Embeddings Estáticos: Polissemia"
+   ]
+  },
+  {
+   "n": 39,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_3_rnn_lstm_nlp.ipynb",
+   "slug": "rnn-lstm-nlp",
+   "codigo": "5B_3",
+   "titulo": "RNNs e LSTMs para NLP",
+   "descricao": "Sequências em PyTorch, nn.RNN, nn.LSTM, nn.GRU, pack_padded_sequence, gradient clipping, diagnóstico real de vanishing gradients e attention.",
+   "modulo": "05B",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "nlp-classico"
+    },
+    {
+     "aula": "word-embeddings"
+    }
+   ],
+   "celulas": 24,
+   "exercicios": 3,
+   "topicos": [
+    "Por que Dados Sequenciais são Diferentes",
+    "RNN Básica e Diagnóstico Real de Vanishing Gradients",
+    "LSTM e GRU em PyTorch",
+    "Classificação Sequencial Real em PyTorch: RNN vs LSTM vs GRU",
+    "Arquiteturas Recorrentes e Mecanismo de Attention em PyTorch"
+   ]
+  },
+  {
+   "n": 40,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_4_transformers_bert.ipynb",
+   "slug": "transformers-bert",
+   "codigo": "5B_4",
+   "titulo": "Transformers e BERT",
+   "descricao": "Self-attention, multi-head attention, positional encoding, tokenização WordPiece real, MLM e fine-tuning real de BertForSequenceClassification com extração de pesos de atenção.",
+   "modulo": "05B",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "word-embeddings"
+    },
+    {
+     "aula": "rnn-lstm-nlp"
+    }
+   ],
+   "celulas": 28,
+   "exercicios": 3,
+   "topicos": [
+    "De RNNs para Transformers",
+    "Scaled Dot-Product Self-Attention e Multi-Head Attention em PyTorch",
+    "Positional Encoding",
+    "Tokenização Subword Real (Word-Piece) com `tokenizers`",
+    "BERT e Pré-Treino MLM Real em `transformers`",
+    "Fine-Tuning Real de BERT para Classificação e Heatmaps de Self-Attention",
+    "Variantes da Família BERT"
+   ]
+  },
+  {
+   "n": 41,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb",
+   "slug": "large-language-models",
+   "codigo": "5B_5",
+   "titulo": "Large Language Models",
+   "descricao": "Scaling laws, tokenização BPE real, GPT2LMHeadModel com causal LM loss em PyTorch, decodificação (greedy, temperature, top-k, top-p), perplexidade real, prompting e RLHF.",
+   "modulo": "05B",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "transformers-bert"
+    }
+   ],
+   "celulas": 26,
+   "exercicios": 3,
+   "topicos": [
+    "Evolução para LLMs e Scaling Laws",
+    "Tokenização BPE Real e Arquitetura GPT-2 Decoder-Only",
+    "Treinamento Real com Causal LM Loss e Perplexidade",
+    "Decodificação Autorregressiva Real (`model.generate`: Greedy, Temperature, Top-k, Top-p)",
+    "Alinhamento Pós-Treino: SFT, RLHF (RM + PPO com Penalidade KL) e DPO",
+    "LLMs de Pesos Abertos em 2026, Fronteiras Modernas, Prompt Engineering, Alucinações e Benchmarks"
+   ]
+  },
+  {
+   "n": 42,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte1.ipynb",
+   "slug": "rag-aplicacoes-llm-parte-1",
+   "codigo": "5B_6",
+   "titulo": "RAG e Aplicações de LLMs (Parte 1)",
+   "descricao": "Fundamentos de RAG, document chunking com overlap, bi-encoder denso em PyTorch com InfoNCE loss, vector database com cosine similarity e pipeline RAG completo.",
+   "modulo": "05B",
+   "tempo_h": [
+    4,
+    6
+   ],
+   "pre": [
+    {
+     "aula": "large-language-models"
+    }
+   ],
+   "celulas": 13,
+   "exercicios": 0,
+   "topicos": [
+    "O Problema das Alucinações e Retrieval-Augmented Generation (RAG)",
+    "Document Chunking e Overlap",
+    "Embeddings Densos para Retrieval: Bi-Encoder Contrastivo em PyTorch",
+    "Vector Databases e Indexação",
+    "Pipeline RAG Completo (Chunking, Busca Vetorial, Prompt Builder e Síntese Extrativa)"
+   ]
+  },
+  {
+   "n": 43,
+   "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte2.ipynb",
+   "slug": "rag-aplicacoes-llm-parte-2",
+   "codigo": "5B_6",
+   "titulo": "RAG e Aplicações de LLMs (Parte 2)",
+   "descricao": "Hybrid search (BM25 + dense Bi-Encoder em PyTorch), neural reranking, agente com tool-calling e avaliador AST seguro, métricas de avaliação RAG, DocumentQA e exercícios.",
+   "modulo": "05B",
+   "tempo_h": [
+    12,
+    14
+   ],
+   "pre": [
+    {
+     "aula": "rag-aplicacoes-llm-parte-1"
+    }
+   ],
+   "celulas": 31,
+   "exercicios": 6,
+   "topicos": [
+    "Técnicas Avançadas de RAG: Hybrid Search com RRF (BM25 + Dense) e Neural Reranking",
+    "Agents e Tool Use (Ciclo ReAct Multi-Step + Avaliador Aritmético AST Seguro)",
+    "Avaliação Quantitativa de RAG",
+    "Aplicações Práticas: QA sobre Documentos com Histórico e Limiar de Confiança"
+   ]
+  },
+  {
+   "n": 44,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_1_gans.ipynb",
+   "slug": "gans",
+   "codigo": "5C_1",
+   "titulo": "GANs: Generative Adversarial Networks",
+   "descricao": "Gerador, discriminador, treinamento adversarial, instabilidade e aplicações generativas.",
+   "modulo": "05C",
+   "tempo_h": [
+    4,
+    6
+   ],
+   "pre": [
+    {
+     "aula": "fundamentos-redes-neurais"
+    }
+   ],
+   "celulas": 24,
+   "exercicios": 3,
+   "topicos": [
+    "Setup e Distribuição 2D Multimodal (Anel de 8 Gaussianas)",
+    "Arquitetura Real em PyTorch (`Generator` e `Discriminator`)",
+    "Visualização da Convergência e Dinâmica Adversarial",
+    "Mode Collapse Real em PyTorch",
+    "Estabilização: WGAN (Wasserstein GAN) em PyTorch"
+   ]
+  },
+  {
+   "n": 45,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb",
+   "slug": "vaes",
+   "codigo": "5C_2",
+   "titulo": "Variational Autoencoders",
+   "descricao": "Encoder, decoder, espaço latente, ELBO, KL divergence, beta-VAE e interpolação.",
+   "modulo": "05C",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    },
+    {
+     "aula": "reducao-dimensionalidade"
+    },
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "gans"
+    }
+   ],
+   "celulas": 24,
+   "exercicios": 3,
+   "topicos": [
+    "Setup e Dataset Real (`load_digits`)",
+    "Autoencoder Clássico em PyTorch vs Espaço Latente Descontínuo",
+    "Variational Autoencoder (VAE) e ELBO em PyTorch",
+    "Curvas do ELBO e Reconstruções Reais (Original vs AE vs VAE)",
+    "Espaço Latente 2D, Grade Gerativa e Interpolação Contínua Real",
+    "β-VAE: Trade-off Reconstrução vs Regularização (e Posterior Collapse)"
+   ]
+  },
+  {
+   "n": 46,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte1.ipynb",
+   "slug": "diffusion-models-parte-1",
+   "codigo": "5C_3",
+   "titulo": "Modelos de Difusão (Parte 1)",
+   "descricao": "Processo forward e reverse, noise schedules, DDPM, U-Net, DDIM, Classifier-Free Guidance, Latent Diffusion e comparativo com GANs e VAEs.",
+   "modulo": "05C",
+   "tempo_h": [
+    4,
+    6
+   ],
+   "pre": [
+    {
+     "aula": "vaes"
+    }
+   ],
+   "celulas": 14,
+   "exercicios": 0,
+   "topicos": [
+    "Introdução: A Analogia da Foto Borrada",
+    "Processo Forward e Noise Schedules (Linear vs Cosine) em PyTorch",
+    "Denoiser `nn.Module` com Embedding Sinusoidal de Timestep",
+    "Amostragem Real: DDPM (Estocástico) vs DDIM (Determinístico Acelerado)",
+    "Trajetória do Processo Reverse (De Ruído Puro até Two Moons)",
+    "Classifier-Free Guidance (CFG) Real em PyTorch",
+    "Do Toy 2D para Imagens: U-Net, Latent Diffusion e Comparativo"
+   ]
+  },
+  {
+   "n": 47,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte2.ipynb",
+   "slug": "diffusion-models-parte-2",
+   "codigo": "5C_3",
+   "titulo": "Modelos de Difusão (Parte 2)",
+   "descricao": "Exercícios práticos de diffusion models, erros comuns, conexões com o currículo, resumo hierárquico e soluções.",
+   "modulo": "05C",
+   "tempo_h": [
+    2,
+    4
+   ],
+   "pre": [
+    {
+     "aula": "diffusion-models-parte-1"
+    }
+   ],
+   "celulas": 14,
+   "exercicios": 3,
+   "topicos": [
+    "Setup Autossuficiente em PyTorch (Swiss Roll 2D + Treino DDPM e Sampling DDIM)"
+   ]
+  },
+  {
+   "n": 48,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb",
+   "slug": "finetuning-generativo",
+   "codigo": "5C_4",
+   "titulo": "Fine-tuning de Modelos Generativos",
+   "descricao": "Transfer learning, LoRA, adapters, datasets, avaliação e riscos de overfitting.",
+   "modulo": "05C",
+   "tempo_h": [
+    4,
+    6
+   ],
+   "pre": [
+    {
+     "aula": "algebra-linear-matrizes"
+    },
+    {
+     "aula": "otimizacao-ml"
+    },
+    {
+     "aula": "transfer-learning"
+    },
+    {
+     "aula": "transformers-bert"
+    },
+    {
+     "aula": "large-language-models"
+    },
+    {
+     "aula": "gans"
+    },
+    {
+     "aula": "vaes"
+    },
+    {
+     "aula": "diffusion-models-parte-1"
+    }
+   ],
+   "celulas": 22,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução: Por Que Fine-tuning e PEFT?",
+    "Setup Offline (GPT-2 Compacto com `transformers` e `peft`) e Corpus Estruturado",
+    "Full Fine-tuning vs LoRA (`r = 2, 4, 8`): Parâmetros Treináveis",
+    "Treinamento Real: Queda de Loss em Full Fine-tuning vs LoRA (`r=2, 4, 8`)",
+    "Salvamento do Adapter, Recarga com PEFT e Merge nos Pesos Base",
+    "Escala para LLMs Reais: QLoRA (4-bit NF4 + LoRA) e Curadoria de Dados"
+   ]
+  },
+  {
+   "n": 49,
+   "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_5_multimodal_ai.ipynb",
+   "slug": "multimodal-ai",
+   "codigo": "5C_5",
+   "titulo": "Inteligência Artificial Multimodal",
+   "descricao": "Representações multimodais, texto-imagem, áudio, vídeo, alinhamento e avaliação.",
+   "modulo": "05C",
+   "tempo_h": [
+    4,
+    6
+   ],
+   "pre": [
+    {
+     "aula": "cnn-fundamentos"
+    },
+    {
+     "aula": "word-embeddings"
+    },
+    {
+     "aula": "transformers-bert"
+    },
+    {
+     "aula": "vaes"
+    },
+    {
+     "aula": "diffusion-models-parte-1"
+    },
+    {
+     "aula": "finetuning-generativo"
+    }
+   ],
+   "celulas": 21,
+   "exercicios": 3,
+   "topicos": [
+    "Introdução: Alinhando Visão e Linguagem em um Espaço Compartilhado",
+    "Dataset Sintético Pareado Imagem-Texto (Formas, Cores e Posições)",
+    "Arquitetura Dual-Encoder CLIP Real em PyTorch",
+    "Avaliação Quantitativa: Retrieval Imagem ↔ Texto e Classificação Zero-Shot",
+    "Viés de Correlação Espúria em Modelos Multimodais",
+    "Panorama de Arquiteturas Multimodais Modernas"
+   ]
+  },
+  {
+   "n": 50,
+   "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_1_series_temporais_fundamentos.ipynb",
+   "slug": "series-temporais-fundamentos",
+   "codigo": "5D_1",
+   "titulo": "Séries Temporais: Fundamentos",
+   "descricao": "Componentes temporais, estacionariedade, ACF, PACF, diferenciação e suavização.",
+   "modulo": "05D",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "estatistica-inferencial"
+    },
+    {
+     "aula": "regressao-estatistica"
+    }
+   ],
+   "celulas": 52,
+   "exercicios": 3,
+   "topicos": [
+    "O que são Séries Temporais?",
+    "Componentes de Séries Temporais e `seasonal_decompose`",
+    "Estacionariedade e Teste Formal ADF (`adfuller`)",
+    "Diferenciação para Estacionariedade",
+    "Autocorrelação (ACF) com Intervalos de Confiança",
+    "Autocorrelação Parcial (PACF)",
+    "Janela Deslizante e Média Móvel",
+    "Suavização Exponencial Real: SES, Holt e Holt-Winters (`statsmodels.tsa.holtwinters`)",
+    "Detecção de Sazonalidade: FFT e Periodograma"
+   ]
+  },
+  {
+   "n": 51,
+   "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb",
+   "slug": "arima-prophet",
+   "codigo": "5D_2",
+   "titulo": "ARIMA e Prophet",
+   "descricao": "ARIMA, SARIMA, Prophet, decomposição, sazonalidade e validação temporal.",
+   "modulo": "05D",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "series-temporais-fundamentos"
+    }
+   ],
+   "celulas": 31,
+   "exercicios": 3,
+   "topicos": [
+    "Modelos Clássicos de Previsão: Decomposição e Paradigmas",
+    "Processos AR(p), MA(q) e ARMA(p, q) com `statsmodels`",
+    "Diferenciação, Teste ADF e Seleção de Ordem `(p, d, q)` via AIC/BIC",
+    "Previsão Real com `SARIMAX`, Diagnóstico de Resíduos e `get_forecast`",
+    "SARIMA Real com `SARIMAX`: Capturando Sazonalidade",
+    "Prophet Real (`prophet.Prophet`): Tendência, Sazonalidade e Feriados",
+    "Validação Temporal Real: Seasonal Naive vs SARIMA vs SARIMAX (+ Exógenas) vs Prophet"
+   ]
+  },
+  {
+   "n": 52,
+   "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb",
+   "slug": "ml-series-temporais-parte-1",
+   "codigo": "5D_3",
+   "titulo": "Machine Learning para Séries Temporais (Parte 1)",
+   "descricao": "Feature engineering temporal, lag features, rolling windows, sliding window, modelos de regressão, validação walk-forward e erros comuns.",
+   "modulo": "05D",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "modulo": "03"
+    },
+    {
+     "aula": "series-temporais-fundamentos"
+    }
+   ],
+   "celulas": 43,
+   "exercicios": 3,
+   "topicos": [
+    "Feature Engineering Temporal (Sem Data Leakage)",
+    "Montagem do Dataset Supervisionado (Sliding Window)",
+    "Regressão Linear Regularizada (Ridge e Escalonamento)",
+    "Árvore de Decisão para Séries Temporais",
+    "Ensembles Reais: Random Forest e Gradient Boosting",
+    "Validação Temporal com Divisão Cronológica",
+    "Feature Importance com `sklearn.inspection.permutation_importance`",
+    "Comparação: ML Tabular vs ARIMA / Prophet"
+   ]
+  },
+  {
+   "n": 53,
+   "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte2.ipynb",
+   "slug": "ml-series-temporais-parte-2",
+   "codigo": "5D_3",
+   "titulo": "Machine Learning para Séries Temporais (Parte 2)",
+   "descricao": "Resumo, checklist de boas práticas, conexões com o currículo e práticas avançadas de lags, rolling features e walk-forward com Scikit-Learn.",
+   "modulo": "05D",
+   "tempo_h": [
+    2,
+    4
+   ],
+   "pre": [
+    {
+     "aula": "ml-series-temporais-parte-1"
+    }
+   ],
+   "celulas": 17,
+   "exercicios": 3,
+   "topicos": [
+    "Prática 1 - Lag Features Customizadas e Validação Temporal",
+    "Prática 2 - Engineering de Rolling Features (Estritamente Sem Data Leakage)",
+    "Prática 3 - Walk-Forward Expansivo vs. Janela Deslizante",
+    "Hierarquia de Métodos em Séries Temporais"
+   ]
+  },
+  {
+   "n": 54,
+   "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb",
+   "slug": "dl-series-temporais",
+   "codigo": "5D_4",
+   "titulo": "Deep Learning para Séries Temporais",
+   "descricao": "RNN, LSTM, GRU, TCN, Transformers e previsão sequencial multi-step.",
+   "modulo": "05D",
+   "tempo_h": [
+    14,
+    16
+   ],
+   "pre": [
+    {
+     "aula": "calculo-derivadas"
+    },
+    {
+     "aula": "otimizacao-ml"
+    },
+    {
+     "aula": "estatistica-inferencial"
+    },
+    {
+     "aula": "fundamentos-redes-neurais"
+    },
+    {
+     "aula": "treinamento-deep"
+    },
+    {
+     "aula": "cnn-fundamentos"
+    },
+    {
+     "aula": "rnn-lstm-nlp"
+    },
+    {
+     "aula": "series-temporais-fundamentos"
+    },
+    {
+     "aula": "arima-prophet"
+    },
+    {
+     "aula": "ml-series-temporais-parte-2"
+    }
+   ],
+   "celulas": 83,
+   "exercicios": 6,
+   "topicos": [
+    "Introdução: Por que Deep Learning para Séries Temporais?",
+    "Simple-RNN para Séries Temporais (Implementação em PyTorch)",
+    "LSTM para Previsão (Implementação em PyTorch com Gates)",
+    "Sequence-to-Sequence (Encoder-Decoder em PyTorch para Multi-Step Forecast)",
+    "Temporal Convolutional Networks (TCN) — Convolução 1D Causal e Dilatada em PyTorch",
+    "Transformer para Séries Temporais (Self-Attention em PyTorch)",
+    "N-BEATS: Blocos de Backcast e Forecast em PyTorch",
+    "Comparação: Deep Learning vs ML Clássico vs ARIMA"
+   ]
+  },
+  {
+   "n": 55,
+   "arquivo": "notebooks/06-mlops/6_1_deploy_modelos.ipynb",
+   "slug": "deploy-modelos",
+   "codigo": "6_1",
+   "titulo": "Deploy de Modelos ML",
+   "descricao": "Serialização, API, contratos, versionamento, health checks e preparação para produção.",
+   "modulo": "06",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "python-data-science"
+    },
+    {
+     "aula": "sql-e-apis"
+    },
+    {
+     "aula": "classificacao-completa"
+    }
+   ],
+   "celulas": 26,
+   "exercicios": 3,
+   "topicos": [
+    "Por Que Deploy É Um Desafio?",
+    "Treinando Modelos Reais em `Pipeline` (`scikit-learn`)",
+    "Serialização Segura com `skops.io` (e Por Que Evitar `pickle`)",
+    "Construindo a API Real com Pydantic v2 e Middleware de Latência",
+    "Exercendo a API de Verdade em Testes HTTP (200 e 422)",
+    "Benchmark Real de Latência (`P50`, `P95`, `P99`) e Real-time vs Batch",
+    "Canary Deployment Real via Endpoint `/predict/canary` com Gate e Rollback"
+   ]
+  },
+  {
+   "n": 56,
+   "arquivo": "notebooks/06-mlops/6_2_mlflow_tracking.ipynb",
+   "slug": "mlflow-tracking",
+   "codigo": "6_2",
+   "titulo": "MLflow e Experiment Tracking",
+   "descricao": "Experimentos, parâmetros, métricas, artifacts, model registry e comparação de runs.",
+   "modulo": "06",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "otimizacao-ml"
+    },
+    {
+     "aula": "classificacao-completa"
+    },
+    {
+     "aula": "deploy-modelos"
+    }
+   ],
+   "celulas": 25,
+   "exercicios": 3,
+   "topicos": [
+    "Arquitetura do MLflow Tracking e Model Registry",
+    "Configurando o MLflow Local (SQLite em Diretório Temporário)",
+    "Primeiro Run Completo: Params, Metrics, Artifacts (PNG + JSON) e Modelo",
+    "Grid Search Real de Modelos `sklearn` Rastreado no MLflow",
+    "Comparando Runs com `mlflow.search_runs` e Visualização",
+    "Model Registry Local: Versões, Aliases (`@champion` / `@challenger`) e Avaliação Final",
+    "Reprodutibilidade Verificada no MLflow"
+   ]
+  },
+  {
+   "n": 57,
+   "arquivo": "notebooks/06-mlops/6_3_monitoramento_drift.ipynb",
+   "slug": "monitoramento-drift",
+   "codigo": "6_3",
+   "titulo": "Monitoramento e Data Drift",
+   "descricao": "Data drift, concept drift, PSI, KS test, thresholds, alertas e retraining.",
+   "modulo": "06",
+   "tempo_h": [
+    6,
+    8
+   ],
+   "pre": [
+    {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "estatistica-inferencial"
+    },
+    {
+     "aula": "classificacao-completa"
+    },
+    {
+     "aula": "deploy-modelos"
+    }
+   ],
+   "celulas": 24,
+   "exercicios": 3,
+   "topicos": [
+    "Covariate Shift vs Concept Drift",
+    "Dataset de Referência e Pipeline Real em Produção",
+    "Métricas Estatísticas Reais de Drift (`SciPy` + PSI)",
+    "Monitor Automatizado Multi-Sinal (`GREEN` / `YELLOW` / `RED`) e Dashboard",
+    "Gatilho de Retreino Real e Recuperação de F1 / ROC-AUC",
+    "Logging Estruturado para Observabilidade"
+   ]
+  },
+  {
+   "n": 58,
+   "arquivo": "notebooks/06-mlops/6_4_pipelines_automatizados.ipynb",
+   "slug": "pipelines-automatizados",
+   "codigo": "6_4",
+   "titulo": "Pipelines de ML Automatizados",
+   "descricao": "CI/CD, testes, orquestração, feature stores, DVC e pipelines end-to-end.",
+   "modulo": "06",
+   "tempo_h": [
+    8,
+    10
+   ],
+   "pre": [
+    {
+     "aula": "deploy-modelos"
+    },
+    {
+     "aula": "mlflow-tracking"
+    },
+    {
+     "aula": "monitoramento-drift"
+    }
+   ],
+   "celulas": 23,
+   "exercicios": 3,
+   "topicos": [
+    "Configuração do Ambiente (Logging Estruturado e MLflow Local)",
+    "Ingestão Versionada (Fingerprint SHA-256)",
+    "Data Quality & Drift Gate Automatizado",
+    "Pipeline Reproduzível, Orquestrador DAG e Quality Gate no MLflow",
+    "Suíte de Testes Automatizados Estilo CI (`models:/pipeline_churn_clf@champion`)"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML."/>
+  <title>Álgebra Linear I: Vetores e Operações | Matemática e Estatística para IA | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Álgebra Linear I: Vetores e Operações | Matemática e Estatística para IA | Guilherme Favaron">
+  <meta property="og:description" content="Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML.">
+  <meta property="og:url" content="https://guifav.dev/cursos/matematica-e-estatistica-para-ia/algebra-linear-vetores/"/>
+  <meta property="og:image" content="https://guifav.dev/assets/cursos/matematica-e-estatistica-para-ia-capa.png"/>
+  <meta property="og:image:width" content="1280"/>
+  <meta property="og:image:height" content="720"/>
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Álgebra Linear I: Vetores e Operações | Matemática e Estatística para IA | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML."/>
+  <meta name="twitter:image" content="https://guifav.dev/assets/cursos/matematica-e-estatistica-para-ia-capa.png"/>
+  <link rel="canonical" href="https://guifav.dev/cursos/matematica-e-estatistica-para-ia/algebra-linear-vetores/">
+  <link rel="stylesheet" href="/assets/site.css?v=202611302000">
+  <style>
+    .container.wide{max-width:1180px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .course-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px 24px;padding:10px 0 20px;border-bottom:1px solid var(--border);margin-bottom:24px}
+    .course-name{font-size:28px;font-weight:800;letter-spacing:-.8px;line-height:1.2}
+    .course-name a{color:var(--text);text-decoration:none}
+    .course-head .sub{font-size:14px;color:var(--text-secondary);max-width:640px;margin-top:4px}
+    .course-chips{display:flex;flex-wrap:wrap;gap:6px}.course-chips .pill{margin:0}
+    .course-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start;padding-bottom:64px}
+    .capa{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;box-shadow:var(--shadow)}
+    .capa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+    .lesson-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--hl-text);margin:0 0 8px}
+    .lesson-title{font-size:26px;font-weight:750;letter-spacing:-.6px;line-height:1.25;margin-bottom:10px}
+    .lesson-title.convite{margin:22px 0 4px}
+    .lesson-title a{color:var(--text);text-decoration:none}.lesson-title a:hover{color:var(--hl-text)}
+    .lesson-meta{font-size:14px;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:20px}
+    .material{border:1px solid var(--border);border-left:4px solid var(--hl);border-radius:10px;background:var(--bg-card);padding:18px 20px;margin-bottom:28px;display:grid;grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"doc k btns" "doc ref btns" "doc src btns";gap:2px 16px;align-items:center}
+    .material .doc{grid-area:doc;align-self:start;width:44px;height:52px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-size:9px;font-weight:800;color:var(--hl-text);background:var(--tag-bg)}
+    .material .k{grid-area:k;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-secondary)}
+    .material .ref{grid-area:ref;font-size:15px;line-height:1.45}
+    .material .ref strong{font-weight:650;overflow-wrap:anywhere}
+    .material .btns{grid-area:btns;display:flex;flex-direction:column;gap:8px}
+    .material .src{grid-area:src;font-size:12px;color:var(--text-secondary)}
+    .desc h2{font-size:17px;font-weight:700;margin:26px 0 10px}
+    .desc p{font-size:16px;line-height:1.7;margin-bottom:12px}
+    .desc ul{padding-left:20px}.desc li{font-size:15px;line-height:1.6;margin-bottom:6px}
+    .desc code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .desc .btn{margin-top:8px}
+    .pre-list{list-style:none;padding:0!important}.pre-list li{margin-bottom:6px}
+    .pre-list a{color:var(--text);text-decoration:none;border-bottom:1px solid var(--border)}.pre-list a:hover{color:var(--hl-text);border-color:var(--hl)}
+    .pre-list .c{font-variant-numeric:tabular-nums;color:var(--text-secondary);font-size:13px;margin-right:8px}
+    .trilhas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:6px 0 16px}
+    .trilha{border:1px solid var(--border);border-radius:10px;background:var(--bg-card);padding:14px 16px}
+    .trilha b{display:block;font-size:15px;margin-bottom:4px}.trilha p{font-size:14px!important;line-height:1.55!important;margin:0 0 6px!important;color:var(--text-secondary)}
+    .trilha .seq{font-size:13px;color:var(--text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:32px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    .aula-lista{position:sticky;top:16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);overflow:hidden}
+    .aula-lista summary{list-style:none;cursor:default;padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+    .aula-lista summary::-webkit-details-marker{display:none}
+    .aula-lista summary b{font-size:15px}.aula-lista summary span{font-size:12px;color:var(--text-secondary)}
+    .aula-scroll{max-height:calc(100vh - 120px);overflow:auto}
+    .act{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-secondary);padding:14px 16px 6px}
+    .ep{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:8px 16px;text-decoration:none;color:var(--text);font-size:14px;border-left:3px solid transparent}
+    .ep:hover{background:var(--tag-bg)}
+    .ep .num{font-variant-numeric:tabular-nums;color:var(--text-secondary);font-size:13px}
+    .ep .dur{font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .ep[aria-current="page"]{background:var(--tag-bg);border-left-color:var(--hl);font-weight:650}
+    .ep[aria-current="page"] .num{color:var(--hl-text)}
+    .about{font-size:13px;color:var(--text-secondary);padding:14px 16px;border-top:1px solid var(--border);line-height:1.55}
+    .about a{color:var(--hl-text)}
+    @media (max-width:900px){
+      .course-layout{grid-template-columns:minmax(0,1fr)}
+      .aula-lista{position:static}.aula-lista summary{cursor:pointer}
+      .aula-lista summary b::after{content:" \25BE";color:var(--hl-text)}.aula-lista[open] summary b::after{content:" \25B4"}
+      .aula-scroll{max-height:none}
+      .material{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"doc k" "doc ref" "src src" "btns btns"}
+      .material .btns{margin-top:12px}.material .btns .btn{justify-content:center}
+      .course-name{font-size:24px}.lesson-title{font-size:22px}
+      .capa{border-radius:0;margin:0 -24px}
+    }
+    @media (max-width:700px){.capa{margin:0 -16px}.trilhas{grid-template-columns:minmax(0,1fr)}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"LearningResource","@id":"https://guifav.dev/cursos/matematica-e-estatistica-para-ia/algebra-linear-vetores/#aula","name":"Álgebra Linear I: Vetores e Operações","description":"Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML.","url":"https://guifav.dev/cursos/matematica-e-estatistica-para-ia/algebra-linear-vetores/","inLanguage":"pt-BR","learningResourceType":"Notebook Jupyter","educationalLevel":"Intermediário","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","image":"https://guifav.dev/assets/cursos/matematica-e-estatistica-para-ia-capa.png","timeRequired":"PT10H","teaches":["Vetores em Machine Learning","Definição e Representação","Operações Básicas com Vetores","Produto Interno (Dot Product)","Norma de Vetores (L1, L2, Lp)","Distância entre Vetores","Ângulos e Similaridade de Cosseno","Vetores Unitários e Normalização","Espaços Vetoriais (Conceitos)","Projeção de Vetores → PCA (Intuição)"],"author":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/cursos/matematica-e-estatistica-para-ia/#curso"},"position":3,"associatedMedia":{"@type":"MediaObject","name":"0_2_algebra_linear_vetores.ipynb","contentUrl":"https://github.com/guifav/math-statistics-for-ai/blob/main/notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb","encodingFormat":"application/x-ipynb+json"}}</script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'cursos'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container wide">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main>
+      <div class="crumbs"><a href="/cursos/">Cursos</a> / <a href="/cursos/matematica-e-estatistica-para-ia/">Matemática e Estatística para IA</a></div>
+      <header class="course-head">
+        <div>
+          <p class="course-name"><a href="/cursos/matematica-e-estatistica-para-ia/">Matemática e Estatística para IA</a></p>
+          <p class="sub">Matemática, estatística e machine learning em notebooks executáveis, do pré-cálculo ao MLOps, em português.</p>
+        </div>
+        <div class="course-chips"><span class="pill">Intermediário</span><span class="pill">Gratuito</span><span class="pill">58 aulas em notebooks</span></div>
+      </header>
+      <div class="course-layout">
+        <article>
+          <div class="lesson-eyebrow">Aula 03 de 58 · Módulo 00 · Matemática</div>
+          <h1 class="lesson-title">Álgebra Linear I: Vetores e Operações</h1>
+          <div class="lesson-meta"><span>10 a 12 h de estudo</span><span>41 células</span><span>3 exercícios com solução</span></div>
+          <section class="material" aria-label="Notebook da aula">
+            <div class="doc" aria-hidden="true">IPYNB</div>
+            <div class="k">Notebook da aula</div>
+            <div class="btns"><a class="btn btn-primary" href="https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb" target="_blank" rel="noopener" data-aula-colab>Abrir no Google Colab &#8599;</a><a class="btn" href="https://github.com/guifav/math-statistics-for-ai/blob/main/notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb" target="_blank" rel="noopener" data-aula-github>Ver no GitHub</a></div>
+            <div class="ref"><strong>0_2_algebra_linear_vetores.ipynb</strong>. Roda no Colab sem instalar nada; para rodar na sua máquina, siga o README do repositório.</div>
+            <div class="src">Arquivo original em github.com/guifav/math-statistics-for-ai</div>
+          </section>
+          <div class="desc">
+            <p>Vetores, produto interno, normas, distâncias, similaridade e projeções aplicadas a ML.</p>
+            <h2>Antes desta aula</h2>
+            <ul class="pre-list"><li><a href="/cursos/matematica-e-estatistica-para-ia/pre-calculo-funcoes-ml-parte-2/"><span class="c">0_1</span>Pré-Cálculo e Funções para Machine Learning (Parte 2)</a></li></ul>
+            <h2>Nesta aula</h2>
+            <ul><li>Vetores em Machine Learning</li><li>Definição e Representação</li><li>Operações Básicas com Vetores</li><li>Produto Interno (Dot Product)</li><li>Norma de Vetores (L1, L2, Lp)</li><li>Distância entre Vetores</li><li>Ângulos e Similaridade de Cosseno</li><li>Vetores Unitários e Normalização</li><li>Espaços Vetoriais (Conceitos)</li><li>Projeção de Vetores → PCA (Intuição)</li></ul>
+          </div>
+          <nav class="pager" aria-label="Aulas"><a class="prev" href="/cursos/matematica-e-estatistica-para-ia/pre-calculo-funcoes-ml-parte-2/"><small>&#8592; Aula anterior</small>Pré-Cálculo e Funções para Machine Learning (Parte 2)</a><a class="next" href="/cursos/matematica-e-estatistica-para-ia/algebra-linear-matrizes/"><small>Próxima aula &#8594;</small>Álgebra Linear II: Matrizes e Transformações</a></nav>
+        </article>
+        <aside>
+          <details class="aula-lista" open>
+            <summary><b>Todas as aulas</b><span>58 aulas · 7 módulos</span></summary>
+            <div class="aula-scroll"><div class="act">00 · Matemática</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/pre-calculo-funcoes-ml-parte-1/"><span class="num">01</span><span>Pré-Cálculo e Funções para Machine Learning (parte 1)</span><span class="dur">3 a 4 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/pre-calculo-funcoes-ml-parte-2/"><span class="num">02</span><span>Pré-Cálculo e Funções para Machine Learning (parte 2)</span><span class="dur">3 a 4 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/algebra-linear-vetores/" aria-current="page"><span class="num">03</span><span>Álgebra Linear I: Vetores e Operações</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/algebra-linear-matrizes/"><span class="num">04</span><span>Álgebra Linear II: Matrizes e Transformações</span><span class="dur">12 a 14 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/calculo-derivadas/"><span class="num">05</span><span>Cálculo I: Derivadas e Diferenciação</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/calculo-integrais-series/"><span class="num">06</span><span>Cálculo II: Integrais e Séries</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/probabilidade-fundamentos/"><span class="num">07</span><span>Probabilidade I: Fundamentos para ML</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/probabilidade-avancada/"><span class="num">08</span><span>Probabilidade II: Tópicos Avançados para ML</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/otimizacao-ml/"><span class="num">09</span><span>Otimização para Machine Learning</span><span class="dur">12 a 14 h</span></a><div class="act">01 · Estatística</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/estatistica-descritiva/"><span class="num">10</span><span>Estatística Descritiva e Exploratória</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/estatistica-inferencial/"><span class="num">11</span><span>Estatística Inferencial e Testes de Hipótese</span><span class="dur">12 a 14 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/estatistica-bayesiana/"><span class="num">12</span><span>Estatística Bayesiana para ML</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/regressao-estatistica/"><span class="num">13</span><span>Regressão Estatística: Teoria e Diagnóstico</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/design-experimentos/"><span class="num">14</span><span>Design de Experimentos e Análise Estatística</span><span class="dur">8 a 10 h</span></a><div class="act">02 · Data Science</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/python-data-science/"><span class="num">15</span><span>Python para Data Science</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/eda-completa/"><span class="num">16</span><span>Análise Exploratória de Dados Completa</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/sql-e-apis/"><span class="num">17</span><span>SQL e APIs para Coleta de Dados em ML</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/acesso-banco-dados/"><span class="num">18</span><span>Bancos de Dados para Projetos de ML</span><span class="dur">8 a 10 h</span></a><div class="act">03 · Machine Learning</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/tutorial-from-scratch/"><span class="num">19</span><span>Tutorial: Classificação do Zero com NumPy</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/classificacao-completa/"><span class="num">20</span><span>Classificação em Machine Learning</span><span class="dur">12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/regressao-modelos/"><span class="num">21</span><span>Regressão: Modelos e Técnicas</span><span class="dur">10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/arvores-ensemble/"><span class="num">22</span><span>Árvores de Decisão e Métodos Ensemble</span><span class="dur">12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/svm-kernel/"><span class="num">23</span><span>Support Vector Machines e Kernel Trick</span><span class="dur">10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/clustering/"><span class="num">24</span><span>Aprendizado Não Supervisionado: Clustering</span><span class="dur">10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/reducao-dimensionalidade/"><span class="num">25</span><span>Redução de Dimensionalidade</span><span class="dur">10 h</span></a><div class="act">04 · Deep Learning</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/fundamentos-redes-neurais/"><span class="num">26</span><span>Fundamentos de Redes Neurais</span><span class="dur">12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/arquiteturas-deep/"><span class="num">27</span><span>Arquiteturas de Deep Learning</span><span class="dur">14 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/treinamento-deep/"><span class="num">28</span><span>Treinamento de Redes Neurais Profundas</span><span class="dur">12 a 14 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/transfer-learning/"><span class="num">29</span><span>Transfer Learning e Fine-tuning</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/aceleracao-hardware/"><span class="num">30</span><span>Aceleração de Hardware e Treinamento Eficiente</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/otimizacao-python/"><span class="num">31</span><span>Otimização de Código Python para ML</span><span class="dur">6 a 8 h</span></a><div class="act">05A · Computer Vision</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/cnn-fundamentos/"><span class="num">32</span><span>CNNs: Fundamentos e Arquiteturas</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/classificacao-imagens/"><span class="num">33</span><span>Classificação de Imagens: Pipeline Completo</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/deteccao-objetos/"><span class="num">34</span><span>Detecção de Objetos</span><span class="dur">16 a 18 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/segmentacao/"><span class="num">35</span><span>Segmentação de Imagens</span><span class="dur">10 a 12 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/vision-transformers/"><span class="num">36</span><span>Vision Transformers e Modelos Modernos</span><span class="dur">12 a 14 h</span></a><div class="act">05B · NLP</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/nlp-classico/"><span class="num">37</span><span>NLP Clássico e Pré-processamento de Texto</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/word-embeddings/"><span class="num">38</span><span>Word Embeddings</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/rnn-lstm-nlp/"><span class="num">39</span><span>RNNs e LSTMs para NLP</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/transformers-bert/"><span class="num">40</span><span>Transformers e BERT</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/large-language-models/"><span class="num">41</span><span>Large Language Models</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/rag-aplicacoes-llm-parte-1/"><span class="num">42</span><span>RAG e Aplicações de LLMs (parte 1)</span><span class="dur">4 a 6 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/rag-aplicacoes-llm-parte-2/"><span class="num">43</span><span>RAG e Aplicações de LLMs (parte 2)</span><span class="dur">12 a 14 h</span></a><div class="act">05C · Generative AI</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/gans/"><span class="num">44</span><span>GANs: Generative Adversarial Networks</span><span class="dur">4 a 6 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/vaes/"><span class="num">45</span><span>Variational Autoencoders</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/diffusion-models-parte-1/"><span class="num">46</span><span>Modelos de Difusão (parte 1)</span><span class="dur">4 a 6 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/diffusion-models-parte-2/"><span class="num">47</span><span>Modelos de Difusão (parte 2)</span><span class="dur">2 a 4 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/finetuning-generativo/"><span class="num">48</span><span>Fine-tuning de Modelos Generativos</span><span class="dur">4 a 6 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/multimodal-ai/"><span class="num">49</span><span>Inteligência Artificial Multimodal</span><span class="dur">4 a 6 h</span></a><div class="act">05D · Séries Temporais</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/series-temporais-fundamentos/"><span class="num">50</span><span>Séries Temporais: Fundamentos</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/arima-prophet/"><span class="num">51</span><span>ARIMA e Prophet</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/ml-series-temporais-parte-1/"><span class="num">52</span><span>Machine Learning para Séries Temporais (parte 1)</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/ml-series-temporais-parte-2/"><span class="num">53</span><span>Machine Learning para Séries Temporais (parte 2)</span><span class="dur">2 a 4 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/dl-series-temporais/"><span class="num">54</span><span>Deep Learning para Séries Temporais</span><span class="dur">14 a 16 h</span></a><div class="act">06 · MLOps</div><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/deploy-modelos/"><span class="num">55</span><span>Deploy de Modelos ML</span><span class="dur">8 a 10 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/mlflow-tracking/"><span class="num">56</span><span>MLflow e Experiment Tracking</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/monitoramento-drift/"><span class="num">57</span><span>Monitoramento e Data Drift</span><span class="dur">6 a 8 h</span></a><a class="ep" href="/cursos/matematica-e-estatistica-para-ia/pipelines-automatizados/"><span class="num">58</span><span>Pipelines de ML Automatizados</span><span class="dur">8 a 10 h</span></a></div>
+            <p class="about">Notebooks do repositório aberto <a href="https://github.com/guifav/math-statistics-for-ai" target="_blank" rel="noopener">guifav/math-statistics-for-ai</a>, licença MIT.</p>
+          </details>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202611300300"></script>
+  <script src="/assets/consent.js?v=202611271230"></script>
+</body>
+</html>

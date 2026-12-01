@@ -697,8 +697,17 @@ SUTSKEVER_DIR = "cursos/sutskever-30"
 SUTSKEVER_SNAPSHOT = Path(__file__).resolve().parent.parent / "dados" / "sutskever-30.json"
 # Capa do curso na abertura e na imagem de compartilhamento (decisão do Gui de 30/11).
 SUTSKEVER_CAPA = "/assets/cursos/sutskever-30-capa.png"
-COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL)
-COURSE_SUBPAGE_RE = re.compile(r"cursos/sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?index\.html")
+# Curso Matemática e Estatística para IA (#246): páginas geradas por scripts/build_msai.py a partir de
+# dados/matematica-e-estatistica-para-ia.json (snapshot do repositório guifav/math-statistics-for-ai num commit fixo).
+MSAI_URL = "/cursos/matematica-e-estatistica-para-ia/"
+MSAI_DIR = "cursos/matematica-e-estatistica-para-ia"
+MSAI_SNAPSHOT = Path(__file__).resolve().parent.parent / "dados" / "matematica-e-estatistica-para-ia.json"
+MSAI_CAPA = "/assets/cursos/matematica-e-estatistica-para-ia-capa.png"
+MSAI_COLAB = "https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/"
+MSAI_GITHUB = "https://github.com/guifav/math-statistics-for-ai/blob/main/"
+COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL, MSAI_URL)
+COURSE_SUBPAGE_RE = re.compile(r"cursos/(?:sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?"
+                               r"|matematica-e-estatistica-para-ia/(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?)index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
 YOUTUBE_FOOTER_URL = "https://www.youtube.com/@ia-para-leigos"
 YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
@@ -3621,6 +3630,8 @@ class _CoursePage(HTMLParser):
         self.iframes: list[str] = []
         self.capas: list[dict[str, str]] = []
         self.imgs: list[str] = []
+        self.colabs: list[dict[str, str]] = []
+        self.githubs: list[dict[str, str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a: dict[str, str] = {}
@@ -3638,6 +3649,10 @@ class _CoursePage(HTMLParser):
             self.imgs.append(a.get("src", ""))
         if tag == "a" and "data-aula-material" in a:
             self.materials.append(a)
+        if tag == "a" and "data-aula-colab" in a:
+            self.colabs.append(a)
+        if tag == "a" and "data-aula-github" in a:
+            self.githubs.append(a)
         if tag == "script" and "src" in a:
             self.scripts.append(a["src"])
         if tag == "iframe":
@@ -3729,6 +3744,92 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
         if not any(_has_ld_type(n, "VideoObject") and n.get("url") == SITE_ORIGIN + url
                    and n.get("embedUrl") == f"https://www.youtube-nocookie.com/embed/{aula['video_id']}" for n in nodes):
             problems.append(f"{rel}: falta o JSON-LD VideoObject com url {SITE_ORIGIN}{url} e o embedUrl do vídeo")
+    return problems
+
+
+def msai_pages(snapshot: Path = MSAI_SNAPSHOT) -> dict[str, dict | None]:
+    """{caminho no site: aula do snapshot (None na abertura)} das páginas do curso Matemática e Estatística para IA (#246)."""
+    snap = json.loads(snapshot.read_text(encoding="utf-8"))
+    pages: dict[str, dict | None] = {f"{MSAI_DIR}/index.html": None}
+    for a in snap["aulas"]:
+        pages[f"{MSAI_DIR}/{a['slug']}/index.html"] = a
+    return pages
+
+
+def _new_tab_https(link: dict[str, str], want: str) -> bool:
+    return (link.get("href") == want and want.startswith("https://") and link.get("target") == "_blank"
+            and "noopener" in link.get("rel", "").split())
+
+
+def check_course_msai(site: Path, snapshot: Path = MSAI_SNAPSHOT) -> list[str]:
+    """#246: as páginas do curso Matemática e Estatística para IA batem com o snapshot e seguem as decisões do Gui.
+
+    Cada página (abertura + uma por notebook, nem mais nem menos) existe, é indexável, tem canonical próprio, está no
+    sitemap, não tem iframe nem /assets/curso.js (acesso livre e progresso só na fase 2: nada de login nem medição
+    aqui) e usa a capa do curso (MSAI_CAPA, que precisa existir no site montado) em og:image e twitter:image. A
+    abertura tem a #curso-capa com a imagem da capa, nenhum link de notebook e o JSON-LD Course com a URL da página.
+    Cada aula tem um único "Abrir no Google Colab" e um único "Ver no GitHub" apontando para o notebook do snapshot
+    em blob/main (https, aba nova, noopener) e o JSON-LD LearningResource com a URL da página, parte do Course.
+    Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira contra HTML
+    forjado."""
+    problems: list[str] = []
+    try:
+        pages = msai_pages(snapshot)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f"{snapshot.name}: snapshot do curso ilegível: {e}"]
+    built = {f.relative_to(site).as_posix() for f in html_files(site / MSAI_DIR)} if (site / MSAI_DIR).is_dir() else set()
+    for rel in sorted(built - set(pages)):
+        problems.append(f"{rel}: página do curso fora do snapshot (rode scripts/build_msai.py)")
+    entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
+    sitemap_locs = {loc for loc, _ in entries} if entries is not None else None
+    if not (site / MSAI_CAPA.lstrip("/")).is_file():
+        problems.append(f"{MSAI_CAPA.lstrip('/')}: capa do curso ausente no site montado")
+    course_id = SITE_ORIGIN + MSAI_URL + "#curso"
+    for rel, aula in pages.items():
+        url = "/" + rel[: -len("index.html")]
+        f = site / rel
+        if not f.is_file():
+            problems.append(f"{rel}: página do curso ausente no site montado")
+            continue
+        html = f.read_text(encoding="utf-8")
+        p = _Page()
+        p.feed(html)
+        p.close()
+        if any(_robots_noindex(r) for r in p.robots):
+            problems.append(f"{rel}: página do curso não pode ter noindex (decisão 2A da #246)")
+        if not p.canonicals or not canonical_is_self(p.canonicals, url):
+            problems.append(f"{rel}: precisa de canonical próprio ({SITE_ORIGIN}{url}), tem {p.canonicals}")
+        if sitemap_locs is not None and SITE_ORIGIN + url not in sitemap_locs:
+            problems.append(f"sitemap-site.xml: falta {SITE_ORIGIN}{url}")
+        c = _CoursePage()
+        c.feed(re.sub(r"<!--.*?-->", "", html, flags=re.S))
+        c.close()
+        if c.iframes:
+            problems.append(f"{rel}: iframe no HTML ({c.iframes[0]}); o curso não incorpora conteúdo de terceiros")
+        if any(s.split("?")[0] == "/assets/curso.js" for s in c.scripts):
+            problems.append(f"{rel}: /assets/curso.js fora da decisão 3a/4a da #246 (acesso livre, progresso na fase 2)")
+        for prop in ("og:image", "twitter:image"):
+            got = _meta_contents(html, prop)
+            if got != [SITE_ORIGIN + MSAI_CAPA]:
+                problems.append(f"{rel}: {prop} precisa ser {SITE_ORIGIN}{MSAI_CAPA}, tem {got}")
+        nodes = _ld_nodes(html)
+        if aula is None:
+            if len(c.capas) != 1 or MSAI_CAPA not in c.imgs:
+                problems.append(f"{rel}: a abertura mostra uma #curso-capa com {MSAI_CAPA}, tem {len(c.capas)} capa(s) e {c.imgs}")
+            if c.colabs or c.githubs:
+                problems.append(f"{rel}: a abertura do curso não tem link de notebook")
+            if not any(_has_ld_type(n, "Course") and n.get("url") == SITE_ORIGIN + url for n in nodes):
+                problems.append(f"{rel}: falta o JSON-LD Course com url {SITE_ORIGIN}{url}")
+            continue
+        for kind, links, base in (("Colab", c.colabs, MSAI_COLAB), ("GitHub", c.githubs, MSAI_GITHUB)):
+            want = base + aula["arquivo"]
+            if len(links) != 1 or links[0].get("href") != want:
+                problems.append(f"{rel}: precisa de um link {kind} com href {want}, tem {[x.get('href') for x in links]}")
+            elif not _new_tab_https(links[0], want):
+                problems.append(f"{rel}: link {kind} precisa de https, target=_blank e rel=noopener")
+        if not any(_has_ld_type(n, "LearningResource") and n.get("url") == SITE_ORIGIN + url
+                   and isinstance(n.get("isPartOf"), dict) and n["isPartOf"].get("@id") == course_id for n in nodes):
+            problems.append(f"{rel}: falta o JSON-LD LearningResource com url {SITE_ORIGIN}{url}, parte de {course_id}")
     return problems
 
 
@@ -4147,6 +4248,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_materials_index(Path(args.site))
         problems += check_footer(Path(args.site))
         problems += check_course_sutskever(Path(args.site))
+        problems += check_course_msai(Path(args.site))
         problems += check_youtube(Path(args.site))
         problems += check_old_youtube_handle(Path(args.site))
         problems += check_series(Path(args.site))
