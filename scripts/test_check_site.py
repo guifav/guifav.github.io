@@ -1748,8 +1748,8 @@ class TrackingSourcesTest(unittest.TestCase):
         # #136: a home nova não tem CTA no hero nem o carrossel (foi para a /consultoria/); agendar e escrever ficam na
         # /consultoria/.
         # #240: Agende e TalkWithData no quadro Para empresas; temas e cursos marcam a posição dos cliques novos. Na
-        # versão 4, Por onde começar saiu, e com ela os atalhos.
-        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 2), ("atalhos", 0), ("temas", 10), ("cursos", 4)):
+        # versão 4, Por onde começar saiu, e com ela os atalhos. #246: o card do curso de matemática soma um em cursos.
+        for loc, n in (("hero", 0), ("projetos", 0), ("consultoria", 2), ("atalhos", 0), ("temas", 10), ("cursos", 5)):
             self.assertEqual(home.count(f'data-cta-location="{loc}"'), n, loc)
         self.assertEqual(self.read("portfolio/index.html").count('data-cta-location="chamada-final"'), 2)
         consulting = self.read(C.CONSULTING_PAGE)
