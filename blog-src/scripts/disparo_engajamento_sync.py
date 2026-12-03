@@ -47,6 +47,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -54,12 +55,14 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import conversoes_sync as CS  # noqa: E402
 import heating_sync as H  # noqa: E402
+import bloqueados_sync as BS  # noqa: E402
 import twenty_sync as TS  # noqa: E402
 from twenty_sync import SyncError  # noqa: E402
 
 DESCADASTRO_JANELA_DIAS = 7
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 LINKS_MAX = 2000  # caracteres do campo de texto `linksClicados`
+CONGELA_DIAS = H.RETENCAO_DIAS - 30  # disparo criado há mais que isso: valores ficam como estão (a retenção apaga os eventos)
 FOLGA_ENVIO_MIN = 10  # minutos depois do `sent_at` do broadcast em que ainda há email dele sendo criado
 
 ENGAJAMENTO = [  # do mais forte para o mais fraco; o primeiro que vale define o status
@@ -103,7 +106,7 @@ PERSON_FIELDS = {
 OBJETOS = (("person", PERSON_FIELDS), ("disparo", DISPARO_FIELDS), ("destinatarioDisparo", DEST_FIELDS))
 
 RUN_COUNT_KEYS = (
-    "disparos_enviados", "disparos_sem_campanha", "destinatarios", "destinatarios_atualizados", "disparos_atualizados",
+    "disparos_enviados", "disparos_sem_campanha", "disparos_congelados", "destinatarios", "ligacoes_repetidas", "destinatarios_atualizados", "disparos_atualizados",
     "pessoas_atualizadas", "emails_invalidos", "eventos_lidos", "eventos_sem_campanha", "campos_criados",
 )
 
@@ -116,19 +119,20 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
     for _ in range(TS.MAX_PAGES):
         q = f"?limit={TS.PAGE}" + (f"&{query}" if query else "") + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
         data = c.twenty("GET", f"/rest/{plural}{q}", op=f"listar {plural}")
-        page = (data.get("data") or {}).get(plural)
-        info = data.get("pageInfo")
+        corpo = data.get("data") if isinstance(data, dict) else None
+        page = corpo.get(plural) if isinstance(corpo, dict) else None
+        info = data.get("pageInfo") if isinstance(data, dict) else None
         if not isinstance(page, list) or not isinstance(info, dict) or not isinstance(info.get("hasNextPage"), bool):
             raise SyncError(f"listagem de {plural} inválida")
         for item in page:
-            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item["id"] in vistos:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"] or item["id"] in vistos:
                 raise SyncError(f"item inválido ou repetido em {plural}")
             vistos.add(item["id"])
         out += page
         if not info["hasNextPage"]:
             total = data.get("totalCount")
-            if isinstance(total, int) and total != len(out):
-                raise SyncError(f"{plural}: lidos {len(out)} de {total}")
+            if not isinstance(total, int) or isinstance(total, bool) or total != len(out):
+                raise SyncError(f"{plural}: total ausente ou diferente do lido ({len(out)})")
             return out
         nxt = info.get("endCursor") or ""
         if not nxt or nxt == cursor:
@@ -174,14 +178,16 @@ def criar_campos(c: TS.Clients, meta: dict, counts: Counter) -> None:
 
 
 def ler_eventos(c: TS.Clients) -> list[dict]:
-    rows = c.d1(
+    rows = BS.d1(c,
         "SELECT id, context, email, signal, ref, occurred_at, recorded_at, link, campanha, ua_classe "
         "FROM engagement_events WHERE source = 'resend'"
     )
     out = []
     for r in rows:
-        dt = H.parse_iso_dt(r.get("occurred_at") or "")
-        if dt is None or not isinstance(r.get("email"), str):
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k] for k in ("id", "email", "signal", "occurred_at")):
+            raise SyncError("evento do registro fora do formato")
+        dt = H.parse_iso_dt(r["occurred_at"])
+        if dt is None:
             raise SyncError("evento do registro fora do formato")
         camp = r.get("campanha")
         out.append({**r, "email": r["email"].strip().lower(), "_dt": dt,
@@ -242,6 +248,7 @@ def engajamento_do_envio(evs_envio: list[dict], evs_email: list[dict]) -> dict:
         "abriu_bruto": bool(aberturas or cliques),
         "clicou_bruto": bool(cliques),
         "entregue": bool(entregas),
+        "descadastrou": descadastrou,
     }
 
 
@@ -255,6 +262,21 @@ def email_invalido(primario: str, evs_por_email: dict[str, list[dict]]) -> datet
     if any(e["signal"] == "email_entregue" and e["_dt"] > ultimo for e in evs):
         return None
     return ultimo
+
+
+DETALHE_RE = re.compile(r"^Devolução definitiva em (\d{4}-\d{2}-\d{2}) no email principal (\S+)$")
+
+
+def manter_invalido(detalhe, primario: str, evs_por_email: dict[str, list[dict]]) -> bool:
+    """Marca já gravada sem devolução no registro (a retenção de 365 dias apagou o evento): fica, salvo prova de que o
+    email voltou a valer: o principal mudou (o detalhe cita outro endereço) ou houve entrega ao principal depois da data
+    do detalhe. Detalhe fora do formato: não mantém."""
+    m = DETALHE_RE.match(detalhe or "")
+    evs = evs_por_email.get(primario) or []
+    if not m or m.group(2) != primario or any(e["signal"] == "email_bounce" for e in evs):
+        return False  # com a devolução ainda no registro, quem decide é o email_invalido()
+    data = datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc)
+    return not any(e["signal"] == "email_entregue" and e["_dt"] >= data + timedelta(days=1) for e in evs)
 
 
 def ultimo_engajamento(emails: list[str], evs_por_email: dict[str, list[dict]]) -> datetime | None:
@@ -273,8 +295,9 @@ def ultimo_engajamento(emails: list[str], evs_por_email: dict[str, list[dict]]) 
     return melhor
 
 
-def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
+def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None = None) -> Counter:
     out = out or sys.stdout
+    agora = agora or datetime.now(timezone.utc)
     counts: Counter = Counter({k: 0 for k in RUN_COUNT_KEYS})
 
     # 1) Todas as leituras antes de qualquer escrita.
@@ -282,7 +305,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
     eventos = ler_eventos(c)
     disparos = _listar(c, "disparos")
     ligacoes = _listar(c, "destinatariosDisparo", "depth=1")
-    pessoas = TS.list_people(c)
+    pessoas = _listar(c, "people")
     counts["eventos_lidos"] = len(eventos)
     counts["eventos_sem_campanha"] = sum(1 for e in eventos if e["campanha"] is None and e["signal"] != "email_descadastro"
                                          and e["signal"] != "email_reinscricao")
@@ -301,37 +324,51 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         if not UUID_RE.fullmatch(camp):
             counts["disparos_sem_campanha"] += 1
             continue
-        enviados[d["id"]] = {**d, "_campanha": camp}
+        criado = H.parse_iso_dt(d.get("createdAt") or "")
+        if criado is None:
+            raise SyncError("disparo sem data de criação")
+        # A retenção do heating apaga eventos com mais de 365 dias: disparo antigo fica com os valores já gravados.
+        congelado = (agora - criado).total_seconds() > CONGELA_DIAS * 86400
+        counts["disparos_congelados"] += congelado
+        enviados[d["id"]] = {**d, "_campanha": camp, "_congelado": congelado}
     counts["disparos_enviados"] = len(enviados)
 
-    pessoas_por_id = {p["id"]: p for p in pessoas if isinstance(p, dict) and not p.get("deletedAt")}
+    pessoas_por_id = {p["id"]: p for p in pessoas if not p.get("deletedAt")}
     patches_dest: list[tuple[str, dict]] = []
     totais: dict[str, Counter] = {did: Counter() for did in enviados}
-    por_pessoa: dict[str, list[str]] = {}
+    por_pessoa: dict[str, dict[str, bool]] = {}
     for lig in ligacoes:
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
         d = enviados.get(lig.get("disparoId"))
         pessoa = lig.get("pessoa")
-        if d is None or not isinstance(pessoa, dict) or pessoa.get("deletedAt"):
+        if lig.get("deletedAt") or d is None or not isinstance(pessoa, dict):
+            continue
+        if not isinstance(pessoa.get("id"), str) or pessoa["id"] not in pessoas_por_id:
+            continue
+        if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
+            counts["ligacoes_repetidas"] += 1
             continue
         counts["destinatarios"] += 1
+        if d["_congelado"]:
+            por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("engajamento") == "RESPONDEU"
+            continue
         emails = TS._emails(pessoa)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
         eng = engajamento_do_envio(evs_envio, evs_email)
+        respondeu = any(e["signal"] == "email_respondido" for e in evs_envio)
         t = totais[d["id"]]
         t["engEntregues"] += eng["entregue"]
         t["engAbriramBruto"] += eng["abriu_bruto"]
         t["engAbriram"] += eng["primeiraAbertura"] is not None
         t["engClicaramBruto"] += eng["clicou_bruto"]
         t["engClicaram"] += eng["cliquesHumanos"] > 0
-        t["engResponderam"] += any(e["signal"] == "email_respondido" for e in evs_envio)
+        t["engResponderam"] += respondeu
         t["engDevolvidos"] += any(e["signal"] == "email_bounce" for e in evs_envio)
-        t["engDescadastraram"] += eng["status"] == "DESCADASTROU"
-        t["engSpam"] += eng["status"] == "SPAM"
-        respondeu = any(e["signal"] == "email_respondido" for e in evs_envio)
-        por_pessoa.setdefault(pessoa["id"], []).append("engajou" if eng["primeiraAbertura"] is not None or respondeu else "nao")
+        t["engDescadastraram"] += eng["descadastrou"]
+        t["engSpam"] += any(e["signal"] == "email_spam" for e in evs_envio)
+        por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = eng["primeiraAbertura"] is not None or respondeu
         want = {
             "engajamento": eng["status"],
             "primeiraAbertura": _iso(eng["primeiraAbertura"]),
@@ -354,6 +391,8 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
 
     patches_disp: list[tuple[str, dict]] = []
     for did, d in enviados.items():
+        if d["_congelado"]:
+            continue
         want = {k: int(totais[did][k]) for k, _ in DISPARO_TOTAIS}
         patch = {k: v for k, v in want.items() if d.get(k) != v}
         if patch:
@@ -365,15 +404,23 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         inval = email_invalido(prim, evs_por_email) if prim else None
         emails = TS._emails(p)
         ult = ultimo_engajamento(emails, evs_por_email)
-        envs = por_pessoa.get(pid, [])
+        atual_ult = H.parse_iso_dt(p.get("emailUltimoEngajamento") or "")
+        if atual_ult is not None and (ult is None or atual_ult > ult):
+            ult = atual_ult  # só avança: a retenção apaga eventos antigos, não o engajamento que houve
+        envs = por_pessoa.get(pid, {})
+        if inval is not None:
+            want_inv, detalhe = True, f"Devolução definitiva em {inval.strftime('%Y-%m-%d')} no email principal {prim}"
+        elif p.get("emailInvalido") and manter_invalido(p.get("emailInvalidoDetalhe"), prim, evs_por_email):
+            want_inv, detalhe = True, p.get("emailInvalidoDetalhe")
+        else:
+            want_inv, detalhe = False, ""
         want = {
-            "emailInvalido": inval is not None,
-            "emailInvalidoDetalhe": (f"Devolução definitiva em {inval.strftime('%Y-%m-%d')} no email principal {prim}"
-                                     if inval else ""),
+            "emailInvalido": want_inv,
+            "emailInvalidoDetalhe": detalhe,
             "emailUltimoEngajamento": _iso(ult),
-            "disparosEngajados": f"{envs.count('engajou')} de {len(envs)}" if envs else "",
+            "disparosEngajados": f"{sum(envs.values())} de {len(envs)}" if envs else "",
         }
-        counts["emails_invalidos"] += inval is not None
+        counts["emails_invalidos"] += want_inv
         patch = {}
         if bool(p.get("emailInvalido")) != want["emailInvalido"]:
             patch["emailInvalido"] = want["emailInvalido"]
@@ -415,8 +462,11 @@ class Resend:
     def get(self, path: str) -> dict:
         for _ in range(5):
             self.sleep(self.gap)  # 3 req/s: o limite de 10 req/s da conta é dividido com os Workers
-            st, data = self.t("GET", "https://api.resend.com" + path,
-                              {"Authorization": f"Bearer {self.key}", "User-Agent": "guifav-disparo-engajamento"}, None)
+            try:
+                st, data = self.t("GET", "https://api.resend.com" + path,
+                                  {"Authorization": f"Bearer {self.key}", "User-Agent": "guifav-disparo-engajamento"}, None)
+            except (urllib.error.URLError, OSError, ValueError) as err:
+                raise SyncError(f"Resend sem resposta ({type(err).__name__})") from None
             if st == 429:
                 self.sleep(2.0)
                 continue
@@ -452,20 +502,22 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
     disparo de teste com o mesmo texto pouco antes do real), vence o criado por último antes do email; empate na criação
     é ambíguo e não grava."""
     out = out or sys.stdout
-    counts: Counter = Counter({k: 0 for k in ("refs_sem_campanha", "casados", "sem_broadcast", "ambiguos", "gravados")})
-    refs = [r["ref"] for r in c.d1(
+    counts: Counter = Counter({k: 0 for k in ("refs_sem_campanha", "casados", "sem_broadcast", "ambiguos", "gravados")})  # gravados = linhas
+    refs = [r["ref"] for r in BS.d1(c, 
         "SELECT DISTINCT ref FROM engagement_events WHERE source = 'resend' AND campanha IS NULL AND ref IS NOT NULL "
         "AND signal IN ('email_entregue', 'email_aberto', 'email_clicado', 'email_spam', 'email_bounce') ORDER BY ref")]
     counts["refs_sem_campanha"] = len(refs)
     lista = resend.get("/broadcasts")
     itens = lista.get("data")
-    if not isinstance(itens, list) or lista.get("has_more") is True:
+    if not isinstance(itens, list) or lista.get("has_more") is not False:
         raise SyncError("listagem de broadcasts inválida ou paginada")
     broadcasts = []
     for b in itens:
-        if not isinstance(b, dict) or b.get("status") != "sent" or not isinstance(b.get("id"), str):
+        if not isinstance(b, dict) or not isinstance(b.get("id"), str) or not UUID_RE.fullmatch(b["id"].strip().lower()):
+            raise SyncError("broadcast fora do formato")
+        if b.get("status") != "sent":
             continue
-        det = resend.get(f"/broadcasts/{b['id']}")
+        det = resend.get(f"/broadcasts/{urllib.parse.quote(b['id'], safe='')}")
         if det.get("id") != b["id"]:
             raise SyncError("detalhe de broadcast com outro id")
         ini, fim = _data_resend(det.get("created_at")), _data_resend(det.get("sent_at"))
@@ -478,7 +530,10 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
         if em.get("id") != ref:
             raise SyncError("email do Resend com outro id")
         de, assunto, criado = _endereco(em.get("from")), em.get("subject"), _data_resend(em.get("created_at"))
-        cand = [b for b in broadcasts if criado and b[1] == de and b[2] == assunto and b[3] <= criado <= b[4]]
+        if not de or not isinstance(assunto, str) or not assunto or criado is None:
+            counts["sem_broadcast"] += 1
+            continue
+        cand = [b for b in broadcasts if b[1] == de and b[2] == assunto and b[3] <= criado <= b[4]]
         if not cand:
             counts["sem_broadcast"] += 1
             continue
@@ -491,9 +546,9 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
             counts["ambiguos"] += 1
     if apply:
         for ref, bid in casar:
-            c.d1("UPDATE engagement_events SET campanha = ? WHERE ref = ? AND source = 'resend' AND campanha IS NULL",
-                 [bid, ref])
-            counts["gravados"] += 1
+            linhas = BS.d1(c, "UPDATE engagement_events SET campanha = ? WHERE ref = ? AND source = 'resend' AND campanha IS NULL "
+                              "RETURNING id", [bid, ref])
+            counts["gravados"] += len(linhas)
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
     print("gravado" if apply else "simulação (use --apply para gravar)", file=out)
@@ -513,12 +568,13 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
     Percorre `GET /emails` do mais novo para o mais antigo até passar de `desde`; para cada email de um remetente do site
     com `last_event = bounced`, lê o detalhe e grava só com `bounce.type = Permanent` e um destinatário só (as mesmas
     regras do webhook), com `ref` = id do email, `mensagem` = Message-ID e `occurred_at` = criação do email (o Resend não
-    expõe o instante da devolução fora do webhook). Respeita `heating_optout` na mesma instrução do INSERT, não duplica
-    uma devolução já gravada para o mesmo email e destinatário e nunca grava a mensagem do servidor de destino."""
+    expõe o instante da devolução fora do webhook). Respeita `heating_optout` e a devolução já gravada para o mesmo
+    email e destinatário na mesma instrução do INSERT (`nao_gravados` conta as recusadas por uma das duas) e nunca grava
+    a mensagem do servidor de destino."""
     out = out or sys.stdout
     agora = agora or datetime.now(timezone.utc)
     counts: Counter = Counter({k: 0 for k in ("emails_lidos", "devolvidos_site", "permanentes", "temporarios",
-                                                "varios_destinatarios", "ja_gravados", "gravados", "com_oposicao")})
+                                                "varios_destinatarios", "ja_gravados", "gravados", "nao_gravados")})
     achados: list[dict] = []
     after, vistos = None, set()
     for _ in range(MAX_PAGINAS_EMAILS):
@@ -560,30 +616,37 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
             msg = msg if isinstance(msg, str) and 5 <= len(msg) <= 300 and re.fullmatch(r"<[!-~]*@[!-~]*>", msg) else None
             counts["permanentes"] += 1
             achados.append({"ref": m["id"], "email": email, "occurred_at": CS.stamp(criado), "mensagem": msg})
-        if passou or not page["has_more"] or not itens:
+        if passou or not page["has_more"]:
             break
+        if not itens:
+            raise SyncError("paginação de emails sem progresso")
         after = itens[-1]["id"]  # página repetida cai no controle de id repetido acima
     else:
         raise SyncError("paginação de emails sem fim")
 
     agora_iso = CS.stamp(agora)
     for a in achados:
-        ja = c.d1("SELECT count(*) AS n FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
-                  "AND ref = ? AND email = ?", [a["ref"], a["email"]])
-        if ja and int(ja[0].get("n") or 0) > 0:
+        ja = BS.d1(c, "SELECT count(*) AS n FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
+                      "AND ref = ? AND email = ?", [a["ref"], a["email"]])
+        if not ja or not isinstance(ja[0].get("n"), int):
+            raise SyncError("contagem do D1 fora do formato")
+        if ja[0]["n"] > 0:
             counts["ja_gravados"] += 1
             continue
         if not apply:
             continue
         ev_id = "rsb:" + hashlib.sha256(f"{a['ref']}\n{a['email']}".encode("utf-8")).hexdigest()
-        c.d1(
-            "INSERT OR IGNORE INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, mensagem) "
+        # Oposição e devolução já gravada (pelo webhook, entre a leitura acima e aqui) conferidas na mesma instrução.
+        linhas = BS.d1(c,
+            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, mensagem) "
             "SELECT ?, 'site', ?, 'email_bounce', 'resend', ?, ?, ?, ? "
-            "WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)",
+            "WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
+            "AND ref = ? AND email = ?) "
+            "ON CONFLICT(id) DO NOTHING RETURNING id",
             [ev_id, a["email"], a["ref"], a["occurred_at"], agora_iso, a["mensagem"],
-             CS.heating_optout_hmac(a["email"], forget_key)])
-        gravou = c.d1("SELECT count(*) AS n FROM engagement_events WHERE id = ?", [ev_id])
-        counts["gravados" if gravou and int(gravou[0].get("n") or 0) == 1 else "com_oposicao"] += 1
+             CS.heating_optout_hmac(a["email"], forget_key), a["ref"], a["email"]])
+        counts["gravados" if len(linhas) == 1 else "nao_gravados"] += 1
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
     print("gravado" if apply else "simulação (use --apply para gravar)", file=out)
@@ -610,8 +673,11 @@ def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
         print("faltam variáveis: " + ", ".join(falta), file=sys.stderr)
         return 2
     c = TS.Clients(env, transport, sleep=sleep)
-    lock = H._acquire_lock(env.get("CONVERSOES_SYNC_LOCK") or "/tmp/guifav-conversoes-sync.lock", sleep=sleep)
+    lock = None
     try:
+        if args.preencher_devolucoes:
+            CS.heating_optout_hmac("chave@exemplo.com", env["FORGET_HMAC_KEY"])  # chave curta para antes de ler
+        lock = H._acquire_lock(env.get("CONVERSOES_SYNC_LOCK") or "/tmp/guifav-conversoes-sync.lock", sleep=sleep)
         if args.preencher_campanha:
             preencher_campanha(c, Resend(env["RESEND_API_KEY"], transport, sleep), apply=args.apply)
         elif args.preencher_devolucoes:
@@ -625,8 +691,12 @@ def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
     except SyncError as e:
         print(f"erro: {e}", file=sys.stderr)
         return 1
+    except Exception as e:  # noqa: BLE001 — rede, formato inesperado: mensagem curta, sem dados pessoais
+        print(f"erro inesperado: {type(e).__name__}", file=sys.stderr)
+        return 1
     finally:
-        lock.close()
+        if lock is not None:
+            lock.close()
     return 0
 
 

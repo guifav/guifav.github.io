@@ -51,6 +51,8 @@ class Fake:
         self.broadcasts = list(broadcasts)
         self.emails = emails or {}
         self.lista_emails: list[dict] = []
+        self.antes_insert = None
+        self.respostas_429 = 0
         self.calls: list[tuple[str, str, object]] = []
         self.fail: dict = {}
         self.extra_list_page: dict = {}
@@ -68,7 +70,7 @@ class Fake:
 
     def writes(self):
         return [c for c in self.calls if c[0] in ("PATCH",) or (c[0] == "POST" and "createOneField" in json.dumps(c[2]))
-                or (c[0] == "D1" and str(c[1]).lstrip().upper().startswith("UPDATE"))]
+                or (c[0] == "D1" and str(c[1]).lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")))]
 
     def _list(self, plural, store, query):
         q = urllib.parse.parse_qs(query)
@@ -91,13 +93,22 @@ class Fake:
         data = json.loads(body) if body else None
         if "api.cloudflare.com" in url:
             self.calls.append(("D1", data["sql"], data.get("params")))
+            if "d1_ruim" in self.fail:
+                return 200, self.fail["d1_ruim"]
+            if self.antes_insert and data["sql"].lstrip().upper().startswith("INSERT"):
+                self.antes_insert(self)
             cur = self.db.execute(data["sql"], data.get("params") or [])
             rows = [dict(r) for r in cur.fetchall()]
             self.db.commit()
             return 200, {"success": True, "result": [{"results": rows}]}
         if "api.resend.com" in url:
             self.calls.append(("RESEND", u.path, None))
+            if self.respostas_429 > 0:
+                self.respostas_429 -= 1
+                return 429, {}
             if u.path == "/broadcasts":
+                if "has_more" in self.fail and self.fail["has_more"] is None:
+                    return 200, {"object": "list", "data": [{"id": b["id"], "status": b["status"]} for b in self.broadcasts]}
                 return 200, {"object": "list", "has_more": self.fail.get("has_more", False),
                              "data": [{"id": b["id"], "status": b["status"]} for b in self.broadcasts]}
             if u.path.startswith("/broadcasts/"):
@@ -153,7 +164,7 @@ def pessoa(pid, primario, *extra, **kw):
 
 
 def disparo(did, camp=B1, estado="ENVIADO", **kw):
-    return {"id": did, "estado": estado, "resendRascunhoId": camp, "deletedAt": None, **kw}
+    return {"id": did, "estado": estado, "resendRascunhoId": camp, "deletedAt": None, "createdAt": "2026-11-29T12:00:00.000Z", **kw}
 
 
 def lig(lid, did, pid):
@@ -226,6 +237,12 @@ class EngajamentoTest(unittest.TestCase):
         sc = ev(24, "email_clicado", s=9000, ua="scanner")
         self.assertEqual(E.engajamento_do_envio([ent, sc], [])["status"], "ENTREGUE")
 
+    def test_links_clicados_no_limite_nao_corta(self):
+        link = "https://guifav.dev/" + "y" * (E.LINKS_MAX - len("https://guifav.dev/"))
+        r = E.engajamento_do_envio([ev(1, "email_clicado", s=500, link=link)], [])
+        self.assertEqual(r["linksClicados"], link)
+        self.assertEqual(len(link), E.LINKS_MAX)
+
     def test_links_clicados_cortado(self):
         cl = [ev(i, "email_clicado", s=100 + i * 10, link="https://guifav.dev/" + "x" * 300 + str(i)) for i in range(10)]
         r = E.engajamento_do_envio(cl, [])
@@ -244,6 +261,10 @@ class EngajamentoTest(unittest.TestCase):
         self.assertEqual(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9), b)), b["_dt"])
         self.assertIsNone(E.email_invalido("outro@corp.com", por(b)))
         self.assertIsNone(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9))))
+        # Entrega no mesmo instante não desfaz; vale a devolução mais recente (devolução, entrega, nova devolução).
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=10))), b["_dt"])
+        b2 = ev(3, "email_bounce", s=30)
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=20), b2)), b2["_dt"])
         # Último engajamento humano entre todos os emails da Pessoa; máquina e robô não contam; resposta conta.
         evs = por(ev(0, "email_entregue"), ev(1, "email_aberto", s=1),
                   ev(2, "email_aberto", s=500, email="b@corp.com", ref="em-2"),
@@ -339,6 +360,79 @@ class RunTest(unittest.TestCase):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertIs(self.f.people["p3"]["emailInvalido"], False)
 
+    def test_retencao_nao_regride_o_que_ja_foi_gravado(self):
+        # Rodada com tudo no registro; depois a retenção de 365 dias apaga os eventos e o disparo envelhece.
+        agora = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=agora)
+        antes_l1, antes_d1 = dict(self.f.links["l1"]), dict(self.f.disparos["d1"])
+        antes_p1, antes_p3 = dict(self.f.people["p1"]), dict(self.f.people["p3"])
+        self.assertEqual((antes_l1["engajamento"], antes_p3["emailInvalido"]), ("CLICOU", True))
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        depois = datetime(2027, 12, 10, tzinfo=timezone.utc)  # 376 dias depois da criação dos disparos
+        n = E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
+        self.assertEqual(n["disparos_congelados"], 2)
+        self.assertEqual(self.f.links["l1"], antes_l1)
+        self.assertEqual(self.f.disparos["d1"], antes_d1)
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], antes_p1["disparosEngajados"])
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], antes_p1["emailUltimoEngajamento"])
+        self.assertIs(self.f.people["p3"]["emailInvalido"], True)
+        # Disparo com exatamente CONGELA_DIAS ainda é recalculado (fronteira); um segundo a mais congela.
+        criado = E.H.parse_iso_dt(self.f.disparos["d1"]["createdAt"])
+        for delta, congelados in ((timedelta(days=E.CONGELA_DIAS), 0), (timedelta(days=E.CONGELA_DIAS, seconds=1), 2)):
+            n = E.run(clients(self.f), out=io.StringIO(), agora=criado + delta)
+            self.assertEqual(n["disparos_congelados"], congelados, delta)
+        # Sem a devolução no registro, a marca só sai com prova: entrega ao principal a partir do dia seguinte.
+        e = ev(9, "email_entregue", email="c@corp.com", ref="em-9", s=3600 * 5)  # mesmo dia (UTC) da devolução: não prova
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
+        self.assertIs(self.f.people["p3"]["emailInvalido"], True)
+        e = ev(10, "email_entregue", email="c@corp.com", ref="em-10", s=86400 * 2)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
+        self.assertIs(self.f.people["p3"]["emailInvalido"], False)
+        # Detalhe fora do formato não sustenta a marca.
+        self.f.people["p3"].update(emailInvalido=True, emailInvalidoDetalhe="marcado à mão")
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
+        self.assertIs(self.f.people["p3"]["emailInvalido"], False)
+
+    def test_spam_e_descadastro_contam_os_dois_e_totais_brutos(self):
+        for e in [ev(20, "email_descadastro", email="b@corp.com", ref="conta", campanha=None, s=3600),
+                  ev(21, "email_spam", email="b2@corp.com", ref="em-2", s=3605),
+                  ev(22, "email_clicado", email="b2@corp.com", ref="em-2", s=20, link="https://guifav.dev/x/"),
+                  ev(23, "email_bounce", email="a@corp.com", ref="em-1", s=5)]:
+            self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l2"]["engajamento"], "SPAM")
+        d1 = self.f.disparos["d1"]
+        self.assertEqual((d1["engSpam"], d1["engDescadastraram"], d1["engDevolvidos"]), (1, 1, 1))
+        self.assertEqual((d1["engClicaramBruto"], d1["engClicaram"]), (2, 1))  # clique de robô (20 s após a entrega) só no bruto
+
+    def test_ligacao_na_lixeira_e_ligacao_repetida(self):
+        self.f.links["l7"] = lig("l7", "d1", "p1")
+        # A REST normalmente esconde a lixeira; se uma ligação apagada vier, não conta.
+        vivas = [{**x, "pessoa": copy.deepcopy(self.f.people.get(x["pessoaId"]))} for x in sorted(self.f.links.values(), key=lambda x: x["id"])]
+        apagada = {**lig("l0", "d1", "p3"), "deletedAt": "2026-12-02T00:00:00.000Z", "pessoa": copy.deepcopy(self.f.people["p3"])}
+        self.f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [apagada] + vivas},
+                                               "totalCount": len(vivas) + 1, "pageInfo": {"hasNextPage": False}}
+        n = E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual((n["destinatarios"], n["ligacoes_repetidas"]), (3, 1))
+        self.assertEqual(self.f.disparos["d1"]["engEntregues"], 2)
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        # A extra de mesmo par (que vem depois na ordem de id) não é escrita; a da lixeira nunca é lida.
+        self.assertNotIn("engajamento", self.f.links["l7"])
+
+    def test_d1_fora_do_contrato_para_sem_escrever(self):
+        for ruim in ({"success": True, "result": []}, {"success": True, "result": [{}]},
+                     {"success": True, "result": [{"results": [], "success": False}]}, {"success": False},
+                     {"success": True, "result": [{"results": [{"id": "x", "email": "a@b.com", "signal": "email_aberto", "occurred_at": "ontem"}]}]}):
+            f = Fake(people=self.f.people.values(), disparos=self.f.disparos.values(), links=self.f.links.values())
+            f.fail["d1_ruim"] = ruim
+            with self.assertRaises(SyncError, msg=str(ruim)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual([w for w in f.writes() if w[0] != "D1"], [], ruim)
+            f.close()
+
     def test_leitura_invalida_para_sem_escrever(self):
         ruins = {
             "disparos": {"data": {"disparos": "x"}, "pageInfo": {"hasNextPage": False}},
@@ -354,13 +448,13 @@ class RunTest(unittest.TestCase):
             f.close()
         # Id repetido na listagem e disparo na lixeira devolvido pela listagem.
         f = Fake(disparos=[disparo("d1")])
-        f.fail["disparos"] = {"data": {"disparos": [disparo("d1"), disparo("d1")]}, "pageInfo": {"hasNextPage": False}}
+        f.fail["disparos"] = {"data": {"disparos": [disparo("d1"), disparo("d1")]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
         with self.assertRaises(SyncError):
             E.run(clients(f), apply=True, out=io.StringIO())
         f.close()
         f = Fake(people=[pessoa("p1", "a@corp.com")], links=[lig("l1", "d1", "p1")])
         f.fail["disparos"] = {"data": {"disparos": [disparo("d1", deletedAt="2026-12-02T00:00:00.000Z")]},
-                              "pageInfo": {"hasNextPage": False}}
+                              "totalCount": 1, "pageInfo": {"hasNextPage": False}}
         n = E.run(clients(f), apply=True, out=io.StringIO())
         self.assertEqual((n["disparos_enviados"], n["destinatarios"]), (0, 0))
         f.close()
@@ -370,9 +464,24 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(SyncError):
             E.run(clients(f), apply=True, out=io.StringIO())
         f.close()
+        # Total ausente, booleano ou diferente do lido; pessoa repetida.
+        for resp in ({"data": {"people": [pessoa("p1", "a@corp.com")]}, "pageInfo": {"hasNextPage": False}},
+                     {"data": {"people": [pessoa("p1", "a@corp.com")]}, "totalCount": True, "pageInfo": {"hasNextPage": False}},
+                     {"data": {"people": [pessoa("p1", "a@corp.com")]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}},
+                     {"data": {"people": [pessoa("p1", "a@corp.com"), pessoa("p1", "a@corp.com")]}, "totalCount": 2,
+                      "pageInfo": {"hasNextPage": False}},
+                     {"data": {"people": [{**pessoa("p1", "a@corp.com"), "id": ""}]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}},
+                     {"data": "x", "totalCount": 0, "pageInfo": {"hasNextPage": False}}):
+            f = Fake(disparos=[disparo("d1")])
+            f.fail["people"] = resp
+            with self.assertRaises(SyncError, msg=str(resp)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual(f.writes(), [])
+            f.close()
         # Ligação sem a pessoa inline (depth=1 ignorado) é erro, não ausência.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
-        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l1", "d1", "p1")]}, "pageInfo": {"hasNextPage": False}}
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l1", "d1", "p1")]}, "totalCount": 1,
+                                          "pageInfo": {"hasNextPage": False}}
         with self.assertRaises(SyncError):
             E.run(clients(f), apply=True, out=io.StringIO())
         self.assertEqual(f.writes(), [])
@@ -444,6 +553,31 @@ class PreencherCampanhaTest(unittest.TestCase):
         # Dentro da janela dos dois, vence o real (criado por último); fora da janela do real, só o teste casa.
         self.assertEqual((rows["e0"], rows["e1"], rows["e2"], rows["e3"]), (B1, B1, B2, B2))
 
+    def test_contrato_do_resend_nas_cargas(self):
+        # has_more ausente nos broadcasts; id de broadcast fora do formato; email sem remetente ou assunto não casa.
+        orig = copy.deepcopy(self.f.broadcasts)
+        self.f.fail["has_more"] = None
+        with self.assertRaises(SyncError):
+            E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
+        self.f.fail.pop("has_more")
+        self.f.broadcasts[0]["id"] = "../x"
+        with self.assertRaises(SyncError):
+            E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
+        self.f.broadcasts = orig
+        self.f.emails["em-ok"]["subject"] = None
+        self.f.broadcasts[0]["subject"] = None  # assunto ausente dos dois lados não é casamento
+        self.f.emails["em-fim"]["from"] = ""
+        n = E.preencher_campanha(clients(self.f), self.resend(), out=io.StringIO())
+        self.assertEqual((n["casados"], n["sem_broadcast"]), (0, 5))
+        # 429 é repetido e a carga segue.
+        self.f.respostas_429 = 2
+        E.preencher_campanha(clients(self.f), self.resend(), out=io.StringIO())
+
+    def test_criacao_igual_ao_inicio_do_broadcast_casa(self):
+        self.f.emails["em-antes"]["created_at"] = "2026-12-01 17:46:13.475563+00"
+        n = E.preencher_campanha(clients(self.f), self.resend(), out=io.StringIO())
+        self.assertEqual(n["casados"], 3)
+
     def test_ambiguo_nao_grava(self):
         self.f.broadcasts[1]["subject"] = "Juntei tudo"
         n = E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
@@ -511,7 +645,7 @@ class PreencherDevolucoesTest(unittest.TestCase):
         self.assertEqual(self.f.writes(), [])
         self.assertNotIn(("RESEND", "/emails/em-202", None), self.f.calls)  # antes do `desde`: nem lê o detalhe
         n = self.run_(True)
-        self.assertEqual((n["gravados"], n["com_oposicao"]), (147, 1))
+        self.assertEqual((n["gravados"], n["nao_gravados"]), (147, 1))
         rows = self.rows()
         self.assertEqual(len(rows), 147)  # pem-005 tem oposição: o INSERT não grava
         self.assertNotIn("em-005", rows)
@@ -528,8 +662,30 @@ class PreencherDevolucoesTest(unittest.TestCase):
         # Segunda rodada: nada novo (já gravados não são reenviados ao D1).
         self.f.calls.clear()
         n = self.run_(True)
-        self.assertEqual((n["ja_gravados"], n["gravados"], n["com_oposicao"]), (147, 0, 1))
+        self.assertEqual((n["ja_gravados"], n["gravados"], n["nao_gravados"]), (147, 0, 1))
         self.assertEqual(len(self.rows()), 147)
+
+    def test_corrida_com_o_webhook_e_limites(self):
+        # O webhook grava a mesma devolução entre a leitura e o INSERT: a instrução recusa, sem linha duplicada.
+        def webhook(f):
+            if not f.db.execute("SELECT 1 FROM engagement_events WHERE id = 'rs:web'").fetchone():
+                f.db.execute("INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at) "
+                             "VALUES ('rs:web', 'site', 'pem-001@corp.com', 'email_bounce', 'resend', 'em-001', "
+                             "'2026-12-01T17:47:00.000Z', '2026-12-01T17:47:00.000Z')")
+                f.db.commit()
+        self.f.antes_insert = webhook
+        n = self.run_(True)
+        self.assertEqual(self.f.db.execute("SELECT count(*) FROM engagement_events WHERE ref = 'em-001'").fetchone()[0], 1)
+        self.assertEqual((n["gravados"], n["nao_gravados"]), (146, 2))
+        # Email criado exatamente no `desde` entra.
+        self.f.antes_insert = None
+        self.f.lista_emails[-2]["created_at"] = "2026-11-27 14:45:00+00"
+        n = self.run_(False)
+        self.assertEqual(n["devolvidos_site"], 151)
+        # Página vazia com has_more verdadeiro: para sem gravar.
+        self.f.fail["lista_ruim"] = {"data": [], "has_more": True}
+        with self.assertRaises(SyncError):
+            self.run_(True)
 
     def test_nao_duplica_devolucao_do_webhook(self):
         e = ev(1, "email_bounce", email="pem-001@corp.com", ref="em-001", campanha=None)
@@ -575,6 +731,28 @@ class MainTest(unittest.TestCase):
                 sys.stderr = sys_stderr
             self.assertIn("RESEND_API_KEY", err.getvalue())
             self.assertIn("FORGET_HMAC_KEY, HEATING_EMAIL_DESDE", err.getvalue())
+            # Chave curta, lock ocupado e erro inesperado: saída 1 com mensagem curta, sem traceback.
+            os.environ.update(FORGET_HMAC_KEY="curta", HEATING_EMAIL_DESDE="2026-11-27T00:00:00.000Z")
+            err2 = io.StringIO()
+            sys_stderr, sys.stderr = sys.stderr, err2
+            orig_lock = E.H._acquire_lock
+            try:
+                self.assertEqual(E.main(["--preencher-devolucoes"], transport=lambda *a: (500, {})), 1)
+                def ocupado(*a, **k):
+                    raise SyncError("lock ocupado")
+                E.H._acquire_lock = ocupado
+                self.assertEqual(E.main([], transport=lambda *a: (500, {})), 1)
+                E.H._acquire_lock = orig_lock
+                def quebra(*a):
+                    raise KeyError("x")
+                os.environ["CONVERSOES_SYNC_LOCK"] = os.path.join(os.environ.get("TMPDIR", "/tmp"), "lock-teste-252")
+                self.assertEqual(E.main([], transport=quebra), 1)
+            finally:
+                E.H._acquire_lock = orig_lock
+                sys.stderr = sys_stderr
+            self.assertIn("FORGET_HMAC_KEY", err2.getvalue())
+            self.assertIn("erro: lock ocupado", err2.getvalue())
+            self.assertIn("erro inesperado: KeyError", err2.getvalue())
         finally:
             os.environ.clear()
             os.environ.update(old)
