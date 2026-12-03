@@ -1826,7 +1826,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250)
+        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -6237,6 +6237,14 @@ class PrioritySourcesTest(unittest.TestCase):
             "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "
             "Google e aceitar os cookies, entram também as suas visitas ao site, como descrito abaixo. "
             "Cada sinal vale pontos",
+            # #251 (régua v2): destino do clique, filtro de máquina, constância e bloqueio por descadastro ou devolução.
+            "Abertura e clique só contam a partir de 27 de novembro de 2026. Clique em páginas de consultoria, "
+            "ferramentas, cursos, materiais ou da agenda vale mais que clique em artigo, e clique em páginas como esta "
+            "política não conta. Aberturas e cliques feitos por filtros automáticos de segurança ou pelo provedor de "
+            "email, logo depois da entrega, não contam. Clicar em emails de envios diferentes nos últimos 90 dias soma "
+            "pontos extras, que não perdem valor com o tempo e só saem quando esses cliques ficam com mais de 90 dias. "
+            "Se você deixa de receber os meus envios ou um email não pode ser entregue de forma "
+            "definitiva, abertura e clique deixam de contar.",
             # 11c (28/11): login ligado ao contato ao entrar com a conta Google; visitas só com o aceite dos cookies.
             "Quando você entra no site com a sua conta Google, o login fica ligado ao seu contato: o primeiro login fica "
             "registrado, com a origem da visita se você aceitou os cookies, e cria no meu CRM um contato só com o seu email, se ele ainda não "
