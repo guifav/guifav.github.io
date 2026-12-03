@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { d1 } from './d1.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
 import { entrypoint } from '../src/index.ts';
@@ -198,7 +200,59 @@ test('remetente inválido não grava; oposição não grava; mesma resposta duas
   assert.equal(respostas(db3).length, 2);
 });
 
+test('vale o primeiro envio citado (In-Reply-To antes de References), mesmo sem campanha', async () => {
+  const db = banco();
+  const { msg } = mensagem({ ...RESPOSTA, 'in-reply-to': ENVIO2, references: `${ENVIO} ${ENVIO2}` });
+  assert.equal(await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA), 'gravado');
+  assert.deepEqual([respostas(db)[0].mensagem, respostas(db)[0].campanha], [ENVIO2, null]);
+});
+
+test('instante gravado é o da chegada, lido antes do encaminhamento', async () => {
+  const db = banco();
+  let t = AGORA;
+  const { msg } = mensagem(RESPOSTA);
+  const lento = { ...msg, forward: async () => { t += 5000; } } as EmailMensagem; // o relógio anda durante o encaminhamento
+  await handleEmail(lento, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => t);
+  assert.equal(respostas(db)[0].occurred_at, '2026-12-03T15:00:00.000Z');
+});
+
+test('remetente nulo, aviso de entrega e cabeçalhos repetidos contam como automáticos', async () => {
+  assert.equal(respostaAutomatica(new Headers({}), ''), true);
+  assert.equal(respostaAutomatica(new Headers({}), '<>'), true);
+  assert.equal(respostaAutomatica(new Headers({}), ' <> '), true);
+  assert.equal(respostaAutomatica(new Headers({}), 'leitor@corp.com'), false);
+  assert.equal(respostaAutomatica(new Headers({ 'content-type': 'multipart/report; report-type=disposition-notification' })), true);
+  assert.equal(respostaAutomatica(new Headers({ 'content-type': 'multipart/alternative; boundary=x' })), false);
+  const h = new Headers();
+  h.append('precedence', 'first-class');
+  h.append('precedence', 'bulk');
+  assert.equal(respostaAutomatica(h), true);
+  const a = new Headers();
+  a.append('auto-submitted', 'no');
+  a.append('auto-submitted', 'auto-replied');
+  assert.equal(respostaAutomatica(a), true);
+  assert.equal(respostaAutomatica(new Headers({ precedence: 'auto-reply' })), true);
+  const nn = new Headers();
+  nn.append('auto-submitted', 'no');
+  nn.append('auto-submitted', 'no');
+  assert.equal(respostaAutomatica(nn), false);
+  // Pelo Worker: envelope nulo não grava, mas encaminha.
+  const db = banco();
+  const { msg, enviados } = mensagem(RESPOSTA);
+  const nulo = { ...msg, from: '<>' } as EmailMensagem;
+  assert.equal(await handleEmail(nulo, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA), 'resposta_automatica');
+  assert.deepEqual(enviados, [DESTINO]);
+});
+
 test('parsers de cabeçalho', () => {
+  for (const ruim of ['a@x.com, Nome <b@y.com>', 'a@x.com <b@y.com>', 'a@x.com; Nome <b@y.com>', 'a@x.com, <b@y.com>',
+    'Grupo; Nome <b@y.com>', 'Nome <> <b@y.com>']) {
+    assert.equal(remetenteDe(ruim), null, ruim);
+  }
+  assert.equal(remetenteDe('<b@y.com>'), 'b@y.com');
+  assert.equal(remetenteDe('"Leitor, Atento" <b@y.com>'), null); // vírgula no nome: recusado (conservador)
+  assert.equal(remetenteDe('Leitor Atento <b@y.com>'), 'b@y.com');
+  assert.deepEqual(idsRespondidos(new Headers({ references: '<@> <a@> <@a> <<a@b>> <a@b> <ab@cd.e>' })), ['<a@b>', '<ab@cd.e>']);
   assert.equal(remetenteDe('Leitor <Leitor@Corp.com>'), 'leitor@corp.com');
   assert.equal(remetenteDe(' leitor@corp.com '), 'leitor@corp.com');
   assert.equal(remetenteDe(null), null);
@@ -213,6 +267,21 @@ test('parsers de cabeçalho', () => {
   assert.deepEqual(idsRespondidos(new Headers({ references: `<${'a'.repeat(293)}@x.com>` })), []);
 });
 
+test('Message-ID próprio fora do formato cai na chave de Date + envio citado', async () => {
+  const env = (db: ReturnType<typeof d1>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
+  const longo = (n: number) => `<${'a'.repeat(n - 8)}@x.com>`;
+  assert.equal(longo(301).length, 301);
+  for (const [ruim1, ruim2] of [[longo(301), longo(302)], ['<a<b@x.com>', '<a<c@x.com>'], ['<@a.com>', '<@b.com>'], ['<a@>', '<b@>']]) {
+    const db = banco();
+    assert.equal(await handleEmail(mensagem({ ...RESPOSTA, 'message-id': ruim1 }).msg, env(db), () => AGORA), 'gravado', ruim1);
+    assert.equal(await handleEmail(mensagem({ ...RESPOSTA, 'message-id': ruim2 }).msg, env(db), () => AGORA), 'ja_gravado', ruim2);
+  }
+  // No limite (300) o próprio id vale: dois ids diferentes, duas linhas.
+  const db = banco();
+  assert.equal(await handleEmail(mensagem({ ...RESPOSTA, 'message-id': longo(300) }).msg, env(db), () => AGORA), 'gravado');
+  assert.equal(await handleEmail(mensagem({ ...RESPOSTA, 'message-id': `<${'b'.repeat(292)}@x.com>` }).msg, env(db), () => AGORA), 'gravado');
+});
+
 test('registrarResposta isolado e entrada `email` do Worker ligada ao handleEmail', async () => {
   const db = banco();
   assert.equal(await registrarResposta(mensagem(RESPOSTA).msg, { FORGET_HMAC_KEY: FORGET_KEY, DB: db }, AGORA), 'gravado');
@@ -222,6 +291,23 @@ test('registrarResposta isolado e entrada `email` do Worker ligada ao handleEmai
   await entrypoint().email(msg, env);
   assert.deepEqual(enviados, [DESTINO]);
   assert.equal(respostas(db2).length, 1);
+});
+
+test('migração 0021 sobre linhas da 0020: todas as colunas e os índices preservados', () => {
+  const db = new DatabaseSync(':memory:');
+  const dir = new URL('../../admin/migrations/', import.meta.url);
+  const arqs = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  for (const f of arqs.filter((f) => f < '0021')) db.exec(readFileSync(new URL(f, dir), 'utf-8'));
+  db.prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link, campanha,
+    mensagem, ua_classe) VALUES ('rs:x', 'site', 'a@b.com', 'email_clicado', 'resend', 'em-1', '2026-12-01T00:00:00.000Z',
+    '2026-12-01T00:00:01.000Z', 'https://guifav.dev/ferramentas/', ?, '<m@ses>', 'navegador')`).run(CAMP);
+  const antes = db.prepare('SELECT * FROM engagement_events').all();
+  const indices = (d: DatabaseSync) => (d.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'engagement_events' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+  const idxAntes = indices(db);
+  db.exec(readFileSync(new URL('0021_email_respondido.sql', dir), 'utf-8'));
+  assert.deepEqual(db.prepare('SELECT * FROM engagement_events').all(), antes);
+  assert.deepEqual(indices(db), idxAntes);
+  assert.equal(idxAntes.length, 6);
 });
 
 test('migração 0021: sinal e origem novos aceitos, valores antigos continuam, valor desconhecido recusado', () => {

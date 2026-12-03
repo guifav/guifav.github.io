@@ -6237,7 +6237,9 @@ class PrioritySourcesTest(unittest.TestCase):
             "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "
             "Google e aceitar os cookies, entram também as suas visitas ao site, como descrito abaixo. "
             "Cada sinal vale pontos",
-            # #253: resposta ao email registrada só com metadados.
+            # #253: resposta ao email registrada só com metadados e listada no que entra na conta.
+            "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais, a "
+            "abertura e o clique nos emails dos Expert Insights e dos materiais e as respostas a esses emails.",
             "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
             "data e a qual envio, sem guardar o assunto nem o texto da sua mensagem; respostas automáticas, como as de "
             "férias, não entram na conta.",

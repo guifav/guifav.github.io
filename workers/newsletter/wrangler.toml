@@ -12,6 +12,8 @@
 #                     Measurement Protocol); sem ele, o evento de download de material não vai ao GA4 (issue #99)
 #   RESEND_HEATING_WEBHOOK_SECRET  segredo svix (`whsec_` + base64) do webhook do Resend para POST /resend/webhook
 #                     (épico #197); sem ele ou fora do formato, a rota responde 503 sem ler o corpo
+#   CONTACT_FORWARD_TO destino das mensagens de contact@guifav.dev no Email Worker (#253): o mesmo endereço verificado
+#                     no Email Routing (fica fora deste arquivo porque o repositório é público)
 name = "blog-newsletter"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
