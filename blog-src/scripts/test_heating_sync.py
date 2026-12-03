@@ -698,6 +698,19 @@ class ReguaTest(unittest.TestCase):
         r_ord = H.calcular_heating_contexto("site", evs_ord, now_t)
         self.assertEqual(r_ord["score"], 10)
 
+    def test_sinais_do_corte_a_250_nao_pontuam_ate_o_corte_b(self):
+        # #250: o webhook passa a gravar email_bounce, email_descadastro e email_reinscricao; a régua atual os ignora
+        # (sem pontos, sem erro, fora do top 3) até a régua v2 (#251).
+        novos = [
+            self._ev("b", "email_bounce", days=0, ref="em1"),
+            self._ev("d", "email_descadastro", days=0, ref="topico"),
+            self._ev("r", "email_reinscricao", days=0, ref="conta"),
+        ]
+        self.assertIsNone(H.calcular_heating_contexto("site", novos, NOW))
+        r = H.calcular_heating_contexto("site", novos + [self._ev("dl", "material_baixado", days=0, ref="m1")], NOW)
+        self.assertEqual((r["score"], r["band"]), (12, "frio"))
+        self.assertEqual([s["sinal"] for s in r["signals_list"]], ["material_baixado"])
+
     def test_spam_365_dias_faixas_e_top_3(self):
         # Spam de 300 dias e exatamente 365 dias atrás (> 180d, <= 365d) zera mesmo com Agende hoje.
         for sp_days in (300, 365):
