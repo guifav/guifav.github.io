@@ -5,8 +5,8 @@ Simulação por padrão: lê o D1 e o Twenty e mostra só contagens. Grava apena
 
 O que grava (só quando o valor muda):
 - Destinatário do disparo (`destinatarioDisparo`): `engajamento` (SELECT: o sinal mais forte daquele envio para a
-  Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos` e `linksClicados` (destinos distintos dos
-  cliques humanos, sem consulta).
+  Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos`, `linksClicados` (destinos distintos dos
+  cliques humanos, sem consulta) e `respondeu` (BOOLEAN, independente do status).
 - Disparo (`disparo`): totais em pessoas, brutos e humanos (`engEntregues`, `engAbriramBruto`, `engAbriram`,
   `engClicaramBruto`, `engClicaram`, `engResponderam`, `engDevolvidos`, `engDescadastraram`, `engSpam`). Os brutos
   contam qualquer abertura ou clique registrado, como o painel do Resend; os humanos usam o mesmo filtro de robô e de
@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -85,6 +86,7 @@ DEST_FIELDS = {
     "primeiraAbertura": {"type": "DATE_TIME", "label": "Primeira abertura", "icon": "IconMailOpened"},
     "cliquesHumanos": {"type": "NUMBER", "label": "Cliques", "icon": "IconClick"},
     "linksClicados": {"type": "TEXT", "label": "Links clicados", "icon": "IconLink"},
+    "respondeu": {"type": "BOOLEAN", "label": "Respondeu", "icon": "IconMessageReply", "defaultValue": False},
 }
 DISPARO_TOTAIS = [
     ("engEntregues", "Entregues"),
@@ -118,7 +120,7 @@ RUN_COUNT_KEYS = (
 
 def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
     """Listagem REST completa de um objeto; só `hasNextPage === false` termina, formato inesperado é erro."""
-    out, cursor, vistos = [], "", set()
+    out, cursor, vistos, cursores, total_ini = [], "", set(), set(), None
     for _ in range(TS.MAX_PAGES):
         q = f"?limit={TS.PAGE}" + (f"&{query}" if query else "") + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
         data = c.twenty("GET", f"/rest/{plural}{q}", op=f"listar {plural}")
@@ -132,16 +134,30 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
                 raise SyncError(f"item inválido ou repetido em {plural}")
             vistos.add(item["id"])
         out += page
+        total = data.get("totalCount")
+        if not isinstance(total, int) or isinstance(total, bool) or (total_ini is not None and total != total_ini):
+            raise SyncError(f"{plural}: total ausente ou mudou durante a leitura")
+        total_ini = total
         if not info["hasNextPage"]:
-            total = data.get("totalCount")
-            if not isinstance(total, int) or isinstance(total, bool) or total != len(out):
-                raise SyncError(f"{plural}: total ausente ou diferente do lido ({len(out)})")
+            if total != len(out):
+                raise SyncError(f"{plural}: total diferente do lido ({len(out)})")
             return out
-        nxt = info.get("endCursor") or ""
-        if not nxt or nxt == cursor:
+        nxt = info.get("endCursor")
+        if not isinstance(nxt, str) or not nxt or nxt in cursores:
             raise SyncError(f"paginação de {plural} sem progresso")
+        cursores.add(nxt)
         cursor = nxt
     raise SyncError(f"paginação sem fim em {plural}")
+
+
+def _emails_validos(p) -> list[str]:
+    """Emails da Pessoa (principal e adicionais), exigindo o formato da REST: sem o campo, o resumo apagaria dados."""
+    e = p.get("emails") if isinstance(p, dict) else None
+    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str)
+            or not isinstance(e.get("additionalEmails") or [], list)
+            or not all(isinstance(x, str) for x in e.get("additionalEmails") or [])):
+        raise SyncError("pessoa sem o campo de emails no formato esperado")
+    return TS._emails(p)
 
 
 def ler_metadados(c: TS.Clients) -> dict:
@@ -193,8 +209,9 @@ def ler_eventos(c: TS.Clients) -> list[dict]:
         if dt is None:
             raise SyncError("evento do registro fora do formato")
         camp = r.get("campanha")
-        out.append({**r, "email": r["email"].strip().lower(), "_dt": dt,
-                    "campanha": camp if isinstance(camp, str) and UUID_RE.fullmatch(camp) else None})
+        if camp is not None and not (isinstance(camp, str) and UUID_RE.fullmatch(camp)):
+            raise SyncError("campanha fora do formato no registro")
+        out.append({**r, "email": r["email"].strip().lower(), "_dt": dt})
     return out
 
 
@@ -267,19 +284,22 @@ def email_invalido(primario: str, evs_por_email: dict[str, list[dict]]) -> datet
     return ultimo
 
 
-DETALHE_RE = re.compile(r"^Devolução definitiva em (\d{4}-\d{2}-\d{2}) no email principal (\S+)$")
+DETALHE_RE = re.compile(r"Devolução definitiva em (\d{4}-\d{2}-\d{2}) no email principal (\S+)")
 
 
 def manter_invalido(detalhe, primario: str, evs_por_email: dict[str, list[dict]]) -> bool:
     """Marca já gravada sem devolução no registro (a retenção de 365 dias apagou o evento): fica, salvo prova de que o
     email voltou a valer: o principal mudou (o detalhe cita outro endereço) ou houve entrega ao principal depois da data
     do detalhe. Detalhe fora do formato: não mantém."""
-    m = DETALHE_RE.match(detalhe or "")
+    m = DETALHE_RE.fullmatch(detalhe) if isinstance(detalhe, str) else None
     evs = evs_por_email.get(primario) or []
     if not m or m.group(2) != primario or any(e["signal"] == "email_bounce" for e in evs):
         return False  # com a devolução ainda no registro, quem decide é o email_invalido()
-    data = datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc)
-    return not any(e["signal"] == "email_entregue" and e["_dt"] >= data + timedelta(days=1) for e in evs)
+    try:
+        data = datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    except (ValueError, OverflowError):
+        return False
+    return not any(e["signal"] == "email_entregue" and e["_dt"] >= data for e in evs)
 
 
 def ultimo_engajamento(emails: list[str], evs_por_email: dict[str, list[dict]]) -> datetime | None:
@@ -340,23 +360,27 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     patches_dest: list[tuple[str, dict]] = []
     totais: dict[str, Counter] = {did: Counter() for did in enviados}
     por_pessoa: dict[str, dict[str, bool]] = {}
-    for lig in ligacoes:
+    for lig in sorted(ligacoes, key=lambda x: x["id"]):  # ordem fixa: entre ligações repetidas, vale sempre a mesma
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
         d = enviados.get(lig.get("disparoId"))
-        pessoa = lig.get("pessoa")
-        if lig.get("deletedAt") or d is None or not isinstance(pessoa, dict):
+        if lig.get("deletedAt") or d is None:
             continue
-        if not isinstance(pessoa.get("id"), str) or pessoa["id"] not in pessoas_por_id:
+        pid, pessoa = lig.get("pessoaId"), lig.get("pessoa")
+        if pessoa is None and not (isinstance(pid, str) and pid in pessoas_por_id):
+            continue  # Pessoa apagada (fora da listagem): a ligação não conta
+        if not isinstance(pid, str) or not pid or not isinstance(pessoa, dict) or pessoa.get("id") != pid:
+            raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
+        if pid not in pessoas_por_id:
             continue
         if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
             counts["ligacoes_repetidas"] += 1
             continue
         counts["destinatarios"] += 1
         if d["_congelado"]:
-            por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("engajamento") == "RESPONDEU"
+            por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
             continue
-        emails = TS._emails(pessoa)
+        emails = _emails_validos(pessoa)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
         eng = engajamento_do_envio(evs_envio, evs_email)
@@ -377,11 +401,15 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             "primeiraAbertura": _iso(eng["primeiraAbertura"]),
             "cliquesHumanos": eng["cliquesHumanos"],
             "linksClicados": eng["linksClicados"],
+            "respondeu": respondeu,
         }
         patch = {}
         for k, v in want.items():
             atual = lig.get(k)
-            if k == "primeiraAbertura":
+            if k == "respondeu":
+                if bool(atual) != v:
+                    patch[k] = v
+            elif k == "primeiraAbertura":
                 if not _mesmo_instante(atual, v):
                     patch[k] = v
             elif k == "linksClicados":
@@ -403,9 +431,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
 
     patches_pes: list[tuple[str, dict]] = []
     for pid, p in pessoas_por_id.items():
-        prim = ((p.get("emails") or {}).get("primaryEmail") or "").strip().lower()
+        emails = _emails_validos(p)
+        prim = p["emails"]["primaryEmail"].strip().lower()
         inval = email_invalido(prim, evs_por_email) if prim else None
-        emails = TS._emails(p)
         ult = ultimo_engajamento(emails, evs_por_email)
         atual_ult = H.parse_iso_dt(p.get("emailUltimoEngajamento") or "")
         if atual_ult is not None and (ult is None or atual_ult > ult):
@@ -444,11 +472,11 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             k not in meta[n]["fields"] for n, spec in OBJETOS for k in spec)):
         criar_campos(c, meta, counts)
         for rid, patch in patches_dest:
-            c.twenty("PATCH", f"/rest/destinatariosDisparo/{rid}", patch, op="atualizar destinatário")
+            c.twenty("PATCH", f"/rest/destinatariosDisparo/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar destinatário")
         for rid, patch in patches_disp:
-            c.twenty("PATCH", f"/rest/disparos/{rid}", patch, op="atualizar disparo")
+            c.twenty("PATCH", f"/rest/disparos/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar disparo")
         for rid, patch in patches_pes:
-            c.twenty("PATCH", f"/rest/people/{rid}", patch, op="atualizar pessoa")
+            c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar pessoa")
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
@@ -468,7 +496,7 @@ class Resend:
             try:
                 st, data = self.t("GET", "https://api.resend.com" + path,
                                   {"Authorization": f"Bearer {self.key}", "User-Agent": "guifav-disparo-engajamento"}, None)
-            except (urllib.error.URLError, OSError, ValueError) as err:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as err:
                 raise SyncError(f"Resend sem resposta ({type(err).__name__})") from None
             if st == 429:
                 self.sleep(2.0)
@@ -506,7 +534,7 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
     é ambíguo e não grava."""
     out = out or sys.stdout
     counts: Counter = Counter({k: 0 for k in ("refs_sem_campanha", "casados", "sem_broadcast", "ambiguos", "gravados")})  # gravados = linhas
-    refs = [r["ref"] for r in BS.d1(c, 
+    refs = [r["ref"] for r in BS.d1(c,
         "SELECT DISTINCT ref FROM engagement_events WHERE source = 'resend' AND campanha IS NULL AND ref IS NOT NULL "
         "AND signal IN ('email_entregue', 'email_aberto', 'email_clicado', 'email_spam', 'email_bounce') ORDER BY ref")]
     counts["refs_sem_campanha"] = len(refs)
@@ -525,8 +553,9 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
             raise SyncError("detalhe de broadcast com outro id")
         ini, fim = _data_resend(det.get("created_at")), _data_resend(det.get("sent_at"))
         bid = b["id"].strip().lower()
-        if ini and fim and UUID_RE.fullmatch(bid):
-            broadcasts.append((bid, _endereco(det.get("from")), det.get("subject"), ini, fim + timedelta(minutes=FOLGA_ENVIO_MIN)))
+        if ini is None or fim is None:
+            raise SyncError("broadcast enviado sem data de criação ou de envio")
+        broadcasts.append((bid, _endereco(det.get("from")), det.get("subject"), ini, fim + timedelta(minutes=FOLGA_ENVIO_MIN)))
     casar: list[tuple[str, str]] = []
     for ref in refs:
         em = resend.get(f"/emails/{urllib.parse.quote(ref, safe='')}")
@@ -588,7 +617,7 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
             raise SyncError("listagem de emails inválida")
         passou = False
         for m in itens:
-            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or m["id"] in vistos:
+            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"] or m["id"] in vistos:
                 raise SyncError("email inválido ou repetido na listagem")
             vistos.add(m["id"])
             criado = _data_resend(m.get("created_at"))
@@ -604,7 +633,8 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
             det = resend.get(f"/emails/{urllib.parse.quote(m['id'], safe='')}")
             if det.get("id") != m["id"]:
                 raise SyncError("email do Resend com outro id")
-            if (det.get("bounce") or {}).get("type") != "Permanent":
+            bounce = det.get("bounce")
+            if not isinstance(bounce, dict) or bounce.get("type") != "Permanent":
                 counts["temporarios"] += 1
                 continue
             to = det.get("to")
@@ -628,12 +658,15 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
         raise SyncError("paginação de emails sem fim")
 
     agora_iso = CS.stamp(agora)
+    # Uma leitura só, antes de qualquer escrita: devoluções já gravadas (o NOT EXISTS do INSERT cobre a corrida).
+    gravadas = BS.d1(c, "SELECT ref, email FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce'")
+    ja_set = set()
+    for r in gravadas:
+        if not isinstance(r, dict) or not isinstance(r.get("ref"), str) or not isinstance(r.get("email"), str):
+            raise SyncError("devolução do registro fora do formato")
+        ja_set.add((r["ref"], r["email"]))
     for a in achados:
-        ja = BS.d1(c, "SELECT count(*) AS n FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
-                      "AND ref = ? AND email = ?", [a["ref"], a["email"]])
-        if not ja or not isinstance(ja[0].get("n"), int):
-            raise SyncError("contagem do D1 fora do formato")
-        if ja[0]["n"] > 0:
+        if (a["ref"], a["email"]) in ja_set:
             counts["ja_gravados"] += 1
             continue
         if not apply:

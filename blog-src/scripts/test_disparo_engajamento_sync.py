@@ -390,10 +390,59 @@ class RunTest(unittest.TestCase):
         self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
         E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
         self.assertIs(self.f.people["p3"]["emailInvalido"], False)
+        # Fronteira: entrega às 23:59:59.999 do dia do detalhe não prova; à 00:00 do dia seguinte prova.
+        dia = "2026-12-01"
+        evs = {"c@corp.com": [{"id": "x", "signal": "email_entregue", "_dt": datetime(2026, 12, 1, 23, 59, 59, 999000, tzinfo=timezone.utc)}]}
+        detalhe = f"Devolução definitiva em {dia} no email principal c@corp.com"
+        self.assertTrue(E.manter_invalido(detalhe, "c@corp.com", evs))
+        evs["c@corp.com"][0]["_dt"] = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        self.assertFalse(E.manter_invalido(detalhe, "c@corp.com", evs))
+        for ruim in ("Devolução definitiva em 2026-02-30 no email principal c@corp.com", detalhe + "\n", None, 7):
+            self.assertFalse(E.manter_invalido(ruim, "c@corp.com", {}), ruim)
+        self.assertTrue(E.manter_invalido(detalhe, "c@corp.com", {}))
         # Detalhe fora do formato não sustenta a marca.
         self.f.people["p3"].update(emailInvalido=True, emailInvalidoDetalhe="marcado à mão")
         E.run(clients(self.f), apply=True, out=io.StringIO(), agora=depois)
         self.assertIs(self.f.people["p3"]["emailInvalido"], False)
+
+    def test_resposta_com_spam_sem_abertura_sobrevive_ao_congelamento(self):
+        self.f.db.execute(
+            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha) "
+            "VALUES ('sp1', 'site', 'b@corp.com', 'email_spam', 'resend', 'em-5', ?, ?, ?)", (st(T0), st(T0), B1))
+        orig = E.ler_eventos
+        resposta = ev(30, "email_respondido", email="b@corp.com", ref="em-5", s=600)
+        E.ler_eventos = lambda c: orig(c) + [resposta]
+        try:
+            agora = datetime(2026, 12, 3, tzinfo=timezone.utc)
+            E.run(clients(self.f), apply=True, out=io.StringIO(), agora=agora)
+        finally:
+            E.ler_eventos = orig
+        self.assertEqual((self.f.links["l2"]["engajamento"], self.f.links["l2"]["respondeu"]), ("SPAM", True))
+        self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
+
+    def test_ultimo_engajamento_avanca_e_ligacoes_em_ordem_fixa(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=3700)))
+        e = ev(40, "email_aberto", ref="em-1", s=90000)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=90000)))
+        # Ligação repetida para o mesmo par: a de menor id é a que recebe os dados, em qualquer ordem da listagem.
+        self.f.links["l0"] = lig("l0", "d1", "p1")
+        self.f.links["l1"]["engajamento"] = "ENTREGUE"  # a ligação que deixou de valer fica como está
+        for reverso in (False, True):
+            vivas = [{**x, "pessoa": copy.deepcopy(self.f.people.get(x["pessoaId"]))}
+                     for x in sorted(self.f.links.values(), key=lambda x: x["id"], reverse=reverso)]
+            self.f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": vivas}, "totalCount": len(vivas), "pageInfo": {"hasNextPage": False}}
+            self.f.calls.clear()
+            E.run(clients(self.f), apply=True, out=io.StringIO())
+            self.assertEqual(self.f.links["l0"].get("engajamento"), "CLICOU")
+        # Na ordem invertida, nada a escrever: a mesma ligação (l0) continua sendo a que vale.
+        self.assertEqual([w for w in self.f.writes() if "destinatariosDisparo" in str(w[1])], [])
 
     def test_spam_e_descadastro_contam_os_dois_e_totais_brutos(self):
         for e in [ev(20, "email_descadastro", email="b@corp.com", ref="conta", campanha=None, s=3600),
@@ -477,6 +526,66 @@ class RunTest(unittest.TestCase):
                 E.run(clients(f), apply=True, out=io.StringIO())
             self.assertEqual(f.writes(), [])
             f.close()
+        # Pessoa expandida diferente do pessoaId da ligação: para sem escrever.
+        f = Fake(people=[pessoa("p1", "a@corp.com"), pessoa("p2", "b@corp.com")], disparos=[disparo("d1")])
+        e = ev(1, "email_aberto", email="b@corp.com", s=3600)
+        f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**lig("l1", "d1", "p1"), "pessoa": pessoa("p2", "b@corp.com")}]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        self.assertEqual(f.writes(), [])
+        f.close()
+        # Campanha fora do formato no registro: para sem escrever.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
+        f.db.execute("INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha) "
+                     "VALUES ('x1', 'site', 'a@corp.com', 'email_aberto', 'resend', 'em-1', ?, ?, ?)",
+                     (st(T0), st(T0), "------------------------------------"))
+        f.db.commit()
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        self.assertEqual(f.writes(), [])
+        f.close()
+        # Pessoa expandida ausente ou fora do formato com pessoaId ativo; pessoaId ausente: para sem escrever.
+        for ruim in ({"pessoa": None}, {"pessoa": "p1"}, {"pessoa": []}, {"pessoaId": None, "pessoa": None},
+                     {"pessoaId": "", "pessoa": {"id": ""}}, {"pessoa": {"id": "p1", "emails": None}},
+                     {"pessoa": {"id": "p1"}}):
+            f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+            item = {**lig("l1", "d1", "p1"), "pessoa": pessoa("p1", "a@corp.com"), **ruim}
+            f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [item]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+            if ruim == {"pessoaId": None, "pessoa": None}:
+                n = E.run(clients(f), apply=True, out=io.StringIO())  # sem pessoaId nem pessoa: ligação de Pessoa apagada
+                self.assertEqual(n["destinatarios"], 0, ruim)
+            else:
+                with self.assertRaises(SyncError, msg=str(ruim)):
+                    E.run(clients(f), apply=True, out=io.StringIO())
+                self.assertEqual(f.writes(), [], ruim)
+            f.close()
+        # Listagem sem a chave `pessoa` (depth ignorado) é erro mesmo quando o pessoaId não está ativo.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l9", "d1", "p9")]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        f.close()
+        # Pessoa apagada (fora da listagem) com pessoa null na ligação: ignorada, sem erro.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**lig("l9", "d1", "p9"), "pessoa": None}]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        self.assertEqual(E.run(clients(f), apply=True, out=io.StringIO())["destinatarios"], 0)
+        f.close()
+        # Pessoas sem o campo emails no formato: para sem escrever.
+        for emails in (None, "a@corp.com", {"primaryEmail": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
+                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}):
+            f = Fake(people=[{**pessoa("p1", "a@corp.com"), "emails": emails}], disparos=[disparo("d1")])
+            with self.assertRaises(SyncError, msg=str(emails)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual(f.writes(), [])
+            f.close()
+        f = Fake(people=[{k: v for k, v in pessoa("p1", "a@corp.com").items() if k != "emails"}], disparos=[disparo("d1")])
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        f.close()
         # Ligação sem a pessoa inline (depth=1 ignorado) é erro, não ausência.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
         f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l1", "d1", "p1")]}, "totalCount": 1,
@@ -496,6 +605,36 @@ class RunTest(unittest.TestCase):
                                                                "options": [{"value": "ABRIU"}]}
         with self.assertRaises(SyncError):
             E.run(clients(self.f), apply=True, out=io.StringIO())
+
+    def test_cursor_fora_do_formato_ou_em_ciclo_para(self):
+        for info in ({"hasNextPage": True, "endCursor": 123}, {"hasNextPage": True, "endCursor": ""}):
+            f = Fake(people=[pessoa("p1", "a@corp.com")])
+            f.fail["people"] = {"data": {"people": [pessoa("p1", "a@corp.com")]}, "totalCount": 1, "pageInfo": info}
+            with self.assertRaises(SyncError):
+                E._listar(clients(f), "people")
+            f.close()
+        # Ciclo c1 -> c2 -> c1: para no primeiro cursor repetido.
+        f = Fake()
+        pags = {"": ("a", "c1"), "c1": ("b", "c2"), "c2": ("c", "c1")}
+        chamadas = []
+        def resp(method, url, headers, body):
+            chamadas.append(url)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            pid, nxt = pags[q.get("starting_after", [""])[0]]
+            return 200, {"data": {"people": [pessoa(pid, f"{pid}@corp.com")]}, "totalCount": 9, "pageInfo": {"hasNextPage": True, "endCursor": nxt}}
+        with self.assertRaises(SyncError):
+            E._listar(TS.Clients(ENV, resp, sleep=lambda s: None), "people")
+        self.assertEqual(len(chamadas), 3)
+        f.close()
+
+    def test_total_que_muda_entre_paginas_para(self):
+        def resp(method, url, headers, body):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            if q.get("starting_after", [""])[0] == "":
+                return 200, {"data": {"people": [pessoa("a", "a@corp.com")]}, "totalCount": 3, "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            return 200, {"data": {"people": [pessoa("b", "b@corp.com")]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E._listar(TS.Clients(ENV, resp, sleep=lambda s: None), "people")
 
     def test_paginacao_completa(self):
         f = Fake(people=[pessoa(f"p{i:03d}", f"u{i}@corp.com") for i in range(450)])
@@ -571,6 +710,16 @@ class PreencherCampanhaTest(unittest.TestCase):
         # 429 é repetido e a carga segue.
         self.f.respostas_429 = 2
         E.preencher_campanha(clients(self.f), self.resend(), out=io.StringIO())
+
+    def test_broadcast_enviado_sem_data_para_e_gravados_conta_linhas(self):
+        e = ev(7, "email_bounce", ref="em-ok", campanha=None, s=300)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        n = E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
+        self.assertEqual((n["casados"], n["gravados"]), (2, 4))  # em-ok: entrega, abertura e devolução; em-fim: entrega
+        self.assertEqual(self.f.db.execute("SELECT campanha FROM engagement_events WHERE id = 'e7'").fetchone()[0], B1)
+        self.f.broadcasts[0]["sent_at"] = None
+        with self.assertRaises(SyncError):
+            E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
 
     def test_criacao_igual_ao_inicio_do_broadcast_casa(self):
         self.f.emails["em-antes"]["created_at"] = "2026-12-01 17:46:13.475563+00"
@@ -686,6 +835,31 @@ class PreencherDevolucoesTest(unittest.TestCase):
         with self.assertRaises(SyncError):
             self.run_(True)
 
+    def test_formatos_ruins_na_carga_de_devolucoes(self):
+        self.f.emails["em-001"]["bounce"] = "Permanent"
+        n = self.run_(False)
+        self.assertEqual(n["temporarios"], 2)  # bounce fora do formato não é tratado como definitivo
+        orig = E.BS.d1
+        for ruim in ([{"ref": 1, "email": "a@b.com"}], ["x"], [{"ref": "em-1"}]):
+            E.BS.d1 = lambda c, sql, params=None, _r=ruim: _r if sql.startswith("SELECT ref, email") else orig(c, sql, params)
+            try:
+                with self.assertRaises(SyncError, msg=str(ruim)):
+                    self.run_(True)
+            finally:
+                E.BS.d1 = orig
+        self.assertEqual(self.rows(), {})
+
+    def test_leitura_das_gravadas_antes_de_escrever_e_id_vazio(self):
+        # A leitura das devoluções já gravadas acontece uma vez, antes do primeiro INSERT.
+        self.run_(True)
+        sqls = [c[1] for c in self.f.calls if c[0] == "D1"]
+        primeiro_insert = next(i for i, q in enumerate(sqls) if q.lstrip().upper().startswith("INSERT"))
+        self.assertEqual(sum(1 for q in sqls if q.startswith("SELECT ref, email")), 1)
+        self.assertLess(next(i for i, q in enumerate(sqls) if q.startswith("SELECT ref, email")), primeiro_insert)
+        self.f.fail["lista_ruim"] = {"data": [{"id": "", "created_at": "2026-12-01 10:00:00+00"}], "has_more": False}
+        with self.assertRaises(SyncError):
+            self.run_(True)
+
     def test_nao_duplica_devolucao_do_webhook(self):
         e = ev(1, "email_bounce", email="pem-001@corp.com", ref="em-001", campanha=None)
         self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
@@ -716,7 +890,7 @@ class MainTest(unittest.TestCase):
         old = dict(os.environ)
         try:
             for k in list(os.environ):
-                if k in E.REQUIRED_ENV or k == "RESEND_API_KEY":
+                if k in E.REQUIRED_ENV or k in ("RESEND_API_KEY", "FORGET_HMAC_KEY", "HEATING_EMAIL_DESDE", "CONVERSOES_SYNC_LOCK"):
                     os.environ.pop(k)
             err = io.StringIO()
             sys_stderr, sys.stderr = sys.stderr, err
