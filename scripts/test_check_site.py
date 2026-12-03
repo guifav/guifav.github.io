@@ -1826,7 +1826,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251)
+        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -6237,6 +6237,11 @@ class PrioritySourcesTest(unittest.TestCase):
             "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "
             "Google e aceitar os cookies, entram também as suas visitas ao site, como descrito abaixo. "
             "Cada sinal vale pontos",
+            # #252: engajamento por envio, último engajamento e email inválido no CRM.
+            "A nota, a faixa e os três sinais que mais pesaram ficam também no meu CRM. No CRM ficam também, para cada "
+            "envio, se o email foi entregue, aberto, clicado (com as páginas abertas) ou respondido, a data do seu "
+            "último engajamento com os meus emails e, quando o seu email principal não pode ser entregue de forma "
+            "definitiva, a marca de email inválido.",
             # #251 (régua v2): destino do clique, filtro de máquina, constância e bloqueio por descadastro ou devolução.
             "Abertura e clique só contam a partir de 27 de novembro de 2026. Clique em páginas de consultoria, "
             "ferramentas, cursos, materiais ou da agenda vale mais que clique em artigo, e clique em páginas como esta "
