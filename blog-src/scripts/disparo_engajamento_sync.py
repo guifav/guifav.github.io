@@ -54,6 +54,7 @@ from twenty_sync import SyncError  # noqa: E402
 DESCADASTRO_JANELA_DIAS = 7
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 LINKS_MAX = 2000  # caracteres do campo de texto `linksClicados`
+FOLGA_ENVIO_MIN = 10  # minutos depois do `sent_at` do broadcast em que ainda há email dele sendo criado
 
 ENGAJAMENTO = [  # do mais forte para o mais fraco; o primeiro que vale define o status
     ("SPAM", "Marcou como spam", "red"),
@@ -440,8 +441,10 @@ def _data_resend(raw) -> datetime | None:
 
 def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, out=None) -> Counter:
     """Casa cada email antigo (sem `campanha`) com um broadcast pelo remetente, assunto e data, e grava a campanha.
-    Só casa quando exatamente um broadcast enviado tem o mesmo remetente e assunto e o email foi criado entre a criação
-    do broadcast e 2 h depois do envio."""
+    Candidatos: broadcasts enviados com o mesmo remetente e assunto em que o email foi criado entre a criação do
+    broadcast e 10 min depois do envio (o Resend cria os emails antes de marcar o envio). Entre vários candidatos (um
+    disparo de teste com o mesmo texto pouco antes do real), vence o criado por último antes do email; empate na criação
+    é ambíguo e não grava."""
     out = out or sys.stdout
     counts: Counter = Counter({k: 0 for k in ("refs_sem_campanha", "casados", "sem_broadcast", "ambiguos", "gravados")})
     refs = [r["ref"] for r in c.d1(
@@ -462,7 +465,7 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
         ini, fim = _data_resend(det.get("created_at")), _data_resend(det.get("sent_at"))
         bid = b["id"].strip().lower()
         if ini and fim and UUID_RE.fullmatch(bid):
-            broadcasts.append((bid, _endereco(det.get("from")), det.get("subject"), ini, fim + timedelta(hours=2)))
+            broadcasts.append((bid, _endereco(det.get("from")), det.get("subject"), ini, fim + timedelta(minutes=FOLGA_ENVIO_MIN)))
     casar: list[tuple[str, str]] = []
     for ref in refs:
         em = resend.get(f"/emails/{urllib.parse.quote(ref, safe='')}")
@@ -470,13 +473,16 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
             raise SyncError("email do Resend com outro id")
         de, assunto, criado = _endereco(em.get("from")), em.get("subject"), _data_resend(em.get("created_at"))
         cand = [b for b in broadcasts if criado and b[1] == de and b[2] == assunto and b[3] <= criado <= b[4]]
-        if len(cand) == 1:
-            casar.append((ref, cand[0][0]))
-            counts["casados"] += 1
-        elif cand:
-            counts["ambiguos"] += 1
-        else:
+        if not cand:
             counts["sem_broadcast"] += 1
+            continue
+        ultimo = max(b[3] for b in cand)
+        mais_recentes = [b for b in cand if b[3] == ultimo]
+        if len(mais_recentes) == 1:
+            casar.append((ref, mais_recentes[0][0]))
+            counts["casados"] += 1
+        else:
+            counts["ambiguos"] += 1
     if apply:
         for ref, bid in casar:
             c.d1("UPDATE engagement_events SET campanha = ? WHERE ref = ? AND source = 'resend' AND campanha IS NULL",

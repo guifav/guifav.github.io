@@ -392,8 +392,8 @@ class PreencherCampanhaTest(unittest.TestCase):
         rasc = {**bc, "id": "33333333-3333-3333-3333-333333333333", "status": "draft"}
         self.f = Fake(broadcasts=[bc, outro, rasc], emails={
             "em-ok": {"id": "em-ok", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 17:46:27.39+00"},
-            "em-fim": {"id": "em-fim", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 19:47:39.929754+00"},
-            "em-depois": {"id": "em-depois", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 19:47:39.93+00"},
+            "em-fim": {"id": "em-fim", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 17:57:39.929754+00"},
+            "em-depois": {"id": "em-depois", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 17:57:39.93+00"},
             "em-antes": {"id": "em-antes", "from": bc["from"], "subject": "Juntei tudo", "created_at": "2026-12-01 17:46:13+00"},
             "em-material": {"id": "em-material", "from": "insights@guifav.dev", "subject": "Seu material", "created_at": "2026-12-01 18:00:00+00"},
         })
@@ -421,6 +421,15 @@ class PreencherCampanhaTest(unittest.TestCase):
         E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
         rows = {r[0]: r[1] for r in self.f.db.execute("SELECT id, campanha FROM engagement_events")}
         self.assertEqual(rows, {"e0": B1, "e1": B1, "e2": None, "e3": None, "e4": None, "e9": B1, "e8": B2})
+
+    def test_teste_anterior_com_o_mesmo_texto_perde_para_o_mais_recente(self):
+        # Disparo de teste com o mesmo remetente e assunto, criado 45 min antes e ainda dentro da janela: vence o real.
+        self.f.broadcasts[1].update(subject="Juntei tudo", created_at="2026-12-01 17:01:12+00", sent_at="2026-12-01 17:50:07+00")
+        n = E.preencher_campanha(clients(self.f), self.resend(), apply=True, out=io.StringIO())
+        self.assertEqual((n["casados"], n["ambiguos"]), (4, 0))
+        rows = {r[0]: r[1] for r in self.f.db.execute("SELECT id, campanha FROM engagement_events")}
+        # Dentro da janela dos dois, vence o real (criado por último); fora da janela do real, só o teste casa.
+        self.assertEqual((rows["e0"], rows["e1"], rows["e2"], rows["e3"]), (B1, B1, B2, B2))
 
     def test_ambiguo_nao_grava(self):
         self.f.broadcasts[1]["subject"] = "Juntei tudo"
