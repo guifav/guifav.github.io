@@ -1158,7 +1158,8 @@ def _descartar_cliques_robo(events: list[dict]) -> tuple[set[str], set[str]]:
 
 def _bloqueio_por_eventos(valid_ts: list[dict]) -> bool:
     """Sinais de email bloqueados pelo registro (#251): o último estado de algum escopo (`ref` `topico` ou `conta`) é
-    `email_descadastro`, ou há `email_bounce` sem `email_entregue` posterior no mesmo contexto."""
+    `email_descadastro`, ou há `email_bounce` sem `email_entregue` posterior de outra mensagem (`ref` diferente) no mesmo
+    contexto."""
     ultimo: dict[str, tuple] = {}
     for ev in valid_ts:
         if ev["signal"] in ("email_descadastro", "email_reinscricao"):
@@ -1168,10 +1169,13 @@ def _bloqueio_por_eventos(valid_ts: list[dict]) -> bool:
                 ultimo[escopo] = (chave, ev["signal"])
     if any(sig == "email_descadastro" for _, sig in ultimo.values()):
         return True
-    bounces = [ev["_dt"] for ev in valid_ts if ev["signal"] == "email_bounce"]
-    if bounces:
-        ultimo_bounce = max(bounces)
-        if not any(ev["signal"] == "email_entregue" and ev["_dt"] > ultimo_bounce for ev in valid_ts):
+    devolvidas = [ev for ev in valid_ts if ev["signal"] == "email_bounce"]
+    if devolvidas:
+        ultimo_bounce = max(ev["_dt"] for ev in devolvidas)
+        refs = {ev.get("ref") for ev in devolvidas}
+        # Só a entrega de OUTRA mensagem desfaz (#259): a da própria mensagem devolvida não prova que o endereço vale.
+        if not any(ev["signal"] == "email_entregue" and ev["_dt"] > ultimo_bounce and ev.get("ref") not in refs
+                   for ev in valid_ts):
             return True
     return False
 

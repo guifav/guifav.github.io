@@ -279,13 +279,17 @@ def engajamento_do_envio(evs_envio: list[dict], evs_email: list[dict]) -> dict:
 
 
 def email_invalido(primario: str, evs_por_email: dict[str, list[dict]]) -> datetime | None:
-    """Data da devolução definitiva do email principal sem entrega posterior, ou None."""
+    """Data da devolução definitiva do email principal sem entrega posterior de OUTRA mensagem, ou None.
+
+    A entrega da própria mensagem devolvida não conta (#259): o servidor de destino pode aceitar e devolver depois, e a
+    carga histórica data a devolução na criação do email, antes da entrega."""
     evs = evs_por_email.get(primario) or []
-    bounces = [e["_dt"] for e in evs if e["signal"] == "email_bounce"]
-    if not bounces:
+    devolvidas = [e for e in evs if e["signal"] == "email_bounce"]
+    if not devolvidas:
         return None
-    ultimo = max(bounces)
-    if any(e["signal"] == "email_entregue" and e["_dt"] > ultimo for e in evs):
+    ultimo = max(e["_dt"] for e in devolvidas)
+    refs = {e.get("ref") for e in devolvidas}
+    if any(e["signal"] == "email_entregue" and e["_dt"] > ultimo and e.get("ref") not in refs for e in evs):
         return None
     return ultimo
 
