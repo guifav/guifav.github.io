@@ -18,6 +18,11 @@ O que grava (só quando o valor muda):
   ou resposta humana em qualquer email da Pessoa) e `disparosEngajados` ("X de Y": disparos enviados em que a Pessoa
   abriu, clicou ou respondeu, sobre os disparos enviados em que ela estava).
 
+Respostas (`email_respondido`, origem `resposta`, gravadas pelo Email Worker do #253, que traz a migração 0021) entram
+com a campanha do envio respondido; antes da 0021 a origem não existe no D1 e a leitura não as encontra.
+
+Disparo `ENVIADO` sem id de broadcast válido interrompe a rodada sem escrever (sem ele não há como ligar eventos).
+
 Ligação evento -> disparo: `engagement_events.campanha` (o `broadcast_id` do Resend, gravado pelo webhook desde o #250)
 igual a `disparo.resendRascunhoId`. Eventos anteriores à coluna ficam sem campanha até o `--preencher-campanha`, que lê
 cada email no Resend (`GET /emails/{id}`) e casa remetente, assunto e data com o broadcast (heurística só do
@@ -112,7 +117,7 @@ PERSON_FIELDS = {
 OBJETOS = (("person", PERSON_FIELDS), ("disparo", DISPARO_FIELDS), ("destinatarioDisparo", DEST_FIELDS))
 
 RUN_COUNT_KEYS = (
-    "disparos_enviados", "disparos_sem_campanha", "disparos_congelados", "destinatarios", "ligacoes_repetidas", "destinatarios_atualizados", "disparos_atualizados",
+    "disparos_enviados", "disparos_congelados", "destinatarios", "ligacoes_repetidas", "destinatarios_atualizados", "disparos_atualizados",
     "pessoas_atualizadas", "emails_invalidos", "eventos_lidos", "eventos_sem_campanha", "campos_criados",
 )
 
@@ -200,7 +205,7 @@ def criar_campos(c: TS.Clients, meta: dict, counts: Counter) -> None:
 def ler_eventos(c: TS.Clients) -> list[dict]:
     rows = BS.d1(c,
         "SELECT id, context, email, signal, ref, occurred_at, recorded_at, link, campanha, ua_classe "
-        "FROM engagement_events WHERE source = 'resend'"
+        "FROM engagement_events WHERE source IN ('resend', 'resposta')"
     )
     out = []
     for r in rows:
@@ -346,8 +351,8 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             continue
         camp = (d.get("resendRascunhoId") or "").strip().lower()
         if not UUID_RE.fullmatch(camp):
-            counts["disparos_sem_campanha"] += 1
-            continue
+            # Sem o id do broadcast não há como ligar eventos: seguir apagaria o resumo das Pessoas desse envio.
+            raise SyncError("disparo enviado sem id de broadcast válido")
         criado = H.parse_iso_dt(d.get("createdAt") or "")
         if criado is None:
             raise SyncError("disparo sem data de criação")

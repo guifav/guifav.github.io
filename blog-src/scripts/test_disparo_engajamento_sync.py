@@ -279,8 +279,8 @@ class RunTest(unittest.TestCase):
         self.f = Fake(
             people=[pessoa("p1", "a@corp.com"), pessoa("p2", "b@corp.com", "b2@corp.com"), pessoa("p3", "c@corp.com"),
                     pessoa("p4", "d@corp.com", deletedAt="2026-12-01T00:00:00.000Z")],
-            disparos=[disparo("d1"), disparo("d2", camp=B2), disparo("d3", camp=None), disparo("d4", estado="MONTANDO"),
-                      disparo("d5", camp="não-uuid")],
+            disparos=[disparo("d1"), disparo("d2", camp=B2), disparo("d3", camp=None, estado="RASCUNHO"), disparo("d4", estado="MONTANDO"),
+                      disparo("d5", camp="não-uuid", estado="MONTANDO")],
             links=[lig("l1", "d1", "p1"), lig("l2", "d1", "p2"), lig("l3", "d2", "p1"), lig("l4", "d4", "p3"),
                    lig("l5", "d1", "p4")],
         )
@@ -297,7 +297,7 @@ class RunTest(unittest.TestCase):
         out = io.StringIO()
         n = E.run(clients(self.f), out=out)
         self.assertEqual(self.f.writes(), [])
-        self.assertEqual((n["disparos_enviados"], n["disparos_sem_campanha"], n["destinatarios"]), (2, 2, 3))
+        self.assertEqual((n["disparos_enviados"], n["destinatarios"]), (2, 3))
         self.assertEqual(n["emails_invalidos"], 1)
         self.assertIn("simulação", out.getvalue())
         self.assertNotIn("@", out.getvalue())
@@ -332,14 +332,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual((n["destinatarios_atualizados"], n["disparos_atualizados"], n["pessoas_atualizadas"]), (0, 0, 0))
 
     def test_resposta_sem_abertura_conta_como_engajamento(self):
-        # `email_respondido` entra no CHECK do D1 com o #253: aqui o evento é acrescentado à leitura.
-        resposta = ev(8, "email_respondido", email="b@corp.com", ref="em-8", s=7200)
-        orig = E.ler_eventos
-        E.ler_eventos = lambda c: orig(c) + [resposta]
-        try:
-            E.run(clients(self.f), apply=True, out=io.StringIO())
-        finally:
-            E.ler_eventos = orig
+        # Linha real como o Email Worker do #253 grava (origem `resposta`, sem ref); a origem só entra no CHECK com a 0021,
+        # então o teste desliga o CHECK para inserir e o sync lê pela consulta real.
+        self.f.db.execute("PRAGMA ignore_check_constraints = ON")
+        self.f.db.execute(
+            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem) "
+            "VALUES ('rp:1', 'site', 'b@corp.com', 'email_respondido', 'resposta', NULL, ?, ?, ?, '<m@ses>')",
+            (st(T0 + timedelta(hours=2)), st(T0 + timedelta(hours=2)), B1))
+        self.f.db.execute("PRAGMA ignore_check_constraints = OFF")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p2"]["emailUltimoEngajamento"], st(T0 + timedelta(hours=2)))
         self.assertEqual(self.f.links["l2"]["engajamento"], "RESPONDEU")
         self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
         self.assertEqual(self.f.disparos["d1"]["engResponderam"], 1)
@@ -390,13 +393,13 @@ class RunTest(unittest.TestCase):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertEqual(self.f.links["l1"]["emailsEnvio"], "a@corp.com")
         # Ligação repetida nova, com id menor, e troca do principal sem manter o antigo; abertura nova no antigo.
-        self.f.links["l0"] = lig("l0", "d1", "p1")
+        self.f.links["l0"] = {**lig("l0", "d1", "p1"), "emailsEnvio": "outro@corp.com"}  # a união dos dois é que vale
         self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
         e = ev(50, "email_aberto", ref="em-1", s=300000)
         self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
         n = E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertEqual(n["ligacoes_repetidas"], 1)
-        self.assertEqual((self.f.links["l0"]["engajamento"], self.f.links["l0"]["emailsEnvio"]), ("CLICOU", "a@corp.com"))
+        self.assertEqual((self.f.links["l0"]["engajamento"], self.f.links["l0"]["emailsEnvio"]), ("CLICOU", "a@corp.com, outro@corp.com"))
         self.assertEqual((self.f.disparos["d1"]["engEntregues"], self.f.disparos["d1"]["engAbriram"]), (2, 1))
         self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
         self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=300000)))
@@ -410,6 +413,26 @@ class RunTest(unittest.TestCase):
         self.f.db.commit()
         E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
         self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
+        # Disparo congelado continua alimentando o último engajamento pelos emails do envio (endereço que saiu da Pessoa).
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        e = ev(60, "email_aberto", ref="em-77", campanha=None, s=86400 * 300)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(days=300)))
+
+    def test_disparo_enviado_sem_broadcast_valido_para_sem_escrever(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        for camp in (None, "", "não-uuid"):
+            self.f.disparos["d2"]["resendRascunhoId"] = camp
+            self.f.calls.clear()
+            with self.assertRaises(SyncError, msg=str(camp)):
+                E.run(clients(self.f), apply=True, out=io.StringIO())
+            self.assertEqual(self.f.writes(), [])
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        # UUID em maiúsculas é normalizado e aceito.
+        self.f.disparos["d2"]["resendRascunhoId"] = B2.upper()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
 
     def test_disparo_enviado_sem_data_de_criacao_para(self):
         self.f.disparos["d1"]["createdAt"] = None
