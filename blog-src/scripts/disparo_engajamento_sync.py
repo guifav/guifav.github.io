@@ -347,7 +347,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     for d in disparos:
         if d.get("deletedAt"):
             continue
-        if d.get("estado") != "ENVIADO":
+        if "estado" not in d:
+            raise SyncError("disparo sem o campo estado")
+        if d["estado"] != "ENVIADO":
             continue
         camp = (d.get("resendRascunhoId") or "").strip().lower()
         if not UUID_RE.fullmatch(camp):
@@ -434,25 +436,27 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             "respondeu": respondeu,
             "emailsEnvio": hist_novo,
         }
-        patch = {}
-        for k, v in want.items():
-            atual = lig.get(k)
-            if k == "emailsEnvio":
-                if (atual or "") != v:
+        # Todas as ligações ativas do par recebem os mesmos valores: se a de menor id for apagada, a outra já está certa.
+        for alvo in por_par[(pid, d["id"])]:
+            patch = {}
+            for k, v in want.items():
+                atual = alvo.get(k)
+                if k == "emailsEnvio":
+                    if (atual or "") != v:
+                        patch[k] = v
+                elif k == "respondeu":
+                    if bool(atual) != v:
+                        patch[k] = v
+                elif k == "primeiraAbertura":
+                    if not _mesmo_instante(atual, v):
+                        patch[k] = v
+                elif k == "linksClicados":
+                    if (atual or "") != v:
+                        patch[k] = v
+                elif atual != v:
                     patch[k] = v
-            elif k == "respondeu":
-                if bool(atual) != v:
-                    patch[k] = v
-            elif k == "primeiraAbertura":
-                if not _mesmo_instante(atual, v):
-                    patch[k] = v
-            elif k == "linksClicados":
-                if (atual or "") != v:
-                    patch[k] = v
-            elif atual != v:
-                patch[k] = v
-        if patch:
-            patches_dest.append((lig["id"], patch))
+            if patch:
+                patches_dest.append((alvo["id"], patch))
 
     patches_disp: list[tuple[str, dict]] = []
     for did, d in enviados.items():

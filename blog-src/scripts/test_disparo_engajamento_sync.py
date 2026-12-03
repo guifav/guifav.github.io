@@ -404,6 +404,34 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
         self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=300000)))
 
+    def test_repetidas_recebem_os_mesmos_valores_e_sobrevivem_a_remocao_da_canonica(self):
+        self.f.links["l9"] = lig("l9", "d1", "p1")
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        campos = ("engajamento", "primeiraAbertura", "cliquesHumanos", "linksClicados", "respondeu", "emailsEnvio")
+        self.assertEqual({k: self.f.links["l9"].get(k) for k in campos}, {k: self.f.links["l1"].get(k) for k in campos})
+        self.assertEqual(self.f.links["l9"]["engajamento"], "CLICOU")
+        self.f.calls.clear()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
+        # A canônica (l1) vai para a lixeira e o principal muda: l9 já tem histórico e valores.
+        self.f.links["l1"]["deletedAt"] = "2026-12-03T00:00:00.000Z"
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l9"]["engajamento"], "CLICOU")
+        self.assertEqual(self.f.disparos["d1"]["engAbriram"], 1)
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        # Depois do congelamento também.
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+
+    def test_disparo_sem_campo_estado_para(self):
+        self.f.disparos["d1"].pop("estado")
+        with self.assertRaises(SyncError):
+            E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
+
     def test_pessoa_sem_disparo_e_congelado_com_repetidas(self):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertEqual(self.f.people["p3"].get("disparosEngajados", ""), "")  # p3 só está num disparo MONTANDO
@@ -548,8 +576,8 @@ class RunTest(unittest.TestCase):
         self.assertEqual((n["destinatarios"], n["ligacoes_repetidas"]), (3, 1))
         self.assertEqual(self.f.disparos["d1"]["engEntregues"], 2)
         self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
-        # A extra de mesmo par (que vem depois na ordem de id) não é escrita; a da lixeira nunca é lida.
-        self.assertNotIn("engajamento", self.f.links["l7"])
+        # A repetida recebe os mesmos valores da canônica; a da lixeira nunca é lida.
+        self.assertEqual(self.f.links["l7"]["engajamento"], self.f.links["l1"]["engajamento"])
 
     def test_d1_fora_do_contrato_para_sem_escrever(self):
         for ruim in ({"success": True, "result": []}, {"success": True, "result": [{}]},
