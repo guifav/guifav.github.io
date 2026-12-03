@@ -534,13 +534,14 @@ class ReguaTest(unittest.TestCase):
             self._ev("o1", "email_aberto", days=0, seconds=600, ref="m1"),
             self._ev("o2", "email_aberto", days=0, seconds=300, ref="m2"),
             self._ev("o3", "email_aberto", days=0, seconds=100, ref="m3"),
-            # 3 cliques no mesmo dia (refs diferentes para não disparar rajada): só 2 contam -> 8 pts + 1 aberto = 9.
+            # 3 cliques no mesmo dia (refs diferentes para não disparar rajada): só 2 contam -> 12 pts + 1 aberto = 13
+            # (clique de conteúdo vale 6 desde a régua v2, #251).
             self._ev("c1", "email_clicado", days=0, seconds=500, ref="m1"),
             self._ev("c2", "email_clicado", days=0, seconds=400, ref="m2"),
             self._ev("c3", "email_clicado", days=0, seconds=300, ref="m3"),
         ]
         r2 = H.calcular_heating_contexto("site", evs2, NOW, email_desde=desde)
-        self.assertEqual(r2["score"], 9)
+        self.assertEqual(r2["score"], 13)
         # site_visita (2, 1/dia), site_engajada (3, 1/dia), site_agende (50, 1/dia), site_contato (50, 1/dia): teto 100.
         evs3 = [
             self._ev("v1", "site_visita", days=0, seconds=10),
@@ -615,37 +616,167 @@ class ReguaTest(unittest.TestCase):
 
     def test_robo_por_entrega_e_por_rajada(self):
         desde = ago(days=30)
-        # Entrega há 100 s; clique 60 s depois da entrega -> descartado; clique 61 s depois -> conta (4 pts).
+        # Entrega há 100 s; clique 60 s depois da entrega -> descartado; clique 61 s depois -> conta (6 pts, régua v2).
         evs_entrega = [
             self._ev("ent", "email_entregue", seconds=100, ref="em-a"),
             self._ev("bot", "email_clicado", seconds=40, ref="em-a"),   # 60 s após entrega: descartado
-            self._ev("hum", "email_clicado", seconds=39, ref="em-a"),   # 61 s após entrega: mas está a 1 s de `bot`!
+            self._ev("hum", "email_clicado", seconds=39, ref="em-a"),   # 61 s após entrega, 1 s do bot: só 2 cliques, não é rajada
         ]
-        # Como `bot` (40 s atrás) e `hum` (39 s atrás) têm 1 s entre si no mesmo ref, ambos caem na rajada!
-        self.assertIsNone(H.calcular_heating_contexto("site", evs_entrega, NOW, email_desde=desde))
+        r = H.calcular_heating_contexto("site", evs_entrega, NOW, email_desde=desde)
+        self.assertEqual(r["score"], 6)
+        self.assertIsNone(H.calcular_heating_contexto("site", evs_entrega[:2], NOW, email_desde=desde))
 
-        # Separando o humano (sem rajada): entrega há 200 s, bot 140 s atrás (60 s depois), humano 100 s atrás (100 s depois, 40 s do bot).
-        evs_sep = [
-            self._ev("ent", "email_entregue", seconds=200, ref="em-a"),
-            self._ev("bot", "email_clicado", seconds=140, ref="em-a"),
-            self._ev("hum", "email_clicado", seconds=100, ref="em-a"),
-        ]
-        r = H.calcular_heating_contexto("site", evs_sep, NOW, email_desde=desde)
-        self.assertEqual(r["score"], 4)
-
-        # Rajada pura (sem email_entregue): dois cliques a 5 s de distância no mesmo ref -> ambos descartados.
+        # Rajada (#251): 3 ou mais cliques encadeados com até 2 s entre um e o seguinte -> todos descartados.
         evs_burst = [
             self._ev("b1", "email_clicado", seconds=100, ref="em-b"),
-            self._ev("b2", "email_clicado", seconds=95, ref="em-b"),
+            self._ev("b2", "email_clicado", seconds=98, ref="em-b"),    # 2 s depois (exato: encadeia)
+            self._ev("b3", "email_clicado", seconds=96.5, ref="em-b"),
         ]
         self.assertIsNone(H.calcular_heating_contexto("site", evs_burst, NOW, email_desde=desde))
-
-        # Dois cliques a 6 s de distância no mesmo ref -> ambos contam (8 pts).
-        evs_ok = [
-            self._ev("b1", "email_clicado", seconds=100, ref="em-b"),
-            self._ev("b2", "email_clicado", seconds=94, ref="em-b"),
+        # Dois cliques a 0 s: não é rajada (mínimo de 3), contam os 2 (teto 2/dia) -> 12.
+        self.assertEqual(H.calcular_heating_contexto("site", evs_burst[:2], NOW, email_desde=desde)["score"], 12)
+        # Encadeamento quebrado acima de 2 s: 1->2 com 2,001 s; grupo {2,3} tem só 2 cliques -> ninguém é robô.
+        evs_quebra = [
+            self._ev("q1", "email_clicado", seconds=100, ref="em-q"),
+            {**self._ev("q2", "email_clicado", ref="em-q"), "occurred_at": CS.stamp(NOW - timedelta(seconds=97.999))},
+            {**self._ev("q3", "email_clicado", ref="em-q"), "occurred_at": CS.stamp(NOW - timedelta(seconds=97))},
         ]
-        self.assertEqual(H.calcular_heating_contexto("site", evs_ok, NOW, email_desde=desde)["score"], 8)
+        self.assertEqual(H.calcular_heating_contexto("site", evs_quebra, NOW, email_desde=desde)["score"], 12)
+        # Pessoa que abre várias abas (calibração de 01/12: 1,8 s ou mais entre cliques) não é robô.
+        evs_abas = [
+            self._ev("h1", "email_clicado", seconds=100, ref="em-h"),
+            self._ev("h2", "email_clicado", seconds=97.9, ref="em-h"),
+            self._ev("h3", "email_clicado", seconds=96.1, ref="em-h"),
+        ]
+        self.assertEqual(H.calcular_heating_contexto("site", evs_abas, NOW, email_desde=desde)["score"], 12)
+        # Navegador classificado como scanner pelo webhook (#250): descartado mesmo isolado.
+        scan = {**self._ev("s1", "email_clicado", seconds=5000, ref="em-s"), "ua_classe": "scanner"}
+        self.assertIsNone(H.calcular_heating_contexto("site", [scan], NOW, email_desde=desde))
+        for classe in ("navegador", "desconhecido", None):
+            ok = {**scan, "ua_classe": classe}
+            self.assertEqual(H.calcular_heating_contexto("site", [ok], NOW, email_desde=desde)["score"], 6, classe)
+
+    def test_abertura_de_maquina_251(self):
+        desde = ago(days=30)
+        ent = self._ev("ent", "email_entregue", seconds=1000, ref="em-a")
+        # Abertura até 3 s depois da entrega: máquina; 3,001 s depois: conta.
+        for seg, esperado in ((1000, None), (997, None), (996.999, 1)):
+            ab = {**self._ev("ab", "email_aberto", ref="em-a"), "occurred_at": CS.stamp(NOW - timedelta(seconds=seg))}
+            r = H.calcular_heating_contexto("site", [ent, ab], NOW, email_desde=desde)
+            self.assertEqual(None if r is None else r["score"], esperado, seg)
+        # Abertura antes da entrega (ordem de chegada trocada) não é afetada pela regra dos 3 s.
+        ab_antes = self._ev("ab0", "email_aberto", seconds=1001, ref="em-a")
+        self.assertEqual(H.calcular_heating_contexto("site", [ent, ab_antes], NOW, email_desde=desde)["score"], 1)
+        # A até 5 s de uma rajada de robô do mesmo ref: máquina (antes ou depois da rajada); a 5,001 s: conta.
+        rajada = [self._ev(f"r{i}", "email_clicado", seconds=500 - i * 0.1, ref="em-a") for i in range(3)]
+        for seg, esperado in ((505, None), (499.8, None), (494.8, None), (505.001, 1), (494.7, 1)):
+            ab = {**self._ev("ab", "email_aberto", ref="em-a"), "occurred_at": CS.stamp(NOW - timedelta(seconds=seg))}
+            r = H.calcular_heating_contexto("site", [ent, ab] + rajada, NOW, email_desde=desde)
+            self.assertEqual(None if r is None else r["score"], esperado, seg)
+        # A regra vale por ref: entrega de outro email não descarta a abertura.
+        ab = {**self._ev("ab", "email_aberto", ref="em-b"), "occurred_at": CS.stamp(NOW - timedelta(seconds=999))}
+        self.assertEqual(H.calcular_heating_contexto("site", [ent, ab], NOW, email_desde=desde)["score"], 1)
+
+    def test_clique_por_destino_e_constancia_251(self):
+        desde = ago(days=30)
+        def clique(i, link, dias=0, campanha=None):
+            return {**self._ev(f"c{i}", "email_clicado", days=dias, seconds=10, ref=f"m{i}"), "link": link, "campanha": campanha}
+        # Alta intenção 15, conteúdo 6, neutro 0 (e não aparece nos sinais).
+        r = H.calcular_heating_contexto("site", [clique(1, "https://guifav.dev/ferramentas/llm-ranking/")], NOW, email_desde=desde)
+        self.assertEqual((r["score"], r["signals_list"][0]["sinal"], r["signals_list"][0]["rotulo"]),
+                         (15, "email_clicado_alta", "Clique em página de alta intenção"))
+        self.assertEqual(H.calcular_heating_contexto("site", [clique(1, "https://guifav.dev/blog/x/")], NOW, email_desde=desde)["score"], 6)
+        self.assertEqual(H.calcular_heating_contexto("site", [clique(1, None)], NOW, email_desde=desde)["score"], 6)
+        self.assertIsNone(H.calcular_heating_contexto("site", [clique(1, "https://guifav.dev/privacidade/")], NOW, email_desde=desde))
+        # Teto 2/dia por classe: 3 cliques de alta no dia -> 30; mais 1 de conteúdo -> 36.
+        alta = [clique(i, "https://guifav.dev/cursos/") for i in range(3)]
+        self.assertEqual(H.calcular_heating_contexto("site", alta, NOW, email_desde=desde)["score"], 30)
+        self.assertEqual(H.calcular_heating_contexto("site", alta + [clique(9, "https://guifav.dev/")], NOW, email_desde=desde)["score"], 36)
+        # No curso, o clique continua com o peso do curso (3), sem classe de destino.
+        rc = H.calcular_heating_contexto("curso:x", [{**clique(1, "https://guifav.dev/ferramentas/"), "context": "curso:x"}], NOW, email_desde=desde)
+        self.assertEqual((rc["score"], rc["signals_list"][0]["sinal"]), (3, "email_clicado"))
+        # Constância: cliques humanos em 2 envios distintos nos últimos 90 dias -> +5; 3 ou mais -> +10.
+        a, b, c = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"
+        dois = [clique(1, "https://guifav.dev/blog/a/", dias=0, campanha=a), clique(2, "https://guifav.dev/blog/b/", dias=1, campanha=b)]
+        r2 = H.calcular_heating_contexto("site", dois, NOW, email_desde=ago(days=100))
+        self.assertIn(("constancia", 5.0), [(s["sinal"], s["pontos"]) for s in r2["signals_list"]])
+        tres = dois + [clique(3, "https://guifav.dev/blog/c/", dias=2, campanha=c)]
+        r3 = H.calcular_heating_contexto("site", tres, NOW, email_desde=ago(days=100))
+        self.assertIn(("constancia", 10.0), [(s["sinal"], s["pontos"]) for s in r3["signals_list"]])
+        # Mesmo envio repetido, envio fora dos 90 dias, clique neutro ou de robô não contam para a constância.
+        for extra in ([clique(3, "https://guifav.dev/blog/c/", campanha=a)],
+                      [clique(3, "https://guifav.dev/blog/c/", dias=91, campanha=c)],
+                      [clique(3, "https://guifav.dev/privacidade/", campanha=c)],
+                      [{**clique(3, "https://guifav.dev/blog/c/", campanha=c), "ua_classe": "scanner"}]):
+            r_x = H.calcular_heating_contexto("site", dois + extra, NOW, email_desde=ago(days=100))
+            self.assertIn(("constancia", 5.0), [(s["sinal"], s["pontos"]) for s in r_x["signals_list"]], extra)
+        um = [clique(1, "https://guifav.dev/blog/a/", campanha=a)]
+        self.assertNotIn("constancia", [s["sinal"] for s in H.calcular_heating_contexto("site", um, NOW, email_desde=desde)["signals_list"]])
+
+    def test_classificar_destino_251(self):
+        casos = {
+            "https://guifav.dev/ferramentas/llm-ranking/": "ALTA",
+            "https://guifav.dev/ferramentas": "ALTA",
+            "HTTPS://WWW.GUIFAV.DEV/Consultoria/#como-contratar": "ALTA",
+            "https://guifav.dev./materiais/x.pdf": "ALTA",
+            "https://calendar.app.google/VyG67Nq5p6zsstAt8": "ALTA",
+            "https://guifav.dev/privacidade/": "NEUTRO",
+            "https://guifav.dev/termos": "NEUTRO",
+            "https://guifav.dev/cursosx/": "CONTEUDO",
+            "https://guifav.dev/blog/cursos/": "CONTEUDO",
+            "https://outro.dev/ferramentas/": "CONTEUDO",
+            "https://guifav.dev/": "CONTEUDO",
+            "": "CONTEUDO",
+            None: "CONTEUDO",
+        }
+        for link, esperado in casos.items():
+            self.assertEqual(H.classificar_destino(link), esperado, link)
+        # O prefixo mais longo vence, em qualquer ordem da lista.
+        orig = H.DESTINOS_CLIQUE
+        try:
+            for lista in ((("guifav.dev/ferramentas", "ALTA"), ("guifav.dev/ferramentas/antiga", "NEUTRO")),
+                          (("guifav.dev/ferramentas/antiga", "NEUTRO"), ("guifav.dev/ferramentas", "ALTA"))):
+                H.DESTINOS_CLIQUE = lista
+                self.assertEqual(H.classificar_destino("https://guifav.dev/ferramentas/antiga/x"), "NEUTRO")
+                self.assertEqual(H.classificar_destino("https://guifav.dev/ferramentas/nova"), "ALTA")
+        finally:
+            H.DESTINOS_CLIQUE = orig
+
+    def test_bloqueio_por_descadastro_e_devolucao_251(self):
+        desde = ago(days=30)
+        base = [self._ev("c1", "email_clicado", days=1, ref="m1"), self._ev("dl", "material_baixado", days=0, ref="planilha")]
+        so_material = (12, ["material_baixado"])
+        def calc(extra):
+            r = H.calcular_heating_contexto("site", base + extra, NOW, email_desde=desde)
+            return (r["score"], [s["sinal"] for s in r["signals_list"]])
+        self.assertEqual(calc([])[0], 18)
+        # Último estado de tópico ou de conta = descadastro: sinais de email não contam (antes ou depois dele).
+        for ref in ("topico", "conta"):
+            self.assertEqual(calc([self._ev("d", "email_descadastro", days=3, ref=ref)]), so_material, ref)
+            self.assertEqual(calc([self._ev("d", "email_descadastro", days=3, ref=ref),
+                                   self._ev("r", "email_reinscricao", days=2, ref=ref)])[0], 18, ref)
+            self.assertEqual(calc([self._ev("r", "email_reinscricao", days=3, ref=ref),
+                                   self._ev("d", "email_descadastro", days=2, ref=ref)]), so_material, ref)
+        # Escopos independentes: reinscrição na conta não desfaz descadastro no tópico.
+        self.assertEqual(calc([self._ev("d", "email_descadastro", days=3, ref="topico"),
+                               self._ev("r", "email_reinscricao", days=2, ref="conta")]), so_material)
+        # Mesmo instante: desempate por recorded_at e depois id.
+        d = {**self._ev("d", "email_descadastro", days=3, ref="conta"), "recorded_at": "2026-11-24T12:00:01.000Z"}
+        r_ = {**self._ev("r", "email_reinscricao", days=3, ref="conta"), "recorded_at": "2026-11-24T12:00:00.000Z"}
+        self.assertEqual(calc([d, r_]), so_material)
+        self.assertEqual(calc([{**d, "recorded_at": "2026-11-24T12:00:00.000Z"}, {**r_, "recorded_at": "2026-11-24T12:00:01.000Z"}])[0], 18)
+        # Devolução permanente sem entrega posterior: bloqueia; entrega posterior (endereço voltou a funcionar) desbloqueia.
+        self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0")]), so_material)
+        self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=2, ref="m9")])[0], 18)
+        self.assertEqual(calc([self._ev("e", "email_entregue", days=4, ref="m9"), self._ev("b", "email_bounce", days=3, ref="m0")]), so_material)
+        # Resposta ao email conta mesmo bloqueado (#253, peso 30 abaixo do corte de quente).
+        resp = self._ev("re", "email_respondido", days=0, ref="m1")
+        self.assertEqual(calc([self._ev("d", "email_descadastro", days=3, ref="conta"), resp]), (42, ["email_respondido", "material_baixado"]))
+        r_so = H.calcular_heating_contexto("site", [resp], NOW, email_desde=desde)
+        self.assertEqual((r_so["score"], r_so["band"], r_so["signals_list"][0]["rotulo"]), (30, "morno", "Respondeu um email"))
+        # Teto de 1 resposta por dia UTC.
+        r_2 = H.calcular_heating_contexto("site", [resp, {**resp, "id": "re2"}], NOW, email_desde=desde)
+        self.assertEqual(r_2["score"], 30)
 
     def test_heating_email_desde_e_descadastro(self):
         evs = [
@@ -654,9 +785,9 @@ class ReguaTest(unittest.TestCase):
         ]
         # Sem HEATING_EMAIL_DESDE: abertura e clique não contam.
         self.assertIsNone(H.calcular_heating_contexto("site", evs, NOW, email_desde=None))
-        # Com HEATING_EMAIL_DESDE há 5 dias: só o clique (há 2 dias) conta -> 4 * 0.5**(2/30) = 3.82 -> 4.
+        # Com HEATING_EMAIL_DESDE há 5 dias: só o clique (há 2 dias) conta -> 6 * 0.5**(2/30) = 5.73 -> 6.
         r = H.calcular_heating_contexto("site", evs, NOW, email_desde=ago(days=5))
-        self.assertEqual((r["score"], [s["sinal"] for s in r["signals_list"]]), (4, ["email_clicado"]))
+        self.assertEqual((r["score"], [s["sinal"] for s in r["signals_list"]]), (6, ["email_clicado"]))
         # Exatamente igual a HEATING_EMAIL_DESDE entra; 1 ms antes fica de fora.
         exato = ago(days=5)
         antes_1ms = CS.stamp(NOW - timedelta(days=5, milliseconds=1))
@@ -677,7 +808,7 @@ class ReguaTest(unittest.TestCase):
         ev_ms = {**self._ev("c1", "email_clicado", ref="m1"), "occurred_at": "2026-11-27T12:00:00.000Z"}
         r = H.calcular_heating_contexto("site", [ev_ms], NOW, email_desde="2026-11-27T12:00:00Z")
         self.assertIsNotNone(r)
-        self.assertEqual(r["score"], 4)
+        self.assertEqual(r["score"], 6)
 
         # 2) Dia UTC por _dt (não por slice [:10]): 2026-11-26T22:00:00-03:00 == 2026-11-27T01:00:00Z,
         #    mesmo dia UTC que 2026-11-27T02:00:00.000Z -> teto de 1 email_aberto/dia UTC mantém só 1 (1 pt, não 2).
@@ -699,8 +830,8 @@ class ReguaTest(unittest.TestCase):
         self.assertEqual(r_ord["score"], 10)
 
     def test_sinais_do_corte_a_250_nao_pontuam_ate_o_corte_b(self):
-        # #250: o webhook passa a gravar email_bounce, email_descadastro e email_reinscricao; a régua atual os ignora
-        # (sem pontos, sem erro, fora do top 3) até a régua v2 (#251).
+        # #250: o webhook grava email_bounce, email_descadastro e email_reinscricao. Eles nunca pontuam nem entram no top
+        # 3; desde a régua v2 (#251) só bloqueiam os sinais de email (test_bloqueio_por_descadastro_e_devolucao_251).
         novos = [
             self._ev("b", "email_bounce", days=0, ref="em1"),
             self._ev("d", "email_descadastro", days=0, ref="topico"),

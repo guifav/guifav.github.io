@@ -23,6 +23,12 @@ Campos no Twenty (criados se faltarem; campos já existentes no Twenty nunca sã
   sem renomeá-lo.
 
 Decisões registradas do desenho:
+- Régua v2 (#251, decisão do Gui de 02/12/2026 sobre o diagnóstico do disparo de 01/12): rajada de robô = 3 ou mais
+  cliques encadeados com até 2 s (a regra antiga de 5 s descartava quem abria várias abas), clique `ua_classe = scanner`
+  descartado, abertura até 3 s da entrega ou a até 5 s de uma rajada descartada, clique pesado pelo destino
+  (DESTINOS_CLIQUE), constância por envios distintos (`campanha`), sinais de email bloqueados pelo último estado de
+  descadastro (tópico ou conta) ou por devolução sem entrega posterior, e resposta (#253) com peso alto abaixo do corte
+  de quente.
 - Criação de Pessoa pelos cursos: a Pessoa no Twenty é criada para todo inscrito de curso disponível, exceto email
   inválido (`bounced`), emails excluídos (`HEATING_EXCLUDE` e domínios de teste), quem está na lixeira ou em
   `curso_esquecido` — decisão do Gui de 2026-11-24 (os 42 inscritos vão ao CRM) e de 2026-11-27 ("o job do heating cria
@@ -138,16 +144,34 @@ MEIA_VIDA_DIAS = 30.0
 JANELA_DIAS = 180.0
 # Retenção do registro: eventos mais velhos que 365 dias são apagados; email_spam vale nos últimos 365 dias.
 RETENCAO_DIAS = 365
-# Filtro de clique de robô: descarta clique até 60 s depois do email_entregue do mesmo email e ref,
-# e todos os cliques do mesmo email e ref que tenham outro clique a até 5 s.
+# Filtro de clique de robô (régua v2, #251, calibrado no disparo de 01/12/2026): descarta
+# - clique até 60 s depois do email_entregue do mesmo email e ref;
+# - rajada: grupo de 3 ou mais cliques do mesmo email e ref encadeados com até 2 s entre um e o seguinte (os filtros de
+#   segurança das empresas clicaram todos os links em menos de 2 s; pessoas levaram 1,8 s ou mais entre cliques, e a
+#   regra antiga de 5 s descartava quem abria várias abas);
+# - clique cujo navegador foi classificado como `scanner` pelo webhook (`ua_classe`, #250).
 ROBO_ENTREGA_S = 60.0
-ROBO_RAJADA_S = 5.0
+ROBO_RAJADA_S = 2.0
+ROBO_RAJADA_MIN = 3
+# Abertura de máquina: até 3 s depois do email_entregue do mesmo ref (pré-carregamento do provedor ou do filtro) ou a até
+# 5 s de uma rajada de robô do mesmo ref não conta.
+ABERTURA_MAQUINA_S = 3.0
+ABERTURA_PERTO_RAJADA_S = 5.0
 
 # Pesos e tetos do contexto `site`:
 # - newsletter_confirmada (10): só a mais recente conta.
 # - material_pedido (2) e material_baixado (12): por material (`ref`), só o evento de maior ponto conta (entre iguais, o mais recente).
-# - email_aberto (1, teto 1/dia UTC), email_clicado (4, teto 2/dia UTC): só contam com occurred_at >= HEATING_EMAIL_DESDE
-#   e se o email não estiver descadastrado dos Expert Insights (`subscribers.unsubscribed = 1`).
+# - email_aberto (1, teto 1/dia UTC) e cliques: só contam com occurred_at >= HEATING_EMAIL_DESDE e se o email não estiver
+#   bloqueado para sinais de email (descadastrado dos Expert Insights em `subscribers.unsubscribed = 1`, último estado
+#   de tópico ou de conta no Resend = `email_descadastro`, ou `email_bounce` sem `email_entregue` posterior; #251).
+# - cliques por destino (#251): `email_clicado_alta` (15, teto 2/dia UTC) para páginas de alta intenção (consultoria,
+#   ferramentas, cursos, materiais, agenda), `email_clicado` (6, teto 2/dia UTC) para o resto; destino neutro (política
+#   de privacidade, termos) não pontua. Lista em DESTINOS_CLIQUE.
+# - email_respondido (30, teto 1/dia UTC): resposta a um email (#253); conta mesmo com o email bloqueado para envios,
+#   porque foi a pessoa que escreveu. Abaixo do corte de quente: decisão do Gui de 02/12 (pontuação alta sem forçar a
+#   faixa).
+# - constancia (5 com cliques humanos em 2 envios distintos, `campanha`, nos últimos 90 dias; 10 com 3 ou mais): sem
+#   meia-vida, enquanto a condição valer.
 # - site_visita (2, 1/dia), site_engajada (3, 1/dia), site_agende (50, 1/dia), site_contato (50, 1/dia).
 # - email_entregue (0): usado só no filtro de robô, não pontua.
 PONTOS_SITE: dict[str, float] = {
@@ -155,7 +179,9 @@ PONTOS_SITE: dict[str, float] = {
     "material_pedido": 2.0,
     "material_baixado": 12.0,
     "email_aberto": 1.0,
-    "email_clicado": 4.0,
+    "email_clicado": 6.0,
+    "email_clicado_alta": 15.0,
+    "email_respondido": 30.0,
     "site_visita": 2.0,
     "site_engajada": 3.0,
     "site_agende": 50.0,
@@ -165,6 +191,8 @@ PONTOS_SITE: dict[str, float] = {
 TETO_DIA_SITE: dict[str, int] = {
     "email_aberto": 1,
     "email_clicado": 2,
+    "email_clicado_alta": 2,
+    "email_respondido": 1,
     "site_visita": 1,
     "site_engajada": 1,
     "site_agende": 1,
@@ -173,6 +201,22 @@ TETO_DIA_SITE: dict[str, int] = {
 # Sinais passivos no site somados (já com meia-vida) param em 25, reduzidos na mesma proporção.
 PASSIVOS_SITE = frozenset({"email_aberto", "site_visita", "site_engajada"})
 TETO_PASSIVOS_SITE = 25.0
+
+# Constância (#251): envios distintos (`campanha`) com clique humano nos últimos 90 dias -> pontos fixos.
+CONSTANCIA_JANELA_DIAS = 90.0
+CONSTANCIA_PONTOS: tuple[tuple[int, float], ...] = ((3, 10.0), (2, 5.0))
+
+# Destino do clique (#251): prefixos de `host/caminho` (em minúsculas, sem `www.`), o mais longo vence; o resto é
+# conteúdo. ALTA = página de intenção comercial ou de uso; NEUTRO = não indica interesse.
+DESTINOS_CLIQUE: tuple[tuple[str, str], ...] = (
+    ("guifav.dev/consultoria", "ALTA"),
+    ("guifav.dev/ferramentas", "ALTA"),
+    ("guifav.dev/cursos", "ALTA"),
+    ("guifav.dev/materiais", "ALTA"),
+    ("calendar.app.google/", "ALTA"),
+    ("guifav.dev/privacidade", "NEUTRO"),
+    ("guifav.dev/termos", "NEUTRO"),
+)
 
 # Pesos e tetos do contexto `curso:<slug>`:
 # - curso_cadastro (10): só o mais recente conta.
@@ -216,6 +260,9 @@ ROTULOS_SINAIS: dict[str, str] = {
     "material_baixado": "Download de material",
     "email_aberto": "Abertura de email",
     "email_clicado": "Clique em email",
+    "email_clicado_alta": "Clique em página de alta intenção",
+    "email_respondido": "Respondeu um email",
+    "constancia": "Engajou em vários envios",
     "email_spam": "Reclamou de spam: não abordar",
     "site_visita": "Visita ao site",
     "site_engajada": "Visita engajada no site",
@@ -1033,10 +1080,39 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
 
 # ------------------------------------------------------------------ Régua de pontuação
 
-def _descartar_cliques_robo(events: list[dict]) -> set[str]:
-    """Devolve os ids dos eventos `email_clicado` descartados como clique de robô (entrega <= 60 s ou rajada <= 5 s)."""
+def classificar_destino(link) -> str:
+    """Classe do destino de um clique (`ALTA`, `CONTEUDO` ou `NEUTRO`) pelo prefixo mais longo em DESTINOS_CLIQUE,
+    comparado com `host/caminho` em minúsculas, sem esquema, sem `www.` e sem ponto final no host. O prefixo casa com o
+    destino inteiro ou com o começo dele seguido de `/` (ou o prefixo já termina em `/`). Destino ausente (clique antigo
+    ou caminho com `@`) é conteúdo."""
+    if not isinstance(link, str) or not link.strip():
+        return "CONTEUDO"
+    alvo = re.sub(r"^[a-z][a-z0-9+.-]*://", "", link.strip().lower())
+    host, barra, caminho = alvo.partition("/")
+    host = host.rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    alvo = host + barra + caminho
+    melhor, classe = -1, "CONTEUDO"
+    for prefixo, cl in DESTINOS_CLIQUE:
+        if prefixo.endswith("/"):
+            casa = alvo.startswith(prefixo) or alvo == prefixo[:-1]
+        else:
+            casa = alvo == prefixo or alvo.startswith(prefixo + "/")
+        if casa and len(prefixo) > melhor:
+            melhor, classe = len(prefixo), cl
+    return classe
+
+
+def _descartar_cliques_robo(events: list[dict]) -> tuple[set[str], set[str]]:
+    """Devolve (ids de `email_clicado` de robô, ids de `email_aberto` de máquina).
+
+    Robô: clique até 60 s depois do email_entregue do mesmo ref, clique com `ua_classe = scanner` ou rajada de 3 ou mais
+    cliques encadeados com até 2 s entre um e o seguinte. Máquina: abertura até 3 s depois do email_entregue do mesmo ref
+    ou a até 5 s de uma rajada de robô do mesmo ref."""
     entregas_por_ref: dict[str, list[datetime]] = {}
-    cliques_por_ref: dict[str, list[tuple[str, datetime]]] = {}
+    cliques_por_ref: dict[str, list[dict]] = {}
+    aberturas_por_ref: dict[str, list[dict]] = {}
     for ev in events:
         ref = ev.get("ref")
         if not ref:
@@ -1044,24 +1120,59 @@ def _descartar_cliques_robo(events: list[dict]) -> set[str]:
         if ev["signal"] == "email_entregue":
             entregas_por_ref.setdefault(ref, []).append(ev["_dt"])
         elif ev["signal"] == "email_clicado":
-            cliques_por_ref.setdefault(ref, []).append((ev["id"], ev["_dt"]))
-    descartados: set[str] = set()
+            cliques_por_ref.setdefault(ref, []).append(ev)
+        elif ev["signal"] == "email_aberto":
+            aberturas_por_ref.setdefault(ref, []).append(ev)
+    robo: set[str] = set()
+    rajadas_por_ref: dict[str, list[tuple[datetime, datetime]]] = {}
     for ref, cliques in cliques_por_ref.items():
         entregas = entregas_por_ref.get(ref) or []
-        for cid, cdt in cliques:
-            # Clique até 60 s depois do email_entregue do mesmo email e mesmo ref.
-            if any(0.0 <= (cdt - ddt).total_seconds() <= ROBO_ENTREGA_S for ddt in entregas):
-                descartados.add(cid)
-        # Todos os cliques do mesmo email e ref que tenham outro clique a até 5 s.
-        if len(cliques) > 1:
-            cliques_ord = sorted(cliques, key=lambda x: x[1])
-            for i in range(len(cliques_ord) - 1):
-                cid_a, dt_a = cliques_ord[i]
-                cid_b, dt_b = cliques_ord[i + 1]
-                if (dt_b - dt_a).total_seconds() <= ROBO_RAJADA_S:
-                    descartados.add(cid_a)
-                    descartados.add(cid_b)
-    return descartados
+        for ev in cliques:
+            if any(0.0 <= (ev["_dt"] - ddt).total_seconds() <= ROBO_ENTREGA_S for ddt in entregas):
+                robo.add(ev["id"])
+            if ev.get("ua_classe") == "scanner":
+                robo.add(ev["id"])
+        grupo: list[dict] = []
+        for ev in sorted(cliques, key=lambda e: (e["_dt"], e["id"])) + [None]:
+            if ev is not None and grupo and (ev["_dt"] - grupo[-1]["_dt"]).total_seconds() <= ROBO_RAJADA_S:
+                grupo.append(ev)
+                continue
+            if len(grupo) >= ROBO_RAJADA_MIN:
+                robo.update(e["id"] for e in grupo)
+                rajadas_por_ref.setdefault(ref, []).append((grupo[0]["_dt"], grupo[-1]["_dt"]))
+            grupo = [ev] if ev is not None else []
+    maquina: set[str] = set()
+    for ref, aberturas in aberturas_por_ref.items():
+        entregas = entregas_por_ref.get(ref) or []
+        rajadas = rajadas_por_ref.get(ref) or []
+        for ev in aberturas:
+            t = ev["_dt"]
+            if any(0.0 <= (t - ddt).total_seconds() <= ABERTURA_MAQUINA_S for ddt in entregas):
+                maquina.add(ev["id"])
+            elif any((ini - t).total_seconds() <= ABERTURA_PERTO_RAJADA_S and (t - fim).total_seconds() <= ABERTURA_PERTO_RAJADA_S
+                     for ini, fim in rajadas):
+                maquina.add(ev["id"])
+    return robo, maquina
+
+
+def _bloqueio_por_eventos(valid_ts: list[dict]) -> bool:
+    """Sinais de email bloqueados pelo registro (#251): o último estado de algum escopo (`ref` `topico` ou `conta`) é
+    `email_descadastro`, ou há `email_bounce` sem `email_entregue` posterior no mesmo contexto."""
+    ultimo: dict[str, tuple] = {}
+    for ev in valid_ts:
+        if ev["signal"] in ("email_descadastro", "email_reinscricao"):
+            escopo = ev.get("ref") or ""
+            chave = (ev["_dt"], ev.get("recorded_at") or "", ev["id"])
+            if escopo not in ultimo or chave > ultimo[escopo][0]:
+                ultimo[escopo] = (chave, ev["signal"])
+    if any(sig == "email_descadastro" for _, sig in ultimo.values()):
+        return True
+    bounces = [ev["_dt"] for ev in valid_ts if ev["signal"] == "email_bounce"]
+    if bounces:
+        ultimo_bounce = max(bounces)
+        if not any(ev["signal"] == "email_entregue" and ev["_dt"] > ultimo_bounce for ev in valid_ts):
+            return True
+    return False
 
 
 def calcular_heating_contexto(
@@ -1109,11 +1220,15 @@ def calcular_heating_contexto(
             "signals": json.dumps(sinais, ensure_ascii=False, separators=(",", ":")),
         }
 
-    # 3) Cliques de robô (usa todos os email_entregue e email_clicado <= T do contexto).
-    robo_ids = _descartar_cliques_robo(valid_ts)
+    # 3) Cliques de robô e aberturas de máquina (usa todos os email_entregue, email_clicado e email_aberto <= T do
+    #    contexto) e bloqueio dos sinais de email pelo próprio registro (descadastro e devolução, #251).
+    robo_ids, maquina_ids = _descartar_cliques_robo(valid_ts)
+    email_bloqueado = email_bloqueado or _bloqueio_por_eventos(valid_ts)
 
-    # 4) Seleciona eventos dentro da janela de 180 dias que pontuam no contexto.
+    # 4) Seleciona eventos dentro da janela de 180 dias que pontuam no contexto. No site, o clique vira
+    #    `email_clicado_alta` quando o destino é de alta intenção e sai da conta quando é neutro.
     elegiveis: list[dict] = []
+    campanhas_clicadas: set[str] = set()
     for ev in valid_ts:
         sig = ev["signal"]
         if sig not in pontos_map or pontos_map[sig] <= 0.0:
@@ -1127,9 +1242,20 @@ def calcular_heating_contexto(
                 continue
             if sig == "email_clicado" and ev["id"] in robo_ids:
                 continue
+            if sig == "email_aberto" and ev["id"] in maquina_ids:
+                continue
+            if sig == "email_clicado" and is_site:
+                classe = classificar_destino(ev.get("link"))
+                if classe == "NEUTRO":
+                    continue
+                if classe == "ALTA":
+                    sig = "email_clicado_alta"
+                campanha = ev.get("campanha")
+                if isinstance(campanha, str) and campanha and ev["_idade"] <= CONSTANCIA_JANELA_DIAS:
+                    campanhas_clicadas.add(campanha)
         peso = pontos_map[sig]
         ev_pts = peso * (0.5 ** (ev["_idade"] / MEIA_VIDA_DIAS))
-        elegiveis.append({**ev, "_pts": ev_pts})
+        elegiveis.append({**ev, "signal": sig, "_pts": ev_pts})
 
     if not elegiveis:
         return None
@@ -1177,6 +1303,13 @@ def calcular_heating_contexto(
 
     if not contrib:
         return None
+
+    # Constância (só no site): envios distintos com clique humano nos últimos 90 dias, pontos fixos sem meia-vida.
+    if is_site:
+        for minimo, pts in CONSTANCIA_PONTOS:
+            if len(campanhas_clicadas) >= minimo:
+                add_contrib("constancia", pts)
+                break
 
     # 6) Teto dos sinais passivos (redução proporcional).
     soma_passivos = sum(contrib.get(s, 0.0) for s in passivos)
@@ -1554,7 +1687,9 @@ def run(
         + ", ".join(CS.ORIGEM_COLS)
         + " FROM conversions ORDER BY occurred_at, id"
     )
-    existing_events = c.d1("SELECT id, context, email, signal, source, ref, occurred_at, recorded_at FROM engagement_events")
+    existing_events = c.d1(
+        "SELECT id, context, email, signal, source, ref, occurred_at, recorded_at, link, campanha, ua_classe FROM engagement_events"
+    )
     existing_heating_rows = c.d1("SELECT context, email, score, band, signals, computed_at, twenty_person_id FROM heating")
     optout_hmacs = {r["email_hmac"] for r in c.d1("SELECT email_hmac FROM heating_optout")}
     forgotten_courses = {(r["context"], r["email_hmac"]) for r in c.d1("SELECT context, email_hmac FROM curso_esquecido")}
