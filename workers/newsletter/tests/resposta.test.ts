@@ -191,7 +191,7 @@ test('remetente inválido não grava; oposição não grava; mesma resposta duas
   const db2 = banco();
   assert.equal(await handleEmail(mensagem(RESPOSTA).msg, env(db2), () => AGORA), 'gravado');
   assert.equal(await handleEmail(mensagem(RESPOSTA).msg, env(db2), () => AGORA + 1000), 'ja_gravado');
-  // Sem Message-ID próprio: a chave usa Date + envio respondido (mesma resposta reentregue = mesma chave).
+  // Sem Message-ID próprio: a chave usa Date + primeiro Message-ID citado (mesma resposta reentregue = mesma chave).
   const semId = { ...RESPOSTA, 'message-id': '' };
   const db3 = banco();
   assert.equal(await handleEmail(mensagem(semId).msg, env(db3), () => AGORA), 'gravado');

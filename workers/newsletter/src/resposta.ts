@@ -80,7 +80,8 @@ export function remetenteDe(raw: string | null): string | null {
   const lt = s.lastIndexOf('<');
   if (lt === -1) return normalizeEmail(s); // vírgula, espaço e `<>` não passam no normalizeEmail
   if (!s.endsWith('>') || s.indexOf('<') !== lt || s.indexOf('>') !== s.length - 1) return null;
-  // Nome de exibição com `@`, `,` ou `;` sem aspas é sinal de vários endereços (`a@x.com, Nome <b@y.com>`).
+  // Nome de exibição com `@`, `,` ou `;` é sinal de vários endereços (`a@x.com, Nome <b@y.com>`). Recusa também quando
+  // vem entre aspas (`"Sobrenome, Nome" <b@y.com>`): escolha conservadora, a mensagem é encaminhada e só não pontua.
   if (/[@,;]/.test(s.slice(0, lt))) return null;
   return normalizeEmail(s.slice(lt + 1, -1));
 }
