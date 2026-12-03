@@ -6243,9 +6243,10 @@ class PrioritySourcesTest(unittest.TestCase):
             "férias, não entram na conta.",
             # #252: engajamento por envio, último engajamento e email inválido no CRM.
             "A nota, a faixa e os três sinais que mais pesaram ficam também no meu CRM. No CRM ficam também, para cada "
-            "envio, se o email foi entregue, aberto, clicado (com as páginas abertas) ou respondido, a data do seu "
-            "último engajamento com os meus emails e, quando o seu email principal não pode ser entregue de forma "
-            "definitiva, a marca de email inválido.",
+            "envio, se o email foi entregue, aberto, clicado (com as páginas abertas), respondido, devolvido ou marcado "
+            "como spam e se você deixou de receber os meus envios depois dele, a data do seu último engajamento com os "
+            "meus emails e, quando o seu email principal não pode ser entregue de forma definitiva, a marca de email "
+            "inválido.",
             # #251 (régua v2): destino do clique, filtro de máquina, constância e bloqueio por descadastro ou devolução.
             "Abertura e clique só contam a partir de 27 de novembro de 2026. Clique em páginas de consultoria, "
             "ferramentas, cursos, materiais ou da agenda vale mais que clique em artigo, e clique em páginas como esta "
