@@ -1826,7 +1826,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro e classe do navegador no registro de engajamento (#250)
+        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -6227,11 +6227,11 @@ class PrioritySourcesTest(unittest.TestCase):
             "clica num link de um email, guardo também o endereço da página aberta, sem os parâmetros que vêm depois "
             "dele (como as etiquetas de campanha), para saber quais indicações interessam a quem me acompanha. Dos "
             "emails, não guardo o que você leu, o seu endereço IP nem o navegador que você usou: no clique, guardo só se "
-            "ele parece um navegador comum ou um filtro automático de segurança, para não contar como seu um clique feito "
-            "por esse filtro.",
-            # #250 (sinais do Resend, corte A): devolução e descadastro registrados; endereço que volta marcado no CRM.
-            "Também registro quando um email volta porque o endereço não existe e quando você deixa de receber os meus "
-            "envios, para não pontuar emails que você não lê; o endereço que volta fica marcado como inválido no meu CRM.",
+            "ele parece um navegador comum ou um filtro automático de segurança.",
+            # #250 (sinais do Resend, corte A): devolução definitiva, descadastro/reinscrição e envio de origem registrados.
+            # A finalidade (filtro de clique, nota e marcação no CRM) entra no texto com os cortes que a implementam (#251, #252).
+            "Também registro quando um email não pode ser entregue de forma definitiva e quando você deixa de receber ou "
+            "volta a receber os meus envios, e de qual envio veio cada sinal.",
             # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos".
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais e a "
             "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "

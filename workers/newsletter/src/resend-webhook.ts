@@ -16,7 +16,8 @@
 // `site`: `contact.topics.updated` no tópico dos Expert Insights (`TOPIC_ID`) grava `email_descadastro` (opt_out) ou
 // `email_reinscricao` (opt_in) com `ref = topico`; `contact.updated` com `unsubscribed: true` grava `email_descadastro`
 // com `ref = conta`, exceto quando o email está bloqueado no CRM (`email_bloqueado`, a marcação vem do sync de bloqueio,
-// não da pessoa), e `unsubscribed: false` grava `email_reinscricao` só se já houver descadastro da conta registrado.
+// não da pessoa), e `unsubscribed: false` grava `email_reinscricao` só se o último estado da conta até o evento for
+// descadastro.
 import { normalizeEmail } from './email.ts';
 import { heatingOptoutHmac } from './forget.ts';
 import { motivo, type D1Like } from './conversoes.ts';
@@ -429,13 +430,16 @@ async function handleContato(
       if (st === 'bloqueado') return json(200, { ok: true, ignorado: 'bloqueado_no_crm' });
     }
     if (ref === 'conta' && signal === 'email_reinscricao') {
-      // `contact.updated` chega em toda alteração do contato: `unsubscribed: false` só vira sinal depois de um descadastro.
+      // `contact.updated` chega em toda alteração do contato: `unsubscribed: false` só vira sinal quando o último estado
+      // da conta registrado até o instante do evento é descadastro (uma reinscrição já gravada não se repete).
       const prev = await env.DB
-        .prepare(`SELECT 1 AS d FROM engagement_events
-          WHERE context = 'site' AND email = ? AND signal = 'email_descadastro' AND ref = 'conta' LIMIT 1`)
-        .bind(email)
-        .first<{ d: unknown }>();
-      if (!prev) return json(200, { ok: true, ignorado: 'sem_descadastro' });
+        .prepare(`SELECT signal FROM engagement_events
+          WHERE context = 'site' AND email = ? AND occurred_at <= ? AND ref = 'conta'
+            AND signal IN ('email_descadastro', 'email_reinscricao')
+          ORDER BY occurred_at DESC, recorded_at DESC, id DESC LIMIT 1`)
+        .bind(email, occurredAt)
+        .first<{ signal: unknown }>();
+      if (prev?.signal !== 'email_descadastro') return json(200, { ok: true, ignorado: 'sem_descadastro' });
     }
     const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
     const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;

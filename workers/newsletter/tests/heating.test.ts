@@ -1217,7 +1217,7 @@ test('W24: campanhaDe, mensagemDe e uaClasse aplicam os mesmos limites do CHECK 
   const m300 = `<${'a'.repeat(149)}@${'b'.repeat(148)}>`;
   assert.equal(m300.length, 300);
   assert.equal(mensagemDe(m300), m300);
-  for (const ruim of [undefined, 7, '', '<@>', '<ab>', 'a@b.c', '<a b@c>', '<aé@c>', `<${'a'.repeat(150)}@${'b'.repeat(148)}>`, '<a@b', 'a@b>']) {
+  for (const ruim of [undefined, 7, '', '<@>', '<a@>', '<@a>', '<ab>', 'a@b.c', '<a b@c>', '<aé@c>', `<${'a'.repeat(150)}@${'b'.repeat(148)}>`, '<a@b', 'a@b>']) {
     assert.equal(mensagemDe(ruim), null, String(ruim));
   }
 
@@ -1280,6 +1280,7 @@ test('W26: email.bounced permanente grava email_bounce (um destinatário só); t
   assert.equal(l.email, 'leitor@exemplo.com');
   assert.equal(l.ref, 'em_b_1');
   assert.equal(l.campanha, BROADCAST);
+  assert.equal(l.mensagem, MSGID);
   assert.equal(l.ua_classe, null);
 
   r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
@@ -1373,12 +1374,29 @@ test('W28: contact.updated: descadastro da conta grava (exceto email bloqueado n
   assert.deepEqual(s.rows('engagement_events').map((l) => [l.signal, l.ref]), [
     ['email_descadastro', 'topico'], ['email_descadastro', 'conta'], ['email_reinscricao', 'conta'],
   ]);
+  // Depois da reinscrição, novas alterações com `unsubscribed: false` não repetem o sinal (último estado já é reinscrição).
+  r = await ev('msg_u_4b', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-04T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+  // Novo ciclo descadastro -> reinscrição volta a gravar.
+  r = await ev('msg_u_4c', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: true }, '2026-12-05T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_u_4d', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-06T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  // O estado considerado é o último até o instante do evento: com um descadastro mais novo (07/12) já gravado, uma
+  // atualização de 04/12 (entregue fora de ordem) vê a reinscrição de 03/12 e não grava.
+  r = await ev('msg_u_4f', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: true }, '2026-12-07T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_u_4e', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-04T12:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+  assert.deepEqual(s.rows('engagement_events').slice(3).map((l) => [l.signal, l.ref]), [
+    ['email_descadastro', 'conta'], ['email_reinscricao', 'conta'], ['email_descadastro', 'conta'],
+  ]);
 
   // Email bloqueado no CRM: o descadastro veio do sync de bloqueio, não da pessoa.
   s.db.prepare("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, '2026-12-01T00:00:00.000Z')").run(await bloqueadoHmac('bloq@exemplo.com', FORGET_KEY));
   r = await ev('msg_u_5', { id: 'c2', email: 'Bloq@Exemplo.com', unsubscribed: true });
   assert.deepEqual(await r.json(), { ok: true, ignorado: 'bloqueado_no_crm' });
-  assert.equal(s.rows('engagement_events').length, 3);
+  assert.equal(s.rows('engagement_events').length, 6);
 
   // Oposição ao heating: não grava.
   s.db.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(await heatingOptoutHmac('opo@exemplo.com', FORGET_KEY), '2026-12-01T00:00:00.000Z');
@@ -1389,7 +1407,7 @@ test('W28: contact.updated: descadastro da conta grava (exceto email bloqueado n
     r = await ev(`msg_u_x${i}`, data);
     assert.equal(r.status, 400, JSON.stringify(data));
   }
-  assert.equal(s.rows('engagement_events').length, 3);
+  assert.equal(s.rows('engagement_events').length, 6);
 });
 
 test('W29: falha do D1 ao ler email_bloqueado ou ao gravar evento de contato devolve 500 sem email no log', async () => {
