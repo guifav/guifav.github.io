@@ -799,6 +799,13 @@ class ReguaTest(unittest.TestCase):
         self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=2, ref="m0")]), so_material)
         self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=2, ref="m0"),
                                self._ev("e2", "email_entregue", days=1, ref="m7")])[0], 18)
+        # Duas devoluções: entrega posterior da mensagem da devolução ANTIGA também não desbloqueia.
+        self.assertEqual(calc([self._ev("b1", "email_bounce", days=5, ref="m0"), self._ev("b2", "email_bounce", days=3, ref="m8"),
+                               self._ev("e", "email_entregue", days=2, ref="m0")]), so_material)
+        # Entrega sem ref não prova que é outra mensagem.
+        for ref in (None, ""):
+            self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=2, ref=ref)]),
+                             so_material, ref)
         # Vale a devolução mais recente: devolução, entrega, nova devolução -> bloqueado.
         self.assertEqual(calc([self._ev("b1", "email_bounce", days=5, ref="m0"), self._ev("e", "email_entregue", days=4, ref="m9"),
                                self._ev("b2", "email_bounce", days=3, ref="m8")]), so_material)

@@ -258,7 +258,7 @@ class EngajamentoTest(unittest.TestCase):
             return out
         self.assertEqual(E.email_invalido("a@corp.com", por(b)), b["_dt"])
         self.assertIsNone(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=11, ref="em-2"))))
-        self.assertEqual(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9), b)), b["_dt"])
+        self.assertEqual(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9, ref="em-2"), b)), b["_dt"])
         self.assertIsNone(E.email_invalido("outro@corp.com", por(b)))
         self.assertIsNone(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9))))
         # #259: entrega da PRÓPRIA mensagem devolvida (devolução assíncrona; a carga histórica data a devolução na criação
@@ -267,6 +267,9 @@ class EngajamentoTest(unittest.TestCase):
         self.assertEqual(E.email_invalido("a@corp.com", por(b, mesma)), b["_dt"])
         outra = ev(6, "email_entregue", s=70, ref="em-2")
         self.assertIsNone(E.email_invalido("a@corp.com", por(b, mesma, outra)))
+        # Entrega sem ref (fora do formato do webhook) não prova que é outra mensagem: não desfaz.
+        for ref in (None, ""):
+            self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(7, "email_entregue", s=80, ref=ref))), b["_dt"], ref)
         # Entrega no mesmo instante não desfaz; vale a devolução mais recente (devolução, entrega, nova devolução).
         self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=10, ref="em-2"))), b["_dt"])
         b2 = ev(3, "email_bounce", s=30, ref="em-3")

@@ -13,7 +13,7 @@ O que grava (só quando o valor muda):
   contam qualquer abertura ou clique registrado, como o painel do Resend; os humanos usam o mesmo filtro de robô e de
   abertura de máquina da régua do heating (`heating_sync._descartar_cliques_robo`).
 - Pessoa: `emailInvalido` (BOOLEAN "Email inválido", decisão do Gui de 02/12/2026) quando o email principal teve
-  devolução definitiva (`email_bounce`) sem entrega posterior, com `emailInvalidoDetalhe` (data e endereço); trocar o
+  devolução definitiva (`email_bounce`) sem entrega posterior de outra mensagem (`ref` diferente), com `emailInvalidoDetalhe` (data e endereço); trocar o
   email principal por um que não voltou desmarca na rodada seguinte. `emailUltimoEngajamento` (última abertura, clique
   ou resposta humana em qualquer email da Pessoa) e `disparosEngajados` ("X de Y": disparos enviados em que a Pessoa
   abriu, clicou ou respondeu, sobre os disparos enviados em que ela estava).
@@ -109,7 +109,7 @@ DISPARO_FIELDS = {k: {"type": "NUMBER", "label": lab, "icon": "IconChartBar"} fo
 PERSON_FIELDS = {
     "emailInvalido": {"type": "BOOLEAN", "label": "Email inválido", "icon": "IconMailOff", "defaultValue": False,
                       "description": "Marcado pelo sync quando o email principal teve devolução definitiva no Resend "
-                                     "sem entrega posterior; desmarca sozinho quando o email principal muda."},
+                                     "sem entrega posterior de outra mensagem; desmarca sozinho quando o email principal muda."},
     "emailInvalidoDetalhe": {"type": "TEXT", "label": "Email inválido: detalhe", "icon": "IconInfoCircle"},
     "emailUltimoEngajamento": {"type": "DATE_TIME", "label": "Email: último engajamento", "icon": "IconClock"},
     "disparosEngajados": {"type": "TEXT", "label": "Disparos: engajou em", "icon": "IconSend"},
@@ -289,7 +289,7 @@ def email_invalido(primario: str, evs_por_email: dict[str, list[dict]]) -> datet
         return None
     ultimo = max(e["_dt"] for e in devolvidas)
     refs = {e.get("ref") for e in devolvidas}
-    if any(e["signal"] == "email_entregue" and e["_dt"] > ultimo and e.get("ref") not in refs for e in evs):
+    if any(e["signal"] == "email_entregue" and e["_dt"] > ultimo and e.get("ref") and e.get("ref") not in refs for e in evs):
         return None
     return ultimo
 

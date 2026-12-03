@@ -27,7 +27,7 @@ Decisões registradas do desenho:
   cliques encadeados com até 2 s (a regra antiga de 5 s descartava quem abria várias abas), clique `ua_classe = scanner`
   descartado, abertura até 3 s da entrega ou a até 5 s de uma rajada descartada, clique pesado pelo destino
   (DESTINOS_CLIQUE), constância por envios distintos (`campanha`), sinais de email bloqueados pelo último estado de
-  descadastro (tópico ou conta) ou por devolução sem entrega posterior, e resposta (#253) com peso alto abaixo do corte
+  descadastro (tópico ou conta) ou por devolução sem entrega posterior de outra mensagem, e resposta (#253) com peso alto abaixo do corte
   de quente.
 - Criação de Pessoa pelos cursos: a Pessoa no Twenty é criada para todo inscrito de curso disponível, exceto email
   inválido (`bounced`), emails excluídos (`HEATING_EXCLUDE` e domínios de teste), quem está na lixeira ou em
@@ -163,7 +163,7 @@ ABERTURA_PERTO_RAJADA_S = 5.0
 # - material_pedido (2) e material_baixado (12): por material (`ref`), só o evento de maior ponto conta (entre iguais, o mais recente).
 # - email_aberto (1, teto 1/dia UTC) e cliques: só contam com occurred_at >= HEATING_EMAIL_DESDE e se o email não estiver
 #   bloqueado para sinais de email (descadastrado dos Expert Insights em `subscribers.unsubscribed = 1`, último estado
-#   de tópico ou de conta no Resend = `email_descadastro`, ou `email_bounce` sem `email_entregue` posterior; #251).
+#   de tópico ou de conta no Resend = `email_descadastro`, ou `email_bounce` sem `email_entregue` posterior de outra mensagem; #251, #259).
 # - cliques por destino (#251): `email_clicado_alta` (15, teto 2/dia UTC) para páginas de alta intenção (consultoria,
 #   ferramentas, cursos, materiais, agenda), `email_clicado` (6, teto 2/dia UTC) para o resto; destino neutro (política
 #   de privacidade, termos) não pontua. Lista em DESTINOS_CLIQUE.
@@ -1174,7 +1174,7 @@ def _bloqueio_por_eventos(valid_ts: list[dict]) -> bool:
         ultimo_bounce = max(ev["_dt"] for ev in devolvidas)
         refs = {ev.get("ref") for ev in devolvidas}
         # Só a entrega de OUTRA mensagem desfaz (#259): a da própria mensagem devolvida não prova que o endereço vale.
-        if not any(ev["signal"] == "email_entregue" and ev["_dt"] > ultimo_bounce and ev.get("ref") not in refs
+        if not any(ev["signal"] == "email_entregue" and ev["_dt"] > ultimo_bounce and ev.get("ref") and ev.get("ref") not in refs
                    for ev in valid_ts):
             return True
     return False
