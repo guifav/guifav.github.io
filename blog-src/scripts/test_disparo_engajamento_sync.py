@@ -360,6 +360,28 @@ class RunTest(unittest.TestCase):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertIs(self.f.people["p3"]["emailInvalido"], False)
 
+    def test_troca_do_principal_sem_manter_o_antigo_preserva_o_historico(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        antes_l1, antes_d1 = dict(self.f.links["l1"]), dict(self.f.disparos["d1"])
+        self.assertEqual(antes_l1["emailsEnvio"], "a@corp.com")
+        self.assertEqual(self.f.links["l2"]["emailsEnvio"], "b2@corp.com")
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        n = E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l1"], antes_l1)
+        self.assertEqual({k: self.f.disparos["d1"][k] for k, _ in E.DISPARO_TOTAIS}, {k: antes_d1[k] for k, _ in E.DISPARO_TOTAIS})
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        self.assertEqual(n["destinatarios_atualizados"], 0)
+        # Valor editado à mão com lixo: só os endereços válidos contam, e o campo é reescrito limpo.
+        self.f.links["l1"]["emailsEnvio"] = "lixo, a@corp.com,  "
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual((self.f.links["l1"]["emailsEnvio"], self.f.links["l1"]["engajamento"]), ("a@corp.com", "CLICOU"))
+
+    def test_disparo_enviado_sem_data_de_criacao_para(self):
+        self.f.disparos["d1"]["createdAt"] = None
+        with self.assertRaises(SyncError):
+            E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
+
     def test_retencao_nao_regride_o_que_ja_foi_gravado(self):
         # Rodada com tudo no registro; depois a retenção de 365 dias apaga os eventos e o disparo envelhece.
         agora = datetime(2026, 12, 3, tzinfo=timezone.utc)
@@ -577,7 +599,8 @@ class RunTest(unittest.TestCase):
         f.close()
         # Pessoas sem o campo emails no formato: para sem escrever.
         for emails in (None, "a@corp.com", {"primaryEmail": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
-                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}):
+                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}, {"primaryEmail": "a@corp.com"},
+                       {"primaryEmail": "a@corp.com", "additionalEmails": ""}, {"primaryEmail": "a@corp.com", "additionalEmails": {}}):
             f = Fake(people=[{**pessoa("p1", "a@corp.com"), "emails": emails}], disparos=[disparo("d1")])
             with self.assertRaises(SyncError, msg=str(emails)):
                 E.run(clients(f), apply=True, out=io.StringIO())

@@ -6,7 +6,8 @@ Simulação por padrão: lê o D1 e o Twenty e mostra só contagens. Grava apena
 O que grava (só quando o valor muda):
 - Destinatário do disparo (`destinatarioDisparo`): `engajamento` (SELECT: o sinal mais forte daquele envio para a
   Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos`, `linksClicados` (destinos distintos dos
-  cliques humanos, sem consulta) e `respondeu` (BOOLEAN, independente do status).
+  cliques humanos, sem consulta), `respondeu` (BOOLEAN, independente do status) e `emailsEnvio` (endereços da Pessoa
+  com eventos daquele envio; só cresce, para a troca do email principal não apagar o histórico).
 - Disparo (`disparo`): totais em pessoas, brutos e humanos (`engEntregues`, `engAbriramBruto`, `engAbriram`,
   `engClicaramBruto`, `engClicaram`, `engResponderam`, `engDevolvidos`, `engDescadastraram`, `engSpam`). Os brutos
   contam qualquer abertura ou clique registrado, como o painel do Resend; os humanos usam o mesmo filtro de robô e de
@@ -84,6 +85,9 @@ DEST_FIELDS = {
     "cliquesHumanos": {"type": "NUMBER", "label": "Cliques", "icon": "IconClick"},
     "linksClicados": {"type": "TEXT", "label": "Links clicados", "icon": "IconLink"},
     "respondeu": {"type": "BOOLEAN", "label": "Respondeu", "icon": "IconMessageReply", "defaultValue": False},
+    "emailsEnvio": {"type": "TEXT", "label": "Emails do envio", "icon": "IconMail",
+                    "description": "Endereços da Pessoa com eventos deste envio; o sync só acrescenta, para o histórico "
+                                   "não depender dos emails atuais da Pessoa."},
 }
 DISPARO_TOTAIS = [
     ("engEntregues", "Entregues"),
@@ -150,9 +154,9 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
 def _emails_validos(p) -> list[str]:
     """Emails da Pessoa (principal e adicionais), exigindo o formato da REST: sem o campo, o resumo apagaria dados."""
     e = p.get("emails") if isinstance(p, dict) else None
-    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str)
-            or not isinstance(e.get("additionalEmails") or [], list)
-            or not all(isinstance(x, str) for x in e.get("additionalEmails") or [])):
+    adic = e.get("additionalEmails") if isinstance(e, dict) else None
+    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str) or "additionalEmails" not in e
+            or not (adic is None or (isinstance(adic, list) and all(isinstance(x, str) for x in adic)))):
         raise SyncError("pessoa sem o campo de emails no formato esperado")
     return TS._emails(p)
 
@@ -377,9 +381,13 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         if d["_congelado"]:
             por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
             continue
-        emails = _emails_validos(pessoa)
+        # Histórico do envio: emails atuais da Pessoa mais os que já tiveram eventos deste envio (gravados na ligação),
+        # para a troca do email principal não apagar o engajamento que houve.
+        hist = {x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower())}
+        emails = sorted(set(_emails_validos(pessoa)) | hist)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
+        hist_novo = ", ".join(sorted(hist | {e["email"] for e in evs_envio}))
         eng = engajamento_do_envio(evs_envio, evs_email)
         respondeu = any(e["signal"] == "email_respondido" for e in evs_envio)
         t = totais[d["id"]]
@@ -399,11 +407,15 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             "cliquesHumanos": eng["cliquesHumanos"],
             "linksClicados": eng["linksClicados"],
             "respondeu": respondeu,
+            "emailsEnvio": hist_novo,
         }
         patch = {}
         for k, v in want.items():
             atual = lig.get(k)
-            if k == "respondeu":
+            if k == "emailsEnvio":
+                if (atual or "") != v:
+                    patch[k] = v
+            elif k == "respondeu":
                 if bool(atual) != v:
                     patch[k] = v
             elif k == "primeiraAbertura":
