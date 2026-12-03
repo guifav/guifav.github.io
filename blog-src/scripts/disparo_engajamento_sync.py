@@ -32,10 +32,16 @@ Pessoas do Twenty.
 Uso (credenciais pelo ambiente; wrapper `blog-disparo-engajamento-sync.sh` na KVM):
     python3 scripts/disparo_engajamento_sync.py [--apply]
     python3 scripts/disparo_engajamento_sync.py --preencher-campanha [--apply]   (exige RESEND_API_KEY)
+    python3 scripts/disparo_engajamento_sync.py --preencher-devolucoes [--apply] (exige RESEND_API_KEY, FORGET_HMAC_KEY
+        e HEATING_EMAIL_DESDE)
+
+Ordem da carga histórica (uma vez, depois do merge): --preencher-devolucoes --apply, depois --preencher-campanha --apply
+(que também liga as devoluções gravadas ao disparo) e por fim a rodada normal com --apply.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -494,18 +500,112 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
     return counts
 
 
+# ------------------------------------------------------------------ Devoluções históricas (antes do #250)
+
+REMETENTES_SITE = frozenset({"insights@guifav.dev", "insights@expert.guifav.dev"})  # = HEATING_REMETENTES_SITE do Worker
+MAX_PAGINAS_EMAILS = 300
+
+
+def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: datetime, *, apply: bool = False,
+                         out=None, agora: datetime | None = None) -> Counter:
+    """Grava `email_bounce` para devoluções definitivas anteriores à assinatura de `email.bounced` no webhook (#250).
+
+    Percorre `GET /emails` do mais novo para o mais antigo até passar de `desde`; para cada email de um remetente do site
+    com `last_event = bounced`, lê o detalhe e grava só com `bounce.type = Permanent` e um destinatário só (as mesmas
+    regras do webhook), com `ref` = id do email, `mensagem` = Message-ID e `occurred_at` = criação do email (o Resend não
+    expõe o instante da devolução fora do webhook). Respeita `heating_optout` na mesma instrução do INSERT, não duplica
+    uma devolução já gravada para o mesmo email e destinatário e nunca grava a mensagem do servidor de destino."""
+    out = out or sys.stdout
+    agora = agora or datetime.now(timezone.utc)
+    counts: Counter = Counter({k: 0 for k in ("emails_lidos", "devolvidos_site", "permanentes", "temporarios",
+                                                "varios_destinatarios", "ja_gravados", "gravados", "com_oposicao")})
+    achados: list[dict] = []
+    after, vistos = None, set()
+    for _ in range(MAX_PAGINAS_EMAILS):
+        q = "/emails?limit=100" + (f"&after={urllib.parse.quote(after, safe='')}" if after else "")
+        page = resend.get(q)
+        itens = page.get("data")
+        if not isinstance(itens, list) or not isinstance(page.get("has_more"), bool):
+            raise SyncError("listagem de emails inválida")
+        passou = False
+        for m in itens:
+            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or m["id"] in vistos:
+                raise SyncError("email inválido ou repetido na listagem")
+            vistos.add(m["id"])
+            criado = _data_resend(m.get("created_at"))
+            if criado is None:
+                raise SyncError("email sem data de criação")
+            if criado < desde:
+                passou = True
+                continue
+            counts["emails_lidos"] += 1
+            if m.get("last_event") != "bounced" or _endereco(m.get("from")) not in REMETENTES_SITE:
+                continue
+            counts["devolvidos_site"] += 1
+            det = resend.get(f"/emails/{urllib.parse.quote(m['id'], safe='')}")
+            if det.get("id") != m["id"]:
+                raise SyncError("email do Resend com outro id")
+            if (det.get("bounce") or {}).get("type") != "Permanent":
+                counts["temporarios"] += 1
+                continue
+            to = det.get("to")
+            if not isinstance(to, list) or len(to) != 1 or not isinstance(to[0], str):
+                counts["varios_destinatarios"] += 1
+                continue
+            email = to[0].strip().lower()
+            if not CS.valid_email(email) or not re.fullmatch(r"[0-9A-Za-z:_.-]{1,128}", m["id"]):
+                counts["varios_destinatarios"] += 1
+                continue
+            msg = det.get("message_id")
+            msg = msg if isinstance(msg, str) and 5 <= len(msg) <= 300 and re.fullmatch(r"<[!-~]*@[!-~]*>", msg) else None
+            counts["permanentes"] += 1
+            achados.append({"ref": m["id"], "email": email, "occurred_at": CS.stamp(criado), "mensagem": msg})
+        if passou or not page["has_more"] or not itens:
+            break
+        after = itens[-1]["id"]  # página repetida cai no controle de id repetido acima
+    else:
+        raise SyncError("paginação de emails sem fim")
+
+    agora_iso = CS.stamp(agora)
+    for a in achados:
+        ja = c.d1("SELECT count(*) AS n FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
+                  "AND ref = ? AND email = ?", [a["ref"], a["email"]])
+        if ja and int(ja[0].get("n") or 0) > 0:
+            counts["ja_gravados"] += 1
+            continue
+        if not apply:
+            continue
+        ev_id = "rsb:" + hashlib.sha256(f"{a['ref']}\n{a['email']}".encode("utf-8")).hexdigest()
+        c.d1(
+            "INSERT OR IGNORE INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, mensagem) "
+            "SELECT ?, 'site', ?, 'email_bounce', 'resend', ?, ?, ?, ? "
+            "WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)",
+            [ev_id, a["email"], a["ref"], a["occurred_at"], agora_iso, a["mensagem"],
+             CS.heating_optout_hmac(a["email"], forget_key)])
+        gravou = c.d1("SELECT count(*) AS n FROM engagement_events WHERE id = ?", [ev_id])
+        counts["gravados" if gravou and int(gravou[0].get("n") or 0) == 1 else "com_oposicao"] += 1
+    for k in sorted(counts):
+        print(f"{k}: {counts[k]}", file=out)
+    print("gravado" if apply else "simulação (use --apply para gravar)", file=out)
+    return counts
+
+
 REQUIRED_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "TWENTY_API_KEY", "TWENTY_LOCAL_URL")
 
 
 def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
     ap = argparse.ArgumentParser(description="Engajamento por disparo e email inválido no Twenty (#252).")
     ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--preencher-campanha", action="store_true")
+    modo = ap.add_mutually_exclusive_group()
+    modo.add_argument("--preencher-campanha", action="store_true")
+    modo.add_argument("--preencher-devolucoes", action="store_true")
     args = ap.parse_args(argv)
     env = dict(os.environ)
     falta = [k for k in REQUIRED_ENV if not env.get(k)]
-    if args.preencher_campanha and not env.get("RESEND_API_KEY"):
+    if (args.preencher_campanha or args.preencher_devolucoes) and not env.get("RESEND_API_KEY"):
         falta.append("RESEND_API_KEY")
+    if args.preencher_devolucoes:
+        falta += [k for k in ("FORGET_HMAC_KEY", "HEATING_EMAIL_DESDE") if not env.get(k)]
     if falta:
         print("faltam variáveis: " + ", ".join(falta), file=sys.stderr)
         return 2
@@ -514,6 +614,12 @@ def main(argv=None, transport=TS._transport, sleep=time.sleep) -> int:
     try:
         if args.preencher_campanha:
             preencher_campanha(c, Resend(env["RESEND_API_KEY"], transport, sleep), apply=args.apply)
+        elif args.preencher_devolucoes:
+            desde = H.parse_iso_dt(env["HEATING_EMAIL_DESDE"])
+            if desde is None:
+                raise SyncError("HEATING_EMAIL_DESDE fora do formato")
+            preencher_devolucoes(c, Resend(env["RESEND_API_KEY"], transport, sleep), env["FORGET_HMAC_KEY"], desde,
+                                 apply=args.apply)
         else:
             run(c, apply=args.apply)
     except SyncError as e:

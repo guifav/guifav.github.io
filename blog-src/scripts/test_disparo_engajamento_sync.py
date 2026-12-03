@@ -50,6 +50,7 @@ class Fake:
         self.fields = fields if fields is not None else {n: {} for n, _ in E.OBJETOS}
         self.broadcasts = list(broadcasts)
         self.emails = emails or {}
+        self.lista_emails: list[dict] = []
         self.calls: list[tuple[str, str, object]] = []
         self.fail: dict = {}
         self.extra_list_page: dict = {}
@@ -103,6 +104,18 @@ class Fake:
                 bid = u.path.rsplit("/", 1)[1]
                 b = next(x for x in self.broadcasts if x["id"] == bid)
                 return 200, {**b, "id": self.fail.get("detail_id", b["id"])}
+            if u.path == "/emails":
+                q = urllib.parse.parse_qs(u.query)
+                if "lista_ruim" in self.fail:
+                    return 200, self.fail["lista_ruim"]
+                lista = self.lista_emails
+                after = q.get("after", [None])[0]
+                ini = 0 if after is None else next(i for i, m in enumerate(lista) if m["id"] == after) + 1
+                if self.fail.get("sem_progresso") and after is not None:
+                    ini -= 1
+                lim = int(q["limit"][0])
+                pag = lista[ini:ini + lim]
+                return 200, {"object": "list", "has_more": ini + lim < len(lista), "data": copy.deepcopy(pag)}
             if u.path.startswith("/emails/"):
                 eid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
                 return 200, self.emails[eid]
@@ -452,6 +465,97 @@ class PreencherCampanhaTest(unittest.TestCase):
         self.assertEqual(self.f.writes(), [])
 
 
+FKEY = "k" * 40
+
+
+class PreencherDevolucoesTest(unittest.TestCase):
+    DESDE = datetime(2026, 11, 27, 14, 45, tzinfo=timezone.utc)
+
+    def setUp(self):
+        self.f = Fake()
+        site = "Guilherme | Expert Insights <insights@expert.guifav.dev>"
+        base = datetime(2026, 12, 1, 17, 47, tzinfo=timezone.utc)
+        def item(i, last, frm=site, horas=0):
+            return {"id": f"em-{i:03d}", "from": frm, "last_event": last,
+                    "created_at": (base - timedelta(hours=horas, seconds=i)).strftime("%Y-%m-%d %H:%M:%S.%f+00")}
+        self.f.lista_emails = (
+            [item(i, "bounced") for i in range(1, 151)]                       # 150 devoluções do site (2 páginas)
+            + [item(200, "delivered"), item(201, "bounced", frm="infra@guifav.dev"),
+               item(202, "bounced", horas=24 * 5)]                             # antes do `desde`: para aqui
+            + [item(203, "bounced", horas=24 * 6)]
+        )
+        for m in self.f.lista_emails:
+            self.f.emails[m["id"]] = {"id": m["id"], "to": [f"P{m['id']}@Corp.com"], "message_id": f"<{m['id']}@ses>",
+                                      "bounce": {"type": "Permanent", "message": "user unknown"}}
+        self.f.emails["em-002"]["bounce"]["type"] = "Transient"
+        self.f.emails["em-003"]["to"] = ["a@corp.com", "b@corp.com"]
+        self.f.emails["em-004"]["message_id"] = "sem formato"
+        self.f.db.execute("INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, '2026-11-30T00:00:00.000Z')",
+                          (CS.heating_optout_hmac("pem-005@corp.com", FKEY),))
+        self.f.db.commit()
+
+    def tearDown(self):
+        self.f.close()
+
+    def run_(self, apply):
+        return E.preencher_devolucoes(clients(self.f), E.Resend("re_x", self.f, sleep=lambda s: None), FKEY, self.DESDE,
+                                      apply=apply, out=io.StringIO(), agora=T0)
+
+    def rows(self):
+        return {r["ref"]: dict(r) for r in self.f.db.execute("SELECT * FROM engagement_events WHERE signal = 'email_bounce'")}
+
+    def test_simulacao_e_apply(self):
+        n = self.run_(False)
+        self.assertEqual({k: n[k] for k in ("emails_lidos", "devolvidos_site", "permanentes", "temporarios", "varios_destinatarios", "gravados")},
+                         {"emails_lidos": 152, "devolvidos_site": 150, "permanentes": 148, "temporarios": 1, "varios_destinatarios": 1, "gravados": 0})
+        self.assertEqual(self.f.writes(), [])
+        self.assertNotIn(("RESEND", "/emails/em-202", None), self.f.calls)  # antes do `desde`: nem lê o detalhe
+        n = self.run_(True)
+        self.assertEqual((n["gravados"], n["com_oposicao"]), (147, 1))
+        rows = self.rows()
+        self.assertEqual(len(rows), 147)  # pem-005 tem oposição: o INSERT não grava
+        self.assertNotIn("em-005", rows)
+        r1 = rows["em-001"]
+        self.assertEqual((r1["email"], r1["context"], r1["source"], r1["mensagem"], r1["campanha"]),
+                         ("pem-001@corp.com", "site", "resend", "<em-001@ses>", None))
+        self.assertEqual(r1["occurred_at"], "2026-12-01T17:46:59.000Z")
+        self.assertEqual(r1["recorded_at"], CS.stamp(T0))
+        self.assertTrue(r1["id"].startswith("rsb:") and len(r1["id"]) == 68)
+        self.assertIsNone(rows["em-004"]["mensagem"])
+        self.assertNotIn("em-002", rows)
+        self.assertNotIn("em-003", rows)
+        self.assertNotIn("user unknown", json.dumps(rows))
+        # Segunda rodada: nada novo (já gravados não são reenviados ao D1).
+        self.f.calls.clear()
+        n = self.run_(True)
+        self.assertEqual((n["ja_gravados"], n["gravados"], n["com_oposicao"]), (147, 0, 1))
+        self.assertEqual(len(self.rows()), 147)
+
+    def test_nao_duplica_devolucao_do_webhook(self):
+        e = ev(1, "email_bounce", email="pem-001@corp.com", ref="em-001", campanha=None)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        n = self.run_(True)
+        self.assertEqual(n["ja_gravados"], 1)
+        self.assertEqual(self.f.db.execute("SELECT count(*) FROM engagement_events WHERE ref = 'em-001'").fetchone()[0], 1)
+
+    def test_respostas_fora_do_contrato_param(self):
+        for ruim in ({"data": "x", "has_more": False}, {"data": [], "has_more": "sim"},
+                     {"data": [{"id": "a", "created_at": "2026-12-01 10:00:00+00"}] * 2, "has_more": False},
+                     {"data": [{"id": "a", "created_at": "ontem"}], "has_more": False}):
+            self.f.fail["lista_ruim"] = ruim
+            with self.assertRaises(SyncError, msg=str(ruim)):
+                self.run_(True)
+        self.f.fail.pop("lista_ruim")
+        self.f.fail["sem_progresso"] = True
+        with self.assertRaises(SyncError):
+            self.run_(True)
+        self.f.fail.pop("sem_progresso")
+        self.f.emails["em-001"]["id"] = "outro"
+        with self.assertRaises(SyncError):
+            self.run_(True)
+        self.assertEqual(self.rows(), {})
+
+
 class MainTest(unittest.TestCase):
     def test_variaveis_faltando(self):
         old = dict(os.environ)
@@ -465,9 +569,12 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(E.main([]), 2)
                 os.environ.update(ENV)
                 self.assertEqual(E.main(["--preencher-campanha"]), 2)
+                os.environ["RESEND_API_KEY"] = "re_x"
+                self.assertEqual(E.main(["--preencher-devolucoes"]), 2)
             finally:
                 sys.stderr = sys_stderr
             self.assertIn("RESEND_API_KEY", err.getvalue())
+            self.assertIn("FORGET_HMAC_KEY, HEATING_EMAIL_DESDE", err.getvalue())
         finally:
             os.environ.clear()
             os.environ.update(old)
