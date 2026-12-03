@@ -362,6 +362,11 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     totais: dict[str, Counter] = {did: Counter() for did in enviados}
     por_pessoa: dict[str, dict[str, bool]] = {}
     hist_pessoa: dict[str, set[str]] = {}  # emails do envio de todas as ligações da Pessoa (último engajamento)
+    # 1ª passagem: valida cada ligação e reúne, por par Pessoa/disparo, todas as ligações ativas e os emails do envio
+    # gravados em qualquer uma delas (o Twenty não garante unicidade do par; o histórico não pode ficar na repetida).
+    validas: list[tuple[dict, dict, str, dict]] = []
+    por_par: dict[tuple[str, str], list[dict]] = {}
+    hist_par: dict[tuple[str, str], set[str]] = {}
     for lig in sorted(ligacoes, key=lambda x: x["id"]):  # ordem fixa: entre ligações repetidas, vale sempre a mesma
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
@@ -379,14 +384,22 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
         if pid not in pessoas_por_id:
             continue
-        if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
-            counts["ligacoes_repetidas"] += 1
-            continue
+        par = (pid, d["id"])
+        if par not in por_par:
+            validas.append((lig, d, pid, pessoa))
+        por_par.setdefault(par, []).append(lig)
+        hist_par.setdefault(par, set()).update(
+            x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower()))
+    counts["ligacoes_repetidas"] = sum(len(v) - 1 for v in por_par.values())
+
+    # 2ª passagem: uma ligação por par (a de menor id), com o histórico reunido do par.
+    for lig, d, pid, pessoa in validas:
         counts["destinatarios"] += 1
-        hist = {x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower())}
+        hist = hist_par[(pid, d["id"])]
         hist_pessoa.setdefault(pid, set()).update(hist)
         if d["_congelado"]:
-            por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
+            por_pessoa.setdefault(pid, {})[d["id"]] = any(
+                bool(x.get("primeiraAbertura")) or x.get("respondeu") is True for x in por_par[(pid, d["id"])])
             continue
         # Histórico do envio: emails atuais da Pessoa mais os que já tiveram eventos deste envio (gravados na ligação),
         # para a troca do email principal não apagar o engajamento que houve.
@@ -407,7 +420,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         t["engDevolvidos"] += any(e["signal"] == "email_bounce" for e in evs_envio)
         t["engDescadastraram"] += eng["descadastrou"]
         t["engSpam"] += any(e["signal"] == "email_spam" for e in evs_envio)
-        por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = eng["primeiraAbertura"] is not None or respondeu
+        por_pessoa.setdefault(pid, {})[d["id"]] = eng["primeiraAbertura"] is not None or respondeu
         want = {
             "engajamento": eng["status"],
             "primeiraAbertura": _iso(eng["primeiraAbertura"]),

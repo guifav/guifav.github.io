@@ -386,6 +386,31 @@ class RunTest(unittest.TestCase):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertEqual((self.f.links["l1"]["emailsEnvio"], self.f.links["l1"]["engajamento"]), ("a@corp.com", "CLICOU"))
 
+    def test_repetida_de_menor_id_herda_o_historico_do_par(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l1"]["emailsEnvio"], "a@corp.com")
+        # Ligação repetida nova, com id menor, e troca do principal sem manter o antigo; abertura nova no antigo.
+        self.f.links["l0"] = lig("l0", "d1", "p1")
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        e = ev(50, "email_aberto", ref="em-1", s=300000)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        n = E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(n["ligacoes_repetidas"], 1)
+        self.assertEqual((self.f.links["l0"]["engajamento"], self.f.links["l0"]["emailsEnvio"]), ("CLICOU", "a@corp.com"))
+        self.assertEqual((self.f.disparos["d1"]["engEntregues"], self.f.disparos["d1"]["engAbriram"]), (2, 1))
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=300000)))
+
+    def test_pessoa_sem_disparo_e_congelado_com_repetidas(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p3"].get("disparosEngajados", ""), "")  # p3 só está num disparo MONTANDO
+        # Congelado: engajou se qualquer ligação do par tinha abertura ou resposta.
+        self.f.links["l9"] = {**lig("l9", "d1", "p2"), "respondeu": True}  # a repetida (id maior) é que tinha a resposta
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
+
     def test_disparo_enviado_sem_data_de_criacao_para(self):
         self.f.disparos["d1"]["createdAt"] = None
         with self.assertRaises(SyncError):
