@@ -8,10 +8,21 @@
 // abertura e clique, respeita a oposição global em `heating_optout` e grava de forma síncrona em `engagement_events`
 // antes de responder 200. No clique, grava também o destino (`link`: esquema, host e caminho, sem consulta, fragmento
 // nem usuário; issue #226), ou nulo quando o caminho tem `@` ou o destino fica fora de 10 a 2048 caracteres. Em falha do D1, devolve 500 para o Resend reenviar, com log curto sem email.
+//
+// Corte A dos sinais do Resend (issue #250): `email.bounced` permanente vira `email_bounce` (um destinatário só, como
+// abertura e clique; devolução temporária é ignorada); todo evento de email grava o disparo de origem (`campanha`, o
+// `broadcast_id`) e o Message-ID (`mensagem`), ou nulo quando faltam ou saem do formato (nunca recusa o evento); o clique
+// grava só a classe do navegador (`ua_classe`), nunca o user agent. Eventos de contato, sem remetente, ficam no contexto
+// `site`: `contact.topics.updated` no tópico dos Expert Insights (`TOPIC_ID`) grava `email_descadastro` (opt_out) ou
+// `email_reinscricao` (opt_in) com `ref = topico`; `contact.updated` com `unsubscribed: true` grava `email_descadastro`
+// com `ref = conta`, exceto quando o email está bloqueado no CRM (`email_bloqueado`, a marcação vem do sync de bloqueio,
+// não da pessoa), e `unsubscribed: false` grava `email_reinscricao` só se o último estado da conta até o evento for
+// descadastro.
 import { normalizeEmail } from './email.ts';
 import { heatingOptoutHmac } from './forget.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 import { MIN_SECRET } from './token.ts';
+import { checkBloqueado } from './bloqueio.ts';
 
 const enc = new TextEncoder();
 
@@ -25,13 +36,45 @@ const CURSO_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const CURSO_DOMAIN = 'guifav.dev';
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}(?::?\d{2})?)$/;
 const ISO_UTC_MS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const CAMPANHA_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Mesmos limites do CHECK de `mensagem` na 0020: 5 a 300 caracteres ASCII visíveis, `<`...`@`...`>`.
+const MENSAGEM_RE = /^<[!-~]*@[!-~]*>$/;
 
 const EVENT_SIGNALS = new Map<string, string>([
   ['email.delivered', 'email_entregue'],
   ['email.opened', 'email_aberto'],
   ['email.clicked', 'email_clicado'],
   ['email.complained', 'email_spam'],
+  ['email.bounced', 'email_bounce'],
 ]);
+
+const CONTACT_EVENTS = new Set(['contact.topics.updated', 'contact.updated']);
+
+/** Disparo de origem (`broadcast_id`), em minúsculas, ou nulo fora do formato UUID. */
+export function campanhaDe(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim().toLowerCase();
+  return CAMPANHA_RE.test(v) ? v : null;
+}
+
+/** Message-ID do envio dentro dos limites do CHECK da 0020, ou nulo. */
+export function mensagemDe(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim();
+  if (v.length < 5 || v.length > 300) return null;
+  return MENSAGEM_RE.test(v) ? v : null;
+}
+
+// Ferramentas, bibliotecas HTTP e filtros de segurança de email que se identificam no user agent.
+const UA_SCANNER_RE = /(?:^|[^a-z])bot(?:[^a-z]|$)|[a-z]bot\/|crawl|spider|slurp|preview|scan|python|curl\/|wget|go-http|java\/|okhttp|axios|node-fetch|undici|httpclient|libwww|scrapy|headless|phantomjs|barracuda|mimecast|proofpoint|symantec|forcepoint|trendmicro|sophos|fortinet|cisco|ironport|safelinks|msnbot/i;
+const UA_NAVEGADOR_RE = /^Mozilla\/5\.0 .*(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|OPR)\/\d/;
+
+/** Classe do navegador do clique (o user agent em si nunca é guardado). */
+export function uaClasse(raw: unknown): 'navegador' | 'scanner' | 'desconhecido' {
+  if (typeof raw !== 'string' || !raw.trim()) return 'desconhecido';
+  if (UA_SCANNER_RE.test(raw)) return 'scanner';
+  return UA_NAVEGADOR_RE.test(raw.trim()) ? 'navegador' : 'desconhecido';
+}
 
 const plain = (status: number, body: string, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...extra } });
@@ -332,8 +375,85 @@ export interface ResendWebhookEnv {
   RESEND_HEATING_WEBHOOK_SECRET?: string;
   HEATING_REMETENTES_SITE?: string;
   HEATING_CURSOS?: string;
+  TOPIC_ID?: string;
   FORGET_HMAC_KEY: string;
   DB: D1Like;
+}
+
+const INSERT_EVENTO = `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link,
+          campanha, mensagem, ua_classe)
+          SELECT ?, ?, ?, ?, 'resend', ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
+          ON CONFLICT(id) DO NOTHING`;
+
+/** Eventos de contato (sem remetente nem email_id): descadastro e reinscrição no contexto `site`. */
+async function handleContato(
+  eventType: string,
+  occurredAt: string,
+  data: Record<string, unknown>,
+  svixId: string,
+  env: ResendWebhookEnv,
+  now: () => number,
+): Promise<Response> {
+  const email = typeof data.email === 'string' ? normalizeEmail(data.email) : null;
+  if (!email) return plain(400, 'email do contato ausente ou inválido');
+
+  let signal: string;
+  let ref: string;
+  if (eventType === 'contact.topics.updated') {
+    const topics = data.topics;
+    if (!Array.isArray(topics) || !topics.every((t) => isPlainObject(t) && typeof t.id === 'string')) {
+      return plain(400, 'tópicos ausentes ou inválidos');
+    }
+    const topicId = typeof env.TOPIC_ID === 'string' ? env.TOPIC_ID.trim() : '';
+    const doTopico = topicId ? topics.filter((t) => (t as Record<string, unknown>).id === topicId) : [];
+    if (doTopico.length === 0) return json(200, { ok: true, ignorado: 'outro_topico' });
+    const estados = new Set(doTopico.map((t) => (t as Record<string, unknown>).subscription));
+    if (estados.size !== 1) return plain(400, 'tópico repetido com estados diferentes');
+    const estado = [...estados][0];
+    if (estado === 'opt_out') signal = 'email_descadastro';
+    else if (estado === 'opt_in') signal = 'email_reinscricao';
+    else return plain(400, 'estado do tópico inválido');
+    ref = 'topico';
+  } else {
+    if (typeof data.unsubscribed !== 'boolean') return plain(400, 'unsubscribed ausente ou inválido');
+    signal = data.unsubscribed ? 'email_descadastro' : 'email_reinscricao';
+    ref = 'conta';
+  }
+
+  try {
+    if (ref === 'conta' && signal === 'email_descadastro') {
+      // O sync de bloqueio grava o HMAC no D1 antes de descadastrar no Resend: descadastro de email bloqueado é decisão
+      // do Gui no CRM, não da pessoa.
+      const st = await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY);
+      if (st === 'error') throw new Error('falha ao consultar email_bloqueado');
+      if (st === 'bloqueado') return json(200, { ok: true, ignorado: 'bloqueado_no_crm' });
+    }
+    if (ref === 'conta' && signal === 'email_reinscricao') {
+      // `contact.updated` chega em toda alteração do contato: `unsubscribed: false` só vira sinal quando o último estado
+      // da conta registrado até o instante do evento é descadastro (uma reinscrição já gravada não se repete).
+      const prev = await env.DB
+        .prepare(`SELECT signal FROM engagement_events
+          WHERE context = 'site' AND email = ? AND occurred_at <= ? AND ref = 'conta'
+            AND signal IN ('email_descadastro', 'email_reinscricao')
+          ORDER BY occurred_at DESC, recorded_at DESC, id DESC LIMIT 1`)
+        .bind(email, occurredAt)
+        .first<{ signal: unknown }>();
+      if (prev?.signal !== 'email_descadastro') return json(200, { ok: true, ignorado: 'sem_descadastro' });
+    }
+    const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
+    const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;
+    const recordedAt = new Date(now()).toISOString();
+    const res = await env.DB
+      .prepare(INSERT_EVENTO)
+      .bind(id, 'site', email, signal, ref, occurredAt, recordedAt, null, null, null, null, hmac)
+      .run();
+    const changes = res?.meta?.changes;
+    return json(200, { ok: true, gravados: typeof changes === 'number' && changes > 0 ? changes : 0 });
+  } catch (e) {
+    console.error(`webhook resend falhou: ${motivo(e)}`);
+    return plain(500, 'falha ao gravar evento');
+  }
 }
 
 export async function handleResendWebhook(
@@ -374,13 +494,24 @@ export async function handleResendWebhook(
   }
 
   const signal = EVENT_SIGNALS.get(eventType);
-  if (!signal) return json(200, { ok: true, ignorado: eventType });
+  const contato = CONTACT_EVENTS.has(eventType);
+  if (!signal && !contato) return json(200, { ok: true, ignorado: eventType });
 
   const occurredAt = normalizeIsoUtc(payload.created_at);
   if (!occurredAt) return plain(400, 'data do evento inválida');
 
   const data = payload.data;
   if (!isPlainObject(data)) return plain(400, 'campo data ausente ou inválido');
+
+  if (contato) return handleContato(eventType, occurredAt, data, svixId, env, now);
+  if (!signal) return json(200, { ok: true, ignorado: eventType });
+
+  if (eventType === 'email.bounced') {
+    if (!isPlainObject(data.bounce) || typeof data.bounce.type !== 'string') {
+      return plain(400, 'tipo de devolução ausente ou inválido');
+    }
+    if (data.bounce.type !== 'Permanent') return json(200, { ok: true, ignorado: 'bounce_temporario' });
+  }
 
   const emailId = data.email_id;
   if (typeof emailId !== 'string' || !REF_RE.test(emailId)) return plain(400, 'email_id inválido');
@@ -397,6 +528,7 @@ export async function handleResendWebhook(
   }
 
   let destino: string | null = null;
+  let ua: string | null = null;
   if (eventType === 'email.clicked') {
     if (!isPlainObject(data.click) || typeof data.click.link !== 'string') {
       return plain(400, 'link do clique ausente ou inválido');
@@ -404,7 +536,10 @@ export async function handleResendWebhook(
     const reason = clickIgnoredReason(data.click.link);
     if (reason) return json(200, { ok: true, ignorado: reason });
     destino = clickDestino(data.click.link);
+    ua = uaClasse(data.click.userAgent);
   }
+  const campanha = campanhaDe(data.broadcast_id);
+  const mensagem = mensagemDe(data.message_id);
 
   const siteSenders = parseHeatingSiteSenders(env.HEATING_REMETENTES_SITE);
   const cursos = parseHeatingCursos(env.HEATING_CURSOS, siteSenders);
@@ -414,7 +549,8 @@ export async function handleResendWebhook(
     return json(200, { ok: true, ignorado: 'remetente_desconhecido' });
   }
 
-  if ((eventType === 'email.opened' || eventType === 'email.clicked') && toList.length !== 1) {
+  // Abertura, clique e devolução só valem com um destinatário: com vários, não dá para saber de quem é o evento.
+  if ((eventType === 'email.opened' || eventType === 'email.clicked' || eventType === 'email.bounced') && toList.length !== 1) {
     return json(200, { ok: true, ignorado: 'varios_destinatarios' });
   }
 
@@ -439,11 +575,8 @@ export async function handleResendWebhook(
       // O WHERE NOT EXISTS também desambigua o ON CONFLICT no parser do SQLite (INSERT ... SELECT).
       // Só a repetição do id (reentrega do Resend) é ignorada; violação de CHECK continua virando erro 500.
       const res = await env.DB
-        .prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link)
-          SELECT ?, ?, ?, ?, 'resend', ?, ?, ?, ?
-          WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
-          ON CONFLICT(id) DO NOTHING`)
-        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, destino, hmac)
+        .prepare(INSERT_EVENTO)
+        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, destino, campanha, mensagem, ua, hmac)
         .run();
       const changes = res?.meta?.changes;
       if (typeof changes === 'number' && changes > 0) gravados += changes;

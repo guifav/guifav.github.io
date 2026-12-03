@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { handle, type Env } from '../src/index.ts';
 import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { forgetHmac, heatingOptoutHmac } from '../src/forget.ts';
-import { MAX_WEBHOOK_BODY, clickDestino } from '../src/resend-webhook.ts';
+import { MAX_WEBHOOK_BODY, clickDestino, campanhaDe, mensagemDe, uaClasse } from '../src/resend-webhook.ts';
+import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0, 0);
@@ -336,7 +337,9 @@ test('M3: migração 0011 aplica CHECKs de context, PK composta (context, email)
   // Índices esperados para leitura do job por contexto e DELETE por email.
   const idxEvents = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'engagement_events' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all() as Array<{ name: string }>).map((i) => i.name);
-  assert.deepEqual(idxEvents, ['engagement_events_context_email_occurred', 'engagement_events_email', 'engagement_events_signal_ref']);
+  // A 0020 (#250) acrescenta os índices parciais de `campanha` e `mensagem`.
+  assert.deepEqual(idxEvents, ['engagement_events_campanha', 'engagement_events_context_email_occurred', 'engagement_events_email',
+    'engagement_events_mensagem', 'engagement_events_signal_ref']);
   const idxHeating = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'heating' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all() as Array<{ name: string }>).map((i) => i.name);
   assert.deepEqual(idxHeating, ['heating_context_score_email', 'heating_email']);
@@ -386,6 +389,10 @@ test('W1: assinatura válida grava os quatro tipos mapeados de forma síncrona (
       recorded_at: new Date(NOW).toISOString(),
       // Só o clique grava o destino (issue #226), sem a consulta do link.
       link: type === 'email.clicked' ? 'https://guifav.dev/blog/artigo/' : null,
+      // Sem broadcast_id/message_id no payload: nulos; o clique sem user agent fica `desconhecido` (#250).
+      campanha: null,
+      mensagem: null,
+      ua_classe: type === 'email.clicked' ? 'desconhecido' : null,
     });
   }
 });
@@ -1137,4 +1144,282 @@ test('C1: wrangler.toml documenta RESEND_HEATING_WEBHOOK_SECRET sem segredo e de
   assert.match(TOML, /#.*HEATING_REMETENTES_SITE|#.*remetente novo do site/i);
   assert.equal(tomlVar('HEATING_CURSOS'), 'chatgpt-no-dia-a-dia');
   assert.match(TOML, /#.*<slug>@guifav\.dev/);
+});
+
+
+// ---------------------------------------------------------------- Sinais do Resend, corte A (issue #250)
+
+const BROADCAST = '92aa9b2d-198c-423b-a15e-e59f3d0bb79d';
+const MSGID = '<010301a232b78390-ac382f77-c5ac-4b2b-8268-7df2caae35ff-000000@sa-east-1.amazonses.com>';
+const UA_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const UA_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+function migracoesAte(limite: string): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  const dir = new URL('../../admin/migrations/', import.meta.url);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && f < limite).sort()) db.exec(readFileSync(new URL(f, dir), 'utf-8'));
+  return db;
+}
+
+test('M5: migração 0020 preserva linhas e índices, aceita os sinais novos e os CHECKs de campanha, mensagem e ua_classe recusam fora do formato', () => {
+  const db = migracoesAte('0020_');
+  db.prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link)
+    VALUES ('rs:a', 'site', 'a@exemplo.com', 'email_clicado', 'resend', 'em1', '2026-12-01T17:47:31.637Z', '2026-12-01T17:47:32.000Z', 'https://guifav.dev/')`).run();
+  db.prepare(`INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at)
+    VALUES ('cu:x', 'curso:sutskever-30', 'b@exemplo.com', 'curso_aula', 'curso', NULL, '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:01.000Z')`).run();
+  const antes = JSON.parse(JSON.stringify(db.prepare('SELECT * FROM engagement_events ORDER BY id').all()));
+  db.exec(readFileSync(new URL('../../admin/migrations/0020_resend_sinais.sql', import.meta.url), 'utf-8'));
+  const depois = JSON.parse(JSON.stringify(db.prepare('SELECT * FROM engagement_events ORDER BY id').all()));
+  assert.deepEqual(depois, antes.map((r: Record<string, unknown>) => ({ ...r, campanha: null, mensagem: null, ua_classe: null })));
+  const idx = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'engagement_events' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
+  assert.deepEqual(idx, ['engagement_events_campanha', 'engagement_events_context_email_occurred', 'engagement_events_email', 'engagement_events_mensagem', 'engagement_events_signal_ref']);
+
+  let n = 0;
+  const ins = (cols: Record<string, unknown>) => {
+    const base: Record<string, unknown> = { id: `t:${n++}`, context: 'site', email: 'c@exemplo.com', signal: 'email_entregue', source: 'resend', ref: null,
+      occurred_at: '2026-12-01T10:00:00.000Z', recorded_at: '2026-12-01T10:00:00.000Z', ...cols };
+    const k = Object.keys(base);
+    db.prepare(`INSERT INTO engagement_events (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`).run(...(Object.values(base) as never[]));
+  };
+  for (const sig of ['email_bounce', 'email_descadastro', 'email_reinscricao']) ins({ signal: sig });
+  ins({ campanha: BROADCAST, mensagem: MSGID, ua_classe: 'navegador' });
+  ins({ mensagem: '<a@b>' });
+  ins({ mensagem: `<${'a'.repeat(149)}@${'b'.repeat(148)}>` }); // 300 caracteres
+  for (const ua of ['scanner', 'desconhecido']) ins({ ua_classe: ua });
+  for (const ruim of [
+    { signal: 'email_respondido' },
+    { campanha: BROADCAST.toUpperCase() },
+    { campanha: BROADCAST.slice(0, 35) },
+    { campanha: BROADCAST.replace(/-/g, 'x') },
+    { campanha: `${BROADCAST.slice(0, 35)}g` },
+    { mensagem: '<a@>'.slice(0, 3) + '>' },
+    { mensagem: '<ab>' + 'x' },
+    { mensagem: 'a@b.c' },
+    { mensagem: '<a b@c>' },
+    { mensagem: '<aé@c>' },
+    { mensagem: `<${'a'.repeat(150)}@${'b'.repeat(148)}>` }, // 301
+    { mensagem: '<sem-arroba>' },
+    { ua_classe: 'robo' },
+    { ua_classe: '' },
+  ]) {
+    assert.throws(() => ins(ruim), /CHECK constraint failed/, JSON.stringify(ruim));
+  }
+});
+
+test('W24: campanhaDe, mensagemDe e uaClasse aplicam os mesmos limites do CHECK da 0020', () => {
+  assert.equal(campanhaDe(BROADCAST), BROADCAST);
+  assert.equal(campanhaDe(` ${BROADCAST.toUpperCase()} `), BROADCAST);
+  for (const ruim of [undefined, null, 1, '', 'abc', BROADCAST.slice(1), `${BROADCAST}0`, BROADCAST.replace('-', '_')]) assert.equal(campanhaDe(ruim), null, String(ruim));
+
+  assert.equal(mensagemDe(MSGID), MSGID);
+  assert.equal(mensagemDe(` ${MSGID}\n`), MSGID);
+  assert.equal(mensagemDe('<a@b>'), '<a@b>');
+  const m300 = `<${'a'.repeat(149)}@${'b'.repeat(148)}>`;
+  assert.equal(m300.length, 300);
+  assert.equal(mensagemDe(m300), m300);
+  for (const ruim of [undefined, 7, '', '<@>', '<a@>', '<@a>', '<ab>', 'a@b.c', '<a b@c>', '<aé@c>', `<${'a'.repeat(150)}@${'b'.repeat(148)}>`, '<a@b', 'a@b>']) {
+    assert.equal(mensagemDe(ruim), null, String(ruim));
+  }
+
+  assert.equal(uaClasse(UA_CHROME), 'navegador');
+  assert.equal(uaClasse(UA_IPHONE), 'navegador');
+  assert.equal(uaClasse('Mozilla/5.0 (Linux; Android 13; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'), 'navegador');
+  for (const sc of [
+    'python-requests/2.31.0',
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0 Safari/537.36',
+    'curl/8.4.0',
+    'Barracuda Sentinel (EE)',
+    'Mozilla/5.0 (compatible; bot)',
+  ]) assert.equal(uaClasse(sc), 'scanner', sc);
+  for (const d of [undefined, '', '   ', 'Outlook-iOS/2.0', 42]) assert.equal(uaClasse(d), 'desconhecido', String(d));
+});
+
+test('W25: entrega, abertura, clique e spam gravam campanha e mensagem do payload; o clique grava só a classe do navegador', async () => {
+  const s = setup();
+  const casos: Array<[string, Record<string, unknown>, string | null]> = [
+    ['email.delivered', {}, null],
+    ['email.opened', {}, null],
+    ['email.clicked', { click: { link: 'https://guifav.dev/ferramentas/', userAgent: UA_CHROME, ipAddress: '203.0.113.9' } }, 'navegador'],
+    ['email.clicked', { click: { link: 'https://guifav.dev/ferramentas/', userAgent: 'python-requests/2.31' } }, 'scanner'],
+    ['email.complained', {}, null],
+  ];
+  for (const [i, [type, extra, ua]] of casos.entries()) {
+    const r = await s.run(webhookReq({ type, created_at: '2026-12-01T17:47:31.637Z',
+      data: { email_id: `em_c_${i}`, broadcast_id: BROADCAST.toUpperCase(), message_id: MSGID, from: FROM_EXPERT, to: ['leitor@exemplo.com'], ...extra } }, { id: `msg_c_${i}` }));
+    assert.equal(r.status, 200, type);
+    assert.deepEqual(await r.json(), { ok: true, gravados: 1 }, type);
+    const l = s.rows('engagement_events')[i];
+    assert.equal(l.campanha, BROADCAST, type);
+    assert.equal(l.mensagem, MSGID, type);
+    assert.equal(l.ua_classe, ua, type);
+  }
+  // Nenhuma coluna guarda o user agent nem o IP.
+  const tudo = JSON.stringify(s.rows('engagement_events'));
+  assert.ok(!tudo.includes('Chrome/') && !tudo.includes('python') && !tudo.includes('203.0.113.9'));
+
+  // broadcast_id e message_id fora do formato viram nulo e o evento grava assim mesmo.
+  const r = await s.run(webhookReq({ type: 'email.delivered', created_at: '2026-12-01T17:47:31.637Z',
+    data: { email_id: 'em_c_ruim', broadcast_id: 'nao-e-uuid', message_id: '<sem arroba>', from: FROM_EXPERT, to: ['leitor@exemplo.com'] } }, { id: 'msg_c_ruim' }));
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  const ult = s.rows('engagement_events').at(-1)!;
+  assert.equal(ult.campanha, null);
+  assert.equal(ult.mensagem, null);
+});
+
+test('W26: email.bounced permanente grava email_bounce (um destinatário só); temporário, vários destinatários e formato inválido não gravam', async () => {
+  const s = setup();
+  const base = { email_id: 'em_b_1', broadcast_id: BROADCAST, message_id: MSGID, from: FROM_EXPERT, to: ['Leitor@Exemplo.com'] };
+  let r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
+    data: { ...base, bounce: { type: 'Permanent', subType: 'General', message: 'mailbox unavailable for leitor@exemplo.com' } } }, { id: 'msg_b_1' }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  const l = s.rows('engagement_events')[0];
+  assert.equal(l.signal, 'email_bounce');
+  assert.equal(l.context, 'site');
+  assert.equal(l.email, 'leitor@exemplo.com');
+  assert.equal(l.ref, 'em_b_1');
+  assert.equal(l.campanha, BROADCAST);
+  assert.equal(l.mensagem, MSGID);
+  assert.equal(l.ua_classe, null);
+
+  r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
+    data: { ...base, email_id: 'em_b_2', bounce: { type: 'Transient', subType: 'MailboxFull' } } }, { id: 'msg_b_2' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'bounce_temporario' });
+
+  r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
+    data: { ...base, email_id: 'em_b_3', to: ['um@exemplo.com', 'dois@exemplo.com'], bounce: { type: 'Permanent' } } }, { id: 'msg_b_3' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'varios_destinatarios' });
+
+  r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
+    data: { ...base, email_id: 'em_b_4', from: 'Outro <outro@exemplo.com>', bounce: { type: 'Permanent' } } }, { id: 'msg_b_4' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'remetente_desconhecido' });
+
+  for (const [i, bounce] of [undefined, null, 'Permanent', {}, { type: 1 }].entries()) {
+    r = await s.run(webhookReq({ type: 'email.bounced', created_at: '2026-12-01T17:47:31.637Z',
+      data: { ...base, email_id: `em_b_x${i}`, bounce } }, { id: `msg_b_x${i}` }));
+    assert.equal(r.status, 400, JSON.stringify(bounce));
+  }
+  // A mensagem do servidor de destino (que pode citar o email) nunca é gravada.
+  assert.ok(!JSON.stringify(s.rows('engagement_events')).includes('mailbox'));
+  assert.equal(s.rows('engagement_events').length, 1);
+});
+
+test('W27: contact.topics.updated no tópico dos Expert Insights grava descadastro e reinscrição (ref topico); outro tópico e formato inválido não gravam', async () => {
+  const s = setup();
+  const topico = s.env.TOPIC_ID;
+  const ev = (id: string, data: unknown, created_at = '2026-12-02T10:00:00.000Z') =>
+    s.run(webhookReq({ type: 'contact.topics.updated', created_at, data }, { id }));
+
+  let r = await ev('msg_t_1', { email: 'Leitor@Exemplo.com', topics: [{ id: 'outro', subscription: 'opt_in' }, { id: topico, subscription: 'opt_out' }] });
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_t_2', { email: 'leitor@exemplo.com', topics: [{ id: topico, subscription: 'opt_in' }] }, '2026-12-03T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  const ls = s.rows('engagement_events');
+  assert.deepEqual(ls.map((l) => [l.context, l.email, l.signal, l.source, l.ref, l.campanha, l.mensagem, l.ua_classe, l.link]), [
+    ['site', 'leitor@exemplo.com', 'email_descadastro', 'resend', 'topico', null, null, null, null],
+    ['site', 'leitor@exemplo.com', 'email_reinscricao', 'resend', 'topico', null, null, null, null],
+  ]);
+  assert.equal(ls[0].occurred_at, '2026-12-02T10:00:00.000Z');
+  assert.equal(ls[0].id, `rs:${createHash('sha256').update('msg_t_1\nleitor@exemplo.com').digest('hex')}`);
+
+  r = await ev('msg_t_3', { email: 'leitor@exemplo.com', topics: [{ id: 'outro', subscription: 'opt_out' }] });
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
+  r = await ev('msg_t_4', { email: 'leitor@exemplo.com', topics: [] });
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
+
+  for (const [i, data] of [
+    { topics: [{ id: topico, subscription: 'opt_out' }] },
+    { email: 'sem-arroba', topics: [{ id: topico, subscription: 'opt_out' }] },
+    { email: 'leitor@exemplo.com' },
+    { email: 'leitor@exemplo.com', topics: [{ subscription: 'opt_out' }] },
+    { email: 'leitor@exemplo.com', topics: ['x'] },
+    { email: 'leitor@exemplo.com', topics: [{ id: topico, subscription: 'talvez' }] },
+    { email: 'leitor@exemplo.com', topics: [{ id: topico, subscription: 'opt_out' }, { id: topico, subscription: 'opt_in' }] },
+  ].entries()) {
+    r = await ev(`msg_t_x${i}`, data);
+    assert.equal(r.status, 400, JSON.stringify(data));
+  }
+  // Mesmo tópico repetido com o mesmo estado vale como um.
+  r = await ev('msg_t_5', { email: 'leitor@exemplo.com', topics: [{ id: topico, subscription: 'opt_out' }, { id: topico, subscription: 'opt_out' }] });
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  assert.equal(s.rows('engagement_events').length, 3);
+
+  // Sem TOPIC_ID configurado, nenhum tópico é o dos Expert Insights.
+  const s2 = setup();
+  s2.env.TOPIC_ID = '';
+  r = await s2.run(webhookReq({ type: 'contact.topics.updated', created_at: '2026-12-02T10:00:00.000Z',
+    data: { email: 'leitor@exemplo.com', topics: [{ id: '', subscription: 'opt_out' }] } }, { id: 'msg_t_vazio' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
+});
+
+test('W28: contact.updated: descadastro da conta grava (exceto email bloqueado no CRM); reinscrição só depois de descadastro da conta', async () => {
+  const s = setup();
+  const ev = (id: string, data: unknown, created_at = '2026-12-02T10:00:00.000Z') =>
+    s.run(webhookReq({ type: 'contact.updated', created_at, data }, { id }));
+
+  // Atualização comum de contato inscrito: não vira sinal.
+  let r = await ev('msg_u_1', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false });
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+  // Descadastro só no tópico não habilita reinscrição da conta.
+  await s.run(webhookReq({ type: 'contact.topics.updated', created_at: '2026-12-02T09:00:00.000Z',
+    data: { email: 'leitor@exemplo.com', topics: [{ id: s.env.TOPIC_ID, subscription: 'opt_out' }] } }, { id: 'msg_u_t' }));
+  r = await ev('msg_u_2', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false });
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+
+  r = await ev('msg_u_3', { id: 'c1', email: 'Leitor@Exemplo.com', unsubscribed: true });
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_u_4', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-03T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  assert.deepEqual(s.rows('engagement_events').map((l) => [l.signal, l.ref]), [
+    ['email_descadastro', 'topico'], ['email_descadastro', 'conta'], ['email_reinscricao', 'conta'],
+  ]);
+  // Depois da reinscrição, novas alterações com `unsubscribed: false` não repetem o sinal (último estado já é reinscrição).
+  r = await ev('msg_u_4b', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-04T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+  // Novo ciclo descadastro -> reinscrição volta a gravar.
+  r = await ev('msg_u_4c', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: true }, '2026-12-05T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_u_4d', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-06T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  // O estado considerado é o último até o instante do evento: com um descadastro mais novo (07/12) já gravado, uma
+  // atualização de 04/12 (entregue fora de ordem) vê a reinscrição de 03/12 e não grava.
+  r = await ev('msg_u_4f', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: true }, '2026-12-07T10:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await ev('msg_u_4e', { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: false }, '2026-12-04T12:00:00.000Z');
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'sem_descadastro' });
+  assert.deepEqual(s.rows('engagement_events').slice(3).map((l) => [l.signal, l.ref]), [
+    ['email_descadastro', 'conta'], ['email_reinscricao', 'conta'], ['email_descadastro', 'conta'],
+  ]);
+
+  // Email bloqueado no CRM: o descadastro veio do sync de bloqueio, não da pessoa.
+  s.db.prepare("INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, '2026-12-01T00:00:00.000Z')").run(await bloqueadoHmac('bloq@exemplo.com', FORGET_KEY));
+  r = await ev('msg_u_5', { id: 'c2', email: 'Bloq@Exemplo.com', unsubscribed: true });
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'bloqueado_no_crm' });
+  assert.equal(s.rows('engagement_events').length, 6);
+
+  // Oposição ao heating: não grava.
+  s.db.prepare('INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, ?)').run(await heatingOptoutHmac('opo@exemplo.com', FORGET_KEY), '2026-12-01T00:00:00.000Z');
+  r = await ev('msg_u_6', { id: 'c3', email: 'opo@exemplo.com', unsubscribed: true });
+  assert.deepEqual(await r.json(), { ok: true, gravados: 0 });
+
+  for (const [i, data] of [{ email: 'leitor@exemplo.com' }, { email: 'leitor@exemplo.com', unsubscribed: 'true' }, { unsubscribed: true }].entries()) {
+    r = await ev(`msg_u_x${i}`, data);
+    assert.equal(r.status, 400, JSON.stringify(data));
+  }
+  assert.equal(s.rows('engagement_events').length, 6);
+});
+
+test('W29: falha do D1 ao ler email_bloqueado ou ao gravar evento de contato devolve 500 sem email no log', async () => {
+  for (const falha of [/email_bloqueado/, /INSERT INTO engagement_events/]) {
+    const s = setup({ d1Falha: falha });
+    let r!: Response;
+    const erros = await capturaErros(async () => {
+      r = await s.run(webhookReq({ type: 'contact.updated', created_at: '2026-12-02T10:00:00.000Z',
+        data: { id: 'c1', email: 'leitor@exemplo.com', unsubscribed: true } }, { id: 'msg_f' }));
+    });
+    assert.equal(r.status, 500, String(falha));
+    assert.ok(erros.length >= 1);
+    for (const e of erros) assert.ok(!e.includes('leitor@exemplo.com') && !e.includes('exemplo.com'), e);
+  }
 });
