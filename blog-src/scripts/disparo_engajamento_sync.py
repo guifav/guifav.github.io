@@ -6,7 +6,8 @@ Simulação por padrão: lê o D1 e o Twenty e mostra só contagens. Grava apena
 O que grava (só quando o valor muda):
 - Destinatário do disparo (`destinatarioDisparo`): `engajamento` (SELECT: o sinal mais forte daquele envio para a
   Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos`, `linksClicados` (destinos distintos dos
-  cliques humanos, sem consulta) e `respondeu` (BOOLEAN, independente do status).
+  cliques humanos, sem consulta), `respondeu` (BOOLEAN, independente do status) e `emailsEnvio` (endereços da Pessoa
+  com eventos daquele envio; só cresce, para a troca do email principal não apagar o histórico).
 - Disparo (`disparo`): totais em pessoas, brutos e humanos (`engEntregues`, `engAbriramBruto`, `engAbriram`,
   `engClicaramBruto`, `engClicaram`, `engResponderam`, `engDevolvidos`, `engDescadastraram`, `engSpam`). Os brutos
   contam qualquer abertura ou clique registrado, como o painel do Resend; os humanos usam o mesmo filtro de robô e de
@@ -17,8 +18,10 @@ O que grava (só quando o valor muda):
   ou resposta humana em qualquer email da Pessoa) e `disparosEngajados` ("X de Y": disparos enviados em que a Pessoa
   abriu, clicou ou respondeu, sobre os disparos enviados em que ela estava).
 
-Respostas (`email_respondido`, origem `resposta`, gravadas pelo Email Worker do #253) entram com a campanha do envio
-respondido.
+Respostas (`email_respondido`, origem `resposta`, gravadas pelo Email Worker do #253, que traz a migração 0021) entram
+com a campanha do envio respondido; antes da 0021 a origem não existe no D1 e a leitura não as encontra.
+
+Disparo `ENVIADO` sem id de broadcast válido interrompe a rodada sem escrever (sem ele não há como ligar eventos).
 
 Ligação evento -> disparo: `engagement_events.campanha` (o `broadcast_id` do Resend, gravado pelo webhook desde o #250)
 igual a `disparo.resendRascunhoId`. Eventos anteriores à coluna ficam sem campanha até o `--preencher-campanha`, que lê
@@ -87,6 +90,9 @@ DEST_FIELDS = {
     "cliquesHumanos": {"type": "NUMBER", "label": "Cliques", "icon": "IconClick"},
     "linksClicados": {"type": "TEXT", "label": "Links clicados", "icon": "IconLink"},
     "respondeu": {"type": "BOOLEAN", "label": "Respondeu", "icon": "IconMessageReply", "defaultValue": False},
+    "emailsEnvio": {"type": "TEXT", "label": "Emails do envio", "icon": "IconMail",
+                    "description": "Endereços da Pessoa com eventos deste envio; o sync só acrescenta, para o histórico "
+                                   "não depender dos emails atuais da Pessoa."},
 }
 DISPARO_TOTAIS = [
     ("engEntregues", "Entregues"),
@@ -111,7 +117,7 @@ PERSON_FIELDS = {
 OBJETOS = (("person", PERSON_FIELDS), ("disparo", DISPARO_FIELDS), ("destinatarioDisparo", DEST_FIELDS))
 
 RUN_COUNT_KEYS = (
-    "disparos_enviados", "disparos_sem_campanha", "disparos_congelados", "destinatarios", "ligacoes_repetidas", "destinatarios_atualizados", "disparos_atualizados",
+    "disparos_enviados", "disparos_congelados", "destinatarios", "ligacoes_repetidas", "destinatarios_atualizados", "disparos_atualizados",
     "pessoas_atualizadas", "emails_invalidos", "eventos_lidos", "eventos_sem_campanha", "campos_criados",
 )
 
@@ -153,9 +159,9 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
 def _emails_validos(p) -> list[str]:
     """Emails da Pessoa (principal e adicionais), exigindo o formato da REST: sem o campo, o resumo apagaria dados."""
     e = p.get("emails") if isinstance(p, dict) else None
-    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str)
-            or not isinstance(e.get("additionalEmails") or [], list)
-            or not all(isinstance(x, str) for x in e.get("additionalEmails") or [])):
+    adic = e.get("additionalEmails") if isinstance(e, dict) else None
+    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str) or "additionalEmails" not in e
+            or not (adic is None or (isinstance(adic, list) and all(isinstance(x, str) for x in adic)))):
         raise SyncError("pessoa sem o campo de emails no formato esperado")
     return TS._emails(p)
 
@@ -341,12 +347,14 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     for d in disparos:
         if d.get("deletedAt"):
             continue
-        if d.get("estado") != "ENVIADO":
+        if "estado" not in d:
+            raise SyncError("disparo sem o campo estado")
+        if d["estado"] != "ENVIADO":
             continue
         camp = (d.get("resendRascunhoId") or "").strip().lower()
         if not UUID_RE.fullmatch(camp):
-            counts["disparos_sem_campanha"] += 1
-            continue
+            # Sem o id do broadcast não há como ligar eventos: seguir apagaria o resumo das Pessoas desse envio.
+            raise SyncError("disparo enviado sem id de broadcast válido")
         criado = H.parse_iso_dt(d.get("createdAt") or "")
         if criado is None:
             raise SyncError("disparo sem data de criação")
@@ -360,29 +368,53 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     patches_dest: list[tuple[str, dict]] = []
     totais: dict[str, Counter] = {did: Counter() for did in enviados}
     por_pessoa: dict[str, dict[str, bool]] = {}
+    hist_pessoa: dict[str, set[str]] = {}  # emails do envio de todas as ligações da Pessoa (último engajamento)
+    # 1ª passagem: valida cada ligação e reúne, por par Pessoa/disparo, todas as ligações ativas e os emails do envio
+    # gravados em qualquer uma delas (o Twenty não garante unicidade do par; o histórico não pode ficar na repetida).
+    validas: list[tuple[dict, dict, str, dict]] = []
+    por_par: dict[tuple[str, str], list[dict]] = {}
+    hist_par: dict[tuple[str, str], set[str]] = {}
     for lig in sorted(ligacoes, key=lambda x: x["id"]):  # ordem fixa: entre ligações repetidas, vale sempre a mesma
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
         d = enviados.get(lig.get("disparoId"))
         if lig.get("deletedAt") or d is None:
             continue
-        pid, pessoa = lig.get("pessoaId"), lig.get("pessoa")
-        if pessoa is None and not (isinstance(pid, str) and pid in pessoas_por_id):
-            continue  # Pessoa apagada (fora da listagem): a ligação não conta
+        if "pessoaId" not in lig:
+            raise SyncError("destinatário sem pessoaId")
+        pid, pessoa = lig["pessoaId"], lig.get("pessoa")
+        if pid is not None and (not isinstance(pid, str) or not pid):
+            raise SyncError("destinatário com pessoaId fora do formato")
+        if pessoa is None and (pid is None or pid not in pessoas_por_id):
+            continue  # Pessoa apagada (pessoaId nulo ou fora da listagem): a ligação não conta
         if not isinstance(pid, str) or not pid or not isinstance(pessoa, dict) or pessoa.get("id") != pid:
             raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
         if pid not in pessoas_por_id:
             continue
-        if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
-            counts["ligacoes_repetidas"] += 1
-            continue
+        par = (pid, d["id"])
+        if par not in por_par:
+            validas.append((lig, d, pid, pessoa))
+        por_par.setdefault(par, []).append(lig)
+        hist_par.setdefault(par, set()).update(
+            x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower()))
+    counts["ligacoes_repetidas"] = sum(len(v) - 1 for v in por_par.values())
+
+    # 2ª passagem: uma ligação por par (a de menor id), com o histórico reunido do par.
+    for lig, d, pid, pessoa in validas:
         counts["destinatarios"] += 1
+        hist = hist_par[(pid, d["id"])]
+        hist_pessoa.setdefault(pid, set()).update(hist)
         if d["_congelado"]:
-            por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
+            por_pessoa.setdefault(pid, {})[d["id"]] = any(
+                bool(x.get("primeiraAbertura")) or x.get("respondeu") is True for x in por_par[(pid, d["id"])])
             continue
-        emails = _emails_validos(pessoa)
+        # Histórico do envio: emails atuais da Pessoa mais os que já tiveram eventos deste envio (gravados na ligação),
+        # para a troca do email principal não apagar o engajamento que houve.
+        emails = sorted(set(_emails_validos(pessoa)) | hist)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
+        hist_novo = ", ".join(sorted(hist | {e["email"] for e in evs_envio}))
+        hist_pessoa[pid].update(e["email"] for e in evs_envio)
         eng = engajamento_do_envio(evs_envio, evs_email)
         respondeu = any(e["signal"] == "email_respondido" for e in evs_envio)
         t = totais[d["id"]]
@@ -395,30 +427,36 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         t["engDevolvidos"] += any(e["signal"] == "email_bounce" for e in evs_envio)
         t["engDescadastraram"] += eng["descadastrou"]
         t["engSpam"] += any(e["signal"] == "email_spam" for e in evs_envio)
-        por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = eng["primeiraAbertura"] is not None or respondeu
+        por_pessoa.setdefault(pid, {})[d["id"]] = eng["primeiraAbertura"] is not None or respondeu
         want = {
             "engajamento": eng["status"],
             "primeiraAbertura": _iso(eng["primeiraAbertura"]),
             "cliquesHumanos": eng["cliquesHumanos"],
             "linksClicados": eng["linksClicados"],
             "respondeu": respondeu,
+            "emailsEnvio": hist_novo,
         }
-        patch = {}
-        for k, v in want.items():
-            atual = lig.get(k)
-            if k == "respondeu":
-                if bool(atual) != v:
+        # Todas as ligações ativas do par recebem os mesmos valores: se a de menor id for apagada, a outra já está certa.
+        for alvo in por_par[(pid, d["id"])]:
+            patch = {}
+            for k, v in want.items():
+                atual = alvo.get(k)
+                if k == "emailsEnvio":
+                    if (atual or "") != v:
+                        patch[k] = v
+                elif k == "respondeu":
+                    if bool(atual) != v:
+                        patch[k] = v
+                elif k == "primeiraAbertura":
+                    if not _mesmo_instante(atual, v):
+                        patch[k] = v
+                elif k == "linksClicados":
+                    if (atual or "") != v:
+                        patch[k] = v
+                elif atual != v:
                     patch[k] = v
-            elif k == "primeiraAbertura":
-                if not _mesmo_instante(atual, v):
-                    patch[k] = v
-            elif k == "linksClicados":
-                if (atual or "") != v:
-                    patch[k] = v
-            elif atual != v:
-                patch[k] = v
-        if patch:
-            patches_dest.append((lig["id"], patch))
+            if patch:
+                patches_dest.append((alvo["id"], patch))
 
     patches_disp: list[tuple[str, dict]] = []
     for did, d in enviados.items():
@@ -434,7 +472,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         emails = _emails_validos(p)
         prim = p["emails"]["primaryEmail"].strip().lower()
         inval = email_invalido(prim, evs_por_email) if prim else None
-        ult = ultimo_engajamento(emails, evs_por_email)
+        ult = ultimo_engajamento(sorted(set(emails) | hist_pessoa.get(pid, set())), evs_por_email)
         atual_ult = H.parse_iso_dt(p.get("emailUltimoEngajamento") or "")
         if atual_ult is not None and (ult is None or atual_ult > ult):
             ult = atual_ult  # só avança: a retenção apaga eventos antigos, não o engajamento que houve

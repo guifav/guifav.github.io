@@ -279,8 +279,8 @@ class RunTest(unittest.TestCase):
         self.f = Fake(
             people=[pessoa("p1", "a@corp.com"), pessoa("p2", "b@corp.com", "b2@corp.com"), pessoa("p3", "c@corp.com"),
                     pessoa("p4", "d@corp.com", deletedAt="2026-12-01T00:00:00.000Z")],
-            disparos=[disparo("d1"), disparo("d2", camp=B2), disparo("d3", camp=None), disparo("d4", estado="MONTANDO"),
-                      disparo("d5", camp="não-uuid")],
+            disparos=[disparo("d1"), disparo("d2", camp=B2), disparo("d3", camp=None, estado="RASCUNHO"), disparo("d4", estado="MONTANDO"),
+                      disparo("d5", camp="não-uuid", estado="MONTANDO")],
             links=[lig("l1", "d1", "p1"), lig("l2", "d1", "p2"), lig("l3", "d2", "p1"), lig("l4", "d4", "p3"),
                    lig("l5", "d1", "p4")],
         )
@@ -297,7 +297,7 @@ class RunTest(unittest.TestCase):
         out = io.StringIO()
         n = E.run(clients(self.f), out=out)
         self.assertEqual(self.f.writes(), [])
-        self.assertEqual((n["disparos_enviados"], n["disparos_sem_campanha"], n["destinatarios"]), (2, 2, 3))
+        self.assertEqual((n["disparos_enviados"], n["destinatarios"]), (2, 3))
         self.assertEqual(n["emails_invalidos"], 1)
         self.assertIn("simulação", out.getvalue())
         self.assertNotIn("@", out.getvalue())
@@ -332,13 +332,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual((n["destinatarios_atualizados"], n["disparos_atualizados"], n["pessoas_atualizadas"]), (0, 0, 0))
 
     def test_resposta_sem_abertura_conta_como_engajamento(self):
-        # Resposta gravada pelo Email Worker (#253): origem `resposta`, sem ref, com a campanha do envio respondido.
+        # Linha real como o Email Worker do #253 grava (origem `resposta`, sem ref); a origem só entra no CHECK com a 0021,
+        # então o teste desliga o CHECK para inserir e o sync lê pela consulta real.
+        self.f.db.execute("PRAGMA ignore_check_constraints = ON")
         self.f.db.execute(
             "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem) "
             "VALUES ('rp:1', 'site', 'b@corp.com', 'email_respondido', 'resposta', NULL, ?, ?, ?, '<m@ses>')",
             (st(T0 + timedelta(hours=2)), st(T0 + timedelta(hours=2)), B1))
+        self.f.db.execute("PRAGMA ignore_check_constraints = OFF")
         self.f.db.commit()
         E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p2"]["emailUltimoEngajamento"], st(T0 + timedelta(hours=2)))
         self.assertEqual(self.f.links["l2"]["engajamento"], "RESPONDEU")
         self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
         self.assertEqual(self.f.disparos["d1"]["engResponderam"], 1)
@@ -358,6 +362,111 @@ class RunTest(unittest.TestCase):
         self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertIs(self.f.people["p3"]["emailInvalido"], False)
+
+    def test_troca_do_principal_sem_manter_o_antigo_preserva_o_historico(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        antes_l1, antes_d1 = dict(self.f.links["l1"]), dict(self.f.disparos["d1"])
+        self.assertEqual(antes_l1["emailsEnvio"], "a@corp.com")
+        self.assertEqual(self.f.links["l2"]["emailsEnvio"], "b2@corp.com")
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        n = E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l1"], antes_l1)
+        self.assertEqual({k: self.f.disparos["d1"][k] for k, _ in E.DISPARO_TOTAIS}, {k: antes_d1[k] for k, _ in E.DISPARO_TOTAIS})
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        self.assertEqual(n["destinatarios_atualizados"], 0)
+        # O histórico só cresce: sem eventos do endereço antigo nesta leitura, ele continua gravado.
+        self.f.db.execute("DELETE FROM engagement_events WHERE email = 'a@corp.com' AND ref = 'em-3'")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l3"]["emailsEnvio"], "a@corp.com")
+        # Último engajamento usa também os endereços do histórico: abertura nova no endereço antigo avança a data.
+        e = ev(41, "email_aberto", ref="em-1", s=200000)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=200000)))
+        # Valor editado à mão com lixo: só os endereços válidos contam, e o campo é reescrito limpo.
+        self.f.links["l1"]["emailsEnvio"] = "lixo, a@corp.com,  "
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual((self.f.links["l1"]["emailsEnvio"], self.f.links["l1"]["engajamento"]), ("a@corp.com", "CLICOU"))
+
+    def test_repetida_de_menor_id_herda_o_historico_do_par(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l1"]["emailsEnvio"], "a@corp.com")
+        # Ligação repetida nova, com id menor, e troca do principal sem manter o antigo; abertura nova no antigo.
+        self.f.links["l0"] = {**lig("l0", "d1", "p1"), "emailsEnvio": "outro@corp.com"}  # a união dos dois é que vale
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        e = ev(50, "email_aberto", ref="em-1", s=300000)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        n = E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(n["ligacoes_repetidas"], 1)
+        self.assertEqual((self.f.links["l0"]["engajamento"], self.f.links["l0"]["emailsEnvio"]), ("CLICOU", "a@corp.com, outro@corp.com"))
+        self.assertEqual((self.f.disparos["d1"]["engEntregues"], self.f.disparos["d1"]["engAbriram"]), (2, 1))
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=300000)))
+
+    def test_repetidas_recebem_os_mesmos_valores_e_sobrevivem_a_remocao_da_canonica(self):
+        self.f.links["l9"] = lig("l9", "d1", "p1")
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        campos = ("engajamento", "primeiraAbertura", "cliquesHumanos", "linksClicados", "respondeu", "emailsEnvio")
+        self.assertEqual({k: self.f.links["l9"].get(k) for k in campos}, {k: self.f.links["l1"].get(k) for k in campos})
+        self.assertEqual(self.f.links["l9"]["engajamento"], "CLICOU")
+        self.f.calls.clear()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
+        # A canônica (l1) vai para a lixeira e o principal muda: l9 já tem histórico e valores.
+        self.f.links["l1"]["deletedAt"] = "2026-12-03T00:00:00.000Z"
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l9"]["engajamento"], "CLICOU")
+        self.assertEqual(self.f.disparos["d1"]["engAbriram"], 1)
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        # Depois do congelamento também.
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+
+    def test_disparo_sem_campo_estado_para(self):
+        self.f.disparos["d1"].pop("estado")
+        with self.assertRaises(SyncError):
+            E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
+
+    def test_pessoa_sem_disparo_e_congelado_com_repetidas(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p3"].get("disparosEngajados", ""), "")  # p3 só está num disparo MONTANDO
+        # Congelado: engajou se qualquer ligação do par tinha abertura ou resposta.
+        self.f.links["l9"] = {**lig("l9", "d1", "p2"), "respondeu": True}  # a repetida (id maior) é que tinha a resposta
+        self.f.db.execute("DELETE FROM engagement_events")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
+        # Disparo congelado continua alimentando o último engajamento pelos emails do envio (endereço que saiu da Pessoa).
+        self.f.people["p1"]["emails"] = {"primaryEmail": "a.novo@corp.com", "additionalEmails": None}
+        e = ev(60, "email_aberto", ref="em-77", campanha=None, s=86400 * 300)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO(), agora=datetime(2027, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(days=300)))
+
+    def test_disparo_enviado_sem_broadcast_valido_para_sem_escrever(self):
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        for camp in (None, "", "não-uuid"):
+            self.f.disparos["d2"]["resendRascunhoId"] = camp
+            self.f.calls.clear()
+            with self.assertRaises(SyncError, msg=str(camp)):
+                E.run(clients(self.f), apply=True, out=io.StringIO())
+            self.assertEqual(self.f.writes(), [])
+        self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
+        # UUID em maiúsculas é normalizado e aceito.
+        self.f.disparos["d2"]["resendRascunhoId"] = B2.upper()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+
+    def test_disparo_enviado_sem_data_de_criacao_para(self):
+        self.f.disparos["d1"]["createdAt"] = None
+        with self.assertRaises(SyncError):
+            E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.writes(), [])
 
     def test_retencao_nao_regride_o_que_ja_foi_gravado(self):
         # Rodada com tudo no registro; depois a retenção de 365 dias apaga os eventos e o disparo envelhece.
@@ -467,8 +576,8 @@ class RunTest(unittest.TestCase):
         self.assertEqual((n["destinatarios"], n["ligacoes_repetidas"]), (3, 1))
         self.assertEqual(self.f.disparos["d1"]["engEntregues"], 2)
         self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
-        # A extra de mesmo par (que vem depois na ordem de id) não é escrita; a da lixeira nunca é lida.
-        self.assertNotIn("engajamento", self.f.links["l7"])
+        # A repetida recebe os mesmos valores da canônica; a da lixeira nunca é lida.
+        self.assertEqual(self.f.links["l7"]["engajamento"], self.f.links["l1"]["engajamento"])
 
     def test_d1_fora_do_contrato_para_sem_escrever(self):
         for ruim in ({"success": True, "result": []}, {"success": True, "result": [{}]},
@@ -561,6 +670,16 @@ class RunTest(unittest.TestCase):
                     E.run(clients(f), apply=True, out=io.StringIO())
                 self.assertEqual(f.writes(), [], ruim)
             f.close()
+        # pessoaId ausente, vazio ou não texto com pessoa nula: para sem escrever (só nulo explícito é Pessoa apagada).
+        for item in ({k: v for k, v in lig("l9", "d1", "p9").items() if k != "pessoaId"}, {**lig("l9", "d1", "p9"), "pessoaId": ""},
+                     {**lig("l9", "d1", "p9"), "pessoaId": 5}):
+            f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+            f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**item, "pessoa": None}]},
+                                              "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+            with self.assertRaises(SyncError, msg=str(item)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual(f.writes(), [])
+            f.close()
         # Listagem sem a chave `pessoa` (depth ignorado) é erro mesmo quando o pessoaId não está ativo.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
         f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l9", "d1", "p9")]},
@@ -575,8 +694,9 @@ class RunTest(unittest.TestCase):
         self.assertEqual(E.run(clients(f), apply=True, out=io.StringIO())["destinatarios"], 0)
         f.close()
         # Pessoas sem o campo emails no formato: para sem escrever.
-        for emails in (None, "a@corp.com", {"primaryEmail": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
-                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}):
+        for emails in (None, "a@corp.com", {"primaryEmail": None, "additionalEmails": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
+                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}, {"primaryEmail": "a@corp.com"},
+                       {"primaryEmail": "a@corp.com", "additionalEmails": ""}, {"primaryEmail": "a@corp.com", "additionalEmails": {}}):
             f = Fake(people=[{**pessoa("p1", "a@corp.com"), "emails": emails}], disparos=[disparo("d1")])
             with self.assertRaises(SyncError, msg=str(emails)):
                 E.run(clients(f), apply=True, out=io.StringIO())
