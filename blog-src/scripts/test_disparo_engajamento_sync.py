@@ -257,14 +257,25 @@ class EngajamentoTest(unittest.TestCase):
                 out.setdefault(e["email"], []).append(e)
             return out
         self.assertEqual(E.email_invalido("a@corp.com", por(b)), b["_dt"])
-        self.assertIsNone(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=11))))
-        self.assertEqual(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9), b)), b["_dt"])
+        self.assertIsNone(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=11, ref="em-2"))))
+        self.assertEqual(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9, ref="em-2"), b)), b["_dt"])
         self.assertIsNone(E.email_invalido("outro@corp.com", por(b)))
         self.assertIsNone(E.email_invalido("a@corp.com", por(ev(2, "email_entregue", s=9))))
+        # #259: entrega da PRÓPRIA mensagem devolvida (devolução assíncrona; a carga histórica data a devolução na criação
+        # do email, antes da entrega) não desfaz; entrega posterior de outra mensagem desfaz.
+        mesma = ev(5, "email_entregue", s=70)  # ref em-1, o mesmo da devolução b
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, mesma)), b["_dt"])
+        outra = ev(6, "email_entregue", s=70, ref="em-2")
+        self.assertIsNone(E.email_invalido("a@corp.com", por(b, mesma, outra)))
+        # Entrega sem ref (fora do formato do webhook) não prova que é outra mensagem: não desfaz.
+        for ref in (None, ""):
+            self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(7, "email_entregue", s=80, ref=ref))), b["_dt"], ref)
         # Entrega no mesmo instante não desfaz; vale a devolução mais recente (devolução, entrega, nova devolução).
-        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=10))), b["_dt"])
-        b2 = ev(3, "email_bounce", s=30)
-        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=20), b2)), b2["_dt"])
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=10, ref="em-2"))), b["_dt"])
+        b2 = ev(3, "email_bounce", s=30, ref="em-3")
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, ev(2, "email_entregue", s=20, ref="em-2"), b2)), b2["_dt"])
+        # A entrega posterior que desfaz não pode ser de nenhuma das mensagens devolvidas (nem da mais antiga).
+        self.assertEqual(E.email_invalido("a@corp.com", por(b, b2, ev(4, "email_entregue", s=40))), b2["_dt"])
         # Último engajamento humano entre todos os emails da Pessoa; máquina e robô não contam; resposta conta.
         evs = por(ev(0, "email_entregue"), ev(1, "email_aberto", s=1),
                   ev(2, "email_aberto", s=500, email="b@corp.com", ref="em-2"),
