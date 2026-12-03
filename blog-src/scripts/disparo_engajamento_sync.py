@@ -350,7 +350,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         pessoa = lig.get("pessoa")
         if lig.get("deletedAt") or d is None or not isinstance(pessoa, dict):
             continue
-        if not isinstance(pessoa.get("id"), str) or pessoa["id"] not in pessoas_por_id:
+        if not isinstance(pessoa.get("id"), str) or pessoa["id"] != lig.get("pessoaId"):
+            raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
+        if pessoa["id"] not in pessoas_por_id:
             continue
         if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
             counts["ligacoes_repetidas"] += 1
@@ -513,7 +515,7 @@ def preencher_campanha(c: TS.Clients, resend: Resend, *, apply: bool = False, ou
     é ambíguo e não grava."""
     out = out or sys.stdout
     counts: Counter = Counter({k: 0 for k in ("refs_sem_campanha", "casados", "sem_broadcast", "ambiguos", "gravados")})  # gravados = linhas
-    refs = [r["ref"] for r in BS.d1(c, 
+    refs = [r["ref"] for r in BS.d1(c,
         "SELECT DISTINCT ref FROM engagement_events WHERE source = 'resend' AND campanha IS NULL AND ref IS NOT NULL "
         "AND signal IN ('email_entregue', 'email_aberto', 'email_clicado', 'email_spam', 'email_bounce') ORDER BY ref")]
     counts["refs_sem_campanha"] = len(refs)

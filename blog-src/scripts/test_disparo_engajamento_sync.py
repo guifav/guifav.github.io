@@ -527,6 +527,16 @@ class RunTest(unittest.TestCase):
                 E.run(clients(f), apply=True, out=io.StringIO())
             self.assertEqual(f.writes(), [])
             f.close()
+        # Pessoa expandida diferente do pessoaId da ligação: para sem escrever.
+        f = Fake(people=[pessoa("p1", "a@corp.com"), pessoa("p2", "b@corp.com")], disparos=[disparo("d1")])
+        e = ev(1, "email_aberto", email="b@corp.com", s=3600)
+        f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**lig("l1", "d1", "p1"), "pessoa": pessoa("p2", "b@corp.com")}]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        self.assertEqual(f.writes(), [])
+        f.close()
         # Ligação sem a pessoa inline (depth=1 ignorado) é erro, não ausência.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
         f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l1", "d1", "p1")]}, "totalCount": 1,
