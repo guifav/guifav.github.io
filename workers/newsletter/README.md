@@ -116,6 +116,23 @@ O que acontece fora dessa ordem:
 
 O formulário (`NEWSLETTER_FORM_ENABLED` e a chave pública do Turnstile em `blog-src/src/consts.ts`) foi ligado no PR #34, junto com o primeiro deploy, em 2026-11-11.
 
+**Respostas aos emails (épico #197, corte D, issue #253):** o Worker também é o Email Worker da rota de `contact@guifav.dev` (o `reply_to` dos disparos), pelo handler `email` (`src/resposta.ts`). Ordem fixa: encaminha a mensagem inteira, sem alterar nada, para `CONTACT_FORWARD_TO` (segredo, nunca no `wrangler.toml`: o repositório é público; tem de ser o mesmo destino verificado no Email Routing) e só depois registra. Sem `CONTACT_FORWARD_TO` válido, ou com falha no encaminhamento, o handler lança antes de registrar (o Cloudflare devolve erro temporário ao remetente em vez de perder a mensagem). Falha no registro nunca lança: loga `resposta: falha ao registrar` sem o email.
+
+- Grava `email_respondido` (origem `resposta`, contexto `site`, migração `0021_email_respondido.sql`) só quando um Message-ID de `In-Reply-To` ou `References` (até 20, na ordem do cabeçalho, In-Reply-To primeiro) é a `mensagem` de um envio do site já gravado pelo webhook do Resend; vale o primeiro citado que estiver no registro, com a `mensagem` e a `campanha` dele (entre as linhas desse envio, a que tem campanha). Email novo para o contato não grava. O instante gravado é o da chegada, lido antes do encaminhamento.
+- Só metadados: remetente do cabeçalho `From` normalizado, instante de chegada, envio respondido e disparo. Assunto, corpo e anexos nunca são lidos.
+- Resposta automática não conta (mas é encaminhada): remetente do envelope nulo (`<>`, avisos de entrega), `Content-Type: multipart/report` (DSN e confirmação de leitura), `Auto-Submitted` com valor diferente de `no`, `Precedence` `bulk`/`junk`/`list`/`auto_reply`/`auto-reply` (cada valor, quando o cabeçalho se repete), `X-Autoreply`, `X-Autorespond` ou `List-Id`.
+- Respeita `heating_optout` na mesma instrução do `INSERT`. Id `rp:` + SHA-256 de (Message-ID da resposta, ou `Date` + primeiro Message-ID citado quando falta) + email: reentrega não duplica. `From` com vários endereços (`a@x.com, Nome <b@y.com>`) não grava.
+- No heating vale 30 pontos (teto 1 por dia), conta mesmo com descadastro e não força a faixa (régua v2, #251). No CRM, o destinatário do disparo fica "Respondeu" (#252).
+
+Ativação (depois do merge, nesta ordem; plano, limite, rollback e verificação postados na issue antes):
+1. Migração `0021` no D1 remoto (a partir de `workers/admin/`: `migrations list`, `migrations apply`, conferir o CHECK).
+2. `npx wrangler@4 secret put CONTACT_FORWARD_TO` com o destino atual da regra de `contact@guifav.dev` (ler a regra pela API do Email Routing antes).
+3. `npx wrangler@4 deploy`.
+4. Trocar a ação da regra de `contact@guifav.dev` no Email Routing de "encaminhar para o destino" para "enviar ao Worker `blog-newsletter`".
+5. Prova real: responder um envio de teste e conferir que a mensagem chegou ao destino e que a linha `email_respondido` apareceu ligada ao disparo.
+
+**Rollback:** voltar a ação da regra de `contact@guifav.dev` para o encaminhamento direto ao mesmo destino (a regra antiga fica registrada na issue antes da troca). O Worker e a migração podem ficar: sem a rota, o handler `email` não recebe nada.
+
 ## Remetente
 
 A confirmação sai de `insights@guifav.dev`. Esse domínio está verificado no Resend e com rastreamento de abertura e clique desligado, então o link chega sem redirecionamento. A newsletter (parte B) usa `expert.guifav.dev`, com rastreamento ligado.
