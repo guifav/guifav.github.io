@@ -371,6 +371,16 @@ class RunTest(unittest.TestCase):
         self.assertEqual({k: self.f.disparos["d1"][k] for k, _ in E.DISPARO_TOTAIS}, {k: antes_d1[k] for k, _ in E.DISPARO_TOTAIS})
         self.assertEqual(self.f.people["p1"]["disparosEngajados"], "1 de 2")
         self.assertEqual(n["destinatarios_atualizados"], 0)
+        # O histórico só cresce: sem eventos do endereço antigo nesta leitura, ele continua gravado.
+        self.f.db.execute("DELETE FROM engagement_events WHERE email = 'a@corp.com' AND ref = 'em-3'")
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.links["l3"]["emailsEnvio"], "a@corp.com")
+        # Último engajamento usa também os endereços do histórico: abertura nova no endereço antigo avança a data.
+        e = ev(41, "email_aberto", ref="em-1", s=200000)
+        self.f.add_event({k: v for k, v in e.items() if k != "_dt"})
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertEqual(self.f.people["p1"]["emailUltimoEngajamento"], st(T0 + timedelta(seconds=200000)))
         # Valor editado à mão com lixo: só os endereços válidos contam, e o campo é reescrito limpo.
         self.f.links["l1"]["emailsEnvio"] = "lixo, a@corp.com,  "
         E.run(clients(self.f), apply=True, out=io.StringIO())
@@ -584,6 +594,16 @@ class RunTest(unittest.TestCase):
                     E.run(clients(f), apply=True, out=io.StringIO())
                 self.assertEqual(f.writes(), [], ruim)
             f.close()
+        # pessoaId ausente, vazio ou não texto com pessoa nula: para sem escrever (só nulo explícito é Pessoa apagada).
+        for item in ({k: v for k, v in lig("l9", "d1", "p9").items() if k != "pessoaId"}, {**lig("l9", "d1", "p9"), "pessoaId": ""},
+                     {**lig("l9", "d1", "p9"), "pessoaId": 5}):
+            f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+            f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**item, "pessoa": None}]},
+                                              "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+            with self.assertRaises(SyncError, msg=str(item)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual(f.writes(), [])
+            f.close()
         # Listagem sem a chave `pessoa` (depth ignorado) é erro mesmo quando o pessoaId não está ativo.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
         f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l9", "d1", "p9")]},
@@ -598,7 +618,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(E.run(clients(f), apply=True, out=io.StringIO())["destinatarios"], 0)
         f.close()
         # Pessoas sem o campo emails no formato: para sem escrever.
-        for emails in (None, "a@corp.com", {"primaryEmail": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
+        for emails in (None, "a@corp.com", {"primaryEmail": None, "additionalEmails": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
                        {"primaryEmail": "a@corp.com", "additionalEmails": [1]}, {"primaryEmail": "a@corp.com"},
                        {"primaryEmail": "a@corp.com", "additionalEmails": ""}, {"primaryEmail": "a@corp.com", "additionalEmails": {}}):
             f = Fake(people=[{**pessoa("p1", "a@corp.com"), "emails": emails}], disparos=[disparo("d1")])

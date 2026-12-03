@@ -361,15 +361,20 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
     patches_dest: list[tuple[str, dict]] = []
     totais: dict[str, Counter] = {did: Counter() for did in enviados}
     por_pessoa: dict[str, dict[str, bool]] = {}
+    hist_pessoa: dict[str, set[str]] = {}  # emails do envio de todas as ligações da Pessoa (último engajamento)
     for lig in sorted(ligacoes, key=lambda x: x["id"]):  # ordem fixa: entre ligações repetidas, vale sempre a mesma
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
         d = enviados.get(lig.get("disparoId"))
         if lig.get("deletedAt") or d is None:
             continue
-        pid, pessoa = lig.get("pessoaId"), lig.get("pessoa")
-        if pessoa is None and not (isinstance(pid, str) and pid in pessoas_por_id):
-            continue  # Pessoa apagada (fora da listagem): a ligação não conta
+        if "pessoaId" not in lig:
+            raise SyncError("destinatário sem pessoaId")
+        pid, pessoa = lig["pessoaId"], lig.get("pessoa")
+        if pid is not None and (not isinstance(pid, str) or not pid):
+            raise SyncError("destinatário com pessoaId fora do formato")
+        if pessoa is None and (pid is None or pid not in pessoas_por_id):
+            continue  # Pessoa apagada (pessoaId nulo ou fora da listagem): a ligação não conta
         if not isinstance(pid, str) or not pid or not isinstance(pessoa, dict) or pessoa.get("id") != pid:
             raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
         if pid not in pessoas_por_id:
@@ -378,16 +383,18 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             counts["ligacoes_repetidas"] += 1
             continue
         counts["destinatarios"] += 1
+        hist = {x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower())}
+        hist_pessoa.setdefault(pid, set()).update(hist)
         if d["_congelado"]:
             por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
             continue
         # Histórico do envio: emails atuais da Pessoa mais os que já tiveram eventos deste envio (gravados na ligação),
         # para a troca do email principal não apagar o engajamento que houve.
-        hist = {x.strip().lower() for x in (lig.get("emailsEnvio") or "").split(",") if CS.valid_email(x.strip().lower())}
         emails = sorted(set(_emails_validos(pessoa)) | hist)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
         hist_novo = ", ".join(sorted(hist | {e["email"] for e in evs_envio}))
+        hist_pessoa[pid].update(e["email"] for e in evs_envio)
         eng = engajamento_do_envio(evs_envio, evs_email)
         respondeu = any(e["signal"] == "email_respondido" for e in evs_envio)
         t = totais[d["id"]]
@@ -443,7 +450,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         emails = _emails_validos(p)
         prim = p["emails"]["primaryEmail"].strip().lower()
         inval = email_invalido(prim, evs_por_email) if prim else None
-        ult = ultimo_engajamento(emails, evs_por_email)
+        ult = ultimo_engajamento(sorted(set(emails) | hist_pessoa.get(pid, set())), evs_por_email)
         atual_ult = H.parse_iso_dt(p.get("emailUltimoEngajamento") or "")
         if atual_ult is not None and (ult is None or atual_ult > ult):
             ult = atual_ult  # só avança: a retenção apaga eventos antigos, não o engajamento que houve
