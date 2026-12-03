@@ -946,6 +946,15 @@ class ReguaTest(unittest.TestCase):
 # ------------------------------------------------------------------ Testes integrados do job, Twenty e CLI
 
 class HeatingSyncTest(unittest.TestCase):
+    def test_run_conta_resposta_gravada_pelo_email_worker_253(self):
+        f = Fake(people=[person("p1", "ana@corp.com")])
+        f.add_event("rp1", "ana@corp.com", "email_respondido", source="resposta", ref=None, when=ago(days=0),
+                    campanha="11111111-1111-1111-1111-111111111111")
+        run_job(f, apply=True, email_desde=ago(days=30))
+        ana = f.heating_rows()[("site", "ana@corp.com")]
+        self.assertEqual((ana["score"], ana["band"]), (30, "morno"))
+        self.assertEqual(f.people["p1"]["heatingNota"], 30)
+
     def test_run_le_colunas_e_sinais_da_0020_251(self):
         # O job lê link, campanha e ua_classe do D1: destino de alta intenção, constância por envio, scanner descartado
         # e bloqueio por descadastro gravado pelo webhook.

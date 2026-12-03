@@ -11,6 +11,7 @@
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
 // As garantias A1 a A9 estão no PR e em tests/worker.test.ts; as dos materiais, em tests/material.test.ts;
 // as do heating e oposição, em tests/heating.test.ts; as de identidade, em tests/identidade.test.ts.
+import { handleEmail, type EmailMensagem } from './resposta.ts';
 import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS } from './token.ts';
 import { confirmationEmail, materialEmail, normalizeEmail } from './email.ts';
 import { material, arquivo, INTERESSES } from './materiais.ts';
@@ -46,6 +47,8 @@ export interface Env {
   CONFIRM_SECRET: string;
   /** Chave do HMAC-SHA256 da tabela `forgotten` (issue #134; 32 caracteres ou mais, igual no wrapper da KVM). */
   FORGET_HMAC_KEY: string;
+  /** Destino das mensagens de `contact@guifav.dev` no Email Worker (#253): segredo, nunca no wrangler.toml (repo público). */
+  CONTACT_FORWARD_TO?: string;
   FROM: string;
   MATERIAL_FROM: string;
   REPLY_TO: string;
@@ -410,6 +413,10 @@ export function entrypoint(file?: Deps['file']) {
   return {
     fetch: (req: Request, env: Env, ctx: Ctx) =>
       handle(req, env, { fetch: (i, init) => fetch(i, init), now: Date.now, file, waitUntil: (p) => ctx.waitUntil(p) }),
+    // Email Worker da rota de contact@guifav.dev (#253): encaminha e depois registra só os metadados da resposta.
+    email: async (msg: EmailMensagem, env: Env) => {
+      await handleEmail(msg, env, Date.now);
+    },
   };
 }
 

@@ -17,6 +17,9 @@ O que grava (só quando o valor muda):
   ou resposta humana em qualquer email da Pessoa) e `disparosEngajados` ("X de Y": disparos enviados em que a Pessoa
   abriu, clicou ou respondeu, sobre os disparos enviados em que ela estava).
 
+Respostas (`email_respondido`, origem `resposta`, gravadas pelo Email Worker do #253) entram com a campanha do envio
+respondido.
+
 Ligação evento -> disparo: `engagement_events.campanha` (o `broadcast_id` do Resend, gravado pelo webhook desde o #250)
 igual a `disparo.resendRascunhoId`. Eventos anteriores à coluna ficam sem campanha até o `--preencher-campanha`, que lê
 cada email no Resend (`GET /emails/{id}`) e casa remetente, assunto e data com o broadcast (heurística só do
@@ -176,7 +179,7 @@ def criar_campos(c: TS.Clients, meta: dict, counts: Counter) -> None:
 def ler_eventos(c: TS.Clients) -> list[dict]:
     rows = c.d1(
         "SELECT id, context, email, signal, ref, occurred_at, recorded_at, link, campanha, ua_classe "
-        "FROM engagement_events WHERE source = 'resend'"
+        "FROM engagement_events WHERE source IN ('resend', 'resposta')"
     )
     out = []
     for r in rows:

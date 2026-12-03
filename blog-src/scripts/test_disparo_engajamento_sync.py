@@ -311,14 +311,13 @@ class RunTest(unittest.TestCase):
         self.assertEqual((n["destinatarios_atualizados"], n["disparos_atualizados"], n["pessoas_atualizadas"]), (0, 0, 0))
 
     def test_resposta_sem_abertura_conta_como_engajamento(self):
-        # `email_respondido` entra no CHECK do D1 com o #253: aqui o evento é acrescentado à leitura.
-        resposta = ev(8, "email_respondido", email="b@corp.com", ref="em-8", s=7200)
-        orig = E.ler_eventos
-        E.ler_eventos = lambda c: orig(c) + [resposta]
-        try:
-            E.run(clients(self.f), apply=True, out=io.StringIO())
-        finally:
-            E.ler_eventos = orig
+        # Resposta gravada pelo Email Worker (#253): origem `resposta`, sem ref, com a campanha do envio respondido.
+        self.f.db.execute(
+            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem) "
+            "VALUES ('rp:1', 'site', 'b@corp.com', 'email_respondido', 'resposta', NULL, ?, ?, ?, '<m@ses>')",
+            (st(T0 + timedelta(hours=2)), st(T0 + timedelta(hours=2)), B1))
+        self.f.db.commit()
+        E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertEqual(self.f.links["l2"]["engajamento"], "RESPONDEU")
         self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
         self.assertEqual(self.f.disparos["d1"]["engResponderam"], 1)

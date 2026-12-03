@@ -1,0 +1,236 @@
+// Testes do Email Worker de respostas (#253). Rodar: npm test (node --test 'tests/*.test.ts').
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { d1 } from './d1.ts';
+import { heatingOptoutHmac } from '../src/forget.ts';
+import { entrypoint } from '../src/index.ts';
+import {
+  handleEmail,
+  idsRespondidos,
+  registrarResposta,
+  remetenteDe,
+  respostaAutomatica,
+  type EmailMensagem,
+} from '../src/resposta.ts';
+
+const FORGET_KEY = 'chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789';
+const DESTINO = 'gui@exemplo.com';
+const AGORA = Date.parse('2026-12-03T15:00:00.000Z');
+const ENVIO = '<010301a2-envio-1@sa-east-1.amazonses.com>';
+const ENVIO2 = '<010301a2-envio-2@sa-east-1.amazonses.com>';
+const CAMP = '92aa9b2d-198c-423b-a15e-e59f3d0bb79d';
+
+function banco(falha?: RegExp) {
+  const db = d1(falha);
+  const ins = db.raw.prepare(
+    `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem)
+     VALUES (?, ?, ?, ?, 'resend', ?, ?, ?, ?, ?)`,
+  );
+  ins.run('rs:1', 'site', 'leitor@corp.com', 'email_entregue', 'em-1', '2026-12-01T17:47:00.000Z', '2026-12-01T17:47:01.000Z', CAMP, ENVIO);
+  ins.run('rs:2', 'site', 'leitor@corp.com', 'email_aberto', 'em-1', '2026-12-01T18:00:00.000Z', '2026-12-01T18:00:01.000Z', null, ENVIO);
+  ins.run('rs:3', 'site', 'outro@corp.com', 'email_entregue', 'em-2', '2026-11-30T10:00:00.000Z', '2026-11-30T10:00:01.000Z', null, ENVIO2);
+  db.raw.prepare(
+    `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem)
+     VALUES ('rp:0', 'site', 'x@corp.com', 'email_respondido', 'resposta', NULL, '2026-12-02T10:00:00.000Z',
+     '2026-12-02T10:00:00.000Z', ?, '<so-em-resposta@x.com>')`,
+  ).run(CAMP);
+  ins.run('rs:4', 'curso:chatgpt-no-dia-a-dia', 'aluno@corp.com', 'email_entregue', 'em-3', '2026-11-30T10:00:00.000Z',
+    '2026-11-30T10:00:01.000Z', null, '<curso-1@ses>');
+  return db;
+}
+
+function mensagem(headers: Record<string, string>, opts: { falhaForward?: boolean } = {}) {
+  const enviados: string[] = [];
+  const msg: EmailMensagem = {
+    from: 'bounce+srs=abc@corp.com',
+    to: 'contact@guifav.dev',
+    headers: new Headers(headers),
+    forward: async (to: string) => {
+      if (opts.falhaForward) throw new Error('forward falhou');
+      enviados.push(to);
+    },
+  };
+  return { msg, enviados };
+}
+
+const RESPOSTA = {
+  from: 'Leitor Atento <Leitor@Corp.com>',
+  'in-reply-to': ENVIO,
+  references: ENVIO,
+  'message-id': '<resposta-1@mail.corp.com>',
+  subject: 'Re: Juntei tudo num lugar só (assunto que nunca é gravado)',
+  date: 'Wed, 03 Dec 2026 11:59:00 -0300',
+};
+
+function respostas(db: ReturnType<typeof d1>) {
+  return db.raw.prepare("SELECT * FROM engagement_events WHERE signal = 'email_respondido' AND id <> 'rp:0'").all() as Record<string, unknown>[];
+}
+
+test('encaminha primeiro e grava só os metadados da resposta, ligada ao disparo', async () => {
+  const db = banco();
+  const { msg, enviados } = mensagem(RESPOSTA);
+  const r = await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA);
+  assert.equal(r, 'gravado');
+  assert.deepEqual(enviados, [DESTINO]);
+  const rows = respostas(db);
+  assert.equal(rows.length, 1);
+  const row = rows[0];
+  const id = `rp:${createHash('sha256').update(`<resposta-1@mail.corp.com>\nleitor@corp.com`).digest('hex')}`;
+  assert.deepEqual(
+    { ...row },
+    {
+      id, context: 'site', email: 'leitor@corp.com', signal: 'email_respondido', source: 'resposta', ref: null, link: null,
+      occurred_at: '2026-12-03T15:00:00.000Z', recorded_at: '2026-12-03T15:00:00.000Z', campanha: CAMP, mensagem: ENVIO,
+      ua_classe: null,
+    },
+  );
+  assert.ok(!JSON.stringify(rows).includes('assunto'));
+});
+
+test('sem destino configurado ou com falha no encaminhamento: lança e não grava', async () => {
+  for (const destino of [undefined, '', 'não é email']) {
+    const db = banco();
+    const { msg, enviados } = mensagem(RESPOSTA);
+    await assert.rejects(handleEmail(msg, { CONTACT_FORWARD_TO: destino, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA));
+    assert.deepEqual(enviados, []);
+    assert.equal(respostas(db).length, 0);
+  }
+  const db = banco();
+  const { msg } = mensagem(RESPOSTA, { falhaForward: true });
+  await assert.rejects(handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA));
+  assert.equal(respostas(db).length, 0);
+});
+
+test('falha no registro não impede o encaminhamento nem lança, e o log não leva o email', async () => {
+  for (const re of [/SELECT mensagem/, /INSERT INTO engagement_events/, /heating_optout|SELECT 1 AS n/]) {
+    const db = banco(re);
+    const { msg, enviados } = mensagem(RESPOSTA);
+    const erros: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { erros.push(a.join(' ')); };
+    try {
+      const r = await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA);
+      assert.equal(r, 'falha_registro', String(re));
+    } finally {
+      console.error = orig;
+    }
+    assert.deepEqual(enviados, [DESTINO]);
+    assert.ok(erros.length > 0 && !erros.join(' ').includes('@'), String(re));
+  }
+});
+
+test('resposta automática ou de lista não conta (mas é encaminhada)', async () => {
+  const casos: Array<[Record<string, string>, boolean]> = [
+    [{ 'auto-submitted': 'auto-replied' }, true],
+    [{ 'auto-submitted': 'Auto-Generated' }, true],
+    [{ 'auto-submitted': 'no' }, false],
+    [{ 'auto-submitted': ' NO ' }, false],
+    [{ precedence: 'bulk' }, true],
+    [{ precedence: 'auto_reply' }, true],
+    [{ precedence: 'list' }, true],
+    [{ precedence: 'junk' }, true],
+    [{ precedence: 'first-class' }, false],
+    [{ 'x-autoreply': 'yes' }, true],
+    [{ 'x-autorespond': 'x' }, true],
+    [{ 'list-id': '<lista.corp.com>' }, true],
+    [{}, false],
+  ];
+  for (const [h, auto] of casos) {
+    assert.equal(respostaAutomatica(new Headers(h)), auto, JSON.stringify(h));
+    const db = banco();
+    const { msg, enviados } = mensagem({ ...RESPOSTA, ...h });
+    const r = await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA);
+    assert.equal(r, auto ? 'resposta_automatica' : 'gravado', JSON.stringify(h));
+    assert.deepEqual(enviados, [DESTINO]);
+  }
+});
+
+test('só conta resposta a um envio do site registrado pelo webhook', async () => {
+  const env = (db: ReturnType<typeof d1>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
+  const casos: Array<[Record<string, string>, string]> = [
+    [{ 'in-reply-to': '', references: '' }, 'nao_responde_envio'],                       // email novo para o contato
+    [{ 'in-reply-to': '<desconhecido@x.com>', references: '<desconhecido@x.com>' }, 'nao_responde_envio'],
+    [{ 'in-reply-to': '<curso-1@ses>', references: '<curso-1@ses>' }, 'nao_responde_envio'], // envio de curso
+    [{ 'in-reply-to': 'sem colchetes@x.com', references: '' }, 'nao_responde_envio'],
+    [{ 'in-reply-to': '<so-em-resposta@x.com>', references: '' }, 'nao_responde_envio'],  // só numa linha de outra origem
+  ];
+  for (const [h, esperado] of casos) {
+    const db = banco();
+    const { msg } = mensagem({ ...RESPOSTA, ...h });
+    assert.equal(await handleEmail(msg, env(db), () => AGORA), esperado, JSON.stringify(h));
+    assert.equal(respostas(db).length, 0);
+  }
+  // Só em References (cliente que não manda In-Reply-To), depois de outros ids: casa; sem campanha conhecida grava nulo.
+  const db = banco();
+  const { msg } = mensagem({ ...RESPOSTA, 'in-reply-to': '', references: `<a@x.com> <b@y.com> ${ENVIO2}` });
+  assert.equal(await handleEmail(msg, env(db), () => AGORA), 'gravado');
+  assert.deepEqual([respostas(db)[0].mensagem, respostas(db)[0].campanha], [ENVIO2, null]);
+  // Entre linhas do mesmo envio, prefere a que tem campanha.
+  const db2 = banco();
+  const { msg: m2 } = mensagem(RESPOSTA);
+  await handleEmail(m2, env(db2), () => AGORA);
+  assert.equal(respostas(db2)[0].campanha, CAMP);
+});
+
+test('remetente inválido não grava; oposição não grava; mesma resposta duas vezes grava uma', async () => {
+  const env = (db: ReturnType<typeof d1>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
+  for (const from of ['', 'a@x.com, b@y.com', 'a@x.com,b@y.com', 'Nome <a@x.com> extra', 'Nome <<a@x.com>>', 'Nome <a@x.com>>',
+    'Nome <a@x.com> <b@y.com>', 'sem arroba']) {
+    const db = banco();
+    const { msg } = mensagem({ ...RESPOSTA, from });
+    assert.equal(await handleEmail(msg, env(db), () => AGORA), 'sem_remetente', from);
+  }
+  const db = banco();
+  db.raw.prepare("INSERT INTO heating_optout (email_hmac, opted_out_at) VALUES (?, '2026-12-01T00:00:00.000Z')")
+    .run(await heatingOptoutHmac('leitor@corp.com', FORGET_KEY));
+  assert.equal(await handleEmail(mensagem(RESPOSTA).msg, env(db), () => AGORA), 'com_oposicao');
+  assert.equal(respostas(db).length, 0);
+  const db2 = banco();
+  assert.equal(await handleEmail(mensagem(RESPOSTA).msg, env(db2), () => AGORA), 'gravado');
+  assert.equal(await handleEmail(mensagem(RESPOSTA).msg, env(db2), () => AGORA + 1000), 'ja_gravado');
+  // Sem Message-ID próprio: a chave usa Date + envio respondido (mesma resposta reentregue = mesma chave).
+  const semId = { ...RESPOSTA, 'message-id': '' };
+  const db3 = banco();
+  assert.equal(await handleEmail(mensagem(semId).msg, env(db3), () => AGORA), 'gravado');
+  assert.equal(await handleEmail(mensagem(semId).msg, env(db3), () => AGORA), 'ja_gravado');
+  assert.equal(await handleEmail(mensagem({ ...semId, date: 'Thu, 04 Dec 2026 09:00:00 -0300' }).msg, env(db3), () => AGORA), 'gravado');
+  assert.equal(respostas(db3).length, 2);
+});
+
+test('parsers de cabeçalho', () => {
+  assert.equal(remetenteDe('Leitor <Leitor@Corp.com>'), 'leitor@corp.com');
+  assert.equal(remetenteDe(' leitor@corp.com '), 'leitor@corp.com');
+  assert.equal(remetenteDe(null), null);
+  const muitos = Array.from({ length: 25 }, (_, i) => `<id${i}@x.com>`).join(' ');
+  assert.equal(idsRespondidos(new Headers({ references: muitos })).length, 20);
+  assert.deepEqual(idsRespondidos(new Headers({ 'in-reply-to': '<b@x.com>', references: '<a@x.com> <b@x.com>' })),
+    ['<b@x.com>', '<a@x.com>']);
+  assert.deepEqual(idsRespondidos(new Headers({ references: '<semarroba> <a@x.com>' })), ['<a@x.com>']);
+  const id300 = `<${'a'.repeat(292)}@x.com>`;
+  assert.equal(id300.length, 300);
+  assert.deepEqual(idsRespondidos(new Headers({ references: id300 })), [id300]);
+  assert.deepEqual(idsRespondidos(new Headers({ references: `<${'a'.repeat(293)}@x.com>` })), []);
+});
+
+test('registrarResposta isolado e entrada `email` do Worker ligada ao handleEmail', async () => {
+  const db = banco();
+  assert.equal(await registrarResposta(mensagem(RESPOSTA).msg, { FORGET_HMAC_KEY: FORGET_KEY, DB: db }, AGORA), 'gravado');
+  const db2 = banco();
+  const { msg, enviados } = mensagem(RESPOSTA);
+  const env = { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db2 } as never;
+  await entrypoint().email(msg, env);
+  assert.deepEqual(enviados, [DESTINO]);
+  assert.equal(respostas(db2).length, 1);
+});
+
+test('migração 0021: sinal e origem novos aceitos, valores antigos continuam, valor desconhecido recusado', () => {
+  const db = d1();
+  const ins = db.raw.prepare(
+    "INSERT INTO engagement_events (id, context, email, signal, source, occurred_at, recorded_at) VALUES (?, 'site', 'a@b.com', ?, ?, '2026-12-03T00:00:00.000Z', '2026-12-03T00:00:00.000Z')",
+  );
+  ins.run('x1', 'email_respondido', 'resposta');
+  ins.run('x2', 'email_bounce', 'resend');
+  assert.throws(() => ins.run('x3', 'email_respondidoo', 'resposta'));
+  assert.throws(() => ins.run('x4', 'email_respondido', 'email'));
+});
