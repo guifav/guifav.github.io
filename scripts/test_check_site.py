@@ -6232,14 +6232,12 @@ class PrioritySourcesTest(unittest.TestCase):
             # A finalidade (filtro de clique, nota e marcação no CRM) entra no texto com os cortes que a implementam (#251, #252).
             "Também registro quando um email não pode ser entregue de forma definitiva e quando você deixa de receber ou "
             "volta a receber os meus envios, e de qual envio veio cada sinal.",
-            # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos".
-            "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais e a "
-            "abertura e o clique nos emails dos Expert Insights e dos materiais. Se você entrar no site com a sua conta "
-            "Google e aceitar os cookies, entram também as suas visitas ao site, como descrito abaixo. "
-            "Cada sinal vale pontos",
-            # #253: resposta ao email registrada só com metadados e listada no que entra na conta.
+            # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos";
+            # #253: as respostas aos emails entram na mesma lista.
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais, a "
-            "abertura e o clique nos emails dos Expert Insights e dos materiais e as respostas a esses emails.",
+            "abertura e o clique nos emails dos Expert Insights e dos materiais e as respostas a esses emails. Se você "
+            "entrar no site com a sua conta Google e aceitar os cookies, entram também as suas visitas ao site, como "
+            "descrito abaixo. Cada sinal vale pontos",
             "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
             "data e a qual envio, sem guardar o assunto nem o texto da sua mensagem; respostas automáticas, como as de "
             "férias, não entram na conta.",
