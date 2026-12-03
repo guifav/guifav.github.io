@@ -195,11 +195,14 @@ class Fake:
         source: str = "resend",
         ref: str | None = "em-1",
         when: str | None = None,
+        link: str | None = None,
+        campanha: str | None = None,
+        ua_classe: str | None = None,
     ):
         self.db.execute(
-            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (ev_id, context, email, signal, source, ref, when or ago(days=1), NOW_ISO),
+            "INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link, campanha, ua_classe) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (ev_id, context, email, signal, source, ref, when or ago(days=1), NOW_ISO, link, campanha, ua_classe),
         )
         self.db.commit()
 
@@ -710,6 +713,15 @@ class ReguaTest(unittest.TestCase):
                       [{**clique(3, "https://guifav.dev/blog/c/", campanha=c), "ua_classe": "scanner"}]):
             r_x = H.calcular_heating_contexto("site", dois + extra, NOW, email_desde=ago(days=100))
             self.assertIn(("constancia", 5.0), [(s["sinal"], s["pontos"]) for s in r_x["signals_list"]], extra)
+        # Fronteira da janela: exatamente 90 dias conta; 90 dias + 1 ms não conta.
+        def em(instante, campanha):
+            return {**clique(3, "https://guifav.dev/blog/c/", campanha=campanha), "occurred_at": CS.stamp(instante)}
+        for instante, esperado in ((NOW - timedelta(days=90), 10.0), (NOW - timedelta(days=90, milliseconds=1), 5.0)):
+            r_f = H.calcular_heating_contexto("site", dois + [em(instante, c)], NOW, email_desde=ago(days=100))
+            self.assertIn(("constancia", esperado), [(s["sinal"], s["pontos"]) for s in r_f["signals_list"]], instante)
+        # Clique de scanner sem ref também é robô (a classe do navegador não depende do ref).
+        self.assertIsNone(H.calcular_heating_contexto(
+            "site", [{**clique(5, "https://guifav.dev/blog/a/"), "ref": None, "ua_classe": "scanner"}], NOW, email_desde=desde))
         um = [clique(1, "https://guifav.dev/blog/a/", campanha=a)]
         self.assertNotIn("constancia", [s["sinal"] for s in H.calcular_heating_contexto("site", um, NOW, email_desde=desde)["signals_list"]])
 
@@ -718,6 +730,10 @@ class ReguaTest(unittest.TestCase):
             "https://guifav.dev/ferramentas/llm-ranking/": "ALTA",
             "https://guifav.dev/ferramentas": "ALTA",
             "HTTPS://WWW.GUIFAV.DEV/Consultoria/#como-contratar": "ALTA",
+            "https://guifav.dev/consultoria#como-contratar": "ALTA",
+            "https://guifav.dev/privacidade#cookies": "NEUTRO",
+            "https://guifav.dev/ferramentas?x=1": "ALTA",
+            "https://guifav.dev/blog/a?ref=/ferramentas/": "CONTEUDO",
             "https://guifav.dev./materiais/x.pdf": "ALTA",
             "https://calendar.app.google/VyG67Nq5p6zsstAt8": "ALTA",
             "https://guifav.dev/privacidade/": "NEUTRO",
@@ -765,10 +781,23 @@ class ReguaTest(unittest.TestCase):
         r_ = {**self._ev("r", "email_reinscricao", days=3, ref="conta"), "recorded_at": "2026-11-24T12:00:00.000Z"}
         self.assertEqual(calc([d, r_]), so_material)
         self.assertEqual(calc([{**d, "recorded_at": "2026-11-24T12:00:00.000Z"}, {**r_, "recorded_at": "2026-11-24T12:00:01.000Z"}])[0], 18)
+        # Mesmo occurred_at e recorded_at: vence o maior id, nos dois sentidos e em qualquer ordem de entrada.
+        igual = "2026-11-24T12:00:00.000Z"
+        for id_d, id_r, esperado in (("z", "a", so_material), ("a", "z", None)):
+            dd = {**d, "id": id_d, "recorded_at": igual}
+            rr = {**r_, "id": id_r, "recorded_at": igual}
+            for ordem in ([dd, rr], [rr, dd]):
+                res = calc(ordem)
+                self.assertEqual(res if esperado else res[0], esperado or 18, (id_d, id_r))
         # Devolução permanente sem entrega posterior: bloqueia; entrega posterior (endereço voltou a funcionar) desbloqueia.
         self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0")]), so_material)
         self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=2, ref="m9")])[0], 18)
         self.assertEqual(calc([self._ev("e", "email_entregue", days=4, ref="m9"), self._ev("b", "email_bounce", days=3, ref="m0")]), so_material)
+        # Entrega no mesmo instante da devolução não desbloqueia (precisa ser posterior).
+        self.assertEqual(calc([self._ev("b", "email_bounce", days=3, ref="m0"), self._ev("e", "email_entregue", days=3, ref="m9")]), so_material)
+        # Vale a devolução mais recente: devolução, entrega, nova devolução -> bloqueado.
+        self.assertEqual(calc([self._ev("b1", "email_bounce", days=5, ref="m0"), self._ev("e", "email_entregue", days=4, ref="m9"),
+                               self._ev("b2", "email_bounce", days=3, ref="m8")]), so_material)
         # Resposta ao email conta mesmo bloqueado (#253, peso 30 abaixo do corte de quente).
         resp = self._ev("re", "email_respondido", days=0, ref="m1")
         self.assertEqual(calc([self._ev("d", "email_descadastro", days=3, ref="conta"), resp]), (42, ["email_respondido", "material_baixado"]))
@@ -917,6 +946,26 @@ class ReguaTest(unittest.TestCase):
 # ------------------------------------------------------------------ Testes integrados do job, Twenty e CLI
 
 class HeatingSyncTest(unittest.TestCase):
+    def test_run_le_colunas_e_sinais_da_0020_251(self):
+        # O job lê link, campanha e ua_classe do D1: destino de alta intenção, constância por envio, scanner descartado
+        # e bloqueio por descadastro gravado pelo webhook.
+        a, b = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+        f = Fake(people=[person("p1", "ana@corp.com"), person("p2", "bia@corp.com")])
+        f.add_event("c1", "ana@corp.com", "email_clicado", ref="m1", when=ago(days=1), link="https://guifav.dev/ferramentas/", campanha=a, ua_classe="navegador")
+        f.add_event("c2", "ana@corp.com", "email_clicado", ref="m2", when=ago(days=2), link="https://guifav.dev/blog/x/", campanha=b, ua_classe="navegador")
+        f.add_event("c3", "ana@corp.com", "email_clicado", ref="m3", when=ago(days=3), link="https://guifav.dev/cursos/", campanha=b, ua_classe="scanner")
+        f.add_event("c4", "bia@corp.com", "email_clicado", ref="m4", when=ago(days=1), link="https://guifav.dev/ferramentas/", campanha=a, ua_classe="navegador")
+        f.add_event("d4", "bia@corp.com", "email_descadastro", ref="conta", when=ago(days=0))
+        f.add_conv(1, "bia@corp.com", action="material_download", material="planilha-custos-ia", when=ago(days=0))
+        run_job(f, apply=True, email_desde=ago(days=30))
+        ana = f.heating_rows()[("site", "ana@corp.com")]
+        sinais = {s["sinal"] for s in json.loads(ana["signals"])}
+        self.assertEqual(sinais, {"email_clicado_alta", "email_clicado", "constancia"})
+        self.assertEqual(ana["score"], round(15 * 0.5 ** (1 / 30) + 6 * 0.5 ** (2 / 30) + 5))
+        self.assertEqual(f.people["p1"]["heatingNota"], ana["score"])
+        bia = f.heating_rows()[("site", "bia@corp.com")]
+        self.assertEqual({s["sinal"] for s in json.loads(bia["signals"])}, {"material_baixado"})
+
     def test_separacao_site_e_curso_criacao_de_pessoa_e_inscricao_e_idempotencia(self):
         # Pessoa existente no CRM + nova pessoa vinda do curso (com nome Google) + bounced (não cria Pessoa)
         # + email só do site sem Pessoa (`sem_pessoa`).

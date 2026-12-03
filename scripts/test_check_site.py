@@ -6242,7 +6242,8 @@ class PrioritySourcesTest(unittest.TestCase):
             "ferramentas, cursos, materiais ou da agenda vale mais que clique em artigo, e clique em páginas como esta "
             "política não conta. Aberturas e cliques feitos por filtros automáticos de segurança ou pelo provedor de "
             "email, logo depois da entrega, não contam. Clicar em emails de envios diferentes nos últimos 90 dias soma "
-            "pontos extras. Se você deixa de receber os meus envios ou um email não pode ser entregue de forma "
+            "pontos extras, que não perdem valor com o tempo e só saem quando esses cliques ficam com mais de 90 dias. "
+            "Se você deixa de receber os meus envios ou um email não pode ser entregue de forma "
             "definitiva, abertura e clique deixam de contar.",
             # 11c (28/11): login ligado ao contato ao entrar com a conta Google; visitas só com o aceite dos cookies.
             "Quando você entra no site com a sua conta Google, o login fica ligado ao seu contato: o primeiro login fica "

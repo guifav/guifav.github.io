@@ -1082,12 +1082,13 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
 
 def classificar_destino(link) -> str:
     """Classe do destino de um clique (`ALTA`, `CONTEUDO` ou `NEUTRO`) pelo prefixo mais longo em DESTINOS_CLIQUE,
-    comparado com `host/caminho` em minúsculas, sem esquema, sem `www.` e sem ponto final no host. O prefixo casa com o
+    comparado com `host/caminho` em minúsculas, sem esquema, consulta nem fragmento, sem `www.` e sem ponto final no host. O prefixo casa com o
     destino inteiro ou com o começo dele seguido de `/` (ou o prefixo já termina em `/`). Destino ausente (clique antigo
     ou caminho com `@`) é conteúdo."""
     if not isinstance(link, str) or not link.strip():
         return "CONTEUDO"
     alvo = re.sub(r"^[a-z][a-z0-9+.-]*://", "", link.strip().lower())
+    alvo = re.split(r"[?#]", alvo, maxsplit=1)[0]
     host, barra, caminho = alvo.partition("/")
     host = host.rstrip(".")
     if host.startswith("www."):
@@ -1113,7 +1114,10 @@ def _descartar_cliques_robo(events: list[dict]) -> tuple[set[str], set[str]]:
     entregas_por_ref: dict[str, list[datetime]] = {}
     cliques_por_ref: dict[str, list[dict]] = {}
     aberturas_por_ref: dict[str, list[dict]] = {}
+    robo: set[str] = set()
     for ev in events:
+        if ev["signal"] == "email_clicado" and ev.get("ua_classe") == "scanner":
+            robo.add(ev["id"])
         ref = ev.get("ref")
         if not ref:
             continue
@@ -1123,14 +1127,11 @@ def _descartar_cliques_robo(events: list[dict]) -> tuple[set[str], set[str]]:
             cliques_por_ref.setdefault(ref, []).append(ev)
         elif ev["signal"] == "email_aberto":
             aberturas_por_ref.setdefault(ref, []).append(ev)
-    robo: set[str] = set()
     rajadas_por_ref: dict[str, list[tuple[datetime, datetime]]] = {}
     for ref, cliques in cliques_por_ref.items():
         entregas = entregas_por_ref.get(ref) or []
         for ev in cliques:
             if any(0.0 <= (ev["_dt"] - ddt).total_seconds() <= ROBO_ENTREGA_S for ddt in entregas):
-                robo.add(ev["id"])
-            if ev.get("ua_classe") == "scanner":
                 robo.add(ev["id"])
         grupo: list[dict] = []
         for ev in sorted(cliques, key=lambda e: (e["_dt"], e["id"])) + [None]:
