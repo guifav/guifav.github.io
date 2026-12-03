@@ -537,6 +537,56 @@ class RunTest(unittest.TestCase):
             E.run(clients(f), apply=True, out=io.StringIO())
         self.assertEqual(f.writes(), [])
         f.close()
+        # Campanha fora do formato no registro: para sem escrever.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
+        f.db.execute("INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha) "
+                     "VALUES ('x1', 'site', 'a@corp.com', 'email_aberto', 'resend', 'em-1', ?, ?, ?)",
+                     (st(T0), st(T0), "------------------------------------"))
+        f.db.commit()
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        self.assertEqual(f.writes(), [])
+        f.close()
+        # Pessoa expandida ausente ou fora do formato com pessoaId ativo; pessoaId ausente: para sem escrever.
+        for ruim in ({"pessoa": None}, {"pessoa": "p1"}, {"pessoa": []}, {"pessoaId": None, "pessoa": None},
+                     {"pessoaId": "", "pessoa": {"id": ""}}, {"pessoa": {"id": "p1", "emails": None}},
+                     {"pessoa": {"id": "p1"}}):
+            f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+            item = {**lig("l1", "d1", "p1"), "pessoa": pessoa("p1", "a@corp.com"), **ruim}
+            f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [item]}, "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+            if ruim == {"pessoaId": None, "pessoa": None}:
+                n = E.run(clients(f), apply=True, out=io.StringIO())  # sem pessoaId nem pessoa: ligação de Pessoa apagada
+                self.assertEqual(n["destinatarios"], 0, ruim)
+            else:
+                with self.assertRaises(SyncError, msg=str(ruim)):
+                    E.run(clients(f), apply=True, out=io.StringIO())
+                self.assertEqual(f.writes(), [], ruim)
+            f.close()
+        # Listagem sem a chave `pessoa` (depth ignorado) é erro mesmo quando o pessoaId não está ativo.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l9", "d1", "p9")]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        f.close()
+        # Pessoa apagada (fora da listagem) com pessoa null na ligação: ignorada, sem erro.
+        f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")])
+        f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [{**lig("l9", "d1", "p9"), "pessoa": None}]},
+                                          "totalCount": 1, "pageInfo": {"hasNextPage": False}}
+        self.assertEqual(E.run(clients(f), apply=True, out=io.StringIO())["destinatarios"], 0)
+        f.close()
+        # Pessoas sem o campo emails no formato: para sem escrever.
+        for emails in (None, "a@corp.com", {"primaryEmail": None}, {"primaryEmail": "a@corp.com", "additionalEmails": "x"},
+                       {"primaryEmail": "a@corp.com", "additionalEmails": [1]}):
+            f = Fake(people=[{**pessoa("p1", "a@corp.com"), "emails": emails}], disparos=[disparo("d1")])
+            with self.assertRaises(SyncError, msg=str(emails)):
+                E.run(clients(f), apply=True, out=io.StringIO())
+            self.assertEqual(f.writes(), [])
+            f.close()
+        f = Fake(people=[{k: v for k, v in pessoa("p1", "a@corp.com").items() if k != "emails"}], disparos=[disparo("d1")])
+        with self.assertRaises(SyncError):
+            E.run(clients(f), apply=True, out=io.StringIO())
+        f.close()
         # Ligação sem a pessoa inline (depth=1 ignorado) é erro, não ausência.
         f = Fake(people=[pessoa("p1", "a@corp.com")], disparos=[disparo("d1")], links=[lig("l1", "d1", "p1")])
         f.fail["destinatariosDisparo"] = {"data": {"destinatariosDisparo": [lig("l1", "d1", "p1")]}, "totalCount": 1,
@@ -577,6 +627,15 @@ class RunTest(unittest.TestCase):
             E._listar(TS.Clients(ENV, resp, sleep=lambda s: None), "people")
         self.assertEqual(len(chamadas), 3)
         f.close()
+
+    def test_total_que_muda_entre_paginas_para(self):
+        def resp(method, url, headers, body):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            if q.get("starting_after", [""])[0] == "":
+                return 200, {"data": {"people": [pessoa("a", "a@corp.com")]}, "totalCount": 3, "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            return 200, {"data": {"people": [pessoa("b", "b@corp.com")]}, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+        with self.assertRaises(SyncError):
+            E._listar(TS.Clients(ENV, resp, sleep=lambda s: None), "people")
 
     def test_paginacao_completa(self):
         f = Fake(people=[pessoa(f"p{i:03d}", f"u{i}@corp.com") for i in range(450)])
@@ -782,14 +841,25 @@ class PreencherDevolucoesTest(unittest.TestCase):
         n = self.run_(False)
         self.assertEqual(n["temporarios"], 2)  # bounce fora do formato não é tratado como definitivo
         orig = E.BS.d1
-        for ruim in ([{"n": True}], ["x"], [], [{"n": 0}, {"n": 0}]):
-            E.BS.d1 = lambda c, sql, params=None, _r=ruim: _r if sql.startswith("SELECT count") else orig(c, sql, params)
+        for ruim in ([{"ref": 1, "email": "a@b.com"}], ["x"], [{"ref": "em-1"}]):
+            E.BS.d1 = lambda c, sql, params=None, _r=ruim: _r if sql.startswith("SELECT ref, email") else orig(c, sql, params)
             try:
                 with self.assertRaises(SyncError, msg=str(ruim)):
                     self.run_(True)
             finally:
                 E.BS.d1 = orig
         self.assertEqual(self.rows(), {})
+
+    def test_leitura_das_gravadas_antes_de_escrever_e_id_vazio(self):
+        # A leitura das devoluções já gravadas acontece uma vez, antes do primeiro INSERT.
+        self.run_(True)
+        sqls = [c[1] for c in self.f.calls if c[0] == "D1"]
+        primeiro_insert = next(i for i, q in enumerate(sqls) if q.lstrip().upper().startswith("INSERT"))
+        self.assertEqual(sum(1 for q in sqls if q.startswith("SELECT ref, email")), 1)
+        self.assertLess(next(i for i, q in enumerate(sqls) if q.startswith("SELECT ref, email")), primeiro_insert)
+        self.f.fail["lista_ruim"] = {"data": [{"id": "", "created_at": "2026-12-01 10:00:00+00"}], "has_more": False}
+        with self.assertRaises(SyncError):
+            self.run_(True)
 
     def test_nao_duplica_devolucao_do_webhook(self):
         e = ev(1, "email_bounce", email="pem-001@corp.com", ref="em-001", campanha=None)

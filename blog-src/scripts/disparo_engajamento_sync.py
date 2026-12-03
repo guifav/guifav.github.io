@@ -5,8 +5,8 @@ Simulação por padrão: lê o D1 e o Twenty e mostra só contagens. Grava apena
 
 O que grava (só quando o valor muda):
 - Destinatário do disparo (`destinatarioDisparo`): `engajamento` (SELECT: o sinal mais forte daquele envio para a
-  Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos` e `linksClicados` (destinos distintos dos
-  cliques humanos, sem consulta).
+  Pessoa), `primeiraAbertura` (primeira abertura humana), `cliquesHumanos`, `linksClicados` (destinos distintos dos
+  cliques humanos, sem consulta) e `respondeu` (BOOLEAN, independente do status).
 - Disparo (`disparo`): totais em pessoas, brutos e humanos (`engEntregues`, `engAbriramBruto`, `engAbriram`,
   `engClicaramBruto`, `engClicaram`, `engResponderam`, `engDevolvidos`, `engDescadastraram`, `engSpam`). Os brutos
   contam qualquer abertura ou clique registrado, como o painel do Resend; os humanos usam o mesmo filtro de robô e de
@@ -117,7 +117,7 @@ RUN_COUNT_KEYS = (
 
 def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
     """Listagem REST completa de um objeto; só `hasNextPage === false` termina, formato inesperado é erro."""
-    out, cursor, vistos, cursores = [], "", set(), set()
+    out, cursor, vistos, cursores, total_ini = [], "", set(), set(), None
     for _ in range(TS.MAX_PAGES):
         q = f"?limit={TS.PAGE}" + (f"&{query}" if query else "") + (f"&starting_after={urllib.parse.quote(cursor)}" if cursor else "")
         data = c.twenty("GET", f"/rest/{plural}{q}", op=f"listar {plural}")
@@ -131,10 +131,13 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
                 raise SyncError(f"item inválido ou repetido em {plural}")
             vistos.add(item["id"])
         out += page
+        total = data.get("totalCount")
+        if not isinstance(total, int) or isinstance(total, bool) or (total_ini is not None and total != total_ini):
+            raise SyncError(f"{plural}: total ausente ou mudou durante a leitura")
+        total_ini = total
         if not info["hasNextPage"]:
-            total = data.get("totalCount")
-            if not isinstance(total, int) or isinstance(total, bool) or total != len(out):
-                raise SyncError(f"{plural}: total ausente ou diferente do lido ({len(out)})")
+            if total != len(out):
+                raise SyncError(f"{plural}: total diferente do lido ({len(out)})")
             return out
         nxt = info.get("endCursor")
         if not isinstance(nxt, str) or not nxt or nxt in cursores:
@@ -142,6 +145,16 @@ def _listar(c: TS.Clients, plural: str, query: str = "") -> list[dict]:
         cursores.add(nxt)
         cursor = nxt
     raise SyncError(f"paginação sem fim em {plural}")
+
+
+def _emails_validos(p) -> list[str]:
+    """Emails da Pessoa (principal e adicionais), exigindo o formato da REST: sem o campo, o resumo apagaria dados."""
+    e = p.get("emails") if isinstance(p, dict) else None
+    if (not isinstance(e, dict) or not isinstance(e.get("primaryEmail"), str)
+            or not isinstance(e.get("additionalEmails") or [], list)
+            or not all(isinstance(x, str) for x in e.get("additionalEmails") or [])):
+        raise SyncError("pessoa sem o campo de emails no formato esperado")
+    return TS._emails(p)
 
 
 def ler_metadados(c: TS.Clients) -> dict:
@@ -193,8 +206,9 @@ def ler_eventos(c: TS.Clients) -> list[dict]:
         if dt is None:
             raise SyncError("evento do registro fora do formato")
         camp = r.get("campanha")
-        out.append({**r, "email": r["email"].strip().lower(), "_dt": dt,
-                    "campanha": camp if isinstance(camp, str) and UUID_RE.fullmatch(camp) else None})
+        if camp is not None and not (isinstance(camp, str) and UUID_RE.fullmatch(camp)):
+            raise SyncError("campanha fora do formato no registro")
+        out.append({**r, "email": r["email"].strip().lower(), "_dt": dt})
     return out
 
 
@@ -347,12 +361,14 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         if "pessoa" not in lig or "disparoId" not in lig:
             raise SyncError("destinatário sem pessoa ou disparo (depth=1 ignorado?)")
         d = enviados.get(lig.get("disparoId"))
-        pessoa = lig.get("pessoa")
-        if lig.get("deletedAt") or d is None or not isinstance(pessoa, dict):
+        if lig.get("deletedAt") or d is None:
             continue
-        if not isinstance(pessoa.get("id"), str) or pessoa["id"] != lig.get("pessoaId"):
+        pid, pessoa = lig.get("pessoaId"), lig.get("pessoa")
+        if pessoa is None and not (isinstance(pid, str) and pid in pessoas_por_id):
+            continue  # Pessoa apagada (fora da listagem): a ligação não conta
+        if not isinstance(pid, str) or not pid or not isinstance(pessoa, dict) or pessoa.get("id") != pid:
             raise SyncError("destinatário com pessoa expandida diferente do pessoaId")
-        if pessoa["id"] not in pessoas_por_id:
+        if pid not in pessoas_por_id:
             continue
         if d["id"] in por_pessoa.get(pessoa["id"], {}):  # ligação repetida para o mesmo par: conta uma vez só
             counts["ligacoes_repetidas"] += 1
@@ -361,7 +377,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
         if d["_congelado"]:
             por_pessoa.setdefault(pessoa["id"], {})[d["id"]] = bool(lig.get("primeiraAbertura")) or lig.get("respondeu") is True
             continue
-        emails = TS._emails(pessoa)
+        emails = _emails_validos(pessoa)
         evs_email = [e for em in emails for e in evs_por_email.get(em, [])]
         evs_envio = [e for e in evs_email if e["campanha"] == d["_campanha"]]
         eng = engajamento_do_envio(evs_envio, evs_email)
@@ -412,9 +428,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
 
     patches_pes: list[tuple[str, dict]] = []
     for pid, p in pessoas_por_id.items():
-        prim = ((p.get("emails") or {}).get("primaryEmail") or "").strip().lower()
+        emails = _emails_validos(p)
+        prim = p["emails"]["primaryEmail"].strip().lower()
         inval = email_invalido(prim, evs_por_email) if prim else None
-        emails = TS._emails(p)
         ult = ultimo_engajamento(emails, evs_por_email)
         atual_ult = H.parse_iso_dt(p.get("emailUltimoEngajamento") or "")
         if atual_ult is not None and (ult is None or atual_ult > ult):
@@ -453,11 +469,11 @@ def run(c: TS.Clients, *, apply: bool = False, out=None, agora: datetime | None 
             k not in meta[n]["fields"] for n, spec in OBJETOS for k in spec)):
         criar_campos(c, meta, counts)
         for rid, patch in patches_dest:
-            c.twenty("PATCH", f"/rest/destinatariosDisparo/{rid}", patch, op="atualizar destinatário")
+            c.twenty("PATCH", f"/rest/destinatariosDisparo/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar destinatário")
         for rid, patch in patches_disp:
-            c.twenty("PATCH", f"/rest/disparos/{rid}", patch, op="atualizar disparo")
+            c.twenty("PATCH", f"/rest/disparos/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar disparo")
         for rid, patch in patches_pes:
-            c.twenty("PATCH", f"/rest/people/{rid}", patch, op="atualizar pessoa")
+            c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(rid, safe='')}", patch, op="atualizar pessoa")
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
@@ -598,7 +614,7 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
             raise SyncError("listagem de emails inválida")
         passou = False
         for m in itens:
-            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or m["id"] in vistos:
+            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"] or m["id"] in vistos:
                 raise SyncError("email inválido ou repetido na listagem")
             vistos.add(m["id"])
             criado = _data_resend(m.get("created_at"))
@@ -639,13 +655,15 @@ def preencher_devolucoes(c: TS.Clients, resend: Resend, forget_key: str, desde: 
         raise SyncError("paginação de emails sem fim")
 
     agora_iso = CS.stamp(agora)
+    # Uma leitura só, antes de qualquer escrita: devoluções já gravadas (o NOT EXISTS do INSERT cobre a corrida).
+    gravadas = BS.d1(c, "SELECT ref, email FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce'")
+    ja_set = set()
+    for r in gravadas:
+        if not isinstance(r, dict) or not isinstance(r.get("ref"), str) or not isinstance(r.get("email"), str):
+            raise SyncError("devolução do registro fora do formato")
+        ja_set.add((r["ref"], r["email"]))
     for a in achados:
-        ja = BS.d1(c, "SELECT count(*) AS n FROM engagement_events WHERE source = 'resend' AND signal = 'email_bounce' "
-                      "AND ref = ? AND email = ?", [a["ref"], a["email"]])
-        if (len(ja) != 1 or not isinstance(ja[0], dict) or not isinstance(ja[0].get("n"), int)
-                or isinstance(ja[0]["n"], bool)):
-            raise SyncError("contagem do D1 fora do formato")
-        if ja[0]["n"] > 0:
+        if (a["ref"], a["email"]) in ja_set:
             counts["ja_gravados"] += 1
             continue
         if not apply:
