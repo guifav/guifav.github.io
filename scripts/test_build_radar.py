@@ -192,7 +192,8 @@ class ValidateTest(unittest.TestCase):
                   "https://[v1.github.com]/x", "https://github.com:0/x", "https://github.com:/x", "https://my.home.arpa/x",
                   "https://github.com:080/x", "https://github.com/guifav/%67ui-brain", "https://github.com/guifav/kvm",
                   "https://github.com/x/Roger", "https://github.com/%52oger/x", "https://github.com/a/nina-ai",
-                  "https://huggingface.co/TalkWithData/x", "https://example.com/E4/"):
+                  "https://huggingface.co/TalkWithData/x", "https://example.com/E4/", "https://github.com/x/TalkWithDataApp",
+                  "https://GITHUB.com/GRIINSTITUTE/x"):
             with self.subTest(u=u):
                 e = ed()
                 e["sinais"][0]["fontes"][0]["url"] = u
