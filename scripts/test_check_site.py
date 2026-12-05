@@ -7188,9 +7188,14 @@ class RadarTest(unittest.TestCase):
                                "https://guifav.dev/radar/rss.xml, tem ['/blog/rss.xml']"])
 
     def test_edition_date_meta(self):
-        got = self.edit(self.E2, f'<meta name="dados-publicados-em" content="{self.D2}">',
-                        f'<meta name="dados-publicados-em" content="{self.D1}">')
-        self.assertEqual(got, [f"{self.E2}: meta dados-publicados-em precisa ser {self.D2}"])
+        """Sem correção, a meta é o instante da publicação (07:00 BRT); a data sozinha (meia-noite UTC) é erro."""
+        p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
+        got = self.edit(self.E2, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{p1}">')
+        self.assertEqual(got, [f"{self.E2}: meta dados-publicados-em precisa ser {p2}"])
+        got = self.edit(self.E2, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{self.D2}">')
+        self.assertEqual(got, [f"{self.E2}: meta dados-publicados-em precisa ser {p2}"])
 
     def test_edition_links_como_funciona(self):
         html = self.pages[self.E2]
@@ -7205,15 +7210,17 @@ class RadarTest(unittest.TestCase):
         self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 2"])
 
     def test_index_date_meta_is_the_newest(self):
-        got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{self.D2}">',
-                        f'<meta name="dados-publicados-em" content="{self.D1}">')
-        self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {self.D2}"])
+        p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
+        got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{p1}">')
+        self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {p2}"])
 
     def test_corrected_edition_meta_is_the_correction_date(self):
         """Uma correção muda o instante da página (lastmod), para o IndexNow avisar, inclusive no mesmo dia da edição;
-        página sem o instante novo é erro. O arquivo leva o mais recente: 14h30 BRT de 5/12 fica antes da edição de 6/12
-        (meia-noite UTC), 22h BRT fica depois."""
-        for q, idx in (("2026-12-05T14:30:00-03:00", False), ("2026-12-05T22:00:00-03:00", True)):
+        página sem o instante novo é erro. O arquivo leva o mais recente: uma correção antes das 07:00 de 6/12 fica antes
+        da edição de 6/12; uma depois, fica depois."""
+        for q, idx in (("2026-12-05T14:30:00-03:00", False), ("2026-12-06T06:59:00-03:00", False),
+                       ("2026-12-06T07:01:00-03:00", True)):
             with self.subTest(q=q), tempfile.TemporaryDirectory() as d:
                 dados = Path(d)
                 for f in self.dados.iterdir():

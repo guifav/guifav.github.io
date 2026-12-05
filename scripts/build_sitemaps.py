@@ -33,7 +33,7 @@ HTML_SUFFIXES = {".html", ".htm", ".xhtml"}
 # Data dos dados de uma página gerada (scripts/build_llm_ranking.py), no formato AAAA-MM-DD.
 DATA_META = "dados-publicados-em"
 _DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_INSTANTE_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}")
+_INSTANTE_RE = re.compile(r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d[+-](?:[01]\d|2[0-3]):[0-5]\d", re.ASCII)
 
 
 class SitemapError(Exception):
@@ -224,7 +224,7 @@ def data_lastmod(site: Path, rel: str) -> str | None:
     if _INSTANTE_RE.fullmatch(d):
         try:
             return datetime.fromisoformat(d).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             raise SitemapError(f"{rel}: {DATA_META} inválida: {d!r}") from e
     if not _DATA_RE.fullmatch(d):
         raise SitemapError(f"{rel}: {DATA_META} fora do formato AAAA-MM-DD ou AAAA-MM-DDTHH:MM:SS+HH:MM: {d!r}")

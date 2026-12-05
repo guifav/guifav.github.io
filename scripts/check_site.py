@@ -3851,7 +3851,7 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
     JSON; /radar/, a Como funciona e as edições são indexáveis, com canonical próprio, estão no sitemap e anunciam o
     RSS; o /radar/ liga cada edição uma vez em <main>; cada edição liga a Como funciona; a meta dados-publicados-em
     (lastmod do sitemap, que faz o IndexNow avisar) é o instante mais recente da edição (data e hora da última correção,
-    ou a data dela) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
+    ou a publicação, 07:00 BRT do dia) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
     da edição. Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira
     contra HTML forjado (as travas editoriais ficam no validate() do build_radar.py)."""
     problems: list[str] = []
@@ -3862,10 +3862,8 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         recente = {}
         for d in datas:
             corr = json.loads((dados / f"{d}.json").read_text(encoding="utf-8")).get("correcoes") or []
-            recente[d] = corr[-1]["quando"] if corr else d
-        # data sem hora vale meia-noite UTC, como o build_sitemaps a lê
-        mais_nova = max(recente.values(), key=lambda v: datetime.fromisoformat(v + "T00:00:00+00:00" if len(v) == 10 else v),
-                        default=None)
+            recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
+        mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return [f"{dados}: edições do radar ilegíveis: {e}"]
     if not datas:

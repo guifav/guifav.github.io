@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+from urllib.parse import urlsplit
 import os
 import re
 import sys
@@ -127,10 +128,10 @@ class ValidateTest(unittest.TestCase):
         e["sinais"][1]["fontes"][0]["nome"] = "Nota do Roger"
         self.bad(e, "sinal 2: fonte 1: nome: nome interno")
         for nome in ("paperclip", "PAPERCLIP", "talkwithdata", "Talkwithdata", "GUI-BRAIN", "ROGER", "roger", "tinna",
-                     "vardo", "daisy", "nina", "gri", "kvm", "e4"):
+                     "vardo", "daisy", "nina", "gri", "kvm", "e4", "gui", "gUi", "guI", "gUI", "GuI", "GUi"):
             with self.subTest(nome=nome):
                 self.bad(ed(abertura=f"Texto com {nome} dentro."), "nome interno")
-        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático.", "O chip XE4 saiu.", "A gui do app."):
+        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático.", "O chip XE4 saiu.", "A GUI do app.", "Guia e GUIs."):
             with self.subTest(ok=ok):
                 B.validate(ed(abertura=ok), "2026-12-05.json")
 
@@ -172,6 +173,19 @@ class ValidateTest(unittest.TestCase):
         e = ed()
         e["sinais"][0]["fontes"].append(dict(e["sinais"][0]["fontes"][0]))
         self.bad(e, "fonte 5 repetida")
+        # a mesma fonte escrita de outro jeito também é repetida; a URL publicada continua a original
+        u = e["sinais"][0]["fontes"][0]["url"]
+        h = urlsplit(u)
+        for v in (u.replace(h.netloc, h.netloc.upper()), u.replace(h.netloc, h.netloc + ":443"), u + "#", u + "?",
+                  u.replace(h.netloc, h.netloc.upper() + ":443") + "?#"):
+            with self.subTest(v=v):
+                e = ed()
+                e["sinais"][0]["fontes"].append({"nome": "Outra", "url": v})
+                self.bad(e, "fonte 5 repetida")
+        self.assertEqual(B._chave_url("https://x.com"), B._chave_url("https://X.com:443/"))
+        for a, b in (("https://x.com/a", "https://x.com/A"), ("https://x.com/a", "https://x.com:8443/a"),
+                     ("https://x.com/a?q=1", "https://x.com/a?q=2"), ("https://x.com/a#f", "https://x.com/a")):
+            self.assertNotEqual(B._chave_url(a), B._chave_url(b))
         e = ed()
         e["sinais"][0]["segmento"] = " "
         self.bad(e, "segmento: texto vazio")
@@ -225,11 +239,10 @@ class ValidateTest(unittest.TestCase):
         ok = ed(correcoes=[{"quando": "2026-12-05T07:01:00-03:00", "texto": "Corrigido o número de parâmetros."},
                            {"quando": "2026-12-07T09:15:00-03:00", "texto": "Corrigida a data do lançamento."}])
         self.assertEqual(B.atualizado(B.validate(ok, "2026-12-05.json")), "2026-12-07T09:15:00-03:00")
-        self.assertEqual(B.atualizado(ed()), "2026-12-05")
+        # sem correção, o instante é o da publicação (07:00 BRT), não a meia-noite UTC da data
+        self.assertEqual(B.atualizado(ed()), "2026-12-05T07:00:00-03:00")
         self.assertEqual(B.quando_extenso("2026-12-01T09:05:00-03:00"), "1º de dezembro de 2026, 09h05")
-        # data sem hora é meia-noite UTC: 22h BRT de 5/12 já é 6/12 em UTC e fica depois da edição de 6/12
-        self.assertLess(B.instante("2026-12-05T20:59:00-03:00"), B.instante("2026-12-06"))
-        self.assertGreater(B.instante("2026-12-05T22:00:00-03:00"), B.instante("2026-12-06"))
+        self.assertEqual(B.quando_extenso("2026-12-01T23:59:00-03:00"), "1º de dezembro de 2026, 23h59")
         self.bad(ed(correcoes={}), "correcoes: esperava uma lista")
         for q in ("2026-12-05T07:00:00-03:00", "2026-12-05T06:59:00-03:00", "2026-12-04T23:00:00-03:00"):
             with self.subTest(q=q):
@@ -240,12 +253,11 @@ class ValidateTest(unittest.TestCase):
                 self.bad(ed(correcoes=[{"quando": a, "texto": "Uma."}, {"quando": b, "texto": "Duas."}]),
                          "correção 2 precisa ser depois")
         for q in ("2026-12-07", "7/12/2026 10:00", "2026-12-07T10:00:00Z", "2026-12-07T10:00:00+00:00",
-                  "2026-12-07T10:00:30-03:00", "2026-12-07T10:00-03:00", 3):
+                  "2026-12-07T10:00:30-03:00", "2026-12-07T10:00-03:00", 3, "2026-12-07T24:00:00-03:00",
+                  "2026-12-07T25:00:00-03:00", "2026-12-07T10:60:00-03:00", "2026-12-07T1\u0661:00:00-03:00"):
             with self.subTest(q=q):
                 self.bad(ed(correcoes=[{"quando": q, "texto": "Formato."}]), "correção 1: data e hora fora do formato")
         self.bad(ed(correcoes=[{"quando": "2026-12-32T10:00:00-03:00", "texto": "Inválida."}]),
-                 "correção 1: data e hora inválidas")
-        self.bad(ed(correcoes=[{"quando": "2026-12-06T25:00:00-03:00", "texto": "Inválida."}]),
                  "correção 1: data e hora inválidas")
         self.bad(ed(correcoes=[{"quando": "2026-12-06T10:00:00-03:00"}]), "correção 1: campos")
         self.bad(ed(correcoes=[{"data": "2026-12-06", "texto": "Campo antigo."}]), "correção 1: campos")
@@ -446,13 +458,16 @@ class RenderTest(unittest.TestCase):
         # o arquivo leva o instante mais recente de todos, que aqui é o da correção
         self.assertEqual(len(doc(self.pages["index.html"]).find("meta", name="dados-publicados-em", content=Q)), 1)
         sem = doc(self.pages["2026-12-06/index.html"])
-        self.assertEqual(len(sem.find("meta", name="dados-publicados-em", content="2026-12-06")), 1)
+        self.assertEqual(len(sem.find("meta", name="dados-publicados-em", content="2026-12-06T07:00:00-03:00")), 1)
         self.assertEqual(json.loads(sem.ld[0])["dateModified"], "2026-12-06T07:00:00-03:00")
         self.assertNotIn('id="correcoes"', self.pages["2026-12-06/index.html"])
 
     def test_index_meta_is_the_newest_instant(self):
-        """Uma correção às 22h BRT de 5/12 (1h UTC de 6/12) fica depois da edição de 6/12; às 20h59, antes."""
-        for q, want in (("2026-12-05T22:00:00-03:00", "2026-12-05T22:00:00-03:00"), ("2026-12-05T20:59:00-03:00", "2026-12-06")):
+        """O arquivo leva o instante mais recente: uma correção da edição de 5/12 feita antes das 07:00 de 6/12 fica
+        antes da edição de 6/12, que então muda o lastmod do arquivo; uma correção depois das 07:00 fica depois."""
+        for q, want in (("2026-12-05T22:00:00-03:00", "2026-12-06T07:00:00-03:00"),
+                        ("2026-12-06T06:59:00-03:00", "2026-12-06T07:00:00-03:00"),
+                        ("2026-12-06T07:01:00-03:00", "2026-12-06T07:01:00-03:00")):
             with self.subTest(q=q), tempfile.TemporaryDirectory() as t:
                 d = Path(t)
                 e1 = ed(correcoes=[{"quando": q, "texto": "Corrigido um número."}])

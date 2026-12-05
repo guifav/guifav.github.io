@@ -15,8 +15,8 @@ aprovados com "ok nos 4 pontos" (04/12).
 As travas editoriais que dependem só do texto ficam em validate() e valem no build e no CI: sem travessão nem emoji,
 nenhum nome interno, PT-BR acentuado, nenhum caractere de controle, toda afirmação de sinal com fonte https num domínio
 público. Edição que falha não vira página. Correção de uma edição publicada entra na lista `correcoes` do JSON, com
-data e hora (BRT): o instante mais recente da edição vira a meta dados-publicados-em (lastmod do sitemap), e o IndexNow
-avisa a página, inclusive quando a correção sai no mesmo dia.
+data e hora (BRT): o instante mais recente da edição (a última correção, ou a publicação às 07:00) vira a meta
+dados-publicados-em (lastmod do sitemap), e o IndexNow avisa a página, inclusive quando a correção sai no mesmo dia.
 
 O cabeçalho do GA4, do consentimento e do Clarity, o menu, o CSS do site e os scripts com versão vêm do
 cursos/index.html (com o content_group trocado para radar), como nas páginas dos cursos; o rodapé vem da fonte única
@@ -32,7 +32,7 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -129,9 +129,10 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u231A\u2
                       "\u2328\u23CF\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u2199\u21A9\u21AA\u24C2"
                       "\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE\u2934\u2935\u3030\u303D\u3297\u3299"
                       "\u20E3\U000E0020-\U000E007F\uFE0F\u200D]")
-# Nomes internos que nunca aparecem numa página pública (agentes, empresa do Gui, processo interno). Em qualquer caixa,
-# fora "Gui", que em maiúsculas é a sigla de interface gráfica (GUI).
-INTERNOS_RE = re.compile(r"\b(?:Gui|(?i:GRI|Roger|Daisy|Vardo|Nina|E4|KVM|gui-brain|Paperclip|TalkWithData|Tinna))\b")
+# Nomes internos que nunca aparecem numa página pública (agentes, empresa do Gui, processo interno). Em qualquer caixa;
+# a única grafia liberada é "GUI", exatamente assim, a sigla de interface gráfica.
+INTERNOS_RE = re.compile(r"\b(?:(?i:GRI|Roger|Daisy|Vardo|Nina|E4|KVM|gui-brain|Paperclip|TalkWithData|Tinna)|"
+                         r"(?!GUI\b)(?i:gui))\b")
 # Repositórios e serviços internos dentro de uma URL de fonte, além dos nomes acima (a URL é conferida decodificada).
 INTERNOS_URL_RE = re.compile(r"gui-brain|talkwithdata|paperclip|tinna|roger-guifav|daisy-guifav|vardo-guifav|"
                              r"griinstitute|gri-group", re.I)
@@ -231,7 +232,16 @@ def _int(v: object, onde: str) -> int:
     return v
 
 
-QUANDO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00-03:00")
+QUANDO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00-03:00", re.ASCII)
+
+
+def _chave_url(v: str) -> str:
+    """A fonte para a deduplicação: host em minúsculas, porta 443 igual a nenhuma, caminho vazio igual a "/" e "?" ou
+    "#" vazios fora. A URL publicada continua a original."""
+    p = urlsplit(v)
+    host, _, porta = p.netloc.lower().partition(":")
+    porta = "" if porta in ("", "443") else ":" + porta
+    return f"{host}{porta}{p.path or '/'}" + (f"?{p.query}" if p.query else "") + (f"#{p.fragment}" if p.fragment else "")
 
 
 def _quando(v: object, onde: str) -> datetime:
@@ -281,9 +291,9 @@ def validate(ed: object, nome_arquivo: str) -> dict:
         for j, f in enumerate(_lista(s["fontes"], f"{o}: fontes", 1), 1):
             _chaves(f, {"nome", "url"}, f"{o}: fonte {j}")
             _texto(f["nome"], f"{o}: fonte {j}: nome")
-            if _url(f["url"], f"{o}: fonte {j}") in urls:
+            if _chave_url(_url(f["url"], f"{o}: fonte {j}")) in urls:
                 raise BuildError(f"{o}: fonte {j} repetida")
-            urls.add(f["url"])
+            urls.add(_chave_url(f["url"]))
     pe = ed["para_entender"]
     if pe is not None:
         _chaves(pe, CAMPOS_PARA_ENTENDER, f"{w}: para_entender")
@@ -344,15 +354,8 @@ def data_extenso(d: str) -> str:
 
 
 def atualizado(ed: dict) -> str:
-    """Valor da meta dados-publicados-em: o instante da correção mais nova, ou a data da própria edição."""
-    return ed["correcoes"][-1]["quando"] if ed["correcoes"] else ed["data"]
-
-
-def instante(v: str) -> datetime:
-    """Data (meia-noite UTC, como o build_sitemaps a lê) ou data e hora com fuso, para comparar."""
-    if DATA_RE.fullmatch(v):
-        return datetime.fromisoformat(v + "T00:00:00+00:00")
-    return datetime.fromisoformat(v)
+    """Valor da meta dados-publicados-em e do dateModified: o instante da correção mais nova, ou o da publicação."""
+    return ed["correcoes"][-1]["quando"] if ed["correcoes"] else publicado(ed)
 
 
 def quando_extenso(q: str) -> str:
@@ -574,7 +577,7 @@ def edicao_ld(ed: dict) -> dict:
         "mainEntityOfPage": url,
         "inLanguage": "pt-BR",
         "datePublished": quando,
-        "dateModified": atualizado(ed) if ed["correcoes"] else quando,
+        "dateModified": atualizado(ed),
         "image": OG_IMAGE,
         "author": {"@id": PERSON_ID},
         "publisher": {"@id": PERSON_ID},
@@ -655,7 +658,7 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
       <h2 id="edicoes">Edições</h2>
       <ul class="lista">{itens}</ul>
 """
-    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=instante))
+    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=datetime.fromisoformat))
 
 
 def render_como(parts: dict) -> str:

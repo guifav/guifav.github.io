@@ -137,9 +137,14 @@ class BuildTest(Repo):
                              ('<meta name="dados-publicados-em" content="2026-11-22T10:00:00Z">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="2026-02-30">', "inválida"),
                              ('<meta name="dados-publicados-em" content="2026-02-30T10:00:00-03:00">', "inválida"),
-                             ('<meta name="dados-publicados-em" content="2026-11-22T25:00:00-03:00">', "inválida"),
-                             ('<meta name="dados-publicados-em" content="2026-11-22T10:00:00+24:00">', "inválida"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T25:00:00-03:00">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T10:00:00+24:00">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="2026-11-22T10:00-03:00">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T24:00:00-03:00">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T14:30:00+03:60">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T14:30:00+00:99">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T14:60:00-03:00">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="0001-01-01T00:00:00+03:00">', "inválida"),
                              ('<meta name="dados-publicados-em" content="2026-11-22 10:00:00-03:00">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="">', "fora do formato")):
             with self.subTest(head=head):
