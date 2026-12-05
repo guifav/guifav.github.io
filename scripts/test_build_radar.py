@@ -649,6 +649,19 @@ class RenderTest(unittest.TestCase):
         for rel in ("index.html", "2026-12-05/index.html", "como-funciona/index.html"):
             self.assertNotIn('name="robots"', self.pages[rel])
 
+    def test_subscription_page_text_is_escaped(self):
+        """Título, parágrafo e link das páginas da inscrição saem escapados (texto hostil trocado na constante)."""
+        hostil = {"inscricao-enviada": ('T <b>&', 'P <script>x</script> & "q"', ("L <i>", "/radar/?a=1&b=\"2\"", "A <u>", "&"))}
+        parts = B.shared_parts(B.COURSES_INDEX.read_text(encoding="utf-8"))
+        mais_nova = B.carregar(B.DADOS)[0]
+        with mock.patch.dict(B.INSCRICAO, hostil):
+            h = B.render_inscricao(parts, "inscricao-enviada", mais_nova)
+        self.assertIn("<h1>T &lt;b&gt;&amp;</h1>", h)
+        self.assertIn("<p>P &lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;</p>", h)
+        self.assertIn('<p>A &lt;u&gt;<a href="/radar/?a=1&amp;b=&quot;2&quot;">L &lt;i&gt;</a>&amp;</p>', h)
+        self.assertNotIn("<script>x", h)
+        self.assertNotIn("<b>&", h)
+
     def test_jsonld_cannot_close_script(self):
         h = self.pages["2026-12-05/index.html"]
         ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', h, re.S).group(1)

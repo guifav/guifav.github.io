@@ -120,6 +120,27 @@ test('L1 (#261): link de lista própria leva origem e lista assinadas; nenhuma d
   await assert.rejects(signLink('leitor@exemplo.com', NOW, SECRET, o, 'outra' as never));
 });
 
+// Assinatura montada à mão, fora do signLink: fixa o formato do payload v3 e prova que o verify recusa sozinho o que o
+// signLink nunca emitiria (lista desconhecida, lista sem origem), mesmo com a assinatura certa.
+async function assinaManual(payload: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)));
+  return Buffer.from(sig).toString('base64url');
+}
+
+test('L2 (#261): payload v3 = "v3\\n<email>\\n<expira>\\n<origem>\\n<lista>"; verify recusa lista desconhecida ou sem origem com assinatura válida', async () => {
+  const o = parseOrigem(form(BOA));
+  const p = new URLSearchParams(await signLink('leitor@exemplo.com', NOW, SECRET, o, 'radar'));
+  const e = p.get('e')!; const x = p.get('x')!; const ov = p.get('o')!;
+  assert.equal(p.get('s'), await assinaManual(`v3\nleitor@exemplo.com\n${x}\n${ov}\nradar`));
+  const manual = async (q: Record<string, string>, payload: string) =>
+    verifyConfirmLink(new URLSearchParams({ ...q, s: await assinaManual(payload) }), SECRET, NOW);
+  assert.deepEqual(await manual({ e, x, o: ov, l: 'radar' }, `v3\nleitor@exemplo.com\n${x}\n${ov}\nradar`),
+    { email: 'leitor@exemplo.com', origem: o, lista: 'radar' }, 'controle: assinatura manual válida passa');
+  assert.equal(await manual({ e, x, o: ov, l: 'outra' }, `v3\nleitor@exemplo.com\n${x}\n${ov}\noutra`), null, 'lista desconhecida');
+  assert.equal(await manual({ e, x, l: 'radar' }, `v3\nleitor@exemplo.com\n${x}\nnull\nradar`), null, 'lista sem origem');
+});
+
 test('O5: o CHECK do D1 recusa URL, query, termo buscado e rótulo fora da lista, mesmo que o Worker errasse', async () => {
   const db = d1(undefined, undefined);
   const base = { acao: 'material_request' as const, email: 'leitor@exemplo.com', material: 'planilha-custos-ia', interesses: [], nowMs: NOW,
