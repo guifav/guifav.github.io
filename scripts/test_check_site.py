@@ -7229,7 +7229,10 @@ class RadarTest(unittest.TestCase):
                                   '<input type="hidden" name="lista" value="radar"><input type="hidden" name="lista" value="outra">'),
                                  ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" name="lista" value="radar" disabled>'),
                                  ('data-sitekey="0x4AAAAAAF8raRhCn4ciudgW"', 'data-sitekey="0xOUTRA"'),
-                                 (' data-site-form data-clarity-mask="true"', ' data-clarity-mask="true"><i data-site-form></i'),
+                                 ('<form class="radar-form" data-site-form data-clarity-mask="true" method="post" '
+                                  'action="https://insights.guifav.dev/subscribe">',
+                                  '<form class="radar-form" data-clarity-mask="true" method="post" '
+                                  'action="https://insights.guifav.dev/subscribe"><i data-site-form></i>'),
                                  (' data-site-form ', ' data-site-formx ')):
                     self.assertEqual(self.edit(rel, old, new), [msg(rel, 1)], (old, new))
                 form = re.search(r"<form\b.*?</form>", self.pages[rel], flags=re.S).group(0)
