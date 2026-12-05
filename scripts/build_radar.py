@@ -28,6 +28,7 @@ import argparse
 import html
 import json
 import os
+import unicodedata
 import re
 import shutil
 import sys
@@ -261,14 +262,22 @@ NOME_PALAVRAS = (5, 7)
 
 
 def _nome(v: object, onde: str) -> str:
-    """O nome da edição: de 5 a 7 palavras (separadas por espaço), sem ponto final nem crase."""
+    """O nome da edição: de 5 a 7 palavras separadas pelo espaço comum (nenhum outro espaço, nem o duro), sem
+    pontuação no fim (qualquer categoria Unicode P: ponto, reticências, aspas, parênteses) e sem código."""
     _texto(v, onde)
+    if any(c.isspace() and c != " " for c in v):
+        raise BuildError(f"{onde}: só o espaço comum separa as palavras do nome")
     n = len(v.split(" "))
     if not NOME_PALAVRAS[0] <= n <= NOME_PALAVRAS[1]:
         raise BuildError(f"{onde}: {n} palavras, esperado de {NOME_PALAVRAS[0]} a {NOME_PALAVRAS[1]}")
-    if v[-1] in ".,;:!?" or "`" in v:
+    if unicodedata.category(v[-1]).startswith("P") or "`" in v:
         raise BuildError(f"{onde}: sem pontuação no fim e sem código")
     return v
+
+
+def chave_nome(v: str) -> str:
+    """O nome para a comparação entre edições: forma Unicode NFC, sem diferença de caixa."""
+    return unicodedata.normalize("NFC", v).casefold()
 
 
 def validate(ed: object, nome_arquivo: str) -> dict:
@@ -357,7 +366,7 @@ def carregar(dados: Path = DADOS) -> list[dict]:
         raise BuildError(f"{dados}: nenhuma edição")
     nomes: dict[str, str] = {}
     for e in eds:
-        k = e["nome"].casefold()
+        k = chave_nome(e["nome"])
         if k in nomes:
             raise BuildError(f"{e['data']}.json: nome {e['nome']!r} igual ao da edição de {nomes[k]}")
         nomes[k] = e["data"]

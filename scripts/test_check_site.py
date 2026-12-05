@@ -7209,6 +7209,36 @@ class RadarTest(unittest.TestCase):
         got = self.edit(self.IDX, '<ul class="lista">', f'<ul class="lista"><li><a href="/radar/{self.D1}/">x</a></li>')
         self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 2"])
 
+    def test_edition_name_on_every_surface(self):
+        """Só o nome muda nos dados e as páginas ficam velhas: o h1, o link da lista e o título do item no RSS acusam."""
+        n1 = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))["nome"]
+        self.assertEqual(self.run_rule(), [])
+        with tempfile.TemporaryDirectory() as t:
+            dados = Path(t)
+            for f in self.dados.iterdir():
+                (dados / f.name).write_bytes(f.read_bytes())
+            e = json.loads((dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+            e["nome"] = "Outro nome para a mesma edição"
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            got = C.check_radar(self.site, dados)
+            self.assertEqual(got, [
+                f"radar/{self.D1}/index.html: o título (h1) da edição é o nome dela nos dados, "
+                f"'Outro nome para a mesma edição'; tem [{n1!r}]",
+                f"{self.IDX}: o link de /radar/{self.D1}/ é o nome da edição, 'Outro nome para a mesma edição'; tem [{n1!r}]",
+                f"{C.RADAR_RSS}: o título do item de {self.D1} começa pelo nome da edição, 'Outro nome para a mesma edição'",
+            ])
+            # regenerado, volta a passar; nome com entidade HTML é comparado já decodificado
+            e["nome"] = "Nome com & e <tag> no meio"
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados), [])
+            del e["nome"]
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            got = C.check_radar(self.site, dados)
+            self.assertEqual(len(got), 1)
+            self.assertIn("edições do radar ilegíveis", got[0])
+
     def test_index_date_meta_is_the_newest(self):
         p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
         got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{p2}">',

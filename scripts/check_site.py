@@ -3849,7 +3849,8 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
 
     Cada edição (dados/radar/AAAA-MM-DD.json) tem a página /radar/AAAA-MM-DD/ e nenhuma página de edição existe sem o
     JSON; /radar/, a Como funciona e as edições são indexáveis, com canonical próprio, estão no sitemap e anunciam o
-    RSS; o /radar/ liga cada edição uma vez em <main>; cada edição liga a Como funciona; a meta dados-publicados-em
+    RSS; o /radar/ liga cada edição uma vez em <main>, com o nome dela como texto do link; o h1 da edição e o título
+    do item no RSS são (ou começam por) o nome da edição; cada edição liga a Como funciona; a meta dados-publicados-em
     (lastmod do sitemap, que faz o IndexNow avisar) é o instante mais recente da edição (data e hora da última correção,
     ou a publicação, 07:00 BRT do dia) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
     da edição. Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira
@@ -3859,9 +3860,11 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
     try:
         datas = sorted((p.stem for p in dados.glob("*.json")), reverse=True)
         # data mais recente de cada edição: a da última correção ou a da própria edição (build_radar.atualizado)
-        recente = {}
+        recente, nomes = {}, {}
         for d in datas:
-            corr = json.loads((dados / f"{d}.json").read_text(encoding="utf-8")).get("correcoes") or []
+            ed = json.loads((dados / f"{d}.json").read_text(encoding="utf-8"))
+            nomes[d] = ed["nome"]
+            corr = ed.get("correcoes") or []
             recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
         mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -3902,6 +3905,9 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         if m:
             if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [recente[m.group(1)]]:
                 problems.append(f"{rel}: meta dados-publicados-em precisa ser {recente[m.group(1)]}")
+            h1 = [unescape(t) for t in re.findall(r"<h1[^>]*>(.*?)</h1>", html, flags=re.S)]
+            if h1 != [nomes[m.group(1)]]:
+                problems.append(f"{rel}: o título (h1) da edição é o nome dela nos dados, {nomes[m.group(1)]!r}; tem {h1}")
             if main_hrefs.count("/" + RADAR_COMO[: -len("index.html")]) < 1:
                 problems.append(f"{rel}: a edição liga a Como funciona (/radar/como-funciona/)")
         elif rel == f"{RADAR_DIR}/index.html":
@@ -3911,6 +3917,10 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
                 n = main_hrefs.count(f"{RADAR_URL}{d}/")
                 if n != 1:
                     problems.append(f"{rel}: o arquivo do radar liga {RADAR_URL}{d}/ uma vez em <main>, tem {n}")
+                    continue
+                textos = [unescape(t) for t in re.findall(rf'<a href="{re.escape(RADAR_URL + d)}/">(.*?)</a>', html, flags=re.S)]
+                if textos != [nomes[d]]:
+                    problems.append(f"{rel}: o link de {RADAR_URL}{d}/ é o nome da edição, {nomes[d]!r}; tem {textos}")
     rss = site / RADAR_RSS
     if not rss.is_file():
         problems.append(f"{RADAR_RSS}: RSS do radar ausente no site montado")
@@ -3926,6 +3936,10 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
             if root.tag != "rss" or got != exp:
                 problems.append(f"{RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga "
                                 f"({len(exp)}), com link e guid na URL da edição; tem {len(got)}")
+            else:
+                for d, i in zip(datas, items):
+                    if not (i.findtext("title") or "").startswith(nomes[d] + ": "):
+                        problems.append(f"{RADAR_RSS}: o título do item de {d} começa pelo nome da edição, {nomes[d]!r}")
     return problems
 
 

@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import unicodedata
 from urllib.parse import urlsplit
 import os
 import re
@@ -95,7 +96,25 @@ class ValidateTest(unittest.TestCase):
                        ("Nome com `código` dentro e mais", "sem código"), ("", "nome: texto vazio"), (5, "nome: texto vazio"),
                        ("Nome com dois  espaços no meio", "espaço sobrando"), ("Nome com travessão \u2014 no meio", "travessão"),
                        ("O Roger escreveu este nome hoje", "nome interno"), ("Nome nao acentuado aqui de novo", "sem acento"),
-                       ("Nome\tcom tabulação no meio ok", "caractere de controle")):
+                       ("Nome\tcom tabulação no meio ok", "caractere de controle"),
+                       ("Um nome que termina com reticências\u2026", "sem pontuação no fim"),
+                       ("Um nome que termina com exclamação\uff01", "sem pontuação no fim"),
+                       ("Um nome que termina com pergunta\uff1f", "sem pontuação no fim"),
+                       ('Um nome que termina com "aspas"', "sem pontuação no fim"),
+                       ("Um nome que termina com \u201caspas\u201d", "sem pontuação no fim"),
+                       ("Um nome que termina com (parêntese)", "sem pontuação no fim"),
+                       ("Um nome que termina com \u00abaspas\u00bb", "sem pontuação no fim"),
+                       ("Um nome que termina com exclamação!", "sem pontuação no fim"),
+                       ("Um nome que termina com pergunta?", "sem pontuação no fim"),
+                       ("Um nome que termina com vírgula,", "sem pontuação no fim"),
+                       ("Um nome que termina em ponto-e-vírgula;", "sem pontuação no fim"),
+                       ("Um nome que termina com hífen-", "sem pontuação no fim"),
+                       ("a \xa0 \xa0 \xa0 b", "só o espaço comum"),
+                       ("Um dois três quatro cinco seis sete\xa0oito", "só o espaço comum"),
+                       ("Um\xa0dois três quatro cinco", "só o espaço comum"),
+                       ("Um dois\u202ftrês quatro cinco seis", "só o espaço comum"),
+                       ("Um dois\u2009três quatro cinco seis", "só o espaço comum"),
+                       ("Um dois\u3000três quatro cinco seis", "só o espaço comum")):
             with self.subTest(n=n):
                 self.bad(ed(nome=n), msg)
         e = ed()
@@ -103,25 +122,43 @@ class ValidateTest(unittest.TestCase):
         self.bad(e, "campos")
 
     def test_edition_name_is_escaped(self):
+        """O nome em todo lugar onde aparece: h1, lista, <title>, og e twitter, JSON-LD e RSS. Nada vira tag, e cada
+        formato devolve o nome original quando lido de volta."""
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            n = "Nome com <b>tag</b> & aspas \"aqui\""
+            n = 'Nome <b>tag</b> & "aspas" </script> fim'
             (d / "2026-12-05.json").write_text(json.dumps(ed(nome=n), ensure_ascii=False), encoding="utf-8")
             pages = B.build(dados=d)
-            esc = "Nome com &lt;b&gt;tag&lt;/b&gt; &amp; aspas &quot;aqui&quot;"
+            esc = "Nome &lt;b&gt;tag&lt;/b&gt; &amp; &quot;aspas&quot; &lt;/script&gt; fim"
             self.assertIn(f'<a href="/radar/2026-12-05/">{esc}</a>', pages["index.html"])
-            self.assertIn(f"<h1>{esc}</h1>", pages["2026-12-05/index.html"])
+            h = pages["2026-12-05/index.html"]
+            self.assertIn(f"<h1>{esc}</h1>", h)
+            dd = doc(h)
+            titulo = f"{n}: AI Intelligence Radar | Guilherme Favaron"
+            self.assertIn(f"<title>{esc}: AI Intelligence Radar | Guilherme Favaron</title>", h)
+            for k, attr in (("og:title", "property"), ("twitter:title", "name")):
+                with self.subTest(k=k):
+                    self.assertEqual([m["content"] for m in dd.find("meta", **{attr: k})], [titulo])
+            self.assertEqual(json.loads(dd.ld[0])["headline"], f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            self.assertEqual(json.loads(doc(pages["index.html"]).ld[0])["hasPart"][0]["headline"],
+                             f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            rss = ET.fromstring(pages["rss.xml"])
+            self.assertEqual(rss.find("./channel/item/title").text, f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
             for p in pages.values():
                 self.assertNotIn("<b>tag", p)
+            self.assertEqual(h.count("</script>"), h.count("<script"))
 
     def test_edition_names_are_unique(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            for x, n in (("2026-12-05", "Um nome qualquer para a edição"), ("2026-12-06", "UM NOME QUALQUER PARA A EDIÇÃO")):
-                (d / f"{x}.json").write_text(json.dumps(ed(data=x, nome=n), ensure_ascii=False), encoding="utf-8")
-            with self.assertRaises(B.BuildError) as cm:
-                B.carregar(d)
-            self.assertIn("igual ao da edição de", str(cm.exception))
+            for outro in ("UM NOME QUALQUER PARA A EDIÇÃO", unicodedata.normalize("NFD", "Um nome qualquer para a edição"),
+                          unicodedata.normalize("NFD", "UM NOME QUALQUER PARA A EDIÇÃO")):
+                with self.subTest(outro=ascii(outro)):
+                    for x, n in (("2026-12-05", "Um nome qualquer para a edição"), ("2026-12-06", outro)):
+                        (d / f"{x}.json").write_text(json.dumps(ed(data=x, nome=n), ensure_ascii=False), encoding="utf-8")
+                    with self.assertRaises(B.BuildError) as cm:
+                        B.carregar(d)
+                    self.assertIn("igual ao da edição de", str(cm.exception))
             (d / "2026-12-06.json").write_text(json.dumps(ed(data="2026-12-06", nome="Outro nome para a outra edição"),
                                                           ensure_ascii=False), encoding="utf-8")
             self.assertEqual(len(B.carregar(d)), 2)
@@ -556,6 +593,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
         self.assertNotIn("curadoria de Guilherme Favaron", h)
+        self.assertNotIn("radar-eyebrow", h)
         # cada edição na lista: a data e o nome dela, que é o link (Gui, 05/12)
         self.assertIn('<li><time datetime="2026-12-05">5 de dezembro de 2026</time><a href="/radar/2026-12-05/">'
                       'Qwen4 aberto, SGLang 1.0 e Claude corporativo</a><p>', h)
@@ -564,6 +602,8 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         ld = json.loads(d.ld[0])
         self.assertEqual(ld["@type"], "CollectionPage")
+        self.assertEqual(ld["hasPart"][1]["headline"],
+                         "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",
                                                              "https://guifav.dev/radar/2026-12-05/",
                                                              "https://guifav.dev/radar/2026-12-04/"])
@@ -709,10 +749,13 @@ class RepoTest(unittest.TestCase):
         self.assertIn("python3 scripts/build_radar.py --check\n", wf)
 
     def test_footer_links_the_radar_once(self):
-        self.assertEqual(R.rodape().count('<a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a>'), 1)
-        # na coluna de ferramentas (Gui, 05/12), entre as ferramentas listadas
-        ferramentas = R.rodape().split('data-i18n="rodape_cursos_materiais"')[0]
-        self.assertIn('<a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a>', ferramentas)
+        r = R.rodape()
+        self.assertEqual(r.count('href="/radar/"'), 1)
+        # na coluna de ferramentas (Gui, 05/12), na sublista abaixo de "Todas as ferramentas"
+        ferramentas = r.split('data-i18n="rodape_cursos_materiais"')[0]
+        sub = re.findall(r'<ul class="ft-sub">(.*?)</ul>', ferramentas, flags=re.S)
+        self.assertEqual(len(sub), 1)
+        self.assertIn('<li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>', sub[0])
 
 
 if __name__ == "__main__":
