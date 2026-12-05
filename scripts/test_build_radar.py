@@ -504,7 +504,8 @@ class RenderTest(unittest.TestCase):
 
     def test_page_set(self):
         self.assertEqual(sorted(self.pages), ["2026-12-04/index.html", "2026-12-05/index.html", "2026-12-06/index.html",
-                                              "como-funciona/index.html", "index.html", "rss.xml"])
+                                              "como-funciona/index.html", "index.html", "inscricao-confirmada/index.html",
+                                              "inscricao-enviada/index.html", "inscricao-invalida/index.html", "rss.xml"])
 
     def test_edition_page(self):
         h = self.pages["2026-12-05/index.html"]
@@ -578,6 +579,75 @@ class RenderTest(unittest.TestCase):
                     (d / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
                 h = B.build(dados=d)["index.html"]
                 self.assertEqual(len(doc(h).find("meta", name="dados-publicados-em", content=want)), 1)
+
+    def test_subscription_box(self):
+        """#261, corte 2 (textos aprovados em 05/12): a caixa no arquivo, com o aviso de verificação reprovada, e no fim
+        de cada edição, sem o aviso; o Turnstile só nas páginas com a caixa."""
+        nota = ("Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos "
+                "de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá "
+                "para sair de cada lista quando quiser.")
+        turnstile = '<script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>'
+        for rel, com_erro in (("index.html", True), ("2026-12-05/index.html", False), ("2026-12-06/index.html", False)):
+            with self.subTest(rel=rel):
+                h = self.pages[rel]
+                forms = re.findall(r"<form\b.*?</form>", h, flags=re.S)
+                self.assertEqual(len(forms), 1)
+                f = forms[0]
+                self.assertIn('<form class="radar-form" data-site-form data-clarity-mask="true" method="post" '
+                              'action="https://insights.guifav.dev/subscribe">', f)
+                self.assertEqual(f.count('<input type="hidden" name="lista" value="radar">'), 1)
+                self.assertIn('<input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254"', f)
+                self.assertIn('<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>', f)
+                self.assertIn(f'<p class="radar-nota">{nota} <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>', f)
+                self.assertIn('<div id="assinar" class="radar-assinar">\n          <h2>Receba o Radar por email</h2>', h)
+                self.assertIn('<button type="submit">Assinar</button>', f)
+                self.assertEqual(h.count(turnstile), 1)
+                self.assertEqual(h.count('id="erro-verificacao"'), 1 if com_erro else 0)
+        self.assertIn('<p id="erro-verificacao" class="form-error">A verificação antirrobô não passou. Tente de novo.</p>',
+                      self.pages["index.html"])
+        # no arquivo, a caixa vem antes da lista de edições; na edição, depois do método e antes da paginação
+        idx = self.pages["index.html"]
+        self.assertLess(idx.index('id="assinar"'), idx.index('id="edicoes"'))
+        ed5 = self.pages["2026-12-05/index.html"]
+        self.assertLess(ed5.index('id="fontes-e-metodo"'), ed5.index('id="assinar"'))
+        self.assertLess(ed5.index('id="assinar"'), ed5.index('class="pager"'))
+        for rel in ("como-funciona/index.html", "inscricao-enviada/index.html", "inscricao-confirmada/index.html",
+                    "inscricao-invalida/index.html"):
+            with self.subTest(rel=rel):
+                self.assertNotIn("<form", self.pages[rel])
+                self.assertNotIn("challenges.cloudflare.com", self.pages[rel])
+
+    def test_subscription_pages(self):
+        """As três páginas da inscrição (textos aprovados em 05/12): noindex, título, texto e o link de cada uma."""
+        robots = '<meta name="robots" content="noindex, follow">'
+        casos = {
+            "inscricao-enviada/index.html": ("Confira seu email", [
+                "Se o endereço estiver correto, você vai receber em alguns minutos um email com o link para confirmar a "
+                "inscrição no AI Intelligence Radar. O link vale por 48 horas.",
+                'Não chegou? Procure por &quot;AI Intelligence Radar&quot; nas pastas de spam e de promoções, ou '
+                '<a href="/radar/#assinar">tente de novo</a>.']),
+            "inscricao-confirmada/index.html": ("Inscrição confirmada", [
+                "Pronto: a partir da próxima edição você recebe o AI Intelligence Radar todo dia às 7h, enviado de "
+                "radar@expert.guifav.dev, e também os Expert Insights, um email a cada artigo novo, enviado de "
+                "insights@expert.guifav.dev. Cada email traz um link para sair daquela lista, sem afetar a outra.",
+                '<a href="/radar/2026-12-06/">Ver a edição de hoje</a>']),
+            "inscricao-invalida/index.html": ("Link inválido ou expirado", [
+                "O link de confirmação vale por 48 horas e só funciona se for usado exatamente como chegou no email.",
+                '<a href="/radar/#assinar">Peça um link novo</a>.']),
+        }
+        for rel, (titulo, pars) in casos.items():
+            with self.subTest(rel=rel):
+                h = self.pages[rel]
+                self.assertEqual(h.count(robots), 1)
+                self.assertEqual(re.findall(r"<h1>(.*?)</h1>", h), [titulo])
+                self.assertIn(f"<title>{titulo}: AI Intelligence Radar | Guilherme Favaron</title>", h)
+                self.assertEqual(re.findall(r'<article class="inscricao">.*?</article>', h, flags=re.S)[0].count("<p>"), 2)
+                for p in pars:
+                    self.assertIn(f"<p>{p}</p>", h)
+                self.assertIn(f'<link rel="canonical" href="https://guifav.dev/radar/{rel[:-len("index.html")]}">', h)
+                self.assertEqual(len(doc(h).find("meta", name="dados-publicados-em")), 0)
+        for rel in ("index.html", "2026-12-05/index.html", "como-funciona/index.html"):
+            self.assertNotIn('name="robots"', self.pages[rel])
 
     def test_jsonld_cannot_close_script(self):
         h = self.pages["2026-12-05/index.html"]
@@ -709,11 +779,12 @@ class MainTest(unittest.TestCase):
     def test_write_then_check(self):
         rc, msg = self.main("--check")
         self.assertEqual(rc, 1)
-        self.assertIn("4 arquivo(s) de radar/ diferente(s)", msg)
+        self.assertIn("7 arquivo(s) de radar/ diferente(s)", msg)
         self.assertEqual(self.main()[0], 0)
         self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()),
-                         ["2026-12-05/index.html", "como-funciona/index.html", "index.html", "rss.xml"])
-        self.assertEqual(self.main("--check"), (0, "build_radar: 4 arquivos iguais ao gerador\n"))
+                         ["2026-12-05/index.html", "como-funciona/index.html", "index.html", "inscricao-confirmada/index.html",
+                          "inscricao-enviada/index.html", "inscricao-invalida/index.html", "rss.xml"])
+        self.assertEqual(self.main("--check"), (0, "build_radar: 7 arquivos iguais ao gerador\n"))
         (self.out / "sobra.html").write_text("x", encoding="utf-8")
         rc, msg = self.main("--check")
         self.assertEqual(rc, 1)

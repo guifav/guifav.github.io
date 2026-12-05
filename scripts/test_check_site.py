@@ -1818,6 +1818,24 @@ class TrackingSourcesTest(unittest.TestCase):
             with self.subTest(must=must):
                 self.assertIn(must, t)
 
+    def test_privacy_discloses_radar_list(self):
+        # #261, corte 2 (textos aprovados pelo Gui em 05/12): a lista do AI Intelligence Radar, a âncora #radar que o
+        # formulário do /radar/ liga e o Radar na prioridade de contato.
+        t = self.read("privacidade/index.html")
+        for must in ("do blog, dos Expert Insights e do AI Intelligence Radar, as listas de email do site.",
+                     '<h2 id="radar">Lista de email: AI Intelligence Radar</h2>',
+                     "O AI Intelligence Radar é uma edição diária sobre IA para CTOs, publicada em guifav.dev/radar/ e enviada "
+                     "por email às 7h. Quando você se inscreve no Radar, os dados coletados são os mesmos dos Expert Insights: "
+                     "o email, a data e a hora da confirmação, a origem da visita e a abertura e o clique nos emails. A "
+                     "inscrição no Radar inclui os Expert Insights. As duas listas são separadas: cada email traz um link para "
+                     "sair só daquela lista, e quem assina apenas os Expert Insights não recebe o Radar sem pedir. A abertura "
+                     "e o clique nos emails do Radar entram na prioridade de contato, como os dos Expert Insights. A base legal "
+                     "é o seu consentimento (Lei 13.709/2018, art. 7º, I), dado ao confirmar a inscrição.",
+                     "a abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais"):
+            with self.subTest(must=must[:40]):
+                self.assertEqual(t.count(must), 1)
+        self.assertNotIn("a lista de email do site", t)
+
     def test_privacy_discloses_google_ads(self):
         # #64: GA4 vinculado ao Google Ads com publicidade personalizada (Gui, 13/11/2026). A política diz o recurso,
         # os cookies, como o Google usa os dados e como desativar.
@@ -1831,7 +1849,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 3 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253)
+        self.assertIn("Atualizada em 5 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261)
         # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -6240,7 +6258,7 @@ class PrioritySourcesTest(unittest.TestCase):
             # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos";
             # #253: as respostas aos emails entram na mesma lista.
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais, a "
-            "abertura e o clique nos emails dos Expert Insights e dos materiais e as respostas a esses emails. Se você "
+            "abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais e as respostas a esses emails. Se você "
             "entrar no site com a sua conta Google e aceitar os cookies, entram também as suas visitas ao site, como "
             "descrito abaixo. Cada sinal vale pontos",
             "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
@@ -7120,7 +7138,7 @@ class RadarTest(unittest.TestCase):
     def reset(self):
         for rel, html in self.pages.items():
             self.w(rel, html)
-        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap([r for r in self.pages if r.endswith("index.html")]))
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap([r for r in self.pages if r.endswith("index.html") and r not in C.RADAR_PRIVADAS]))
 
     def w(self, rel, content):
         p = self.site / rel
@@ -7140,7 +7158,9 @@ class RadarTest(unittest.TestCase):
     def test_generated_site_passes(self):
         self.assertEqual(self.run_rule(), [])
         self.assertEqual(sorted(self.pages), ["radar/2026-12-05/index.html", "radar/2026-12-06/index.html",
-                                              "radar/como-funciona/index.html", "radar/index.html", "radar/rss.xml"])
+                                              "radar/como-funciona/index.html", "radar/index.html",
+                                              "radar/inscricao-confirmada/index.html", "radar/inscricao-enviada/index.html",
+                                              "radar/inscricao-invalida/index.html", "radar/rss.xml"])
 
     def test_real_repo_editions_pass(self):
         """As edições commitadas, montadas pelo gerador, passam na regra (o site real roda no CI pelo check_site)."""
@@ -7149,7 +7169,7 @@ class RadarTest(unittest.TestCase):
         for rel, html in pages.items():
             (site / rel).parent.mkdir(parents=True, exist_ok=True)
             (site / rel).write_text(html, encoding="utf-8")
-        (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html")]),
+        (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html") and r not in C.RADAR_PRIVADAS]),
                                                encoding="utf-8")
         self.assertEqual(C.check_radar(site), [])
 
@@ -7177,9 +7197,47 @@ class RadarTest(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn(f"{self.E2}: precisa de canonical próprio", got[0])
 
+    def test_subscription_pages_are_private(self):
+        """#261, corte 2: as páginas da inscrição têm noindex e ficam fora do sitemap; sem noindex ou no sitemap, erro."""
+        priv = "radar/inscricao-enviada/index.html"
+        got = self.edit(priv, '<meta name="robots" content="noindex, follow">', "")
+        self.assertEqual(got, [f"{priv}: página da inscrição no radar precisa de noindex"])
+        self.reset()
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap([r for r in self.pages if r.endswith("index.html")]))
+        self.assertEqual(self.run_rule(), [f"sitemap-site.xml: a página da inscrição https://guifav.dev/radar/{s}/ fica fora do sitemap"
+                                           for s in ("inscricao-confirmada", "inscricao-enviada", "inscricao-invalida")])
+        self.reset()
+        (self.site / priv).unlink()
+        self.assertEqual(self.run_rule(), [f"{priv}: página do radar ausente no site montado (site-manifest.txt e scripts/build_radar.py)"])
+
+    def test_subscription_form(self):
+        """O arquivo e cada edição têm um formulário que vai ao Worker com lista=radar, com o Turnstile; as outras
+        páginas do radar não têm formulário nem Turnstile."""
+        msg = (lambda rel, n: f"{rel}: esperava um formulário de inscrição no radar (POST https://insights.guifav.dev/subscribe, "
+               f"lista=radar, Turnstile); tem {n}")
+        for rel in (self.IDX, self.E2):
+            with self.subTest(rel=rel):
+                for old, new in (('<input type="hidden" name="lista" value="radar">', ""),
+                                 ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" name="lista" value="outra">'),
+                                 ('action="https://insights.guifav.dev/subscribe"', 'action="https://insights.guifav.dev/material"'),
+                                 (' data-site-form', ""), ('method="post"', 'method="get"'), ('class="cf-turnstile"', 'class="x"')):
+                    self.assertEqual(self.edit(rel, old, new), [msg(rel, 1)], (old, new))
+                form = re.search(r"<form\b.*?</form>", self.pages[rel], flags=re.S).group(0)
+                self.assertEqual(self.edit(rel, form, form + form), [msg(rel, 2)])
+                self.assertEqual(self.edit(rel, form, ""), [msg(rel, 0)])
+                self.assertEqual(self.edit(rel, f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>', ""),
+                                 [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
+        for rel in ("radar/como-funciona/index.html", "radar/inscricao-enviada/index.html"):
+            with self.subTest(rel=rel):
+                self.assertEqual(self.edit(rel, "</main>", '<form action="/x"></form></main>'),
+                                 [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
+                self.assertEqual(self.edit(rel, "</head>", f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script></head>'),
+                                 [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
+
     def test_missing_from_sitemap(self):
         self.w("sitemap-site.xml", CourseSutskeverTest.sitemap(
-            [r for r in self.pages if r.endswith("index.html") and r != "radar/como-funciona/index.html"]))
+            [r for r in self.pages if r.endswith("index.html") and r != "radar/como-funciona/index.html"
+             and r not in C.RADAR_PRIVADAS]))
         self.assertEqual(self.run_rule(), ["sitemap-site.xml: falta https://guifav.dev/radar/como-funciona/"])
 
     def test_rss_alternate(self):
@@ -7307,7 +7365,7 @@ class RadarTest(unittest.TestCase):
             for rel, html in pages.items():
                 (site / rel).parent.mkdir(parents=True, exist_ok=True)
                 (site / rel).write_text(html, encoding="utf-8")
-            (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html")]),
+            (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html") and r not in C.RADAR_PRIVADAS]),
                                                    encoding="utf-8")
             self.assertEqual(len(datas), 61)
             self.assertEqual(C.check_radar(site, dados), [])
