@@ -281,9 +281,9 @@ def _nome(v: object, onde: str) -> str:
 
 
 def chave_nome(v: str) -> str:
-    """O nome para a comparação entre edições: forma Unicode NFC, sem diferença de caixa (NFC de novo depois do
-    casefold, que pode desfazer a composição, como em ΐ)."""
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", v).casefold())
+    """O nome para a comparação entre edições, sem diferença de caixa. O nome já chega em NFC (validate), e o NFC é
+    refeito depois do casefold, que pode desfazer a composição (como em ΐ)."""
+    return unicodedata.normalize("NFC", v.casefold())
 
 
 def validate(ed: object, nome_arquivo: str) -> dict:
