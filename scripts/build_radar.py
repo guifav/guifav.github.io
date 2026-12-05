@@ -442,7 +442,8 @@ def _p(rotulo: str, texto: str) -> str:
 
 
 def render_sinal(i: int, s: dict) -> str:
-    rows = [f'          <section class="sinal" id="sinal-{i}">', f"            <h3>{i}. {inline(s['titulo'])}</h3>"]
+    # <div>, não <section>: o site.css dá padding e borda a todo <section> (seções da home).
+    rows = [f'          <div class="sinal" id="sinal-{i}">', f"            <h3>{i}. {inline(s['titulo'])}</h3>"]
     for k, rotulo in ROTULOS:
         if k == "por_que_importa":
             itens = "".join(f"<li><strong>{E(p['perfil'])}:</strong> {inline(p['texto'])}</li>" for p in s[k])
@@ -452,7 +453,7 @@ def render_sinal(i: int, s: dict) -> str:
     fontes = " · ".join(f'<a href="{E(f["url"], quote=True)}" target="_blank" rel="noopener">{inline(f["nome"])}</a>'
                         for f in s["fontes"])
     rows.append(f'            <p class="fontes">Fontes: {fontes}</p>')
-    rows.append("          </section>")
+    rows.append("          </div>")
     return "\n".join(rows) + "\n"
 
 

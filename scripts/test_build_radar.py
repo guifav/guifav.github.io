@@ -114,7 +114,7 @@ class ValidateTest(unittest.TestCase):
         e = ed()
         e["sinais"][1]["fontes"][0]["nome"] = "Nota do Roger"
         self.bad(e, "sinal 2: fonte 1: nome: nome interno")
-        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático."):
+        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático.", "O chip XE4 saiu."):
             with self.subTest(ok=ok):
                 B.validate(ed(abertura=ok), "2026-12-04.json")
 
@@ -306,7 +306,8 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-04/"}])
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-04")), 1)
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
-        self.assertEqual([a["id"] for a in d.find("section") if "id" in a], ["sinal-1", "sinal-2", "sinal-3"])
+        self.assertEqual([a["id"] for a in d.find("div", **{"class": "sinal"})], ["sinal-1", "sinal-2", "sinal-3"])
+        self.assertEqual(d.find("section"), [])  # o site.css dá padding e borda a todo <section>
         for rotulo in ("O que aconteceu.", "O que isso significa.", "Por que importa para CTOs.",
                        "Segmento mais impactado.", "Evidência ou promessa.", "O que fazer.", "O que monitorar.",
                        "Fontes:", "Para entender: atenção linear híbrida", "Ruído do dia", "Fontes e método"):
