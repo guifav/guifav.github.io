@@ -1964,7 +1964,14 @@ class ToolsTest(unittest.TestCase):
         self.assertIn('<div class="card radar-dest">', html)
         self.assertIn("Todos os dias, às 7h, o que um CTO precisa saber sobre IA: os sinais que mudaram algo, cada um "
                       "com o que aconteceu, por que importa e o que fazer, sempre com as fontes.", html)
-        self.assertIn('"tools_radar_d": "Every day at 7 a.m. (Brasília time), what a CTO needs to know about AI', html)
+        en = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', html, flags=re.S).group(1))
+        self.assertEqual(en["tools_radar_d"], "Every day at 7 a.m. (Brasília time), what a CTO needs to know about AI: the "
+                         "signals that changed something, each with what happened, why it matters and what to do, always "
+                         "with sources. In Portuguese.")
+        self.assertEqual(en["tools_radar_a"], "Read the Radar &#8594;")
+        self.assertEqual(en["tools_radar_a2"], "Get it by email &#8594;")
+        self.assertIn('<a href="/radar/" hreflang="pt-BR" data-i18n="tools_radar_a">Ler o Radar &#8594;</a>', html)
+        self.assertIn('<a href="/radar/#assinar" hreflang="pt-BR" data-i18n="tools_radar_a2">Receber por email &#8594;</a>', html)
         self.assertEqual(C.check_tools("index.html", html), [])
 
     def missing(self, problems, where):
@@ -2047,13 +2054,42 @@ class ToolsTest(unittest.TestCase):
     def test_tools_index_requires_four_links_and_collection_page(self):
         ld = ('<script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage",'
               '"url":"https://guifav.dev/ferramentas/","isPartOf":{"@id":"https://guifav.dev/#website"}}</script>')
-        body = "<main>" + self.links(C.TOOLS_INDEX_LINKS) + "</main>"
+        body = "<main>" + self.links(C.TOOLS_PAGE_LINKS) + "</main>"
         ok = f"<!DOCTYPE html><html><head>{TrackingTest.GA}{ld}</head><body>{body}</body></html>"
         self.assertEqual(C.check_tools("ferramentas/index.html", ok), [])
         self.assertTrue(any("CollectionPage" in p for p in C.check_tools(
             "ferramentas/index.html", f"<!DOCTYPE html><html><head>{TrackingTest.GA}</head><body>{body}</body></html>")))
         self.assertTrue(any(C.TOOLS_INDEX_LINKS[0] in p for p in C.check_tools(
             "ferramentas/index.html", f"<!DOCTYPE html><html><head>{TrackingTest.GA}{ld}</head><body><main></main></body></html>")))
+
+    def test_tools_index_has_the_radar_once(self):
+        # #261 (05/12): /ferramentas/ leva o AI Intelligence Radar em destaque, uma vez, além das 4 ferramentas.
+        self.assertEqual(C.TOOLS_PAGE_LINKS, (*C.TOOLS_INDEX_LINKS, "/radar/"))
+        ld = ('<script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage",'
+              '"url":"https://guifav.dev/ferramentas/","isPartOf":{"@id":"https://guifav.dev/#website"}}</script>')
+        page = lambda links: (f"<!DOCTYPE html><html><head>{TrackingTest.GA}{ld}</head><body><main>"
+                              f"{self.links(links)}</main></body></html>")
+        self.assertEqual(C.check_tools("ferramentas/index.html", page(C.TOOLS_INDEX_LINKS)),
+                         ["ferramentas/index.html: página de ferramentas sem o link /radar/"])
+        self.assertEqual(C.check_tools("ferramentas/index.html", page(C.TOOLS_PAGE_LINKS + ("/radar/",))),
+                         ["ferramentas/index.html: página de ferramentas com o link /radar/ 2 vezes"])
+        # a página real: o card em destaque, com os textos aprovados, o link e o item 1 do ItemList
+        html = (Path(C.__file__).resolve().parent.parent / "ferramentas" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(C.check_tools("ferramentas/index.html", html), [])
+        card = re.search(r'<article class="card radar-dest">.*?</article>', html, flags=re.S).group(0)
+        self.assertIn("<h2>AI Intelligence Radar</h2>", card)
+        self.assertEqual(re.findall(r'<span class="pill">([^<]*)</span>', card), ["Alerta por email", "Gratuito"])
+        self.assertIn("<p>Todos os dias, às 7h, os sinais de IA que um CTO precisa conhecer, escolhidos em fontes primárias "
+                      "(GitHub, Hugging Face, arXiv e blogs oficiais dos laboratórios) e pontuados em oito critérios. Cada "
+                      "sinal separa o que aconteceu, por que importa por porte e modelo de negócio, o que é evidência e o que "
+                      "é promessa do fabricante e o que fazer, sempre com as fontes. Dá para ler no site, pelo RSS ou receber "
+                      "por email.</p>", card)
+        self.assertIn('<a href="/radar/">Ler o Radar &#8594;</a>', card)
+        self.assertIn("mapas de decisão, planilhas, rankings, frameworks e um radar diário de IA para escolher", html)
+        itens = next(n for n in C._ld_nodes(html) if n.get("@type") == "CollectionPage")["mainEntity"]["itemListElement"]
+        self.assertEqual([(i["position"], i["url"]) for i in itens],
+                         [(1, "https://guifav.dev/radar/")] + [(k, "https://guifav.dev" + h)
+                                                               for k, h in enumerate(C.TOOLS_INDEX_LINKS, 2)])
 
 
 class RelatedTest(unittest.TestCase):
