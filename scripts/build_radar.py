@@ -5,7 +5,8 @@
     python3 scripts/build_radar.py --check   # falha se as páginas commitadas diferirem do gerador (CI)
 
 Saída em radar/: index.html (arquivo das edições), como-funciona/index.html, <AAAA-MM-DD>/index.html (uma por
-edição) e rss.xml. As páginas são a fonte publicada; não edite à mão.
+edição), rss.xml e as três páginas da inscrição (inscricao-enviada/, inscricao-confirmada/ e inscricao-invalida/,
+com noindex). As páginas são a fonte publicada; não edite à mão.
 
 Decisões do Gui na #261 (04/12): seção própria fora do feed do blog, indexável, com RSS próprio; página fixa Como
 funciona dizendo que agentes de IA coletam e redigem sob o contrato editorial dele; publicação autônoma com travas
@@ -65,6 +66,41 @@ DECLARACAO = ("Esta edição foi produzida por agentes de IA que coletam e redig
               "Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de "
               "evidência, nada publicado sem fonte.")
 SEM_SINAIS = "Nenhum sinal passou do corte nesta edição."
+# Inscrição (issue #261, corte 2; textos aprovados pelo Gui em 05/12, "ok texto"). O formulário vai ao Worker
+# blog-newsletter com lista=radar; a inscrição no Radar inclui os Expert Insights, e as listas ficam separadas.
+WORKER_SUBSCRIBE = "https://insights.guifav.dev/subscribe"
+TURNSTILE_SITEKEY = "0x4AAAAAAF8raRhCn4ciudgW"
+TURNSTILE_JS = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+TURNSTILE_SCRIPT = f'<script async defer src="{TURNSTILE_JS}"></script>'  # o check_site compara com este texto exato
+ASSINAR_TITULO = "Receba o Radar por email"
+ASSINAR_NOTA = ("Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos "
+                "de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá "
+                "para sair de cada lista quando quiser.")
+ASSINAR_PRIVACIDADE = "/privacidade/#radar"
+# Textos que já existiam no site: o rótulo do campo e o botão (formulário dos Expert Insights) e o aviso de verificação
+# reprovada (páginas dos materiais).
+ASSINAR_ROTULO = "Seu email"
+ASSINAR_BOTAO = "Assinar"
+ERRO_VERIFICACAO = "A verificação antirrobô não passou. Tente de novo."
+# Páginas da inscrição: noindex e fora do sitemap, como as do blog. Cada uma: título, parágrafo e o link final
+# (texto, destino, o que vem antes e depois dele no parágrafo; destino None = a edição mais recente).
+INSCRICAO = {
+    "inscricao-enviada": ("Confira seu email",
+                          "Se o endereço estiver correto, você vai receber em alguns minutos um email com o link para "
+                          "confirmar a inscrição no AI Intelligence Radar. O link vale por 48 horas.",
+                          ("tente de novo", BASE + "#assinar",
+                           "Não chegou? Procure por \"AI Intelligence Radar\" nas pastas de spam e de promoções, ou ", ".")),
+    "inscricao-confirmada": ("Inscrição confirmada",
+                             "Pronto: a partir da próxima edição você recebe o AI Intelligence Radar todo dia às 7h, enviado "
+                             "de radar@expert.guifav.dev, e também os Expert Insights, um email a cada artigo novo, enviado "
+                             "de insights@expert.guifav.dev. Cada email traz um link para sair daquela lista, sem afetar a "
+                             "outra.",
+                             ("Ver a edição de hoje", None, "", "")),
+    "inscricao-invalida": ("Link inválido ou expirado",
+                           "O link de confirmação vale por 48 horas e só funciona se for usado exatamente como chegou no "
+                           "email.",
+                           ("Peça um link novo", BASE + "#assinar", "", "")),
+}
 COMO_TITULO = "Como funciona o AI Intelligence Radar"
 COMO_DESC = ("Como o AI Intelligence Radar escolhe e escreve os sinais de IA do dia: fontes primárias, avaliação "
              "adversarial, oito critérios e contrato editorial.")
@@ -487,12 +523,20 @@ CSS = """
     .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
     .radar .sinal{scroll-margin-top:16px}
     .radar .fontes{font-size:14px;color:var(--text-secondary)}
-    .radar .fontes a,.radar .desc a,.radar .lista a{color:var(--hl-text)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
     .radar .sub{color:var(--text-secondary)}
     .radar .lista{list-style:none;padding:0}
     .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
     .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
     .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
     .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
     .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
     .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
@@ -503,17 +547,20 @@ CSS = """
 """
 
 
-def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str, data: str | None) -> str:
+def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str, data: str | None,
+         noindex: bool = False, form: bool = False) -> str:
     # "<" vira \\u003c: nenhum texto da edição fecha o <script> nem abre tag dentro do JSON-LD.
     ld_json = json.dumps(ld, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     t, d, u = E(title, quote=True), E(desc, quote=True), E(url, quote=True)
     meta = f'\n  <meta name="{DATA_META}" content="{data}">' if data else ""
+    robots = '\n  <meta name="robots" content="noindex, follow">' if noindex else ""
+    turnstile = f"\n  {TURNSTILE_SCRIPT}" if form else ""
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="description" content="{d}"/>
+  <meta name="description" content="{d}"/>{robots}
   <title>{E(title)}</title>
   <meta name="author" content="Guilherme Favaron">
   <meta property="og:title" content="{t}">
@@ -533,7 +580,7 @@ def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str,
   <link rel="alternate" type="application/rss+xml" title="{E(NOME, quote=True)}" href="{RSS}">{meta}
   {parts['css']}
   <style>{CSS}  </style>
-  <script type="application/ld+json">{ld_json}</script>
+  <script type="application/ld+json">{ld_json}</script>{turnstile}
 {parts['analytics']}
 {parts['icons']}
 </head>
@@ -541,8 +588,9 @@ def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str,
 
 
 def page(parts: dict, title: str, desc: str, url: str, ld: object, body: str, og_type: str = "website",
-         data: str | None = None) -> str:
-    return head(parts, title, desc, url, ld, og_type, data) + f"""<body>
+         data: str | None = None, noindex: bool = False) -> str:
+    form = 'class="radar-assinar"' in body
+    return head(parts, title, desc, url, ld, og_type, data, noindex, form) + f"""<body>
   <div class="container">
 {parts['nav']}
 
@@ -622,6 +670,47 @@ def edicao_ld(ed: dict) -> dict:
     }
 
 
+def render_form() -> str:
+    """O <form> da inscrição, do "<form" ao "</form>". O check_site exige este texto exato no formulário ativo de cada
+    página com caixa (r5 do #264): qualquer mudança no HTML do formulário passa pelo gerador e pelos testes."""
+    return f"""<form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="{WORKER_SUBSCRIBE}">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">{E(ASSINAR_ROTULO)}</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">{E(ASSINAR_BOTAO)}</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="{TURNSTILE_SITEKEY}" data-language="pt-br"></div>
+            <p class="radar-nota">{E(ASSINAR_NOTA)} <a href="{ASSINAR_PRIVACIDADE}">Como seus dados são usados</a>.</p>
+          </form>"""
+
+
+def render_assinar(com_erro: bool) -> str:
+    """Caixa de inscrição no Radar (uma por página: o id do campo é fixo). O aviso de verificação reprovada, que o
+    Worker abre por #erro-verificacao, só no /radar/, para onde o Worker devolve."""
+    erro = f'          <p id="erro-verificacao" class="form-error">{E(ERRO_VERIFICACAO)}</p>\n' if com_erro else ""
+    return f"""        <div id="assinar" class="radar-assinar">
+          <h2>{E(ASSINAR_TITULO)}</h2>
+{erro}          {render_form()}
+        </div>
+"""
+
+
+def render_inscricao(parts: dict, slug: str, mais_nova: dict) -> str:
+    titulo, texto, (ltexto, destino, antes, depois) = INSCRICAO[slug]
+    href = url_edicao(mais_nova) if destino is None else destino
+    ld = {"@context": "https://schema.org", "@type": "WebPage", "@id": SITE + BASE + slug + "/", "name": titulo,
+          "url": SITE + BASE + slug + "/", "inLanguage": "pt-BR", "about": series_ld()}
+    body = f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a></div>
+      <article class="inscricao">
+        <h1>{E(titulo)}</h1>
+        <p>{E(texto)}</p>
+        <p>{E(antes)}<a href="{E(href, quote=True)}">{E(ltexto)}</a>{E(depois)}</p>
+      </article>
+"""
+    return page(parts, f"{titulo}: {NOME} | Guilherme Favaron", texto, SITE + BASE + slug + "/", ld, body, noindex=True)
+
+
 def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict | None) -> str:
     body = [f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a> / {E(data_extenso(ed['data']))}</div>
       <article>
@@ -662,6 +751,7 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
                      f'{E(data_extenso(seguinte["data"]))}</a>')
     nav = f"""        <nav class="pager" aria-label="Edições">{''.join(pager)}</nav>
 """ if pager else ""
+    body.append(render_assinar(com_erro=False))
     body.append(f"""{nav}      </article>
 """)
     return page(parts, f"{ed['nome']}: {NOME} | Guilherme Favaron", description(ed["abertura"]), SITE + url_edicao(ed),
@@ -689,7 +779,7 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
         <p class="lead">{E(SUB)}</p>
         <p class="meta"><a href="{COMO}">Como funciona</a> · <a href="{RSS}">RSS</a></p>
       </header>
-      <h2 id="edicoes">Edições</h2>
+{render_assinar(com_erro=True)}      <h2 id="edicoes">Edições</h2>
       <ul class="lista">{itens}</ul>
 """
     return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=datetime.fromisoformat))
@@ -760,6 +850,8 @@ def build(dados: Path = DADOS, index: Path = COURSES_INDEX) -> dict[str, str]:
     parts = shared_parts(index.read_text(encoding="utf-8"))
     pages = {"index.html": render_indice(parts, eds), "como-funciona/index.html": render_como(parts),
              "rss.xml": render_rss(eds)}
+    for slug in INSCRICAO:
+        pages[f"{slug}/index.html"] = render_inscricao(parts, slug, eds[0])
     for i, e in enumerate(eds):
         anterior = eds[i + 1] if i + 1 < len(eds) else None  # lista da mais nova para a mais antiga
         seguinte = eds[i - 1] if i > 0 else None

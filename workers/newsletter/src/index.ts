@@ -1,6 +1,8 @@
 // Worker de inscrição da newsletter do blog (issue #21, parte A), entrega dos materiais do guifav.dev e heating (#197).
 //   POST /subscribe          formulário do blog: Turnstile, validação e email de confirmação
 //   GET  /confirm            link assinado do email: cria o contato no segmento do Resend
+//   (os dois aceitam a lista própria do AI Intelligence Radar, issue #261: campo `lista=radar` no formulário, parâmetro
+//    `l` assinado no link; o /confirm inscreve nos Expert Insights e no tópico do Radar, e as páginas ficam em /radar/)
 //   POST /material           formulário das páginas de material: Turnstile, validação e email com o link
 //   GET  /material/download  link assinado do email (7 dias): entrega o arquivo (bundle ou R2) e grava a conversão (issue #97)
 //   POST /resend/webhook     webhook do Resend (svix): grava eventos de email em engagement_events para o heating (#197)
@@ -12,8 +14,9 @@
 // As garantias A1 a A9 estão no PR e em tests/worker.test.ts; as dos materiais, em tests/material.test.ts;
 // as do heating e oposição, em tests/heating.test.ts; as de identidade, em tests/identidade.test.ts.
 import { handleEmail, type EmailMensagem } from './resposta.ts';
-import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS } from './token.ts';
-import { confirmationEmail, materialEmail, normalizeEmail } from './email.ts';
+import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS, isLista,
+  type Lista } from './token.ts';
+import { confirmationEmail, materialEmail, normalizeEmail, radarConfirmationEmail } from './email.ts';
 import { material, arquivo, INTERESSES } from './materiais.ts';
 import { recordConversion, conversionId, requestId, requestInfo, motivo, type D1Like } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
@@ -54,6 +57,10 @@ export interface Env {
   REPLY_TO: string;
   SEGMENT_ID: string;
   TOPIC_ID: string;
+  /** Tópico do AI Intelligence Radar (issue #261), padrão opt_out: ninguém entra nele sem confirmar pela página do Radar. */
+  RADAR_TOPIC_ID?: string;
+  /** Remetente da confirmação (e, no corte 3, do envio diário) do Radar. */
+  RADAR_FROM?: string;
   SITE_ORIGIN: string;
   BLOG_URL: string;
   WORKER_URL: string;
@@ -107,6 +114,20 @@ const plain = (status: number, body: string, extra: Record<string, string> = {})
 /** Caminho do contato na API do Resend: o email, com o @ literal como na documentação. */
 export const contactPath = (email: string) => `${RESEND}/contacts/${encodeURIComponent(email).replace('%40', '@')}`;
 
+/** As páginas da inscrição: as do blog (Expert Insights) ou as da seção da lista própria. */
+function paginas(env: Env, lista: Lista | null) {
+  const base = lista === 'radar' ? `${env.SITE_ORIGIN}/radar` : env.BLOG_URL;
+  return {
+    enviada: `${base}/inscricao-enviada/`,
+    confirmada: `${base}/inscricao-confirmada/`,
+    invalida: `${base}/inscricao-invalida/`,
+    erroVerificacao: lista === 'radar' ? `${base}/#erro-verificacao` : `${base}/assinar/#erro-verificacao`,
+  };
+}
+
+/** Lista própria configurada: sem o tópico ou o remetente, a inscrição nela não sai (e nada é enviado). */
+const radarConfigured = (env: Env) => Boolean(env.RADAR_TOPIC_ID && env.RADAR_FROM);
+
 function configured(env: Env): boolean {
   return Boolean(
     env.CONFIRM_SECRET && env.CONFIRM_SECRET.length >= MIN_SECRET
@@ -134,7 +155,13 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
   const raw = await req.text();
   if (raw.length > MAX_BODY) return plain(413, 'pedido grande demais');
   const form = new URLSearchParams(raw);
-  const sent = redirect(`${env.BLOG_URL}/inscricao-enviada/`);
+  // Lista própria (#261): ausente = só Expert Insights; um único valor conhecido; outro valor é pedido malformado.
+  const listaRaw = form.get('lista');
+  if (listaRaw !== null && (form.getAll('lista').length !== 1 || !isLista(listaRaw))) return plain(400, 'lista desconhecida');
+  const lista: Lista | null = listaRaw;
+  if (lista === 'radar' && !radarConfigured(env)) return plain(500, 'Worker sem configuração');
+  const pag = paginas(env, lista);
+  const sent = redirect(pag.enviada);
   const ip = req.headers.get('cf-connecting-ip') ?? 'desconhecido';
 
   // Limite por IP antes do Turnstile, para conter também as tentativas reprovadas (A6). O rate limit
@@ -142,7 +169,7 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
   if (!(await env.RL_IP.limit({ key: ip })).success) return sent;
 
   const token = form.get('cf-turnstile-response');
-  if (!token || !(await turnstileOk(token, ip, env, deps))) return redirect(`${env.BLOG_URL}/assinar/#erro-verificacao`);
+  if (!token || !(await turnstileOk(token, ip, env, deps))) return redirect(pag.erroVerificacao);
 
   // A partir daqui a resposta é sempre a mesma (A2): email inválido, repetido, acima do limite ou
   // falha no envio não se distinguem para quem pediu.
@@ -153,13 +180,17 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
   if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return sent;
 
   // A origem da visita vai dentro do link assinado: a conversão newsletter_confirm só nasce no clique (issue #114).
-  const link = `${env.WORKER_URL}/confirm?${await signLink(email, deps.now(), env.CONFIRM_SECRET, parseOrigem(form))}`;
-  const mail = confirmationEmail(email, link);
+  const link = `${env.WORKER_URL}/confirm?${await signLink(email, deps.now(), env.CONFIRM_SECRET, parseOrigem(form), lista ?? undefined)}`;
+  const mail = lista === 'radar' ? radarConfirmationEmail(link) : confirmationEmail(email, link);
+  const from = lista === 'radar' ? env.RADAR_FROM : env.FROM;
   try {
     const r = await deps.fetch(`${RESEND}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.FROM, to: [email], reply_to: env.REPLY_TO, subject: mail.subject, html: mail.html, text: mail.text }),
+      // Tag `tipo=confirmacao`: o webhook do heating ignora a abertura e o clique deste email (r2 do #264). A confirmação
+      // do Radar sai de expert.guifav.dev, com rastreamento, e abrir o pedido não é engajamento com o conteúdo.
+      body: JSON.stringify({ from, to: [email], reply_to: env.REPLY_TO, subject: mail.subject, html: mail.html, text: mail.text,
+        tags: [{ name: 'tipo', value: 'confirmacao' }] }),
     });
     if (!r.ok) console.error(`envio da confirmação falhou: HTTP ${r.status}`);
   } catch (e) {
@@ -170,31 +201,35 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
 
 async function confirm(url: URL, env: Env, deps: Deps): Promise<Response> {
   const ok = await verifyConfirmLink(url.searchParams, env.CONFIRM_SECRET, deps.now());
-  if (!ok) return redirect(`${env.BLOG_URL}/inscricao-invalida/`);
-  const { email, origem } = ok;
+  // Link inválido: a página de erro segue o `l` do link só para escolher a seção (não autoriza nada).
+  if (!ok) return redirect(paginas(env, url.searchParams.get('l') === 'radar' ? 'radar' : null).invalida);
+  const { email, origem, lista } = ok;
+  const pag = paginas(env, lista);
+  if (lista === 'radar' && !radarConfigured(env)) return plain(500, 'Worker sem configuração');
   // Issue #134: recusa link emitido antes (ou no instante) da remoção pelo --forget, sem tocar no Resend nem no D1.
   // Se a leitura do marcador falhar ou estourar o prazo, responde a mesma 502 de falha temporária sem chamar o Resend.
   const issuedAtMs = Number(url.searchParams.get('x')) * 1000 - TTL_MS;
   const forgotten = await checkForgotten(env.DB, email, env.FORGET_HMAC_KEY, issuedAtMs, deps.forgetTimeoutMs);
   if (forgotten === 'error') return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
-  if (forgotten === 'forgotten') return redirect(`${env.BLOG_URL}/inscricao-invalida/`);
+  if (forgotten === 'forgotten') return redirect(pag.invalida);
   // Issue #214: link emitido antes do bloqueio não inscreve nem reativa no Resend (o POST de contato grava unsubscribed:
   // false e desfaria o descadastro da conta feito pelo sync). Lista ilegível: a mesma 502 de falha temporária.
   const bloqueio = await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs);
   if (bloqueio === 'error') return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
-  if (bloqueio === 'bloqueado') return redirect(`${env.BLOG_URL}/inscricao-invalida/`);
+  if (bloqueio === 'bloqueado') return redirect(pag.invalida);
   // Falha de rede ou resposta que não é JSON também é falha temporária (A5): 502, nunca exceção.
   let res: Response;
   try {
-    res = await enroll(email, env, deps);
+    res = await enroll(email, env, deps, lista);
   } catch {
     return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
   }
   // Só a inscrição concluída vira conversão; o mesmo link aberto de novo não duplica (id pela assinatura).
-  if (res.headers.get('location') === `${env.BLOG_URL}/inscricao-confirmada/`) {
+  if (res.headers.get('location') === pag.confirmada) {
     const nowMs = deps.now();
+    const interesses = lista === 'radar' ? [INTERESSES.EXPERT_INSIGHTS, INTERESSES.AI_RADAR] : [INTERESSES.EXPERT_INSIGHTS];
     deps.waitUntil((async () => recordConversion(env.DB, { id: await conversionId('newsletter_confirm', url.searchParams.get('s') ?? ''),
-      acao: 'newsletter_confirm', email, material: null, interesses: [INTERESSES.EXPERT_INSIGHTS], nowMs, verified: true, origem }))());
+      acao: 'newsletter_confirm', email, material: null, interesses, nowMs, verified: true, origem }))());
   }
   return res;
 }
@@ -220,9 +255,13 @@ async function inSegment(id: string, env: Env, deps: Deps, headers: Record<strin
   return null;
 }
 
-async function enroll(email: string, env: Env, deps: Deps): Promise<Response> {
+async function enroll(email: string, env: Env, deps: Deps, lista: Lista | null = null): Promise<Response> {
   const headers = { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' };
-  const done = redirect(`${env.BLOG_URL}/inscricao-confirmada/`);
+  const done = redirect(paginas(env, lista).confirmada);
+  // Tópicos que a confirmação liga: sempre os Expert Insights; pela página do Radar, também o Radar (#261). Os tópicos
+  // de fora da lista não são tocados: quem saiu do Radar e confirma de novo só pelos Expert Insights continua fora dele.
+  const topics = [{ id: env.TOPIC_ID, subscription: 'opt_in' as const },
+    ...(lista === 'radar' ? [{ id: env.RADAR_TOPIC_ID as string, subscription: 'opt_in' as const }] : [])];
   // Registro do opt-in pelo site: a sincronização com o Substack nunca descadastra quem tem este campo (A8).
   // A propriedade precisa existir no Resend antes do deploy (o importador a cria), senão a gravação falha.
   const properties = { site_confirmed_at: new Date(deps.now()).toISOString() };
@@ -232,8 +271,7 @@ async function enroll(email: string, env: Env, deps: Deps): Promise<Response> {
   const created = await deps.fetch(`${RESEND}/contacts`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ email, unsubscribed: false, segments: [{ id: env.SEGMENT_ID }], properties,
-      topics: [{ id: env.TOPIC_ID, subscription: 'opt_in' }] }),
+    body: JSON.stringify({ email, unsubscribed: false, segments: [{ id: env.SEGMENT_ID }], properties, topics }),
   });
   if (created.ok) return done;
   if (created.status >= 500) return plain(502, 'falha temporária; tente o link de novo em alguns minutos');
@@ -251,7 +289,7 @@ async function enroll(email: string, env: Env, deps: Deps): Promise<Response> {
   // O descadastro da newsletter é por tópico (não pela conta inteira): quem confirma de novo volta ao tópico.
   // Contrato real (2026-11-12): o corpo é um array puro. Contato novo já nasce no tópico (padrão opt_in).
   const topic = await deps.fetch(`${RESEND}/contacts/${encodeURIComponent(id)}/topics`, {
-    method: 'PATCH', headers, body: JSON.stringify([{ id: env.TOPIC_ID, subscription: 'opt_in' }]),
+    method: 'PATCH', headers, body: JSON.stringify(topics),
   });
   if (!topic.ok) return retry;
   const seg = await deps.fetch(`${RESEND}/contacts/${encodeURIComponent(id)}/segments/${env.SEGMENT_ID}`, { method: 'POST', headers });

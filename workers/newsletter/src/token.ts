@@ -3,6 +3,9 @@
 // Desde a issue #114, o link carrega também a origem da visita em que a pessoa se inscreveu (parâmetro `o`, payload v2),
 // para a conversão newsletter_confirm, que só nasce no clique, gravar a origem do pedido. Os links v1 (sem `o`) emitidos
 // antes do deploy continuam valendo até expirar, sem origem.
+// Desde a issue #261, o link de quem se inscreve pela página de uma lista própria (o AI Intelligence Radar) carrega a
+// lista (parâmetro `l`, payload v3, sempre com `o`): o /confirm inscreve nos Expert Insights e nessa lista. Sem `l`, o
+// link é o de sempre, só dos Expert Insights.
 import { decodeOrigem, encodeOrigem, type Origem } from './origem.ts';
 
 const enc = new TextEncoder();
@@ -36,18 +39,27 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-const payload = (email: string, exp: number, o: string | null) =>
-  enc.encode(o === null ? `v1\n${email}\n${exp}` : `v2\n${email}\n${exp}\n${o}`);
+/** Listas próprias além dos Expert Insights (valor do campo `lista` do formulário e do parâmetro `l` do link). */
+export type Lista = 'radar';
+export const LISTAS: readonly Lista[] = ['radar'];
+export const isLista = (v: string | null): v is Lista => v !== null && (LISTAS as readonly string[]).includes(v);
+const payload = (email: string, exp: number, o: string | null, l: Lista | null = null) =>
+  enc.encode(l !== null ? `v3\n${email}\n${exp}\n${o}\n${l}`
+    : o === null ? `v1\n${email}\n${exp}` : `v2\n${email}\n${exp}\n${o}`);
 
 /**
- * Query string do link: e (email em base64url), x (expira em, segundos Unix), o (origem, issue #114; só com `origem`) e
- * s (assinatura, que cobre a origem: ela não muda sem invalidar o link).
+ * Query string do link: e (email em base64url), x (expira em, segundos Unix), o (origem, issue #114; só com `origem`),
+ * l (lista própria, issue #261; só com `lista`, e então `origem` é obrigatória) e s (assinatura, que cobre a origem e a
+ * lista: nenhuma das duas muda sem invalidar o link).
  */
-export async function signLink(email: string, nowMs: number, secret: string, origem?: Origem): Promise<string> {
+export async function signLink(email: string, nowMs: number, secret: string, origem?: Origem, lista?: Lista): Promise<string> {
   const exp = Math.floor((nowMs + TTL_MS) / 1000);
   const o = origem ? encodeOrigem(origem) : null;
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(secret), payload(email, exp, o)));
-  return new URLSearchParams({ e: b64url(enc.encode(email)), x: String(exp), ...(o === null ? {} : { o }), s: b64url(sig) }).toString();
+  const l = lista ?? null;
+  if (l !== null && (o === null || !isLista(l))) throw new Error('link de lista própria exige origem e lista conhecida');
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(secret), payload(email, exp, o, l)));
+  return new URLSearchParams({ e: b64url(enc.encode(email)), x: String(exp), ...(o === null ? {} : { o }), ...(l === null ? {} : { l }),
+    s: b64url(sig) }).toString();
 }
 
 // Link de download dos materiais do canal (planilha, mapa de decisão). Payload com outro prefixo (m1) e com o
@@ -104,9 +116,12 @@ export async function verifyLink(p: URLSearchParams, secret: string, nowMs: numb
  * vale, com a origem "desconhecida".
  */
 export async function verifyConfirmLink(p: URLSearchParams, secret: string, nowMs: number):
-  Promise<{ email: string; origem: Origem | null } | null> {
+  Promise<{ email: string; origem: Origem | null; lista: Lista | null } | null> {
   const o = p.get('o');
   if (o !== null && (o.length > 512 || p.getAll('o').length !== 1)) return null;
+  // Lista: um único `l`, conhecido, e só em link com origem (payload v3).
+  const l = p.get('l');
+  if (l !== null && (p.getAll('l').length !== 1 || !isLista(l) || o === null)) return null;
   const e = p.get('e');
   const x = p.get('x');
   const s = p.get('s');
@@ -125,9 +140,9 @@ export async function verifyConfirmLink(p: URLSearchParams, secret: string, nowM
     return null;
   }
   // crypto.subtle.verify compara em tempo constante.
-  const ok = await crypto.subtle.verify('HMAC', await hmacKey(secret), sb, payload(email, exp, o));
+  const ok = await crypto.subtle.verify('HMAC', await hmacKey(secret), sb, payload(email, exp, o, l));
   if (!ok) return null;
-  if (o === null) return { email, origem: null };
+  if (o === null) return { email, origem: null, lista: null };
   return { email, origem: decodeOrigem(o) ?? { canal: 'desconhecida', fonte: null, utmSource: null, utmMedium: null, utmCampaign: null,
-    entrada: null } };
+    entrada: null }, lista: l };
 }
