@@ -7233,7 +7233,15 @@ class RadarTest(unittest.TestCase):
                                   'action="https://insights.guifav.dev/subscribe">',
                                   '<form class="radar-form" data-clarity-mask="true" method="post" '
                                   'action="https://insights.guifav.dev/subscribe"><i data-site-form></i>'),
-                                 (' data-site-form ', ' data-site-formx ')):
+                                 (' data-site-form ', ' data-site-formx '),
+                                 # r3 do #264 (Kimi P2): atributos parecidos não valem pelos reais; nome repetido também não
+                                 ('action="https://insights.guifav.dev/subscribe"', 'data-action="https://insights.guifav.dev/subscribe"'),
+                                 ('method="post"', 'data-method="post"'),
+                                 (' data-clarity-mask="true"', ' data-data-clarity-mask="true"'),
+                                 ('method="post"', 'method="post" method="get"'),
+                                 ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" data-name="x" name="lista" value="radar">'),
+                                 ('<input type="hidden" name="lista" value="radar">', '<INPUT type="hidden" name="lista" value="radar">'
+                                  '<input type="hidden" name="lista" value="radar">')):
                     self.assertEqual(self.edit(rel, old, new), [msg(rel, 1)], (old, new))
                 form = re.search(r"<form\b.*?</form>", self.pages[rel], flags=re.S).group(0)
                 self.assertEqual(self.edit(rel, form, form + form), [msg(rel, 2)])

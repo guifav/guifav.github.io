@@ -64,7 +64,8 @@ TURNSTILE_HOSTNAME = "guifav.dev"
 GA4_MEASUREMENT_ID = "G-K7Y87QNCX8"
 # Remetentes (endereços separados por vírgula, comparação em minúsculas) cujo engajamento no heating entra no
 # contexto `site` (épico #197): o remetente dos materiais e da confirmação neste Worker (`insights@guifav.dev`) e o
-# dos broadcasts dos Expert Insights em `blog-src/scripts/newsletter_draft.py` (`insights@expert.guifav.dev`).
+# dos broadcasts dos Expert Insights em `blog-src/scripts/newsletter_draft.py` (`insights@expert.guifav.dev`), mais o
+# do AI Intelligence Radar (`radar@expert.guifav.dev`, issue #261: a confirmação e o envio diário).
 # Endereços fora do formato de email são ignorados com log curto. Um remetente novo do site precisa entrar nesta
 # lista (com novo deploy do Worker); qualquer remetente fora desta lista e fora de `HEATING_CURSOS` é ignorado sem
 # gravar (`200 {"ok":true,"ignorado":"remetente_desconhecido"}`).

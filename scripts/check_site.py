@@ -869,6 +869,27 @@ def _content_groups(html: str) -> list[str]:
     return found
 
 
+class _TagAttrs(HTMLParser):
+    """Atributos (nome em minúsculas, valor) de cada tag de abertura, na ordem: o parser separa `action` de
+    `data-action` (r3 do #264, Kimi P2)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags: list[tuple[str, list[tuple[str, str | None]]]] = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, attrs))
+
+    handle_startendtag = handle_starttag
+
+
+def _tag_attrs(fragment: str) -> list[tuple[str, list[tuple[str, str | None]]]]:
+    p = _TagAttrs()
+    p.feed(fragment)
+    p.close()
+    return p.tags
+
+
 def _visible_html(html: str) -> str:
     """HTML fora de comentários e containers cujo conteúdo não vira título/metadado da página."""
     html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
@@ -3921,10 +3942,15 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         com_form = rel == f"{RADAR_DIR}/index.html" or bool(RADAR_EDICAO_RE.fullmatch(rel))
         if com_form:
             tag, corpo = forms[0] if forms else ("", "")
-            ok_form = (len(forms) == 1 and abre == 1 and f'action="{RADAR_FORM_ACTION}"' in tag and 'method="post"' in tag
-                       and re.search(r"\sdata-site-form(?=[\s>]|$)", tag) is not None and 'data-clarity-mask="true"' in tag
-                       and re.findall(r'<input\b[^>]*\bname="lista"[^>]*>', corpo, flags=re.I)
-                       == ['<input type="hidden" name="lista" value="radar">']
+            # Atributos pelo parser de HTML: nomes exatos (data-action não vale como action), o primeiro valor de cada
+            # nome (como no navegador) e nenhum nome repetido.
+            fa = _tag_attrs(f"<form{tag}>")[0][1] if forms else []
+            fd = dict(reversed(fa))
+            listas = [a for t, a in _tag_attrs(corpo) if t == "input" and any(n == "name" and v == "lista" for n, v in a)]
+            ok_form = (len(forms) == 1 and abre == 1 and len(fd) == len(fa)
+                       and fd.get("action") == RADAR_FORM_ACTION and (fd.get("method") or "").lower() == "post"
+                       and "data-site-form" in fd and fd.get("data-clarity-mask") == "true"
+                       and listas == [[("type", "hidden"), ("name", "lista"), ("value", "radar")]]
                        and f'<div class="cf-turnstile" data-sitekey="{RADAR_TURNSTILE_SITEKEY}"' in corpo)
             if not ok_form:
                 problems.append(f"{rel}: esperava um formulário de inscrição no radar (POST {RADAR_FORM_ACTION}, lista=radar, "
