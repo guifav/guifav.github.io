@@ -1,0 +1,137 @@
+{
+ "schema": 1,
+ "data": "2026-12-05",
+ "abertura": "A semana marcou a abertura da série aberta Qwen4: a Alibaba publicou o primeiro peso aberto da família, um MoE de 35B com 3B ativos e 1M de contexto nativo sob Apache 2.0, e o stack de inferência local (transformers, llama.cpp, Ollama) absorveu o modelo em pouco mais de um dia. Em 4 de dezembro, o SGLang publicou a v1.0.0 e abriu a linha 1.x com regras duras de compatibilidade. Os dois sinais apontam na mesma direção: a camada de inferência aberta fecha 2026 com disciplina de produto, não com demo.",
+ "sinais": [
+  {
+   "titulo": "Alibaba abre a série Qwen4 com o 35B-A3B: 3B ativos, 1M de contexto, Apache 2.0 e suporte em todo o stack local em pouco mais de um dia",
+   "o_que_aconteceu": "A Alibaba publicou em 3 de dezembro o Qwen4-35B-A3B, primeiro peso aberto da família Qwen4: MoE com 35B de parâmetros e 3B ativos por token, janela nativa de 1.048.576 tokens, entrada de texto, imagem e vídeo, licença Apache 2.0. A arquitetura combina Gated DeltaNet (atenção linear) com atenção esparsa, segundo o cartão do modelo e o release do transformers v5.26.0. Em 4 de dezembro, transformers v5.26.0, Ollama v0.40.21 e llama.cpp v1.1.1 passaram a suportar o modelo, e a comunidade publicou quantizações GGUF voltadas a GPUs de 24 GB.",
+   "o_que_significa": "3B ativos com 1M de contexto só é viável porque a arquitetura híbrida derruba o custo quadrático e o KV cache da atenção densa. O eixo de competição dos modelos abertos em dezembro de 2026 é o mínimo de parâmetros ativos com o máximo de contexto, não o tamanho total.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena e B2C",
+     "texto": "um modelo multimodal aberto com 3B ativos, que roda quantizado numa GPU de 24 GB, elimina a desculpa de custo para prototipar agentes de contexto longo."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "viabiliza processar documentos longos (contratos, atas, memorandos) dentro do próprio perímetro, sem mandar dado sensível para API externa."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "Apache 2.0 e suporte imediato em todo o stack reduzem o risco de adoção; não há espera de integração nem amarra de runtime."
+    }
+   ],
+   "segmento": "Pequena e média empresa, B2B com dado sensível, global: a série aberta Qwen é hoje a base de boa parte do ecossistema aberto fora dos EUA.",
+   "evidencia": "Evidência forte no artefato: pesos públicos, três projetos de infraestrutura com suporte em pouco mais de um dia, código da arquitetura no transformers. Os números de desempenho divulgados pelo fabricante ainda não têm avaliação independente.",
+   "o_que_fazer": "Antes de qualquer conclusão, rodar o modelo via Ollama numa tarefa real da sua empresa por 30 minutos: um documento longo com uma pergunta de fato pontual (o teste da agulha no palheiro) e uma revisão de código pequena, comparando com o modelo que você usa hoje.",
+   "o_que_monitorar": "As primeiras avaliações independentes, quantizações oficiais maduras e se a Alibaba abre variantes maiores da série nas próximas semanas.",
+   "fontes": [
+    {
+     "nome": "Pesos no Hugging Face",
+     "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+    },
+    {
+     "nome": "transformers v5.26.0",
+     "url": "https://github.com/huggingface/transformers/releases/tag/v5.26.0"
+    },
+    {
+     "nome": "Ollama v0.40.21",
+     "url": "https://github.com/ollama/ollama/releases/tag/v0.40.21"
+    },
+    {
+     "nome": "llama.cpp v1.1.1",
+     "url": "https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1"
+    }
+   ]
+  },
+  {
+   "titulo": "SGLang publica a v1.0.0: a linha 1.x começa com contrato duro de compatibilidade",
+   "o_que_aconteceu": "O SGLang publicou a release v1.0.0. A versão consolida a série 0.5 e abre a linha 1.x com regras novas: nos casos corrigidos nesta versão, configurações que a 0.5 ajustava ou ignorava com um aviso agora param o servidor ou falham a requisição com um erro que nomeia a configuração, e requisições inválidas recebem erro 4xx na entrada; opções obsoletas foram removidas; as rotas de administração passam a exigir chave própria (`--admin-api-key`). A release também traz a primeira versão numerada do roteador em Rust, o sgl-router 0.1.0.",
+   "o_que_significa": "Um motor de inferência usado em produção por boa parte do ecossistema aberto assume versionamento com disciplina de quebra de compatibilidade. Nos casos que a versão cobre, a configuração passa a ser contrato, não sugestão, o oposto do padrão histórico dos frameworks de serving, que aceitavam opções mortas em silêncio.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena que serve modelo aberto com SGLang",
+     "texto": "a atualização para 1.x exige um ensaio de configuração: opções obsoletas que a 0.5 aceitava agora impedem o servidor de subir."
+    },
+    {
+     "perfil": "Empresa média e grande",
+     "texto": "o ganho é governança. Falhar cedo na configuração reduz uma classe de problemas de deploy de inferência, e a chave própria nas rotas de administração fecha um vetor de exposição."
+    },
+    {
+     "perfil": "B2B2C, onde o serving é parte do produto vendido",
+     "texto": "um contrato de compatibilidade claro reduz o custo de manutenção da plataforma."
+    }
+   ],
+   "segmento": "Média e grande empresa que opera serving próprio, B2B e B2B2C, global.",
+   "evidencia": "Evidência total: tag, notas de versão e código públicos. A promessa de estabilidade da linha 1.x só o histórico de 2027 confirma.",
+   "o_que_fazer": "Quem roda SGLang em produção deve agendar a migração com validação de configuração em homologação antes de subir a versão.",
+   "o_que_monitorar": "A adoção da 1.0 pelos provedores de inferência como serviço e se o vLLM responde com disciplina parecida na próxima versão principal.",
+   "fontes": [
+    {
+     "nome": "SGLang v1.0.0",
+     "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.0"
+    }
+   ]
+  },
+  {
+   "titulo": "Anthropic leva o stack de agentes para a governança corporativa: Claude Code sob console de administração e Managed Agents no Bedrock",
+   "o_que_aconteceu": "Dois artefatos do mesmo movimento na mesma semana. O Claude Code v2.1.336, de 3 de dezembro, passa a aplicar hooks e barra de status definidos pela organização no console de administração Enterprise, aceita URL base para conexões via Amazon Bedrock, Google Cloud e Microsoft Foundry nessas organizações e adiciona login por provedor de identidade num proxy do Bedrock. O SDK Python da Anthropic v2.16.0, de 1º de dezembro, adiciona suporte a Claude Managed Agents no Amazon Bedrock.",
+   "o_que_significa": "A Anthropic está construindo a camada de governança corporativa do agente de código: a organização impõe hooks, ou seja, verificações obrigatórias, de cima para baixo, e o agente roda como carga gerenciada dentro do provedor de nuvem. Verificação de agente deixa de ser convenção de equipe e vira configuração de console.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa grande, B2B e B2B2C",
+     "texto": "hooks impostos pelo console resolvem o desenvolvedor que desliga a proteção localmente; o controle sai da máquina do desenvolvedor e vai para a organização."
+    },
+    {
+     "perfil": "Empresa média",
+     "texto": "agente de código virou software corporativo, com compra, provisionamento e provedor de identidade, o que muda o processo de aquisição."
+    },
+    {
+     "perfil": "Empresa pequena",
+     "texto": "o mercado converge para hooks como mecanismo padrão de verificação. Adotar cedo por configuração de repositório sai barato."
+    }
+   ],
+   "segmento": "Grande empresa B2B, inicialmente nos clientes de Bedrock, Google Cloud e Microsoft Foundry, com efeito global por imitação.",
+   "evidencia": "Evidência nas notas de versão e no código do SDK. Managed Agents no Bedrock ainda depende da documentação da AWS para confirmar escopo, disponibilidade e preço.",
+   "o_que_fazer": "Listar quais verificações obrigatórias do seu fluxo de código (testes, revisão, varredura de segredos) poderiam virar hooks de organização, mesmo antes de comprar qualquer console.",
+   "o_que_monitorar": "Preço e disponibilidade dos Managed Agents no Bedrock, e se a OpenAI responde com governança equivalente para o Codex.",
+   "fontes": [
+    {
+     "nome": "Claude Code v2.1.336",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.336"
+    },
+    {
+     "nome": "anthropic-sdk-python v2.16.0",
+     "url": "https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.16.0"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "atenção linear híbrida",
+  "subtitulo": "Por que o Qwen4-35B-A3B consegue 1M de contexto com 3B ativos.",
+  "paragrafos": [
+   "O transformer original compara cada token com todos os anteriores, e o KV cache cresce com o contexto. Um modelo de 1M de tokens com atenção densa exigiria dezenas de GB só de cache por requisição. A atenção linear troca essa comparação por uma recorrência de estado fixo: o contexto inteiro é comprimido num estado de tamanho constante, atualizado a cada token. A linha vai dos Linear Transformers (2020) aos modelos de espaço de estados como o Mamba (2023) e às variantes de regra delta, DeltaNet e Gated DeltaNet (2024 e 2025).",
+   "O preço é que o estado comprimido esquece detalhes. Por isso as arquiteturas sérias são híbridas: intercalam camadas de atenção linear, baratas e boas em agregar, com poucas camadas de atenção densa ou esparsa, caras e boas em recuperar o detalhe exato. É o desenho do Qwen4.",
+   "Na prática, ninguém implementa isso à mão; usa-se o modelo que já vem com a arquitetura. O ponto fraco a testar antes de confiar 1M de contexto a um agente é justamente a recuperação de um detalhe exato num documento gigante."
+  ]
+ },
+ "ruido": [
+  "Dezenas de variantes sem censura do Qwen4-35B-A3B no Hugging Face horas depois do lançamento: derivados sem avaliação.",
+  "Uma enxurrada de benchmarks novos de agentes de código no arXiv: benchmark sem adoção é promessa, não evidência.",
+  "Builds contínuos do llama.cpp: só a v1.1.1 traz mudança material."
+ ],
+ "metodo": {
+  "fontes": "GitHub (168 itens), arXiv (131) e Hugging Face (85). Blogs oficiais, YouTube e X não trouxeram itens novos na janela.",
+  "contagem": {
+   "brutos": 384,
+   "novos": 288,
+   "candidatos": 9,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Números de desempenho do Qwen4-35B-A3B são do fabricante e ainda não foram replicados por terceiros."
+  ]
+ },
+ "correcoes": []
+}

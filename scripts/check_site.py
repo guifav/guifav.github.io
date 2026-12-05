@@ -660,7 +660,7 @@ SITE_NAME = "Guilherme Favaron"
 TITLE_SEP = " | "
 TITLE_EXEMPT_PREFIXES = ("portfolio/mockups/",)
 # Grupos de conteúdo do GA4 (content_group), um por tipo de página; espelha CONTENT_GROUPS do consts.ts do blog.
-CONTENT_GROUPS = ("home", "portfolio", "insights-lista", "insights-artigo", "expert-insights", "materiais", "consultoria", "ferramentas", "legal", "cursos")
+CONTENT_GROUPS = ("home", "portfolio", "insights-lista", "insights-artigo", "expert-insights", "materiais", "consultoria", "ferramentas", "legal", "cursos", "radar")
 # Páginas dos materiais (issues #99 e #183): o formulário e a página de enviado de cada material do catálogo do Worker.
 BOOK_ID = "livro-desbloqueando-a-inteligencia-artificial"
 BOOK_URL = f"/materiais/{BOOK_ID}/"
@@ -706,6 +706,14 @@ MSAI_CAPA = "/assets/cursos/matematica-e-estatistica-para-ia-capa.png"
 MSAI_COLAB = "https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/"
 MSAI_GITHUB = "https://github.com/guifav/math-statistics-for-ai/blob/main/"
 COURSE_LINKS = (CHATGPT_COURSE_URL, SUTSKEVER_URL, MSAI_URL)
+# AI Intelligence Radar (#261): páginas geradas por scripts/build_radar.py a partir de dados/radar/AAAA-MM-DD.json.
+RADAR_URL = "/radar/"
+RADAR_DIR = "radar"
+RADAR_DADOS = Path(__file__).resolve().parent.parent / "dados" / "radar"
+RADAR_COMO = "radar/como-funciona/index.html"
+RADAR_RSS = "radar/rss.xml"
+RADAR_EDICAO_RE = re.compile(r"radar/(\d{4}-\d{2}-\d{2})/index\.html")
+RADAR_PAGE_RE = re.compile(r"radar/(?:index|como-funciona/index|\d{4}-\d{2}-\d{2}/index)\.html")
 COURSE_SUBPAGE_RE = re.compile(r"cursos/(?:sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?"
                                r"|matematica-e-estatistica-para-ia/(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?)index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
@@ -751,6 +759,8 @@ def expected_content_group(rel: str) -> str | None:
         return "ferramentas"
     if rel == COURSES_PAGE or COURSE_SUBPAGE_RE.fullmatch(rel):
         return "cursos"
+    if RADAR_PAGE_RE.fullmatch(rel):
+        return "radar"
     if re.fullmatch(r"blog/[a-z0-9][a-z0-9-]*/index\.html", rel):
         return "insights-artigo"
     return None
@@ -3833,6 +3843,92 @@ def check_course_msai(site: Path, snapshot: Path = MSAI_SNAPSHOT) -> list[str]:
     return problems
 
 
+def check_radar(site: Path, dados: Path | None = None) -> list[str]:
+    """#261: a seção /radar/ bate com as edições de dados/radar/ e segue as decisões do Gui (seção própria, indexável,
+    RSS próprio, Como funciona fixa).
+
+    Cada edição (dados/radar/AAAA-MM-DD.json) tem a página /radar/AAAA-MM-DD/ e nenhuma página de edição existe sem o
+    JSON; /radar/, a Como funciona e as edições são indexáveis, com canonical próprio, estão no sitemap e anunciam o
+    RSS; o /radar/ liga cada edição uma vez em <main>; cada edição liga a Como funciona; a meta dados-publicados-em
+    (lastmod do sitemap, que faz o IndexNow avisar) é o instante mais recente da edição (data e hora da última correção,
+    ou a publicação, 07:00 BRT do dia) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
+    da edição. Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira
+    contra HTML forjado (as travas editoriais ficam no validate() do build_radar.py)."""
+    problems: list[str] = []
+    dados = dados or RADAR_DADOS  # resolvido na chamada: o teste de main() troca RADAR_DADOS
+    try:
+        datas = sorted((p.stem for p in dados.glob("*.json")), reverse=True)
+        # data mais recente de cada edição: a da última correção ou a da própria edição (build_radar.atualizado)
+        recente = {}
+        for d in datas:
+            corr = json.loads((dados / f"{d}.json").read_text(encoding="utf-8")).get("correcoes") or []
+            recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
+        mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return [f"{dados}: edições do radar ilegíveis: {e}"]
+    if not datas:
+        return [f"{dados}: nenhuma edição do radar"]
+    want = {f"{RADAR_DIR}/index.html", RADAR_COMO} | {f"{RADAR_DIR}/{d}/index.html" for d in datas}
+    built = {f.relative_to(site).as_posix() for f in html_files(site / RADAR_DIR)} if (site / RADAR_DIR).is_dir() else set()
+    for rel in sorted(built - want):
+        problems.append(f"{rel}: página do radar sem edição em dados/radar/ (rode scripts/build_radar.py)")
+    entries = _sitemap(site, "sitemap-site.xml", "urlset", "url", problems)
+    sitemap_locs = {loc for loc, _ in entries} if entries is not None else None
+    rss_href = SITE_ORIGIN + RADAR_URL + "rss.xml"
+    for rel in sorted(want):
+        url = "/" + rel[: -len("index.html")]
+        f = site / rel
+        if not f.is_file():
+            problems.append(f"{rel}: página do radar ausente no site montado (site-manifest.txt e scripts/build_radar.py)")
+            continue
+        html = f.read_text(encoding="utf-8")
+        p = _Page()
+        p.feed(html)
+        p.close()
+        if any(_robots_noindex(r) for r in p.robots):
+            problems.append(f"{rel}: página do radar não pode ter noindex (decisão 5 da #261)")
+        if not p.canonicals or not canonical_is_self(p.canonicals, url):
+            problems.append(f"{rel}: precisa de canonical próprio ({SITE_ORIGIN}{url}), tem {p.canonicals}")
+        if sitemap_locs is not None and SITE_ORIGIN + url not in sitemap_locs:
+            problems.append(f"sitemap-site.xml: falta {SITE_ORIGIN}{url}")
+        alt = re.findall(r'<link rel="alternate" type="application/rss\+xml"[^>]*href="([^"]*)"', html)
+        if [urljoin(SITE_ORIGIN + url, h) for h in alt] != [rss_href]:
+            problems.append(f"{rel}: precisa de um <link rel=alternate> para {rss_href}, tem {alt}")
+        links = _CoursesLinks()
+        links.feed(html)
+        links.close()
+        main_hrefs = [h for h, _ in links.found["main"]]
+        m = RADAR_EDICAO_RE.fullmatch(rel)
+        if m:
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [recente[m.group(1)]]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {recente[m.group(1)]}")
+            if main_hrefs.count("/" + RADAR_COMO[: -len("index.html")]) < 1:
+                problems.append(f"{rel}: a edição liga a Como funciona (/radar/como-funciona/)")
+        elif rel == f"{RADAR_DIR}/index.html":
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [mais_nova]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {mais_nova}")
+            for d in datas:
+                n = main_hrefs.count(f"{RADAR_URL}{d}/")
+                if n != 1:
+                    problems.append(f"{rel}: o arquivo do radar liga {RADAR_URL}{d}/ uma vez em <main>, tem {n}")
+    rss = site / RADAR_RSS
+    if not rss.is_file():
+        problems.append(f"{RADAR_RSS}: RSS do radar ausente no site montado")
+    else:
+        try:
+            root = ET.fromstring(rss.read_bytes())
+        except ET.ParseError as e:
+            problems.append(f"{RADAR_RSS}: XML inválido: {e}")
+        else:
+            items = root.findall("./channel/item")
+            got = [(i.findtext("link"), i.findtext("guid")) for i in items]
+            exp = [(f"{SITE_ORIGIN}{RADAR_URL}{d}/",) * 2 for d in datas[:60]]
+            if root.tag != "rss" or got != exp:
+                problems.append(f"{RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga "
+                                f"({len(exp)}), com link e guid na URL da edição; tem {len(got)}")
+    return problems
+
+
 def _is_youtube_url(href: str) -> bool:
     """True quando o href aponta para um domínio do YouTube (com ou sem subdomínio ou ponto final DNS)."""
     try:
@@ -4249,6 +4345,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_footer(Path(args.site))
         problems += check_course_sutskever(Path(args.site))
         problems += check_course_msai(Path(args.site))
+        problems += check_radar(Path(args.site))
         problems += check_youtube(Path(args.site))
         problems += check_old_youtube_handle(Path(args.site))
         problems += check_series(Path(args.site))

@@ -928,6 +928,10 @@ class TitleAndGroupTest(unittest.TestCase):
                        ("ferramentas/index.html", "ferramentas"),
                        ("ferramentas/llm-ranking/index.html", "ferramentas"), ("ferramentas/llm-ranking/x/index.html", None),
                        ("cursos/index.html", "cursos"), ("cursos/x/index.html", None),
+                       ("radar/index.html", "radar"), ("radar/como-funciona/index.html", "radar"),
+                       ("radar/2026-12-04/index.html", "radar"), ("radar/2026-12-4/index.html", None),
+                       ("radar/x/index.html", None), ("radar/2026-12-04/x/index.html", None),
+                       ("radar/como-funciona/x/index.html", None),
                        ("tools/index.html", None), ("tools/llm-ranking/index.html", None),
                        ("blog/pagina/x/index.html", None),
                        ("blog/a/b/index.html", None),
@@ -936,7 +940,8 @@ class TitleAndGroupTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(E(rel), g)
         self.assertEqual(set(C.CONTENT_GROUPS), {"home", "portfolio", "insights-lista", "insights-artigo", "expert-insights",
-                                                 "materiais", "consultoria", "ferramentas", "legal", "cursos"})
+                                                 "materiais", "consultoria", "ferramentas", "legal", "cursos",
+                                                 "radar"})
 
     def test_group_literal_and_define_vars(self):
         title = "<title>Guilherme Favaron | Builder e CTO</title>"
@@ -6555,6 +6560,7 @@ MAIN_RULES = {
     "check_footer": lambda *a, **k: [],
     "check_course_sutskever": lambda *a, **k: [],
     "check_course_msai": lambda *a, **k: [],
+    "check_radar": lambda *a, **k: [],
     "check_youtube": lambda *a, **k: [],
     "check_old_youtube_handle": lambda *a, **k: [],
     "check_series": lambda *a, **k: [],
@@ -7078,6 +7084,237 @@ class CourseMsaiTest(unittest.TestCase):
         with isolate_main_rule("check_course_msai"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(C.main(args), 1)
         self.assertIn(f"{self.T}: página do curso ausente", err.getvalue())
+
+
+class RadarTest(unittest.TestCase):
+    """#261: seção /radar/ (scripts/build_radar.py) contra as edições de dados/radar/."""
+
+    REPO = Path(__file__).resolve().parent.parent
+    D1, D2 = "2026-12-05", "2026-12-06"
+    E2 = f"radar/{D2}/index.html"
+    IDX = "radar/index.html"
+
+    @classmethod
+    def setUpClass(cls):
+        import build_radar as B
+        cls.B = B
+        cls.dados_tmp = tempfile.TemporaryDirectory()
+        cls.dados = Path(cls.dados_tmp.name)
+        ed = json.loads((B.DADOS / f"{cls.D1}.json").read_text(encoding="utf-8"))
+        (cls.dados / f"{cls.D1}.json").write_text(json.dumps(ed, ensure_ascii=False), encoding="utf-8")
+        ed2 = dict(ed, data=cls.D2, sinais=[], para_entender=None, ruido=[],
+                   metodo=dict(ed["metodo"], contagem={"brutos": 10, "novos": 5, "candidatos": 2, "publicados": 0}))
+        (cls.dados / f"{cls.D2}.json").write_text(json.dumps(ed2, ensure_ascii=False), encoding="utf-8")
+        cls.pages = {f"{C.RADAR_DIR}/{k}": v for k, v in B.build(dados=cls.dados).items()}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dados_tmp.cleanup()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.site = Path(self.tmp.name)
+        self.reset()
+
+    def reset(self):
+        for rel, html in self.pages.items():
+            self.w(rel, html)
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap([r for r in self.pages if r.endswith("index.html")]))
+
+    def w(self, rel, content):
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    def run_rule(self):
+        return C.check_radar(self.site, self.dados)
+
+    def edit(self, rel, old, new, count=1):
+        self.reset()
+        html = self.pages[rel]
+        self.assertEqual(html.count(old), count, old)
+        self.w(rel, html.replace(old, new))
+        return self.run_rule()
+
+    def test_generated_site_passes(self):
+        self.assertEqual(self.run_rule(), [])
+        self.assertEqual(sorted(self.pages), ["radar/2026-12-05/index.html", "radar/2026-12-06/index.html",
+                                              "radar/como-funciona/index.html", "radar/index.html", "radar/rss.xml"])
+
+    def test_real_repo_editions_pass(self):
+        """As edições commitadas, montadas pelo gerador, passam na regra (o site real roda no CI pelo check_site)."""
+        site = Path(self.tmp.name) / "real"
+        pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build().items()}
+        for rel, html in pages.items():
+            (site / rel).parent.mkdir(parents=True, exist_ok=True)
+            (site / rel).write_text(html, encoding="utf-8")
+        (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html")]),
+                                               encoding="utf-8")
+        self.assertEqual(C.check_radar(site), [])
+
+    def test_edition_without_page(self):
+        (self.site / self.E2).unlink()
+        self.assertEqual(self.run_rule(), [f"{self.E2}: página do radar ausente no site montado "
+                                           "(site-manifest.txt e scripts/build_radar.py)"])
+
+    def test_page_without_edition(self):
+        self.w("radar/2026-12-01/index.html", self.pages[self.E2])
+        self.assertIn("radar/2026-12-01/index.html: página do radar sem edição em dados/radar/ (rode scripts/build_radar.py)",
+                      self.run_rule())
+
+    def test_no_editions(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(C.check_radar(self.site, Path(d)), [f"{d}: nenhuma edição do radar"])
+
+    def test_noindex(self):
+        got = self.edit(self.E2, '<meta name="author"', '<meta name="robots" content="noindex"><meta name="author"')
+        self.assertEqual(got, [f"{self.E2}: página do radar não pode ter noindex (decisão 5 da #261)"])
+
+    def test_canonical(self):
+        got = self.edit(self.E2, f'<link rel="canonical" href="https://guifav.dev/radar/{self.D2}/">',
+                        '<link rel="canonical" href="https://guifav.dev/radar/">')
+        self.assertEqual(len(got), 1)
+        self.assertIn(f"{self.E2}: precisa de canonical próprio", got[0])
+
+    def test_missing_from_sitemap(self):
+        self.w("sitemap-site.xml", CourseSutskeverTest.sitemap(
+            [r for r in self.pages if r.endswith("index.html") and r != "radar/como-funciona/index.html"]))
+        self.assertEqual(self.run_rule(), ["sitemap-site.xml: falta https://guifav.dev/radar/como-funciona/"])
+
+    def test_rss_alternate(self):
+        got = self.edit("radar/como-funciona/index.html", 'href="/radar/rss.xml">', 'href="/blog/rss.xml">')
+        self.assertEqual(got, ["radar/como-funciona/index.html: precisa de um <link rel=alternate> para "
+                               "https://guifav.dev/radar/rss.xml, tem ['/blog/rss.xml']"])
+
+    def test_edition_date_meta(self):
+        """Sem correção, a meta é o instante da publicação (07:00 BRT); a data sozinha (meia-noite UTC) é erro."""
+        p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
+        got = self.edit(self.E2, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{p1}">')
+        self.assertEqual(got, [f"{self.E2}: meta dados-publicados-em precisa ser {p2}"])
+        got = self.edit(self.E2, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{self.D2}">')
+        self.assertEqual(got, [f"{self.E2}: meta dados-publicados-em precisa ser {p2}"])
+
+    def test_edition_links_como_funciona(self):
+        html = self.pages[self.E2]
+        n = html.count('href="/radar/como-funciona/"')
+        got = self.edit(self.E2, 'href="/radar/como-funciona/"', 'href="/radar/"', count=n)
+        self.assertEqual(got, [f"{self.E2}: a edição liga a Como funciona (/radar/como-funciona/)"])
+
+    def test_index_links_each_edition_once(self):
+        got = self.edit(self.IDX, f'<a href="/radar/{self.D1}/">', '<a href="/radar/">')
+        self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 0"])
+        got = self.edit(self.IDX, '<ul class="lista">', f'<ul class="lista"><li><a href="/radar/{self.D1}/">x</a></li>')
+        self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 2"])
+
+    def test_index_date_meta_is_the_newest(self):
+        p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
+        got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{p2}">',
+                        f'<meta name="dados-publicados-em" content="{p1}">')
+        self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {p2}"])
+
+    def test_corrected_edition_meta_is_the_correction_date(self):
+        """Uma correção muda o instante da página (lastmod), para o IndexNow avisar, inclusive no mesmo dia da edição;
+        página sem o instante novo é erro. O arquivo leva o mais recente: uma correção antes das 07:00 de 6/12 fica antes
+        da edição de 6/12; uma depois, fica depois."""
+        for q, idx in (("2026-12-05T14:30:00-03:00", False), ("2026-12-06T06:59:00-03:00", False),
+                       ("2026-12-06T07:01:00-03:00", True)):
+            with self.subTest(q=q), tempfile.TemporaryDirectory() as d:
+                dados = Path(d)
+                for f in self.dados.iterdir():
+                    (dados / f.name).write_bytes(f.read_bytes())
+                e = json.loads((dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+                e["correcoes"] = [{"quando": q, "texto": "Corrigido um número."}]
+                (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+                pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
+                for rel, html in pages.items():
+                    self.w(rel, html)
+                self.assertEqual(C.check_radar(self.site, dados), [])
+                # o site antigo (sem a correção) contra os dados novos: a edição (e o arquivo) ficam com a data velha
+                self.reset()
+                want = [f"radar/{self.D1}/index.html: meta dados-publicados-em precisa ser {q}"]
+                if idx:
+                    want.append(f"{self.IDX}: meta dados-publicados-em precisa ser {q}")
+                self.assertEqual(C.check_radar(self.site, dados), want)
+                (dados / f"{self.D1}.json").write_text("{", encoding="utf-8")
+                got = C.check_radar(self.site, dados)
+                self.assertEqual(len(got), 1)
+                self.assertIn("edições do radar ilegíveis", got[0])
+
+    def test_rss_keeps_the_60_newest(self):
+        with tempfile.TemporaryDirectory() as d:
+            dados = Path(d)
+            base = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+            datas = [f"2027-01-{i:02d}" for i in range(1, 32)] + [f"2027-02-{i:02d}" for i in range(1, 29)] + \
+                ["2027-03-01", "2027-03-02"]
+            for x in datas:
+                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x), ensure_ascii=False), encoding="utf-8")
+            site = Path(self.tmp.name) / "s61"
+            pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
+            for rel, html in pages.items():
+                (site / rel).parent.mkdir(parents=True, exist_ok=True)
+                (site / rel).write_text(html, encoding="utf-8")
+            (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html")]),
+                                                   encoding="utf-8")
+            self.assertEqual(len(datas), 61)
+            self.assertEqual(C.check_radar(site, dados), [])
+            eds = sorted((json.loads((dados / f"{x}.json").read_text(encoding="utf-8")) for x in datas),
+                         key=lambda e: e["data"], reverse=True)
+            with mock.patch.object(self.B, "RSS_MAX", 61):
+                (site / C.RADAR_RSS).write_text(self.B.render_rss(eds), encoding="utf-8")
+            got = C.check_radar(site, dados)
+            self.assertEqual(got, [f"{C.RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga (60), "
+                                   "com link e guid na URL da edição; tem 61"])
+
+    def test_rss_missing_invalid_and_items(self):
+        (self.site / C.RADAR_RSS).unlink()
+        self.assertEqual(self.run_rule(), [f"{C.RADAR_RSS}: RSS do radar ausente no site montado"])
+        self.w(C.RADAR_RSS, "<rss><channel>")
+        got = self.run_rule()
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith(f"{C.RADAR_RSS}: XML inválido"), got)
+        rss = self.pages[C.RADAR_RSS]
+        self.w(C.RADAR_RSS, rss.replace(f"<guid isPermaLink=\"true\">https://guifav.dev/radar/{self.D1}/</guid>",
+                                        "<guid>x</guid>"))
+        self.assertEqual(len(self.run_rule()), 1)
+        first, second = rss.index("    <item>"), rss.rindex("    <item>")
+        end = rss.index("    </item>\n", second) + len("    </item>\n")
+        swapped = rss[:first] + rss[second:end] + rss[first:second] + rss[end:]
+        self.w(C.RADAR_RSS, swapped)
+        self.assertEqual(self.run_rule(), [f"{C.RADAR_RSS}: esperava um item por edição, da mais nova para a mais "
+                                           "antiga (2), com link e guid na URL da edição; tem 2"])
+
+    def test_committed_pages_equal_the_generator(self):
+        for rel, content in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build().items()}.items():
+            self.assertEqual((self.REPO / rel).read_text(encoding="utf-8"), content, rel)
+
+    def test_pages_follow_the_site_rules(self):
+        """Grupo radar no GA4, título com o nome do site, rodapé da fonte única e contraste."""
+        site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
+        for rel, html in self.pages.items():
+            if not rel.endswith(".html"):
+                continue
+            with self.subTest(rel=rel):
+                self.assertEqual(C.check_titles_and_groups(rel, html), [])
+                self.assertEqual(C._rodape.FOOTER_RE.findall(html), [C._rodape.rodape(True)])
+                styles = re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I)
+                self.assertEqual(C.contrast_problems([site_css, *styles]), [])
+
+    def test_main_runs_the_rule(self):
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        args = ["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)]
+        with mock.patch.object(C, "RADAR_DADOS", self.dados), isolate_main_rule("check_radar"), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 0)
+        (self.site / self.E2).unlink()
+        err = io.StringIO()
+        with mock.patch.object(C, "RADAR_DADOS", self.dados), isolate_main_rule("check_radar"), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 1)
+        self.assertIn(f"{self.E2}: página do radar ausente", err.getvalue())
 
 
 if __name__ == "__main__":

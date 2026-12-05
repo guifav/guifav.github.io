@@ -24,3 +24,5 @@ materiais/
 cursos/
 privacidade/
 termos/
+# AI Intelligence Radar (#261): gerado por scripts/build_radar.py a partir de dados/radar/.
+radar/
