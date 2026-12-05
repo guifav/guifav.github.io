@@ -1321,9 +1321,11 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
                "/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html",
                COURSES_URL, MATERIALS_INDEX_URL)
 # Seção da home (#240, versão 4): "Aprenda comigo" junta Cursos e Ferramentas e guias. Leva as 4 ferramentas,
-# /ferramentas/ e /materiais/, uma vez cada; o livro passou para /materiais/ (#237) e sai da seção.
+# /ferramentas/ e /materiais/, uma vez cada; o livro passou para /materiais/ (#237) e sai da seção. Desde 05/12
+# (#261), também o AI Intelligence Radar em destaque no topo da grade, com o link para o arquivo e o da inscrição.
 TOOLS_SECTION_ID = "aprenda"
-HOME_TOOLS_LINKS = ("/ferramentas/", *TOOLS_INDEX_LINKS, MATERIALS_INDEX_URL)
+HOME_RADAR_LINKS = ("/radar/", "/radar/#assinar")
+HOME_TOOLS_LINKS = ("/ferramentas/", *TOOLS_INDEX_LINKS, MATERIALS_INDEX_URL, *HOME_RADAR_LINKS)
 HOME_TOOLS_GONE = (BOOK_URL,)
 
 
