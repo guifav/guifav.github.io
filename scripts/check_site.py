@@ -1326,6 +1326,8 @@ TOOLS_LINKS = ("/ferramentas/", "/ferramentas/mapa-decisao-ia/", "/ferramentas/p
 TOOLS_SECTION_ID = "aprenda"
 HOME_RADAR_LINKS = ("/radar/", "/radar/#assinar")
 HOME_TOOLS_LINKS = ("/ferramentas/", *TOOLS_INDEX_LINKS, MATERIALS_INDEX_URL, *HOME_RADAR_LINKS)
+# A página /ferramentas/ leva as 4 ferramentas e, desde 05/12 (#261), o AI Intelligence Radar em destaque no topo.
+TOOLS_PAGE_LINKS = (*TOOLS_INDEX_LINKS, "/radar/")
 HOME_TOOLS_GONE = (BOOK_URL,)
 
 
@@ -1376,7 +1378,7 @@ class _ToolsLinks(HTMLParser):
 
 def check_tools(rel: str, html: str) -> list[str]:
     """#104, #151, #166 e #240: TOOLS_LINKS no rodapé da home e do blog, HOME_TOOLS_LINKS na seção Aprenda comigo da
-    home (sem o livro); /ferramentas/ com as 4 ferramentas e CollectionPage."""
+    home (sem o livro); /ferramentas/ com as 4 ferramentas, o Radar e CollectionPage."""
     if GA4_TAG not in html:
         return []
     if rel == TOOLS_INDEX_PAGE:
@@ -1384,7 +1386,7 @@ def check_tools(rel: str, html: str) -> list[str]:
         p.feed(html)
         p.close()
         problems = []
-        for href in TOOLS_INDEX_LINKS:
+        for href in TOOLS_PAGE_LINKS:
             n = p.found["main"].count(href)
             if n == 0:
                 problems.append(f"{rel}: página de ferramentas sem o link {href}")
