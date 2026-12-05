@@ -1831,7 +1831,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "sair só daquela lista, e quem assina apenas os Expert Insights não recebe o Radar sem pedir. A abertura "
                      "e o clique nos emails do Radar entram na prioridade de contato, como os dos Expert Insights. A base legal "
                      "é o seu consentimento (Lei 13.709/2018, art. 7º, I), dado ao confirmar a inscrição.",
-                     "a abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais"):
+                     "a abertura e o clique nos emails dos Expert Insights e do AI Intelligence Radar e dos materiais"):
             with self.subTest(must=must[:40]):
                 self.assertEqual(t.count(must), 1)
         self.assertNotIn("a lista de email do site", t)
@@ -6260,7 +6260,7 @@ class PrioritySourcesTest(unittest.TestCase):
             # 11b: visitas logadas incluídas na lista "Entram na conta" antes de "Cada sinal vale pontos";
             # #253: as respostas aos emails entram na mesma lista.
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais, a "
-            "abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais e as respostas a esses emails. Se você "
+            "abertura e o clique nos emails dos Expert Insights e do AI Intelligence Radar e dos materiais e as respostas a esses emails. Se você "
             "entrar no site com a sua conta Google e aceitar os cookies, entram também as suas visitas ao site, como "
             "descrito abaixo. Cada sinal vale pontos",
             "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
@@ -7246,6 +7246,9 @@ class RadarTest(unittest.TestCase):
                 # tag em maiúsculas continua sendo o formulário (o HTML não diferencia caixa)
                 self.assertEqual(self.edit(rel, "<form ", "<FORM "), [])
                 self.assertEqual(self.edit(rel, f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>', ""),
+                                 [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
+                script = f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>'
+                self.assertEqual(self.edit(rel, script, f"<!-- {script} -->"),
                                  [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
         for rel in ("radar/como-funciona/index.html", "radar/inscricao-enviada/index.html"):
             with self.subTest(rel=rel):

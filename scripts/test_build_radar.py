@@ -633,7 +633,7 @@ class RenderTest(unittest.TestCase):
                 '<a href="/radar/2026-12-06/">Ver a edição de hoje</a>']),
             "inscricao-invalida/index.html": ("Link inválido ou expirado", [
                 "O link de confirmação vale por 48 horas e só funciona se for usado exatamente como chegou no email.",
-                '<a href="/radar/#assinar">Peça um link novo</a>.']),
+                '<a href="/radar/#assinar">Peça um link novo</a>']),
         }
         for rel, (titulo, pars) in casos.items():
             with self.subTest(rel=rel):

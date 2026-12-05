@@ -1,7 +1,8 @@
 // Webhook do Resend para o heating de contatos (épico #197, corte 1): POST /resend/webhook.
 // Recebe email.delivered, email.opened, email.clicked e email.complained de todos os envios da conta, verifica a
 // assinatura svix via WebCrypto (sem dependências) sobre `id.ts.` + bytes brutos do corpo, filtra cliques que não
-// pontuam (links inválidos, descadastro, página /prioridade e link de confirmação da inscrição), classifica o contexto a partir de `data.from` com
+// pontuam (links inválidos, descadastro, página /prioridade e link de confirmação da inscrição; abertura e clique do
+// email de confirmação, pela tag `tipo=confirmacao`, também não), classifica o contexto a partir de `data.from` com
 // `HEATING_CURSOS` (`curso:<slug>` para `<slug>@guifav.dev` na lista, recusando qualquer slug cujo `<slug>@guifav.dev`
 // também esteja em `HEATING_REMETENTES_SITE`) e `HEATING_REMETENTES_SITE` (`site` só para endereços nessa lista;
 // qualquer outro remetente é ignorado sem gravar), exige lista `to` com exatamente um item (contando inválidos) para
@@ -532,6 +533,12 @@ export async function handleResendWebhook(
     toList = rawTo;
   } else {
     return plain(400, 'destinatários ausentes ou inválidos');
+  }
+
+  // Abertura e clique do email de confirmação da inscrição (tag `tipo=confirmacao`, gravada pelo POST /subscribe) não
+  // pontuam: abrir o pedido não é consentimento nem engajamento, e a confirmação já vira a conversão newsletter_confirm.
+  if ((eventType === 'email.opened' || eventType === 'email.clicked') && isPlainObject(data.tags) && data.tags.tipo === 'confirmacao') {
+    return json(200, { ok: true, ignorado: 'confirmacao' });
   }
 
   let destino: string | null = null;

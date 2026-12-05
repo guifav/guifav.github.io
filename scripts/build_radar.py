@@ -97,7 +97,7 @@ INSCRICAO = {
     "inscricao-invalida": ("Link inválido ou expirado",
                            "O link de confirmação vale por 48 horas e só funciona se for usado exatamente como chegou no "
                            "email.",
-                           ("Peça um link novo", BASE + "#assinar", "", ".")),
+                           ("Peça um link novo", BASE + "#assinar", "", "")),
 }
 COMO_TITULO = "Como funciona o AI Intelligence Radar"
 COMO_DESC = ("Como o AI Intelligence Radar escolhe e escreve os sinais de IA do dia: fontes primárias, avaliação "

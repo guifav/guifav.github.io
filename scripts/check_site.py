@@ -3929,7 +3929,8 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
             if not ok_form:
                 problems.append(f"{rel}: esperava um formulário de inscrição no radar (POST {RADAR_FORM_ACTION}, lista=radar, "
                                 f"Turnstile); tem {len(forms)}")
-            if html.count(f'<script async defer src="{RADAR_TURNSTILE_JS}"></script>') != 1:
+            sem_comentarios = re.sub(r"<!--.*?-->", "", html, flags=re.S)  # script comentado não carrega (r2 do #264)
+            if sem_comentarios.count(f'<script async defer src="{RADAR_TURNSTILE_JS}"></script>') != 1:
                 problems.append(f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez")
         elif abre or RADAR_TURNSTILE_JS in html:
             problems.append(f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile")

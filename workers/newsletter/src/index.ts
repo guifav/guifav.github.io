@@ -187,7 +187,10 @@ async function subscribe(req: Request, env: Env, deps: Deps): Promise<Response> 
     const r = await deps.fetch(`${RESEND}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to: [email], reply_to: env.REPLY_TO, subject: mail.subject, html: mail.html, text: mail.text }),
+      // Tag `tipo=confirmacao`: o webhook do heating ignora a abertura e o clique deste email (r2 do #264). A confirmação
+      // do Radar sai de expert.guifav.dev, com rastreamento, e abrir o pedido não é engajamento com o conteúdo.
+      body: JSON.stringify({ from, to: [email], reply_to: env.REPLY_TO, subject: mail.subject, html: mail.html, text: mail.text,
+        tags: [{ name: 'tipo', value: 'confirmacao' }] }),
     });
     if (!r.ok) console.error(`envio da confirmação falhou: HTTP ${r.status}`);
   } catch (e) {

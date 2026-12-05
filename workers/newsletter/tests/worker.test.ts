@@ -715,7 +715,8 @@ test('R1: inscrição pela página do Radar manda a confirmação do Radar, do r
   assert.equal(r.status, 303);
   assert.equal(loc(r), 'https://guifav.dev/radar/inscricao-enviada/');
   const mail = s.calls.find((c) => c.url.endsWith('/emails'))!.body as { from: string; to: string[]; reply_to: string; subject: string;
-    text: string; html: string };
+    text: string; html: string; tags: unknown };
+  assert.deepEqual(mail.tags, [{ name: 'tipo', value: 'confirmacao' }]);
   assert.equal(mail.from, 'Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>');
   assert.deepEqual(mail.to, ['leitor@exemplo.com']);
   assert.equal(mail.reply_to, 'contact@guifav.dev');
@@ -734,8 +735,9 @@ test('R1: inscrição pela página do Radar manda a confirmação do Radar, do r
   // o pedido dos Expert Insights continua o de sempre
   const e = setup();
   await e.run(subscribe(ok));
-  const em = e.calls.find((c) => c.url.endsWith('/emails'))!.body as { from: string; text: string };
+  const em = e.calls.find((c) => c.url.endsWith('/emails'))!.body as { from: string; text: string; tags: unknown };
   assert.equal(em.from, tomlVar('FROM'));
+  assert.deepEqual(em.tags, [{ name: 'tipo', value: 'confirmacao' }]);
   const lk = em.text.match(/https:\/\/insights\.guifav\.dev\/confirm\?\S+/)![0];
   assert.equal(new URL(lk).searchParams.has('l'), false);
 });
