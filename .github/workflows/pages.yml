@@ -80,6 +80,8 @@ jobs:
           python3 scripts/test_msai_snapshot.py
           python3 scripts/test_build_msai.py
           python3 scripts/build_msai.py --check
+          python3 scripts/test_build_radar.py
+          python3 scripts/build_radar.py --check
           python3 scripts/test_rodape.py
           python3 scripts/rodape.py --check
           python3 blog-src/scripts/test_newsletter_draft.py
