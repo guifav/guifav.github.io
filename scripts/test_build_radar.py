@@ -102,6 +102,18 @@ class ValidateTest(unittest.TestCase):
         del e["nome"]
         self.bad(e, "campos")
 
+    def test_edition_name_is_escaped(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            n = "Nome com <b>tag</b> & aspas \"aqui\""
+            (d / "2026-12-05.json").write_text(json.dumps(ed(nome=n), ensure_ascii=False), encoding="utf-8")
+            pages = B.build(dados=d)
+            esc = "Nome com &lt;b&gt;tag&lt;/b&gt; &amp; aspas &quot;aqui&quot;"
+            self.assertIn(f'<a href="/radar/2026-12-05/">{esc}</a>', pages["index.html"])
+            self.assertIn(f"<h1>{esc}</h1>", pages["2026-12-05/index.html"])
+            for p in pages.values():
+                self.assertNotIn("<b>tag", p)
+
     def test_edition_names_are_unique(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
