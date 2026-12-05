@@ -25,6 +25,7 @@ export const INTERESSES = {
   ARQUITETURA_IA: { id: 'ARQUITETURA_IA', rotulo: 'Arquitetura de IA (RAG, SQL, contexto longo)' },
   ESTRATEGIA_IA: { id: 'ESTRATEGIA_IA', rotulo: 'Estratégia de IA para empresas' },
   EXPERT_INSIGHTS: { id: 'EXPERT_INSIGHTS', rotulo: 'Expert Insights' },
+  AI_RADAR: { id: 'AI_RADAR', rotulo: 'AI Intelligence Radar' },
 } as const satisfies Record<string, Interesse>;
 
 export interface Material {

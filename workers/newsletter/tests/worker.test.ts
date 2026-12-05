@@ -4,8 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { handle, contactPath, normalizeEmail, type Env } from '../src/index.ts';
-import { signLink, verifyLink } from '../src/token.ts';
-import { confirmationEmail } from '../src/email.ts';
+import { signLink, verifyLink, verifyConfirmLink } from '../src/token.ts';
+import { confirmationEmail, radarConfirmationEmail } from '../src/email.ts';
+import { bloqueadoHmac } from '../src/bloqueio.ts';
+import { forgetHmac } from '../src/forget.ts';
+import { parseOrigem } from '../src/origem.ts';
 import { createHash } from 'node:crypto';
 import { d1, rows, capturaErros, variantes, SEM_ORIGEM } from './d1.ts';
 
@@ -36,6 +39,8 @@ type Opts = {
   segListStatus?: number;
   topicStatus?: number;
   topic?: 'opt_in' | 'opt_out'; // estado do contato existente no tópico
+  radar?: 'opt_in' | 'opt_out'; // estado do contato existente no tópico do Radar (#261; padrão opt_out, como no Resend)
+  semRadar?: 'topico' | 'remetente'; // Worker sem a configuração do Radar
   throwOn?: string;
   badJsonOn?: string;
   d1Falha?: RegExp; d1Pendura?: RegExp; d1Porta?: Promise<void>; forgetTimeoutMs?: number; semGa4?: boolean; ga4Status?: number | 'throw';
@@ -50,7 +55,7 @@ function setup(opts: Opts = {}) {
   const settle = () => Promise.all(pending);
   // Estado do contato no Resend, para provar o efeito e não só as chamadas.
   const exists = Boolean(opts.contact && opts.contact !== 'none');
-  const state = { exists, unsubscribed: opts.contact === 'unsubscribed', topic: opts.topic ?? 'opt_in',
+  const state = { exists, unsubscribed: opts.contact === 'unsubscribed', topic: opts.topic ?? 'opt_in', radar: opts.radar ?? 'opt_out',
     inSegment: exists && (opts.segments ?? []).includes('seg-1'), props: {} as Record<string, string> };
   const rl: string[] = [];
   const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
@@ -81,6 +86,7 @@ function setup(opts: Opts = {}) {
       if (b.segments?.some((x) => x.id === 'seg-1')) state.inSegment = true;
       Object.assign(state.props, b.properties ?? {});
       for (const t of b.topics ?? []) if (t.id === 'topic-1') state.topic = t.subscription;
+      for (const t of b.topics ?? []) if (t.id === 'topic-radar') state.radar = t.subscription;
       return Response.json({ object: 'contact', id: 'c1' }, { status: 201 });
     }
     if (url === 'https://api.resend.com/contacts/c1/segments/seg-1' && method === 'POST') {
@@ -103,7 +109,12 @@ function setup(opts: Opts = {}) {
       // Contrato conferido na API em 2026-11-12: corpo é um array puro; {topics: [...]} dá 422.
       if (!Array.isArray(body)) return Response.json({ name: 'validation_error' }, { status: 422 });
       const st = opts.topicStatus ?? 200;
-      if (st < 300) for (const t of body as { id: string; subscription: 'opt_in' | 'opt_out' }[]) if (t.id === 'topic-1') state.topic = t.subscription;
+      if (st < 300) {
+        for (const t of body as { id: string; subscription: 'opt_in' | 'opt_out' }[]) {
+          if (t.id === 'topic-1') state.topic = t.subscription;
+          if (t.id === 'topic-radar') state.radar = t.subscription;
+        }
+      }
       return st < 300 ? Response.json({ object: 'contact_topics', id: 'c1' }) : Response.json({ name: 'internal_server_error' }, { status: st });
     }
     if (url.startsWith('https://api.resend.com/contacts/') && method === 'GET') {
@@ -131,6 +142,8 @@ function setup(opts: Opts = {}) {
     REPLY_TO: tomlVar('REPLY_TO'),
     SEGMENT_ID: 'seg-1', // id usado pelos mocks; o real fica no wrangler.toml
     TOPIC_ID: 'topic-1',
+    RADAR_TOPIC_ID: opts.semRadar === 'topico' ? undefined : 'topic-radar',
+    RADAR_FROM: opts.semRadar === 'remetente' ? undefined : tomlVar('RADAR_FROM'),
     SITE_ORIGIN: tomlVar('SITE_ORIGIN'),
     BLOG_URL: tomlVar('BLOG_URL'),
     WORKER_URL: tomlVar('WORKER_URL'),
@@ -290,7 +303,7 @@ test('T1: email que já existe (POST real é upsert 201): status global, segment
       const r = await s.run(new Request(`https://insights.guifav.dev/confirm?${await signLink('leitor@exemplo.com', NOW, SECRET)}`));
       const why = `${contact}/${topic}`;
       assert.equal(loc(r), 'https://guifav.dev/blog/inscricao-confirmada/', why);
-      assert.deepEqual({ ...s.state, props: { ...s.state.props } }, { exists: true, unsubscribed: false, topic: 'opt_in', inSegment: true,
+      assert.deepEqual({ ...s.state, props: { ...s.state.props } }, { exists: true, unsubscribed: false, topic: 'opt_in', radar: 'opt_out', inSegment: true,
         props: { site_confirmed_at: new Date(NOW).toISOString() } }, why);
     }
   }
@@ -688,4 +701,158 @@ test('C9: a conversão da confirmação passa por waitUntil e só grava quando e
   assert.equal(s.pendentes(), 1);
   libera();
   assert.equal((await s.rows('conversions')).length, 1);
+});
+
+// ---------------------------------------------------------------- AI Intelligence Radar (issue #261)
+
+const radar = { ...ok, lista: 'radar' };
+const origemRadar = parseOrigem(new URLSearchParams({ origem_canal: 'direto' }));
+const linkRadar = (nowMs = NOW) => signLink('leitor@exemplo.com', nowMs, SECRET, origemRadar, 'radar');
+
+test('R1: inscrição pela página do Radar manda a confirmação do Radar, do remetente do Radar, com a lista no link', async () => {
+  const s = setup();
+  const r = await s.run(subscribe(radar));
+  assert.equal(r.status, 303);
+  assert.equal(loc(r), 'https://guifav.dev/radar/inscricao-enviada/');
+  const mail = s.calls.find((c) => c.url.endsWith('/emails'))!.body as { from: string; to: string[]; reply_to: string; subject: string;
+    text: string; html: string };
+  assert.equal(mail.from, 'Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>');
+  assert.deepEqual(mail.to, ['leitor@exemplo.com']);
+  assert.equal(mail.reply_to, 'contact@guifav.dev');
+  assert.equal(mail.subject, 'Confirme sua inscrição no AI Intelligence Radar');
+  const m = mail.text.match(/https:\/\/insights\.guifav\.dev\/confirm\?\S+/);
+  assert.ok(m, mail.text);
+  const v = await verifyConfirmLink(new URL(m[0]).searchParams, SECRET, NOW);
+  assert.equal(v?.lista, 'radar');
+  assert.equal(v?.email, 'leitor@exemplo.com');
+  // texto aprovado pelo Gui (05/12), no texto puro com "pelo link abaixo"
+  assert.equal(mail.text, ['Olá,', '', 'Para receber o AI Intelligence Radar, a edição diária sobre IA para CTOs, e os Expert Insights, '
+    + 'os artigos de Guilherme Favaron, confirme sua inscrição pelo link abaixo. O link vale por 48 horas.', '', m[0], '',
+  'Se não foi você quem pediu, ignore este email: sem a confirmação, nada é enviado.'].join('\n'));
+  assert.ok(mail.html.includes('confirme sua inscrição pelo botão abaixo. O link vale por 48 horas.'), mail.html);
+  assert.ok(mail.html.includes('>Confirmar inscrição</a>'));
+  // o pedido dos Expert Insights continua o de sempre
+  const e = setup();
+  await e.run(subscribe(ok));
+  const em = e.calls.find((c) => c.url.endsWith('/emails'))!.body as { from: string; text: string };
+  assert.equal(em.from, tomlVar('FROM'));
+  const lk = em.text.match(/https:\/\/insights\.guifav\.dev\/confirm\?\S+/)![0];
+  assert.equal(new URL(lk).searchParams.has('l'), false);
+});
+
+test('R1: o email do Radar escapa o link no HTML', () => {
+  const m = radarConfirmationEmail('https://insights.guifav.dev/confirm?e=a&x=1"><script>');
+  assert.ok(!m.html.includes('"><script>'));
+  assert.ok(m.html.includes('&amp;x=1&quot;&gt;&lt;script&gt;'));
+});
+
+test('R2: verificação antirrobô reprovada pela página do Radar volta para o Radar, sem envio', async () => {
+  const s = setup({ turnstile: { success: false } });
+  const r = await s.run(subscribe(radar));
+  assert.equal(loc(r), 'https://guifav.dev/radar/#erro-verificacao');
+  assert.equal(s.calls.filter((c) => c.url.includes('resend.com')).length, 0);
+});
+
+test('R3: lista desconhecida, vazia ou repetida é pedido malformado (400), antes de qualquer chamada', async () => {
+  for (const corpo of ['lista=outra', 'lista=', 'lista=radar&lista=radar', 'lista=RADAR', 'lista=radar&lista=outra']) {
+    const s = setup();
+    const req = new Request('https://insights.guifav.dev/subscribe', { method: 'POST', headers: { 'content-type':
+      'application/x-www-form-urlencoded', origin: 'https://guifav.dev', 'cf-connecting-ip': '203.0.113.7' },
+    body: `email=a%40b.com&cf-turnstile-response=tok&${corpo}` });
+    const r = await s.run(req);
+    assert.equal(r.status, 400, corpo);
+    assert.equal(s.calls.length, 0, corpo);
+    assert.deepEqual(s.rl, [], corpo);
+  }
+});
+
+test('R4: sem o tópico ou o remetente do Radar, a inscrição no Radar não sai (500) e a dos Expert Insights continua', async () => {
+  for (const semRadar of ['topico', 'remetente'] as const) {
+    const s = setup({ semRadar, contact: 'none' });
+    assert.equal((await s.run(subscribe(radar))).status, 500, semRadar);
+    assert.equal((await s.run(new Request(`https://insights.guifav.dev/confirm?${await linkRadar()}`))).status, 500, semRadar);
+    assert.equal(s.calls.length, 0, semRadar);
+    assert.equal(loc(await s.run(subscribe(ok))), 'https://guifav.dev/blog/inscricao-enviada/', semRadar);
+    const c = await s.run(new Request(`https://insights.guifav.dev/confirm?${await signLink('leitor@exemplo.com', NOW, SECRET)}`));
+    assert.equal(loc(c), 'https://guifav.dev/blog/inscricao-confirmada/', semRadar);
+    assert.deepEqual([s.state.topic, s.state.radar], ['opt_in', 'opt_out'], semRadar);
+  }
+});
+
+test('R5: o link do Radar inscreve nos Expert Insights e no Radar, e grava a conversão com os dois interesses', async () => {
+  const s = setup({ contact: 'none' });
+  const q = await linkRadar();
+  const r = await s.run(new Request(`https://insights.guifav.dev/confirm?${q}`));
+  assert.equal(r.status, 303);
+  assert.equal(loc(r), 'https://guifav.dev/radar/inscricao-confirmada/');
+  const create = s.calls.find((c) => c.url === 'https://api.resend.com/contacts' && c.method === 'POST');
+  assert.deepEqual((create?.body as { topics: unknown }).topics, [{ id: 'topic-1', subscription: 'opt_in' },
+    { id: 'topic-radar', subscription: 'opt_in' }]);
+  assert.deepEqual([s.state.exists, s.state.unsubscribed, s.state.topic, s.state.radar, s.state.inSegment],
+    [true, false, 'opt_in', 'opt_in', true]);
+  const c = await s.rows('conversions');
+  assert.equal(c.length, 1);
+  assert.equal(c[0].action, 'newsletter_confirm');
+  assert.equal(c[0].interests, JSON.stringify([{ id: 'EXPERT_INSIGHTS', rotulo: 'Expert Insights' },
+    { id: 'AI_RADAR', rotulo: 'AI Intelligence Radar' }]));
+  assert.equal(c[0].origin_channel, 'direto');
+});
+
+test('R6: contato que saiu de tudo volta aos dois tópicos pelo link do Radar, também pelo caminho de reserva', async () => {
+  for (const createStatus of [undefined, 409] as const) {
+    const s = setup({ contact: 'unsubscribed', topic: 'opt_out', radar: 'opt_out', createStatus });
+    const r = await s.run(new Request(`https://insights.guifav.dev/confirm?${await linkRadar()}`));
+    assert.equal(loc(r), 'https://guifav.dev/radar/inscricao-confirmada/', String(createStatus));
+    assert.deepEqual([s.state.unsubscribed, s.state.topic, s.state.radar], [false, 'opt_in', 'opt_in'], String(createStatus));
+    if (createStatus) {
+      const t = s.calls.find((c) => c.url === 'https://api.resend.com/contacts/c1/topics');
+      assert.deepEqual(t?.body, [{ id: 'topic-1', subscription: 'opt_in' }, { id: 'topic-radar', subscription: 'opt_in' }]);
+    }
+  }
+});
+
+test('R7: listas separadas: confirmar só os Expert Insights não mexe no Radar, nem para pôr nem para tirar', async () => {
+  for (const radarAntes of ['opt_in', 'opt_out'] as const) {
+    for (const createStatus of [undefined, 409] as const) {
+      const s = setup({ contact: 'active', topic: 'opt_out', radar: radarAntes, createStatus });
+      const r = await s.run(new Request(`https://insights.guifav.dev/confirm?${await signLink('leitor@exemplo.com', NOW, SECRET)}`));
+      const why = `${radarAntes}/${createStatus}`;
+      assert.equal(loc(r), 'https://guifav.dev/blog/inscricao-confirmada/', why);
+      assert.deepEqual([s.state.topic, s.state.radar], ['opt_in', radarAntes], why);
+      assert.ok(!JSON.stringify(s.calls).includes('topic-radar'), why);
+    }
+  }
+});
+
+test('R8: link do Radar inválido, de email esquecido ou bloqueado vai para a página de link inválido do Radar', async () => {
+  const q = await linkRadar(NOW - 49 * 3600e3);
+  const s = setup({ contact: 'none' });
+  assert.equal(loc(await s.run(new Request(`https://insights.guifav.dev/confirm?${q}`))), 'https://guifav.dev/radar/inscricao-invalida/');
+  const adulterado = new URLSearchParams(await linkRadar());
+  adulterado.set('o', 'pago~google~~~~/');
+  assert.equal(loc(await s.run(new Request(`https://insights.guifav.dev/confirm?${adulterado}`))), 'https://guifav.dev/radar/inscricao-invalida/');
+  assert.equal(s.calls.length, 0);
+  const b = setup({ contact: 'none' });
+  b.db.prepare('INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, ?)')
+    .run(await bloqueadoHmac('leitor@exemplo.com', FORGET_KEY), '2026-11-10T11:00:00.000Z');
+  assert.equal(loc(await b.run(new Request(`https://insights.guifav.dev/confirm?${await linkRadar()}`))), 'https://guifav.dev/radar/inscricao-invalida/');
+  assert.equal(b.calls.length, 0);
+  const f = setup({ contact: 'none' });
+  f.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)')
+    .run(await forgetHmac('leitor@exemplo.com', FORGET_KEY), new Date(NOW + 1000).toISOString());
+  assert.equal(loc(await f.run(new Request(`https://insights.guifav.dev/confirm?${await linkRadar()}`))), 'https://guifav.dev/radar/inscricao-invalida/');
+  assert.equal(f.calls.length, 0);
+  // bloqueado também não recebe a confirmação do Radar; a resposta é a mesma de sempre
+  const bs = setup();
+  bs.db.prepare('INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, ?)')
+    .run(await bloqueadoHmac('leitor@exemplo.com', FORGET_KEY), '2026-11-10T11:00:00.000Z');
+  assert.equal(loc(await bs.run(subscribe(radar))), 'https://guifav.dev/radar/inscricao-enviada/');
+  assert.ok(!bs.calls.some((c) => c.url.endsWith('/emails')));
+});
+
+test('R9: o wrangler.toml traz o tópico real do Radar, o remetente do Radar e o remetente no heating do site', () => {
+  assert.equal(tomlVar('RADAR_TOPIC_ID'), 'd52baf21-dc0f-4535-855b-a5a88b8d5b3e');
+  assert.notEqual(tomlVar('RADAR_TOPIC_ID'), tomlVar('TOPIC_ID'));
+  assert.equal(tomlVar('RADAR_FROM'), 'Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>');
+  assert.ok(tomlVar('HEATING_REMETENTES_SITE').split(',').includes('radar@expert.guifav.dev'));
 });

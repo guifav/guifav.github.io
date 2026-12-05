@@ -1140,7 +1140,8 @@ test('P0: a página e o formulário de oposição saíram (decisão do Gui em 28
 test('C1: wrangler.toml documenta RESEND_HEATING_WEBHOOK_SECRET sem segredo e declara HEATING_REMETENTES_SITE e HEATING_CURSOS', () => {
   assert.match(TOML, /#.*RESEND_HEATING_WEBHOOK_SECRET/);
   assert.doesNotMatch(TOML, /RESEND_HEATING_WEBHOOK_SECRET\s*=|whsec_[A-Za-z0-9+/=]{16,}/);
-  assert.equal(tomlVar('HEATING_REMETENTES_SITE'), 'insights@guifav.dev,insights@expert.guifav.dev');
+  // radar@expert.guifav.dev: o AI Intelligence Radar conta no heating do site (decisão do Gui, 05/12, #261)
+  assert.equal(tomlVar('HEATING_REMETENTES_SITE'), 'insights@guifav.dev,insights@expert.guifav.dev,radar@expert.guifav.dev');
   assert.match(TOML, /#.*HEATING_REMETENTES_SITE|#.*remetente novo do site/i);
   assert.equal(tomlVar('HEATING_CURSOS'), 'chatgpt-no-dia-a-dia');
   assert.match(TOML, /#.*<slug>@guifav\.dev/);

@@ -52,6 +52,10 @@ SEGMENT_ID = "34c37605-670a-4c09-9dff-5e5a05c9e0fa"
 # Tópico "IA Aplicada" do Resend (criado em 2026-11-12, privado, opt_in por padrão): o descadastro da newsletter
 # vale só para ele, não para todos os broadcasts da conta. Vazio: o Worker responde 500 e não cadastra nada.
 TOPIC_ID = "77f2a0b8-16aa-4ac6-9840-c352559edb51"
+# AI Intelligence Radar (issue #261): tópico próprio, padrão opt_out (ninguém entra sem confirmar pela página do Radar),
+# e o remetente da confirmação e do envio diário.
+RADAR_TOPIC_ID = "d52baf21-dc0f-4535-855b-a5a88b8d5b3e"
+RADAR_FROM = "Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>"
 SITE_ORIGIN = "https://guifav.dev"
 BLOG_URL = "https://guifav.dev/blog"
 WORKER_URL = "https://insights.guifav.dev"
@@ -64,7 +68,7 @@ GA4_MEASUREMENT_ID = "G-K7Y87QNCX8"
 # Endereços fora do formato de email são ignorados com log curto. Um remetente novo do site precisa entrar nesta
 # lista (com novo deploy do Worker); qualquer remetente fora desta lista e fora de `HEATING_CURSOS` é ignorado sem
 # gravar (`200 {"ok":true,"ignorado":"remetente_desconhecido"}`).
-HEATING_REMETENTES_SITE = "insights@guifav.dev,insights@expert.guifav.dev"
+HEATING_REMETENTES_SITE = "insights@guifav.dev,insights@expert.guifav.dev,radar@expert.guifav.dev"
 # Slugs dos cursos (separados por vírgula) cujo engajamento no heating é separado do site (épico #197, decisão de
 # 2026-11-27). Quando `data.from` no webhook do Resend é `<slug>@guifav.dev` e `<slug>` está nesta lista (padrão
 # `[a-z0-9][a-z0-9-]{0,63}`; slugs fora do padrão ou cujo `<slug>@guifav.dev` também esteja em `HEATING_REMETENTES_SITE`

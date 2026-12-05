@@ -71,7 +71,7 @@ test('O4: link de confirmação com a origem: ela volta na verificação e não 
   const q = await signLink('leitor@exemplo.com', NOW, SECRET, o);
   const p = new URLSearchParams(q);
   assert.deepEqual([...p.keys()], ['e', 'x', 'o', 's']);
-  assert.deepEqual(await verifyConfirmLink(p, SECRET, NOW), { email: 'leitor@exemplo.com', origem: o });
+  assert.deepEqual(await verifyConfirmLink(p, SECRET, NOW), { email: 'leitor@exemplo.com', origem: o, lista: null });
   assert.equal(await verifyLink(p, SECRET, NOW), 'leitor@exemplo.com');
   const trocada = new URLSearchParams(q);
   trocada.set('o', 'pago~google~~~~/');
@@ -87,7 +87,37 @@ test('O4: link de confirmação com a origem: ela volta na verificação e não 
 test('O4: link v1 (emitido antes da #114) continua valendo, sem origem', async () => {
   const p = new URLSearchParams(await signLink('leitor@exemplo.com', NOW, SECRET));
   assert.equal(p.has('o'), false);
-  assert.deepEqual(await verifyConfirmLink(p, SECRET, NOW), { email: 'leitor@exemplo.com', origem: null });
+  assert.deepEqual(await verifyConfirmLink(p, SECRET, NOW), { email: 'leitor@exemplo.com', origem: null, lista: null });
+});
+
+test('L1 (#261): link de lista própria leva origem e lista assinadas; nenhuma das duas muda sem invalidar o link', async () => {
+  const o = parseOrigem(form(BOA));
+  const q = await signLink('leitor@exemplo.com', NOW, SECRET, o, 'radar');
+  const p = new URLSearchParams(q);
+  assert.deepEqual([...p.keys()], ['e', 'x', 'o', 'l', 's']);
+  assert.equal(p.get('l'), 'radar');
+  assert.deepEqual(await verifyConfirmLink(p, SECRET, NOW), { email: 'leitor@exemplo.com', origem: o, lista: 'radar' });
+  const casos: Array<[string, (u: URLSearchParams) => void]> = [
+    ['lista tirada (vira v2 com outra assinatura)', (u) => u.delete('l')],
+    ['lista desconhecida', (u) => u.set('l', 'outra')],
+    ['lista vazia', (u) => u.set('l', '')],
+    ['lista repetida', (u) => u.append('l', 'radar')],
+    ['origem tirada', (u) => u.delete('o')],
+    ['origem trocada', (u) => u.set('o', 'pago~google~~~~/')],
+    ['expirado', () => undefined],
+  ];
+  for (const [nome, muda] of casos) {
+    const u = new URLSearchParams(q);
+    muda(u);
+    assert.equal(await verifyConfirmLink(u, SECRET, nome === 'expirado' ? NOW + 48 * 3600e3 + 1000 : NOW), null, nome);
+  }
+  // Um link dos Expert Insights (v2) não vira link do Radar só com o `l` acrescentado.
+  const v2 = new URLSearchParams(await signLink('leitor@exemplo.com', NOW, SECRET, o));
+  v2.set('l', 'radar');
+  assert.equal(await verifyConfirmLink(v2, SECRET, NOW), null, 'l acrescentado num v2');
+  // Sem origem ou com lista desconhecida, o link de lista nem é emitido.
+  await assert.rejects(signLink('leitor@exemplo.com', NOW, SECRET, undefined, 'radar'));
+  await assert.rejects(signLink('leitor@exemplo.com', NOW, SECRET, o, 'outra' as never));
 });
 
 test('O5: o CHECK do D1 recusa URL, query, termo buscado e rótulo fora da lista, mesmo que o Worker errasse', async () => {
