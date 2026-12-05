@@ -46,16 +46,16 @@
   },
   {
    "titulo": "SGLang publica a v1.0.0: a linha 1.x começa com contrato duro de compatibilidade",
-   "o_que_aconteceu": "O SGLang publicou a release v1.0.0. A versão consolida a série 0.5 e abre a linha 1.x com regras novas: configurações que a 0.5 ajustava ou ignorava com um aviso agora param o servidor ou falham a requisição com um erro que nomeia a configuração; opções obsoletas foram removidas; as rotas de administração passam a exigir chave própria (`--admin-api-key`); requisições inválidas recebem erro 4xx na entrada. A release também traz a primeira versão numerada do roteador em Rust, o sgl-router 0.1.0.",
-   "o_que_significa": "Um motor de inferência usado em produção por boa parte do ecossistema aberto assume versionamento com disciplina de quebra de compatibilidade. A configuração passa a ser contrato, não sugestão, o oposto do padrão histórico dos frameworks de serving, que aceitavam opções mortas em silêncio.",
+   "o_que_aconteceu": "O SGLang publicou a release v1.0.0. A versão consolida a série 0.5 e abre a linha 1.x com regras novas: nos casos corrigidos nesta versão, configurações que a 0.5 ajustava ou ignorava com um aviso agora param o servidor ou falham a requisição com um erro que nomeia a configuração, e requisições inválidas recebem erro 4xx na entrada; opções obsoletas foram removidas; as rotas de administração passam a exigir chave própria (`--admin-api-key`). A release também traz a primeira versão numerada do roteador em Rust, o sgl-router 0.1.0.",
+   "o_que_significa": "Um motor de inferência usado em produção por boa parte do ecossistema aberto assume versionamento com disciplina de quebra de compatibilidade. Nos casos que a versão cobre, a configuração passa a ser contrato, não sugestão, o oposto do padrão histórico dos frameworks de serving, que aceitavam opções mortas em silêncio.",
    "por_que_importa": [
     {
      "perfil": "Empresa pequena que serve modelo aberto com SGLang",
-     "texto": "a atualização para 1.x exige um ensaio de configuração; opções que funcionavam vão derrubar o serviço."
+     "texto": "a atualização para 1.x exige um ensaio de configuração: opções obsoletas que a 0.5 aceitava agora impedem o servidor de subir."
     },
     {
      "perfil": "Empresa média e grande",
-     "texto": "o ganho é governança. Falhar cedo na configuração elimina uma classe inteira de problemas de deploy de inferência, e a chave própria nas rotas de administração fecha um vetor de exposição."
+     "texto": "o ganho é governança. Falhar cedo na configuração reduz uma classe de problemas de deploy de inferência, e a chave própria nas rotas de administração fecha um vetor de exposição."
     },
     {
      "perfil": "B2B2C, onde o serving é parte do produto vendido",

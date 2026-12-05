@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from datetime import date
+from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -33,6 +33,7 @@ HTML_SUFFIXES = {".html", ".htm", ".xhtml"}
 # Data dos dados de uma página gerada (scripts/build_llm_ranking.py), no formato AAAA-MM-DD.
 DATA_META = "dados-publicados-em"
 _DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_INSTANTE_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}")
 
 
 class SitemapError(Exception):
@@ -208,8 +209,10 @@ def git_lastmod(repo: Path, rel: str) -> str:
 
 
 def data_lastmod(site: Path, rel: str) -> str | None:
-    """A data dos dados declarada na página (meta DATA_META), como meia-noite UTC, ou None se ela não declara. Mais de uma, data fora do
-    formato ou inválida param o build: um lastmod errado faria o IndexNow avisar à toa ou nunca."""
+    """A data dos dados declarada na página (meta DATA_META), como meia-noite UTC, ou None se ela não declara. A meta também
+    aceita data, hora e fuso (AAAA-MM-DDTHH:MM:SS+HH:MM), convertida para UTC: é como uma correção no mesmo dia muda o
+    lastmod. Mais de uma, data fora do formato ou inválida param o build: um lastmod errado faria o IndexNow avisar à toa
+    ou nunca."""
     h = _Head()
     h.feed((site / rel).read_text(encoding="utf-8"))
     h.close()
@@ -218,8 +221,13 @@ def data_lastmod(site: Path, rel: str) -> str | None:
     if len(h.data_dates) != 1:
         raise SitemapError(f"{rel}: {len(h.data_dates)} metas {DATA_META}, esperado uma")
     d = h.data_dates[0]
+    if _INSTANTE_RE.fullmatch(d):
+        try:
+            return datetime.fromisoformat(d).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        except ValueError as e:
+            raise SitemapError(f"{rel}: {DATA_META} inválida: {d!r}") from e
     if not _DATA_RE.fullmatch(d):
-        raise SitemapError(f"{rel}: {DATA_META} fora do formato AAAA-MM-DD: {d!r}")
+        raise SitemapError(f"{rel}: {DATA_META} fora do formato AAAA-MM-DD ou AAAA-MM-DDTHH:MM:SS+HH:MM: {d!r}")
     try:
         date.fromisoformat(d)
     except ValueError as e:

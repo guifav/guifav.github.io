@@ -109,8 +109,14 @@ class ValidateTest(unittest.TestCase):
         for ch in ("\u2014", "\u2013", "\u2015", "\u2012"):
             self.bad(ed(abertura=f"Um texto {ch} com travessão."), "travessão")
         for em in ("\U0001F680", "\u2705", "\u2b50", "a\ufe0f", "\u23f0", "\u23f3", "\u231b", "\u231a", "\u23e9",
-                   "\u23f8", "\u25fd", "1\u20e3", "a\u200db"):
-            self.bad(ed(abertura=f"Texto {em} com emoji."), "emoji")
+                   "\u23f8", "\u25fd", "1\u20e3", "a\u200db", "\u23cf", "\u25b6", "\u25c0", "\u25fb", "\u25fc", "\u2194",
+                   "\u2199", "\u21a9", "\u21aa", "\u00a9", "\u00ae", "\u2122", "\u2139", "\u203c", "\u2049", "\u2328",
+                   "\u24c2", "\u25aa", "\u25ab", "\u2934", "\u2935", "\u3030", "\u303d", "\u3297", "\u3299",
+                   "\U000e0067", "\U0001FAF8"):
+            with self.subTest(em=repr(em)):
+                self.bad(ed(abertura=f"Texto {em} com emoji."), "emoji")
+        # fora do conjunto: ASCII (dígitos, # e *), setas e símbolos tipográficos comuns que não são emoji
+        B.validate(ed(abertura="Texto com #1, 2 * 3, \u2192, \u00b0, \u00a7 e \u2026 sem emoji."), "2026-12-05.json")
 
     def test_internal_names(self):
         for nome in ("GRI", "Roger", "Daisy", "Vardo", "Nina", "Gui", "E4", "KVM", "gui-brain", "Paperclip",
@@ -135,6 +141,12 @@ class ValidateTest(unittest.TestCase):
         # Verbos sem acento e código entre crases passam.
         B.validate(ed(abertura="O fabricante publica e analise a `nao` do código; isso evidencia algo."),
                    "2026-12-05.json")
+
+    def test_blank_code(self):
+        for t in ("Veja ` ` aqui.", "Veja `\xa0` aqui.", "` `"):
+            with self.subTest(t=t):
+                self.bad(ed(abertura=t), "trecho de código vazio")
+        B.validate(ed(abertura="Use `a` e `b` juntos."), "2026-12-05.json")
 
     def test_backticks_paired(self):
         self.bad(ed(abertura="Uma `crase solta."), "crase sem par")
@@ -176,14 +188,30 @@ class ValidateTest(unittest.TestCase):
                   "https://github.com/x\x00", 'https://github.com/x"y', "https://github.com/<x>", "https://github.com\\x",
                   "https://github.com/guifav/gui-brain", "https://github.com/griinstitute/x", "https://GitHub.com/Roger-Guifav/x",
                   "https://gitlab.com/gri-group/x", "https://paperclip.guifav.dev/x", "", "https://foo.test/x",
-                  "https://foo.example/x", "https://foo.onion/x", "https://github/x", "https://ai/x"):
+                  "https://foo.example/x", "https://foo.onion/x", "https://github/x", "https://ai/x",
+                  "https://[v1.github.com]/x", "https://github.com:0/x", "https://github.com:/x", "https://my.home.arpa/x",
+                  "https://github.com:080/x", "https://github.com/guifav/%67ui-brain", "https://github.com/guifav/kvm",
+                  "https://github.com/x/Roger", "https://github.com/%52oger/x", "https://github.com/a/nina-ai",
+                  "https://huggingface.co/TalkWithData/x", "https://example.com/E4/"):
             with self.subTest(u=u):
                 e = ed()
                 e["sinais"][0]["fontes"][0]["url"] = u
                 self.bad(e, "sinal 1: fonte 1")
 
+    def test_source_url_messages(self):
+        for u, msg in (("https://user:pw@github.com/x", "sem usuário"), ("https://@github.com/x", "sem usuário"),
+                       ("https://github.com:0/x", "host ou porta"), ("https://[v1.github.com]/x", "host ou porta"),
+                       ("https://my.home.arpa/x", "domínio público"), ("https://github.com/%67ui-brain", "'gui-brain'"),
+                       ("https://github.com/guifav/kvm", "'kvm'")):
+            with self.subTest(u=u):
+                e = ed()
+                e["sinais"][0]["fontes"][0]["url"] = u
+                self.bad(e, msg)
+
     def test_public_source_urls_pass(self):
         for u in ("https://huggingface.co/Qwen/Qwen4-35B-A3B", "https://github.com:443/x", "https://xn--bcher-kva.de/x",
+                  "https://GitHub.com/x", "https://github.com:65535/x", "https://grid.ai/x", "https://x.com/e42",
+                  "https://github.com/GUI-tools/x", "https://example.com/a%20b",
                   "https://a.b.c.example.com/x?q=1#f", "https://arxiv.org/abs/2612.04985v2", "https://x.co.uk",
                   "https://sub.xn--p1ai/x"):
             with self.subTest(u=u):
@@ -192,18 +220,36 @@ class ValidateTest(unittest.TestCase):
                 B.validate(e, "2026-12-05.json")
 
     def test_corrections(self):
-        ok = ed(correcoes=[{"data": "2026-12-05", "texto": "Corrigido o número de parâmetros."},
-                           {"data": "2026-12-07", "texto": "Corrigida a data do lançamento."}])
-        self.assertEqual(B.atualizado(B.validate(ok, "2026-12-05.json")), "2026-12-07")
+        # a primeira no mesmo dia da edição: o instante muda o lastmod mesmo sem mudar a data
+        ok = ed(correcoes=[{"quando": "2026-12-05T07:01:00-03:00", "texto": "Corrigido o número de parâmetros."},
+                           {"quando": "2026-12-07T09:15:00-03:00", "texto": "Corrigida a data do lançamento."}])
+        self.assertEqual(B.atualizado(B.validate(ok, "2026-12-05.json")), "2026-12-07T09:15:00-03:00")
         self.assertEqual(B.atualizado(ed()), "2026-12-05")
+        self.assertEqual(B.quando_extenso("2026-12-01T09:05:00-03:00"), "1º de dezembro de 2026, 09h05")
+        # data sem hora é meia-noite UTC: 22h BRT de 5/12 já é 6/12 em UTC e fica depois da edição de 6/12
+        self.assertLess(B.instante("2026-12-05T20:59:00-03:00"), B.instante("2026-12-06"))
+        self.assertGreater(B.instante("2026-12-05T22:00:00-03:00"), B.instante("2026-12-06"))
         self.bad(ed(correcoes={}), "correcoes: esperava uma lista")
-        self.bad(ed(correcoes=[{"data": "2026-12-04", "texto": "Antes da edição."}]), "correção 1 com data antes")
-        self.bad(ed(correcoes=[{"data": "2026-12-07", "texto": "Uma."}, {"data": "2026-12-06", "texto": "Duas."}]),
-                 "correção 2 com data antes")
-        self.bad(ed(correcoes=[{"data": "7/12/2026", "texto": "Formato."}]), "correção 1: data fora do formato")
-        self.bad(ed(correcoes=[{"data": "2026-12-32", "texto": "Inválida."}]), "correção 1: data inválida")
-        self.bad(ed(correcoes=[{"data": "2026-12-06"}]), "correção 1: campos")
-        self.bad(ed(correcoes=[{"data": "2026-12-06", "texto": "Texto nao acentuado."}]), "correção 1: texto")
+        for q in ("2026-12-05T07:00:00-03:00", "2026-12-05T06:59:00-03:00", "2026-12-04T23:00:00-03:00"):
+            with self.subTest(q=q):
+                self.bad(ed(correcoes=[{"quando": q, "texto": "Antes da edição."}]), "correção 1 precisa ser depois")
+        for a, b in (("2026-12-07T09:15:00-03:00", "2026-12-06T10:00:00-03:00"),
+                     ("2026-12-07T09:15:00-03:00", "2026-12-07T09:15:00-03:00")):
+            with self.subTest(a=a, b=b):
+                self.bad(ed(correcoes=[{"quando": a, "texto": "Uma."}, {"quando": b, "texto": "Duas."}]),
+                         "correção 2 precisa ser depois")
+        for q in ("2026-12-07", "7/12/2026 10:00", "2026-12-07T10:00:00Z", "2026-12-07T10:00:00+00:00",
+                  "2026-12-07T10:00:30-03:00", "2026-12-07T10:00-03:00", 3):
+            with self.subTest(q=q):
+                self.bad(ed(correcoes=[{"quando": q, "texto": "Formato."}]), "correção 1: data e hora fora do formato")
+        self.bad(ed(correcoes=[{"quando": "2026-12-32T10:00:00-03:00", "texto": "Inválida."}]),
+                 "correção 1: data e hora inválidas")
+        self.bad(ed(correcoes=[{"quando": "2026-12-06T25:00:00-03:00", "texto": "Inválida."}]),
+                 "correção 1: data e hora inválidas")
+        self.bad(ed(correcoes=[{"quando": "2026-12-06T10:00:00-03:00"}]), "correção 1: campos")
+        self.bad(ed(correcoes=[{"data": "2026-12-06", "texto": "Campo antigo."}]), "correção 1: campos")
+        self.bad(ed(correcoes=[{"quando": "2026-12-06T10:00:00-03:00", "texto": "Texto nao acentuado."}]),
+                 "correção 1: texto")
         del ok["correcoes"]
         self.bad(ok, "campos")
 
@@ -333,7 +379,8 @@ class RenderTest(unittest.TestCase):
         e1["sinais"][0]["o_que_aconteceu"] = "Texto com <script>alert(1)</script> & `--flag`."
         e1["abertura"] = "Abertura com </script><script>alert(2)</script> dentro."
         e1["sinais"][0]["por_que_importa"][0]["perfil"] = "Quem usa `--flag`"
-        e1["correcoes"] = [{"data": "2026-12-08", "texto": "Corrigido o `--flag` do sinal 1."}]
+        e1["correcoes"] = [{"quando": "2026-12-05T14:30:00-03:00", "texto": "Corrigido o número do sinal 2."},
+                           {"quando": "2026-12-08T09:15:00-03:00", "texto": "Corrigido o `--flag` do sinal 1."}]
         e2 = ed(data="2026-12-06", sinais=[], para_entender=None, ruido=[])
         e2["metodo"]["contagem"] = {"brutos": 1, "novos": 1, "candidatos": 1, "publicados": 0}
         e0 = ed(data="2026-12-04")
@@ -356,7 +403,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("<title>AI Intelligence Radar, 5 de dezembro de 2026 | Guilherme Favaron</title>", h)
         self.assertIn("AI Intelligence Radar, curadoria de Guilherme Favaron", text)
         self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-05/"}])
-        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)  # correção
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
         self.assertEqual([a["id"] for a in d.find("div", **{"class": "sinal"})], ["sinal-1", "sinal-2", "sinal-3"])
         self.assertEqual(d.find("section"), [])  # o site.css dá padding e borda a todo <section>
@@ -387,17 +434,32 @@ class RenderTest(unittest.TestCase):
         h = self.pages["2026-12-05/index.html"]
         self.assertIn("<li><strong>Quem usa <code>--flag</code>:</strong>", h)
         self.assertIn('<h2 id="correcoes">Correções</h2>', h)
-        self.assertIn('<li><time datetime="2026-12-08">8 de dezembro de 2026</time>: Corrigido o <code>--flag</code> do sinal 1.</li>', h)
+        self.assertIn('<ul><li><time datetime="2026-12-05T14:30:00-03:00">5 de dezembro de 2026, 14h30</time>: Corrigido o '
+                      'número do sinal 2.</li><li><time datetime="2026-12-08T09:15:00-03:00">8 de dezembro de 2026, '
+                      '09h15</time>: Corrigido o <code>--flag</code> do sinal 1.</li></ul>', h)
         d = doc(h)
-        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
+        Q = "2026-12-08T09:15:00-03:00"
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content=Q)), 1)
         ld = json.loads(d.ld[0])
-        self.assertEqual((ld["datePublished"], ld["dateModified"]), ("2026-12-05T07:00:00-03:00", "2026-12-08"))
-        # o arquivo leva a data mais recente de todas, que aqui é a da correção
-        self.assertEqual(len(doc(self.pages["index.html"]).find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
+        self.assertEqual((ld["datePublished"], ld["dateModified"]), ("2026-12-05T07:00:00-03:00", Q))
+        # o arquivo leva o instante mais recente de todos, que aqui é o da correção
+        self.assertEqual(len(doc(self.pages["index.html"]).find("meta", name="dados-publicados-em", content=Q)), 1)
         sem = doc(self.pages["2026-12-06/index.html"])
         self.assertEqual(len(sem.find("meta", name="dados-publicados-em", content="2026-12-06")), 1)
         self.assertEqual(json.loads(sem.ld[0])["dateModified"], "2026-12-06T07:00:00-03:00")
         self.assertNotIn('id="correcoes"', self.pages["2026-12-06/index.html"])
+
+    def test_index_meta_is_the_newest_instant(self):
+        """Uma correção às 22h BRT de 5/12 (1h UTC de 6/12) fica depois da edição de 6/12; às 20h59, antes."""
+        for q, want in (("2026-12-05T22:00:00-03:00", "2026-12-05T22:00:00-03:00"), ("2026-12-05T20:59:00-03:00", "2026-12-06")):
+            with self.subTest(q=q), tempfile.TemporaryDirectory() as t:
+                d = Path(t)
+                e1 = ed(correcoes=[{"quando": q, "texto": "Corrigido um número."}])
+                e2 = ed(data="2026-12-06")
+                for e in (e1, e2):
+                    (d / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+                h = B.build(dados=d)["index.html"]
+                self.assertEqual(len(doc(h).find("meta", name="dados-publicados-em", content=want)), 1)
 
     def test_jsonld_cannot_close_script(self):
         h = self.pages["2026-12-05/index.html"]
@@ -429,7 +491,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("/radar/como-funciona/", hrefs)
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
-        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         ld = json.loads(d.ld[0])
         self.assertEqual(ld["@type"], "CollectionPage")
         self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",

@@ -110,6 +110,19 @@ class BuildTest(Repo):
         self.assertEqual(got["https://guifav.dev/ferramentas/llm-ranking/"], "2026-11-22T00:00:00+00:00")
         self.assertEqual(got["https://guifav.dev/portfolio/"], "2026-03-05T12:00:00-03:00")
 
+    def test_data_meta_with_time_is_the_lastmod_in_utc(self):
+        """#261: a correção de uma edição do radar no mesmo dia declara data e hora; o lastmod muda e o IndexNow avisa."""
+        for meta, want in (("2026-12-05T14:30:00-03:00", "2026-12-05T17:30:00+00:00"),
+                           ("2026-12-05T22:00:00-03:00", "2026-12-06T01:00:00+00:00"),
+                           ("2026-12-05T10:00:00+00:00", "2026-12-05T10:00:00+00:00")):
+            with self.subTest(meta=meta):
+                (self.site / "ferramentas/llm-ranking/index.html").write_text(
+                    html(f'<meta name="dados-publicados-em" content="{meta}">'), encoding="utf-8")
+                for f in (B.SITE_SITEMAP, B.INDEX):
+                    (self.site / f).unlink(missing_ok=True)
+                B.build(self.repo, self.site)
+                self.assertEqual(dict(self.entries("sitemap-site.xml", "url"))["https://guifav.dev/ferramentas/llm-ranking/"], want)
+
     def test_data_meta_newer_commit_does_not_move_the_lastmod(self):
         self.commit({"ferramentas/llm-ranking/index.html": html('<meta name="dados-publicados-em" content="2026-11-11"><b>novo</b>')},
                     "2026-11-24T09:00:00-03:00")
@@ -123,6 +136,11 @@ class BuildTest(Repo):
                              ('<meta name="dados-publicados-em" content="22/11/2026">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="2026-11-22T10:00:00Z">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="2026-02-30">', "inválida"),
+                             ('<meta name="dados-publicados-em" content="2026-02-30T10:00:00-03:00">', "inválida"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T25:00:00-03:00">', "inválida"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T10:00:00+24:00">', "inválida"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22T10:00-03:00">', "fora do formato"),
+                             ('<meta name="dados-publicados-em" content="2026-11-22 10:00:00-03:00">', "fora do formato"),
                              ('<meta name="dados-publicados-em" content="">', "fora do formato")):
             with self.subTest(head=head):
                 (self.site / "ferramentas/llm-ranking/index.html").write_text(html(head), encoding="utf-8")

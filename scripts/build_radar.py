@@ -14,8 +14,9 @@ aprovados com "ok nos 4 pontos" (04/12).
 
 As travas editoriais que dependem só do texto ficam em validate() e valem no build e no CI: sem travessão nem emoji,
 nenhum nome interno, PT-BR acentuado, nenhum caractere de controle, toda afirmação de sinal com fonte https num domínio
-público. Edição que falha não vira página. Correção de uma edição publicada entra na lista `correcoes` do JSON, com a
-data: a data mais recente da edição vira a meta dados-publicados-em (lastmod do sitemap), e o IndexNow avisa a página.
+público. Edição que falha não vira página. Correção de uma edição publicada entra na lista `correcoes` do JSON, com
+data e hora (BRT): o instante mais recente da edição vira a meta dados-publicados-em (lastmod do sitemap), e o IndexNow
+avisa a página, inclusive quando a correção sai no mesmo dia.
 
 O cabeçalho do GA4, do consentimento e do Clarity, o menu, o CSS do site e os scripts com versão vêm do
 cursos/index.html (com o content_group trocado para radar), como nas páginas dos cursos; o rodapé vem da fonte única
@@ -31,9 +32,9 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from rodape import rodape
 
@@ -121,22 +122,27 @@ ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovad
 
 # Travas editoriais (contrato do conteúdo público do Gui e decisão de 16/11 sobre textos públicos do guifav.dev).
 TRAVESSOES = ("\u2014", "\u2013", "\u2015", "\u2012")
-# Pictogramas (U+1F000 a U+1FAFF), símbolos e dingbats, setas e estrelas, os emojis do bloco técnico (relógios e
-# controles de mídia), quadrados médios, o keycap e os junções/seletores de emoji.
+# Todo caractere com a propriedade Unicode Emoji=Yes fora do ASCII (os dígitos, # e * ficam): pictogramas
+# (U+1F000 a U+1FAFF), símbolos e dingbats, setas e estrelas, os do bloco técnico (relógios, teclado e controles de
+# mídia), as setas, os quadrados, (c), (r), TM e afins; mais o keycap, as tags de bandeira e os junções/seletores.
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u231A\u231B\u23E9-\u23F3\u23F8-\u23FA"
-                      "\u25FD\u25FE\u20E3\uFE0F\u200D]")
+                      "\u2328\u23CF\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u2199\u21A9\u21AA\u24C2"
+                      "\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE\u2934\u2935\u3030\u303D\u3297\u3299"
+                      "\u20E3\U000E0020-\U000E007F\uFE0F\u200D]")
 # Nomes internos que nunca aparecem numa página pública (agentes, empresa do Gui, processo interno). Em qualquer caixa,
 # fora "Gui", que em maiúsculas é a sigla de interface gráfica (GUI).
 INTERNOS_RE = re.compile(r"\b(?:Gui|(?i:GRI|Roger|Daisy|Vardo|Nina|E4|KVM|gui-brain|Paperclip|TalkWithData|Tinna))\b")
-# Os mesmos nomes dentro de uma URL de fonte (repositórios e serviços internos).
+# Repositórios e serviços internos dentro de uma URL de fonte, além dos nomes acima (a URL é conferida decodificada).
 INTERNOS_URL_RE = re.compile(r"gui-brain|talkwithdata|paperclip|tinna|roger-guifav|daisy-guifav|vardo-guifav|"
                              r"griinstitute|gri-group", re.I)
-# Fonte é URL https num domínio público: rótulos DNS válidos e TLD de letras (o que já recusa IP literal, v4 ou v6),
-# fora dos nomes de rede local ou reservados.
+# Fonte é URL https num domínio público: host sem colchetes (IPv6 e IPvFuture), porta de 1 a 65535 quando existe,
+# rótulos DNS válidos e TLD de letras (o que já recusa IP literal), fora dos nomes de rede local ou reservados. Que o
+# TLD exista e a fonte responda é conferido pelo pipeline diário, com a URL acessada antes da gravação da edição.
+NETLOC_RE = re.compile(r"([^:@\[\]]+)(?::([1-9][0-9]{0,4}))?")
 ROTULO_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 TLD_RE = re.compile(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}")
 TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test", "example", "lan", "home", "corp",
-                             "intranet", "onion", "localdomain"})
+                             "intranet", "onion", "localdomain", "arpa"})
 # Palavras que, sem acento, denunciam texto escrito sem acentuação (o relatório interno era sem acentos).
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
@@ -173,7 +179,7 @@ def _texto(v: object, onde: str) -> str:
         raise BuildError(f"{onde}: nome interno {m.group(0)!r} num texto público")
     if v.count("`") % 2:
         raise BuildError(f"{onde}: crase sem par")
-    if "``" in v:
+    if "``" in v or any(not m.group(1).strip() for m in CODE_RE.finditer(v)):
         raise BuildError(f"{onde}: crases duplas ou trecho de código vazio")
     # O código sai com um espaço no lugar: as palavras dos dois lados não se colam e a borda de palavra continua valendo.
     m = SEM_ACENTO_RE.search(CODE_RE.sub(" ", v))
@@ -200,17 +206,20 @@ def _url(v: object, onde: str) -> str:
         raise BuildError(f"{onde}: URL inválida {v!r}")
     try:
         p = urlsplit(v)
-        p.port  # porta fora de 0..65535 ou não numérica levanta ValueError
     except ValueError as e:
         raise BuildError(f"{onde}: URL inválida {v!r}: {e}") from e
-    host = p.hostname or ""
-    if p.scheme != "https" or "@" in p.netloc or not host:
+    if p.scheme != "https" or "@" in p.netloc:
         raise BuildError(f"{onde}: a fonte precisa ser uma URL https pública, sem usuário: {v!r}")
+    hp = NETLOC_RE.fullmatch(p.netloc)
+    if not hp or (hp.group(2) and int(hp.group(2)) > 65535):
+        raise BuildError(f"{onde}: URL inválida {v!r}: host ou porta")
+    host = hp.group(1).lower()
     rotulos = host.split(".")
     if (len(rotulos) < 2 or not all(ROTULO_RE.fullmatch(r) for r in rotulos) or not TLD_RE.fullmatch(rotulos[-1])
             or rotulos[-1] in TLDS_RESERVADOS or len(host) > 253):
         raise BuildError(f"{onde}: a fonte precisa estar num domínio público: {v!r}")
-    m = INTERNOS_URL_RE.search(v)
+    d = unquote(v)
+    m = INTERNOS_URL_RE.search(d) or INTERNOS_RE.search(d)
     if m:
         raise BuildError(f"{onde}: nome interno {m.group(0)!r} na URL da fonte")
     return v
@@ -222,13 +231,21 @@ def _int(v: object, onde: str) -> int:
     return v
 
 
-def _data(v: object, onde: str) -> date:
-    if not isinstance(v, str) or not DATA_RE.fullmatch(v):
-        raise BuildError(f"{onde}: data fora do formato AAAA-MM-DD: {v!r}")
+QUANDO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00-03:00")
+
+
+def _quando(v: object, onde: str) -> datetime:
+    if not isinstance(v, str) or not QUANDO_RE.fullmatch(v):
+        raise BuildError(f"{onde}: data e hora fora do formato AAAA-MM-DDTHH:MM:00-03:00 (BRT): {v!r}")
     try:
-        return date.fromisoformat(v)
+        return datetime.fromisoformat(v)
     except ValueError as e:
-        raise BuildError(f"{onde}: data inválida {v!r}") from e
+        raise BuildError(f"{onde}: data e hora inválidas {v!r}") from e
+
+
+def publicado(ed: dict) -> str:
+    """O instante editorial da edição: 07:00 BRT do dia dela."""
+    return f"{ed['data']}T07:00:00-03:00"
 
 
 def validate(ed: object, nome_arquivo: str) -> dict:
@@ -286,12 +303,12 @@ def validate(ed: object, nome_arquivo: str) -> dict:
         raise BuildError(f"{w}: contagem diz {n[3]} publicados, a edição tem {len(ed['sinais'])} sinais")
     for j, li in enumerate(_lista(met["limitacoes"], f"{w}: metodo: limitacoes"), 1):
         _texto(li, f"{w}: limitação {j}")
-    ultima = date.fromisoformat(ed["data"])
+    ultima = datetime.fromisoformat(publicado(ed))
     for j, c in enumerate(_lista(ed["correcoes"], f"{w}: correcoes"), 1):
-        _chaves(c, {"data", "texto"}, f"{w}: correção {j}")
-        d = _data(c["data"], f"{w}: correção {j}")
-        if d < ultima:
-            raise BuildError(f"{w}: correção {j} com data antes da edição ou da correção anterior")
+        _chaves(c, {"quando", "texto"}, f"{w}: correção {j}")
+        d = _quando(c["quando"], f"{w}: correção {j}")
+        if d <= ultima:
+            raise BuildError(f"{w}: correção {j} precisa ser depois da publicação (07:00) e da correção anterior")
         ultima = d
         _texto(c["texto"], f"{w}: correção {j}: texto")
     return ed
@@ -327,8 +344,19 @@ def data_extenso(d: str) -> str:
 
 
 def atualizado(ed: dict) -> str:
-    """A data mais recente da edição: a da correção mais nova, ou a da própria edição."""
-    return ed["correcoes"][-1]["data"] if ed["correcoes"] else ed["data"]
+    """Valor da meta dados-publicados-em: o instante da correção mais nova, ou a data da própria edição."""
+    return ed["correcoes"][-1]["quando"] if ed["correcoes"] else ed["data"]
+
+
+def instante(v: str) -> datetime:
+    """Data (meia-noite UTC, como o build_sitemaps a lê) ou data e hora com fuso, para comparar."""
+    if DATA_RE.fullmatch(v):
+        return datetime.fromisoformat(v + "T00:00:00+00:00")
+    return datetime.fromisoformat(v)
+
+
+def quando_extenso(q: str) -> str:
+    return f"{data_extenso(q[:10])}, {q[11:13]}h{q[14:16]}"
 
 
 def titulo_edicao(ed: dict) -> str:
@@ -535,7 +563,7 @@ def render_metodo(ed: dict) -> str:
 
 def edicao_ld(ed: dict) -> dict:
     url = SITE + url_edicao(ed)
-    quando = f"{ed['data']}T07:00:00-03:00"
+    quando = publicado(ed)
     return {
         "@context": "https://schema.org",
         "@type": "Article",
@@ -583,7 +611,7 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
 """)
     body.append(render_metodo(ed))
     if ed["correcoes"]:
-        lis = "".join(f'<li><time datetime="{c["data"]}">{E(data_extenso(c["data"]))}</time>: {inline(c["texto"])}</li>'
+        lis = "".join(f'<li><time datetime="{c["quando"]}">{E(quando_extenso(c["quando"]))}</time>: {inline(c["texto"])}</li>'
                       for c in ed["correcoes"])
         body.append(f"""          <h2 id="correcoes">Correções</h2>
           <ul>{lis}</ul>
@@ -627,7 +655,7 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
       <h2 id="edicoes">Edições</h2>
       <ul class="lista">{itens}</ul>
 """
-    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max(atualizado(e) for e in eds))
+    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=instante))
 
 
 def render_como(parts: dict) -> str:
