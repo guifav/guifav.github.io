@@ -5,7 +5,8 @@
     python3 scripts/build_radar.py --check   # falha se as páginas commitadas diferirem do gerador (CI)
 
 Saída em radar/: index.html (arquivo das edições), como-funciona/index.html, <AAAA-MM-DD>/index.html (uma por
-edição) e rss.xml. As páginas são a fonte publicada; não edite à mão.
+edição), rss.xml e as três páginas da inscrição (inscricao-enviada/, inscricao-confirmada/ e inscricao-invalida/,
+com noindex). As páginas são a fonte publicada; não edite à mão.
 
 Decisões do Gui na #261 (04/12): seção própria fora do feed do blog, indexável, com RSS próprio; página fixa Como
 funciona dizendo que agentes de IA coletam e redigem sob o contrato editorial dele; publicação autônoma com travas

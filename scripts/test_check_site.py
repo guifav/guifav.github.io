@@ -7241,7 +7241,31 @@ class RadarTest(unittest.TestCase):
                                  ('method="post"', 'method="post" method="get"'),
                                  ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" data-name="x" name="lista" value="radar">'),
                                  ('<input type="hidden" name="lista" value="radar">', '<INPUT type="hidden" name="lista" value="radar">'
-                                  '<input type="hidden" name="lista" value="radar">')):
+                                  '<input type="hidden" name="lista" value="radar">'),
+                                 # r4 do #264 (Kimi P2, agy P3/P4): o que muda o envio no navegador falha; o Turnstile vale
+                                 # pelo elemento, não pelo texto
+                                 ('<button type="submit">', '<button type="submit" formaction="https://evil.example/">'),
+                                 ('<button type="submit">', '<button type="submit" formmethod="get">'),
+                                 ('<button type="submit">Assinar</button>', '<button type="submit">Assinar</button>'
+                                  '<button type="submit" formaction="https://evil.example/">Outro</button>'),
+                                 ('<button type="submit">Assinar</button>', '<button type="submit">Assinar</button>'
+                                  '<input type="submit" formaction="https://evil.example/">'),
+                                 ('<button type="submit">', '<button type="submit" form="outro">'),
+                                 ('method="post"', 'method="post" target="_blank"'),
+                                 ('method="post"', 'method="post" enctype="text/plain"'),
+                                 (' name="email" ', ' name="email" formnovalidate '),
+                                 ('<input type="hidden" name="lista" value="radar">',
+                                  '<input type="hidden" name="lista" value="radar"><textarea name="extra"></textarea>'),
+                                 ('<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>',
+                                  '<p data-x=\'<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW">\'></p>'),
+                                 ('<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>',
+                                  '<template><div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW"></div></template>'),
+                                 ('<button type="submit">Assinar</button>', '<input type="submit" value="Assinar">'),
+                                 (' name="email" ', ' name="email" formaction="https://evil.example/" '),
+                                 ('data-language="pt-br"></div>', 'data-language="pt-br"></div><div class="cf-turnstile" '
+                                  'data-sitekey="0x4AAAAAAF8raRhCn4ciudgW"></div>'),
+                                 ('data-language="pt-br"', 'data-language="pt-br" data-callback="x"'),
+                                 ('<div class="cf-turnstile" ', '<div class="cf-turnstile x" ')):
                     self.assertEqual(self.edit(rel, old, new), [msg(rel, 1)], (old, new))
                 form = re.search(r"<form\b.*?</form>", self.pages[rel], flags=re.S).group(0)
                 self.assertEqual(self.edit(rel, form, form + form), [msg(rel, 2)])
@@ -7258,6 +7282,20 @@ class RadarTest(unittest.TestCase):
                 script = f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>'
                 self.assertEqual(self.edit(rel, script, f"<!-- {script} -->"),
                                  [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
+                self.assertEqual(self.edit(rel, script, script + script),
+                                 [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
+                # script em <template> ou <noscript> não carrega (r4 do #264, Kimi P2 e agy P4)
+                for caixa in ("template", "noscript"):
+                    self.assertEqual(self.edit(rel, script, f"<{caixa}>{script}</{caixa}>"),
+                                     [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"], caixa)
+                # formulário inteiro dentro de <template> não conta; ">" dentro das aspas não corta a tag (agy P3)
+                self.assertEqual(self.edit(rel, form, f"<template>{form}</template>"), [msg(rel, 0)])
+                self.assertEqual(self.edit(rel, ' class="radar-form"', ' class="radar-form" data-site-form'),
+                                 [msg(rel, 1)])  # atributo repetido
+                self.assertEqual(self.edit(rel, 'class="radar-form"', 'class="radar-form a>b"'), [])
+                # controle fora do formulário associado a ele por `form=`
+                self.assertEqual(self.edit(rel, "</main>", '<button form="x" formaction="https://evil.example/">x</button></main>'),
+                                 [msg(rel, 1)])
         for rel in ("radar/como-funciona/index.html", "radar/inscricao-enviada/index.html"):
             with self.subTest(rel=rel):
                 self.assertEqual(self.edit(rel, "</main>", '<form action="/x"></form></main>'),
@@ -7266,6 +7304,8 @@ class RadarTest(unittest.TestCase):
                                  [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
                 self.assertEqual(self.edit(rel, "</head>", f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script></head>'),
                                  [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
+                # elemento customizado com hífen não é <form> (r4 do #264, agy P3)
+                self.assertEqual(self.edit(rel, "</main>", "<form-widget></form-widget></main>"), [])
 
     def test_missing_from_sitemap(self):
         self.w("sitemap-site.xml", CourseSutskeverTest.sitemap(
