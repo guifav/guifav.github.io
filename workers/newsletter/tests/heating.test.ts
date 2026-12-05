@@ -679,6 +679,10 @@ test('W8: cliques de descadastro, /prioridade (inclusive percent-encoded e host 
     ['https://guifav.dev./prioridade', 'oposicao'],
     ['https://insights.guifav.dev/prioridade', 'oposicao'],
     ['https://insights.guifav.dev/%70rioridade', 'oposicao'],
+    ['https://insights.guifav.dev/confirm?e=x&x=1&o=a&l=radar&s=y', 'confirmacao'],
+    ['https://insights.guifav.dev/CONFIRM?e=x', 'confirmacao'],
+    ['https://insights.guifav.dev/%63onfirm?e=x', 'confirmacao'],
+    ['https://insights.guifav.dev./confirm?e=x', 'confirmacao'],
     ['mailto:contact@guifav.dev', 'link_invalido'],
     ['javascript:alert(1)', 'link_invalido'],
     ['nao-e-url', 'link_invalido'],
@@ -1423,4 +1427,31 @@ test('W29: falha do D1 ao ler email_bloqueado ou ao gravar evento de contato dev
     assert.ok(erros.length >= 1);
     for (const e of erros) assert.ok(!e.includes('leitor@exemplo.com') && !e.includes('exemplo.com'), e);
   }
+});
+
+test('W40 (#261): o Radar no heating: abertura e clique de radar@expert.guifav.dev contam no contexto site; o tópico do Radar não vira descadastro nem reinscrição', async () => {
+  const s = setup();
+  const radarFrom = tomlVar('RADAR_FROM');
+  assert.equal(radarFrom, 'Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>');
+  let r = await s.run(webhookReq({ type: 'email.opened', created_at: '2026-12-06T10:05:00.000Z',
+    data: { email_id: 'em_radar_1', from: radarFrom, to: ['Leitor@Exemplo.com'] } }, { id: 'msg_radar_open' }));
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  r = await s.run(webhookReq({ type: 'email.clicked', created_at: '2026-12-06T10:06:00.000Z',
+    data: { email_id: 'em_radar_1', from: radarFrom, to: ['leitor@exemplo.com'], click: { link: 'https://guifav.dev/radar/2026-12-06/#sinal-1' } } },
+  { id: 'msg_radar_click' }));
+  assert.deepEqual(await r.json(), { ok: true, gravados: 1 });
+  assert.deepEqual(s.rows('engagement_events').map((l) => [l.context, l.email, l.signal, l.link]), [
+    ['site', 'leitor@exemplo.com', 'email_aberto', null],
+    ['site', 'leitor@exemplo.com', 'email_clicado', 'https://guifav.dev/radar/2026-12-06/'],
+  ]);
+  // O clique no link de confirmação da inscrição do Radar não pontua (a confirmação já é conversão).
+  r = await s.run(webhookReq({ type: 'email.clicked', created_at: '2026-12-06T10:07:00.000Z',
+    data: { email_id: 'em_radar_conf', from: radarFrom, to: ['leitor@exemplo.com'],
+      click: { link: 'https://insights.guifav.dev/confirm?e=bA&x=1&o=direto&l=radar&s=x' } } }, { id: 'msg_radar_conf' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'confirmacao' });
+  // Sair só do Radar (o tópico real do wrangler.toml) não grava descadastro: os Expert Insights seguem.
+  r = await s.run(webhookReq({ type: 'contact.topics.updated', created_at: '2026-12-06T11:00:00.000Z',
+    data: { email: 'leitor@exemplo.com', topics: [{ id: tomlVar('RADAR_TOPIC_ID'), subscription: 'opt_out' }] } }, { id: 'msg_radar_out' }));
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
+  assert.equal(s.rows('engagement_events').length, 2);
 });

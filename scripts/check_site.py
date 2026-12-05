@@ -722,6 +722,7 @@ RADAR_PRIVADAS = frozenset(f"radar/{s}/index.html" for s in ("inscricao-enviada"
 # Formulário de inscrição no Radar: no arquivo e em cada edição, uma vez, com a lista e o Turnstile.
 RADAR_FORM_ACTION = "https://insights.guifav.dev/subscribe"
 RADAR_TURNSTILE_JS = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+RADAR_TURNSTILE_SITEKEY = "0x4AAAAAAF8raRhCn4ciudgW"  # a mesma do formulário do blog (blog-src/src/consts.ts)
 COURSE_SUBPAGE_RE = re.compile(r"cursos/(?:sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?"
                                r"|matematica-e-estatistica-para-ia/(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?)index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
@@ -735,7 +736,7 @@ LEGAL_SPECS = (
     ("privacidade/index.html", "/privacidade/", "Política de privacidade" + TITLE_SEP + SITE_NAME, "Política de privacidade"),
     ("termos/index.html", "/termos/", "Termos de uso" + TITLE_SEP + SITE_NAME, "Termos de uso"),
 )
-PRIVACY_ANCHORS = ("cookies", "materiais", "origem", "prioridade", "cursos", "quem-processa")
+PRIVACY_ANCHORS = ("cookies", "materiais", "origem", "prioridade", "cursos", "quem-processa", "radar")
 LEGAL_FOOTER_HREFS = ("/privacidade/", "/termos/", "/privacidade/#cookies")
 # Página de oposição ao heating (#197) removida por decisão do Gui (2026-11-28): a oposição é pedida por email
 # (contact@guifav.dev). O caminho não pode voltar ao site montado, aos sitemaps nem a links das páginas.
@@ -3912,18 +3913,25 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
             problems.append(f"sitemap-site.xml: falta {SITE_ORIGIN}{url}")
         # Inscrição (#261, corte 2): o arquivo e cada edição têm um formulário, que vai ao Worker com lista=radar, e
         # carregam o Turnstile; as outras páginas do radar, nenhum.
-        forms = re.findall(r"<form\b[^>]*>.*?</form>", html, flags=re.S)
+        # Lido no HTML visível (sem comentários nem scripts) e sem diferenciar caixa nas tags; os atributos do
+        # formulário valem só na própria tag <form>, e o campo `lista` é um só, com o valor radar (r1 do #264, agy P3).
+        vis = _visible_html(html)
+        forms = re.findall(r"<form\b([^>]*)>(.*?)</form\s*>", vis, flags=re.S | re.I)
+        abre = len(re.findall(r"<form\b", vis, flags=re.I))
         com_form = rel == f"{RADAR_DIR}/index.html" or bool(RADAR_EDICAO_RE.fullmatch(rel))
         if com_form:
-            ok_form = (len(forms) == 1 and f'action="{RADAR_FORM_ACTION}"' in forms[0] and 'method="post"' in forms[0]
-                       and "data-site-form" in forms[0] and len(re.findall(r'<input type="hidden" name="lista" value="radar">', forms[0])) == 1
-                       and 'class="cf-turnstile"' in forms[0])
+            tag, corpo = forms[0] if forms else ("", "")
+            ok_form = (len(forms) == 1 and abre == 1 and f'action="{RADAR_FORM_ACTION}"' in tag and 'method="post"' in tag
+                       and re.search(r"\sdata-site-form(?=[\s>]|$)", tag) is not None and 'data-clarity-mask="true"' in tag
+                       and re.findall(r'<input\b[^>]*\bname="lista"[^>]*>', corpo, flags=re.I)
+                       == ['<input type="hidden" name="lista" value="radar">']
+                       and f'<div class="cf-turnstile" data-sitekey="{RADAR_TURNSTILE_SITEKEY}"' in corpo)
             if not ok_form:
                 problems.append(f"{rel}: esperava um formulário de inscrição no radar (POST {RADAR_FORM_ACTION}, lista=radar, "
                                 f"Turnstile); tem {len(forms)}")
             if html.count(f'<script async defer src="{RADAR_TURNSTILE_JS}"></script>') != 1:
                 problems.append(f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez")
-        elif forms or RADAR_TURNSTILE_JS in html:
+        elif abre or RADAR_TURNSTILE_JS in html:
             problems.append(f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile")
         alt = re.findall(r'<link rel="alternate" type="application/rss\+xml"[^>]*href="([^"]*)"', html)
         if [urljoin(SITE_ORIGIN + url, h) for h in alt] != [rss_href]:

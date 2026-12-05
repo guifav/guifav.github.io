@@ -1835,6 +1835,8 @@ class TrackingSourcesTest(unittest.TestCase):
             with self.subTest(must=must[:40]):
                 self.assertEqual(t.count(must), 1)
         self.assertNotIn("a lista de email do site", t)
+        # o formulário do /radar/ liga /privacidade/#radar: a âncora é conferida no site montado (r1 do #264, agy P3)
+        self.assertIn("radar", C.PRIVACY_ANCHORS)
 
     def test_privacy_discloses_google_ads(self):
         # #64: GA4 vinculado ao Google Ads com publicidade personalizada (Gui, 13/11/2026). A política diz o recurso,
@@ -7220,16 +7222,33 @@ class RadarTest(unittest.TestCase):
                 for old, new in (('<input type="hidden" name="lista" value="radar">', ""),
                                  ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" name="lista" value="outra">'),
                                  ('action="https://insights.guifav.dev/subscribe"', 'action="https://insights.guifav.dev/material"'),
-                                 (' data-site-form', ""), ('method="post"', 'method="get"'), ('class="cf-turnstile"', 'class="x"')):
+                                 (' data-site-form', ""), ('method="post"', 'method="get"'), ('class="cf-turnstile"', 'class="x"'),
+                                 # r1 do #264 (agy P3): atributos na própria tag, um campo lista só, chave do Turnstile
+                                 (' data-clarity-mask="true"', ""),
+                                 ('<input type="hidden" name="lista" value="radar">',
+                                  '<input type="hidden" name="lista" value="radar"><input type="hidden" name="lista" value="outra">'),
+                                 ('<input type="hidden" name="lista" value="radar">', '<input type="hidden" name="lista" value="radar" disabled>'),
+                                 ('data-sitekey="0x4AAAAAAF8raRhCn4ciudgW"', 'data-sitekey="0xOUTRA"'),
+                                 (' data-site-form data-clarity-mask="true"', ' data-clarity-mask="true"><i data-site-form></i'),
+                                 (' data-site-form ', ' data-site-formx ')):
                     self.assertEqual(self.edit(rel, old, new), [msg(rel, 1)], (old, new))
                 form = re.search(r"<form\b.*?</form>", self.pages[rel], flags=re.S).group(0)
                 self.assertEqual(self.edit(rel, form, form + form), [msg(rel, 2)])
                 self.assertEqual(self.edit(rel, form, ""), [msg(rel, 0)])
+                # formulário só dentro de comentário não conta; formulário sem fechar também não
+                self.assertEqual(self.edit(rel, form, f"<!--{form}-->"), [msg(rel, 0)])
+                self.assertEqual(self.edit(rel, "</form>", ""), [msg(rel, 0)])
+                # outro <form> aberto na página (mesmo sem fechar) quebra a regra de um formulário só
+                self.assertEqual(self.edit(rel, "</main>", "<FORM action=\"/x\"></main>"), [msg(rel, 1)])
+                # tag em maiúsculas continua sendo o formulário (o HTML não diferencia caixa)
+                self.assertEqual(self.edit(rel, "<form ", "<FORM "), [])
                 self.assertEqual(self.edit(rel, f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>', ""),
                                  [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
         for rel in ("radar/como-funciona/index.html", "radar/inscricao-enviada/index.html"):
             with self.subTest(rel=rel):
                 self.assertEqual(self.edit(rel, "</main>", '<form action="/x"></form></main>'),
+                                 [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
+                self.assertEqual(self.edit(rel, "</main>", '<FORM action="/x"></main>'),
                                  [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
                 self.assertEqual(self.edit(rel, "</head>", f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script></head>'),
                                  [f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile"])
