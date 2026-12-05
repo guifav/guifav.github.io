@@ -659,6 +659,8 @@ def _has_clarity(html: str) -> bool:
 SITE_NAME = "Guilherme Favaron"
 TITLE_SEP = " | "
 TITLE_EXEMPT_PREFIXES = ("portfolio/mockups/",)
+# Nome do radar no título de cada item do RSS ("<nome da edição>: AI Intelligence Radar, <data>"), espelha build_radar.NOME.
+RADAR_NOME = "AI Intelligence Radar"
 # Grupos de conteúdo do GA4 (content_group), um por tipo de página; espelha CONTENT_GROUPS do consts.ts do blog.
 CONTENT_GROUPS = ("home", "portfolio", "insights-lista", "insights-artigo", "expert-insights", "materiais", "consultoria", "ferramentas", "legal", "cursos", "radar")
 # Páginas dos materiais (issues #99 e #183): o formulário e a página de enviado de cada material do catálogo do Worker.
@@ -3940,7 +3942,7 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
                                 f"({len(exp)}), com link e guid na URL da edição; tem {len(got)}")
             else:
                 for d, i in zip(datas, items):
-                    if not (i.findtext("title") or "").startswith(nomes[d] + ": "):
+                    if not (i.findtext("title") or "").startswith(f"{nomes[d]}: {RADAR_NOME}, "):
                         problems.append(f"{RADAR_RSS}: o título do item de {d} começa pelo nome da edição, {nomes[d]!r}")
     return problems
 

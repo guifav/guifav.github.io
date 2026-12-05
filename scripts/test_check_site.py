@@ -7227,6 +7227,22 @@ class RadarTest(unittest.TestCase):
                 f"{self.IDX}: o link de /radar/{self.D1}/ é o nome da edição, 'Outro nome para a mesma edição'; tem [{n1!r}]",
                 f"{C.RADAR_RSS}: o título do item de {self.D1} começa pelo nome da edição, 'Outro nome para a mesma edição'",
             ])
+            # o caso da rodada 3: o nome com ": " é encurtado para o prefixo e só as páginas HTML são regeneradas; o
+            # título velho do RSS ("Agentes de IA em produção: balanço: AI ...") começa pelo nome novo seguido de ": "
+            longo, curto = "Agentes de IA em produção: balanço", "Agentes de IA em produção"
+            e["nome"] = longo
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados), [])
+            e["nome"] = curto
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                if not rel.endswith("rss.xml"):
+                    self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados),
+                             [f"{C.RADAR_RSS}: o título do item de {self.D1} começa pelo nome da edição, {curto!r}"])
+            self.assertEqual(C.RADAR_NOME, self.B.NOME)
             # regenerado, volta a passar; nome com entidade HTML é comparado já decodificado
             e["nome"] = "Nome com & e <tag> no meio"
             (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
