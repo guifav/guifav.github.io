@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import html
-import ipaddress
 import json
 import os
 import re
@@ -132,7 +131,8 @@ INTERNOS_RE = re.compile(r"\b(?:Gui|(?i:GRI|Roger|Daisy|Vardo|Nina|E4|KVM|gui-br
 # Os mesmos nomes dentro de uma URL de fonte (repositórios e serviços internos).
 INTERNOS_URL_RE = re.compile(r"gui-brain|talkwithdata|paperclip|tinna|roger-guifav|daisy-guifav|vardo-guifav|"
                              r"griinstitute|gri-group", re.I)
-# Fonte é URL https num domínio público: rótulos DNS válidos, sem IP literal e sem nome de rede local ou reservado.
+# Fonte é URL https num domínio público: rótulos DNS válidos e TLD de letras (o que já recusa IP literal, v4 ou v6),
+# fora dos nomes de rede local ou reservados.
 ROTULO_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 TLD_RE = re.compile(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}")
 TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test", "example", "lan", "home", "corp",
@@ -206,12 +206,6 @@ def _url(v: object, onde: str) -> str:
     host = p.hostname or ""
     if p.scheme != "https" or "@" in p.netloc or not host:
         raise BuildError(f"{onde}: a fonte precisa ser uma URL https pública, sem usuário: {v!r}")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        raise BuildError(f"{onde}: a fonte não pode ser um endereço IP: {v!r}")
     rotulos = host.split(".")
     if (len(rotulos) < 2 or not all(ROTULO_RE.fullmatch(r) for r in rotulos) or not TLD_RE.fullmatch(rotulos[-1])
             or rotulos[-1] in TLDS_RESERVADOS or len(host) > 253):

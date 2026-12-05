@@ -176,7 +176,7 @@ class ValidateTest(unittest.TestCase):
                   "https://github.com/x\x00", 'https://github.com/x"y', "https://github.com/<x>", "https://github.com\\x",
                   "https://github.com/guifav/gui-brain", "https://github.com/griinstitute/x", "https://GitHub.com/Roger-Guifav/x",
                   "https://gitlab.com/gri-group/x", "https://paperclip.guifav.dev/x", "", "https://foo.test/x",
-                  "https://foo.example/x", "https://foo.onion/x"):
+                  "https://foo.example/x", "https://foo.onion/x", "https://github/x", "https://ai/x"):
             with self.subTest(u=u):
                 e = ed()
                 e["sinais"][0]["fontes"][0]["url"] = u
