@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import unicodedata
 from urllib.parse import urlsplit
 import os
 import re
@@ -26,6 +27,8 @@ REAL = json.loads((B.DADOS / "2026-12-05.json").read_text(encoding="utf-8"))
 def ed(**kw) -> dict:
     """Edição válida mínima (cópia profunda da real, com trocas)."""
     e = copy.deepcopy(REAL)
+    if "data" in kw and kw["data"] != REAL["data"] and "nome" not in kw:
+        kw["nome"] = f"Edição de teste do dia {kw['data']}"  # nomes iguais entre edições são erro
     e.update(kw)
     return e
 
@@ -83,6 +86,92 @@ class ValidateTest(unittest.TestCase):
         self.bad(ed(schema=2), "schema 2")
         self.bad(ed(schema=True), "schema True")
 
+    def test_edition_name(self):
+        for n in ("Cinco palavras bem contadas aqui", "Seis palavras no nome da edição", "Sete palavras: o máximo do nome aceito",
+                  "Qwen4 aberto, SGLang 1.0 e Claude corporativo", "Agentes em produção: o que mudou hoje"):
+            with self.subTest(n=n):
+                B.validate(ed(nome=n), "2026-12-05.json")
+        for n, msg in (("Quatro palavras só aqui", "nome: 4 palavras"), ("Oito palavras é uma além do limite aqui", "nome: 8 palavras"),
+                       ("Um nome com ponto no fim.", "sem pontuação no fim"), ("Um nome que termina em dois pontos:", "sem pontuação no fim"),
+                       ("Nome com `código` dentro e mais", "sem código"), ("", "nome: texto vazio"), (5, "nome: texto vazio"),
+                       ("Nome com dois  espaços no meio", "espaço sobrando"), ("Nome com travessão \u2014 no meio", "travessão"),
+                       ("O Roger escreveu este nome hoje", "nome interno"), ("Nome nao acentuado aqui de novo", "sem acento"),
+                       ("Nome\tcom tabulação no meio ok", "caractere de controle"),
+                       ("Um nome que termina com reticências\u2026", "sem pontuação no fim"),
+                       ("Um nome que termina com exclamação\uff01", "sem pontuação no fim"),
+                       ("Um nome que termina com pergunta\uff1f", "sem pontuação no fim"),
+                       ('Um nome que termina com "aspas"', "sem pontuação no fim"),
+                       ("Um nome que termina com \u201caspas\u201d", "sem pontuação no fim"),
+                       ("Um nome que termina com (parêntese)", "sem pontuação no fim"),
+                       ("Um nome que termina com \u00abaspas\u00bb", "sem pontuação no fim"),
+                       ("Um nome que termina com exclamação!", "sem pontuação no fim"),
+                       ("Um nome que termina com pergunta?", "sem pontuação no fim"),
+                       ("Um nome que termina com vírgula,", "sem pontuação no fim"),
+                       ("Um nome que termina em ponto-e-vírgula;", "sem pontuação no fim"),
+                       ("Um nome que termina com hífen-", "sem pontuação no fim"),
+                       ("a \xa0 \xa0 \xa0 b", "só o espaço comum"),
+                       ("Um dois três quatro cinco seis sete\xa0oito", "só o espaço comum"),
+                       ("Um\xa0dois três quatro cinco", "só o espaço comum"),
+                       ("Um dois\u202ftrês quatro cinco seis", "só o espaço comum"),
+                       ("Um dois\u2009três quatro cinco seis", "só o espaço comum"),
+                       ("Um dois\u3000três quatro cinco seis", "só o espaço comum"),
+                       ("Um dois três quatro cinco.\u200b", "caractere de controle"),
+                       ("a \u200b \u200b \u200b b", "caractere de controle"),
+                       ("Um dois três quatro\ufeff cinco", "caractere de controle"),
+                       ("Um dois três quatro\u2060cinco seis", "caractere de controle"),
+                       ("Um dois três quatro cin\u00adco", "caractere de controle"),
+                       (unicodedata.normalize("NFD", "O que já mudou esta semana"), "forma Unicode NFC")):
+            with self.subTest(n=n):
+                self.bad(ed(nome=n), msg)
+        e = ed()
+        del e["nome"]
+        self.bad(e, "campos")
+
+    def test_edition_name_is_escaped(self):
+        """O nome em todo lugar onde aparece: h1, lista, <title>, og e twitter, JSON-LD e RSS. Nada vira tag, e cada
+        formato devolve o nome original quando lido de volta."""
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            n = 'Nome <b>tag</b> & "aspas" </script> fim'
+            (d / "2026-12-05.json").write_text(json.dumps(ed(nome=n), ensure_ascii=False), encoding="utf-8")
+            pages = B.build(dados=d)
+            esc = "Nome &lt;b&gt;tag&lt;/b&gt; &amp; &quot;aspas&quot; &lt;/script&gt; fim"
+            self.assertIn(f'<a href="/radar/2026-12-05/">{esc}</a>', pages["index.html"])
+            h = pages["2026-12-05/index.html"]
+            self.assertIn(f"<h1>{esc}</h1>", h)
+            dd = doc(h)
+            titulo = f"{n}: AI Intelligence Radar | Guilherme Favaron"
+            self.assertIn(f"<title>{esc}: AI Intelligence Radar | Guilherme Favaron</title>", h)
+            for k, attr in (("og:title", "property"), ("twitter:title", "name")):
+                with self.subTest(k=k):
+                    self.assertEqual([m["content"] for m in dd.find("meta", **{attr: k})], [titulo])
+            self.assertEqual(json.loads(dd.ld[0])["headline"], f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            self.assertEqual(json.loads(doc(pages["index.html"]).ld[0])["hasPart"][0]["headline"],
+                             f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            rss = ET.fromstring(pages["rss.xml"])
+            self.assertEqual(rss.find("./channel/item/title").text, f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            for p in pages.values():
+                self.assertNotIn("<b>tag", p)
+            self.assertEqual(h.count("</script>"), h.count("<script"))
+
+    def test_edition_names_are_unique(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            pares = [("Um nome qualquer para a edição", o) for o in ("UM NOME QUALQUER PARA A EDIÇÃO",)]
+            # casefold desfaz a composição de ΐ: sem o NFC depois dele, as duas caixas dariam chaves diferentes
+            pares.append(("Edição sobre o grego \u0390 e mais", "EDIÇÃO SOBRE O GREGO \u03aa\u0301 E MAIS"))
+            self.assertEqual(B.chave_nome(pares[1][0]), B.chave_nome(unicodedata.normalize("NFC", pares[1][1])))
+            for primeiro, outro in pares:
+                with self.subTest(outro=ascii(outro)):
+                    for x, n in (("2026-12-05", primeiro), ("2026-12-06", unicodedata.normalize("NFC", outro))):
+                        (d / f"{x}.json").write_text(json.dumps(ed(data=x, nome=n), ensure_ascii=False), encoding="utf-8")
+                    with self.assertRaises(B.BuildError) as cm:
+                        B.carregar(d)
+                    self.assertIn("igual ao da edição de", str(cm.exception))
+            (d / "2026-12-06.json").write_text(json.dumps(ed(data="2026-12-06", nome="Outro nome para a outra edição"),
+                                                          ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(len(B.carregar(d)), 2)
+
     def test_exact_keys(self):
         e = ed()
         e["extra"] = 1
@@ -94,12 +183,20 @@ class ValidateTest(unittest.TestCase):
         e["sinais"][0]["nota"] = 4.4
         self.bad(e, "sinal 1: campos")
 
+    def test_texts_are_nfc(self):
+        self.bad(ed(abertura=unicodedata.normalize("NFD", "Texto já acentuado em NFD.")), "forma Unicode NFC")
+        e = ed()
+        e["sinais"][0]["titulo"] = unicodedata.normalize("NFD", e["sinais"][0]["titulo"])
+        if e["sinais"][0]["titulo"] != REAL["sinais"][0]["titulo"]:
+            self.bad(e, "forma Unicode NFC")
+
     def test_texts_are_single_line_without_padding(self):
         self.bad(ed(abertura=""), "abertura: texto vazio")
         self.bad(ed(abertura=" a"), "espaço sobrando")
         self.bad(ed(abertura="a\nb"), "quebra de linha")
         for c in ("\r", "\t", "\x00", "\x01", "\x0b", "\x0c", "\x1b", "\x1f", "\x7f", "\x85", "\x9f", "\u2028",
-                  "\u2029", "\ud800", "\udfff", "\ufffe", "\uffff"):
+                  "\u2029", "\ud800", "\udfff", "\ufffe", "\uffff", "\u200b", "\ufeff", "\u2060", "\u00ad", "\u200e",
+                  "\u202e"):
             with self.subTest(c=repr(c)):
                 self.bad(ed(abertura=f"Linha 1{c}linha 2."), "caractere de controle")
         B.validate(ed(abertura="Texto com espaço\xa0duro, \u00e9 e \U0001d400 matemática."), "2026-12-05.json")
@@ -413,8 +510,13 @@ class RenderTest(unittest.TestCase):
         h = self.pages["2026-12-05/index.html"]
         d = doc(h)
         text = " ".join(" ".join(d.text).split())
-        self.assertIn("<title>AI Intelligence Radar, 5 de dezembro de 2026 | Guilherme Favaron</title>", h)
-        self.assertIn("AI Intelligence Radar, curadoria de Guilherme Favaron", text)
+        self.assertIn("<title>Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar | Guilherme Favaron</title>", h)
+        # o nome da edição é o título; a data fica na trilha e na linha de meta; a linha de assinatura saiu (Gui, 05/12)
+        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", h), ["Qwen4 aberto, SGLang 1.0 e Claude corporativo"])
+        self.assertIn('<p class="meta"><time datetime="2026-12-05">5 de dezembro de 2026</time>', h)
+        self.assertNotIn("curadoria de Guilherme Favaron", h)
+        self.assertNotIn("radar-eyebrow", h)
+        self.assertEqual(json.loads(d.ld[0])["headline"], "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-05/"}])
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
@@ -507,9 +609,18 @@ class RenderTest(unittest.TestCase):
         self.assertIn("/radar/como-funciona/", hrefs)
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
+        self.assertNotIn("curadoria de Guilherme Favaron", h)
+        self.assertNotIn("radar-eyebrow", h)
+        # cada edição na lista: a data e o nome dela, que é o link (Gui, 05/12)
+        self.assertIn('<li><time datetime="2026-12-05">5 de dezembro de 2026</time><a href="/radar/2026-12-05/">'
+                      'Qwen4 aberto, SGLang 1.0 e Claude corporativo</a><p>', h)
+        self.assertIn('<li><time datetime="2026-12-06">6 de dezembro de 2026</time><a href="/radar/2026-12-06/">'
+                      'Edição de teste do dia 2026-12-06</a><p>', h)
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         ld = json.loads(d.ld[0])
         self.assertEqual(ld["@type"], "CollectionPage")
+        self.assertEqual(ld["hasPart"][1]["headline"],
+                         "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",
                                                              "https://guifav.dev/radar/2026-12-05/",
                                                              "https://guifav.dev/radar/2026-12-04/"])
@@ -540,7 +651,7 @@ class RenderTest(unittest.TestCase):
                                                               "https://guifav.dev/radar/2026-12-05/",
                                                               "https://guifav.dev/radar/2026-12-04/"])
         self.assertEqual([i.findtext("guid") for i in items], [i.findtext("link") for i in items])
-        self.assertEqual(items[1].findtext("title"), "AI Intelligence Radar, 5 de dezembro de 2026")
+        self.assertEqual(items[1].findtext("title"), "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertNotIn("`", items[1].findtext("description"))
 
     def test_rss_keeps_the_newest(self):
@@ -655,7 +766,13 @@ class RepoTest(unittest.TestCase):
         self.assertIn("python3 scripts/build_radar.py --check\n", wf)
 
     def test_footer_links_the_radar_once(self):
-        self.assertEqual(R.rodape().count('<a href="/radar/">AI Intelligence Radar</a>'), 1)
+        r = R.rodape()
+        self.assertEqual(r.count('href="/radar/"'), 1)
+        # na coluna de ferramentas (Gui, 05/12), na sublista abaixo de "Todas as ferramentas"
+        ferramentas = r.split('data-i18n="rodape_cursos_materiais"')[0]
+        sub = re.findall(r'<ul class="ft-sub">(.*?)</ul>', ferramentas, flags=re.S)
+        self.assertEqual(len(sub), 1)
+        self.assertIn('<li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>', sub[0])
 
 
 if __name__ == "__main__":

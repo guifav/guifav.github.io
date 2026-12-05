@@ -7102,7 +7102,7 @@ class RadarTest(unittest.TestCase):
         cls.dados = Path(cls.dados_tmp.name)
         ed = json.loads((B.DADOS / f"{cls.D1}.json").read_text(encoding="utf-8"))
         (cls.dados / f"{cls.D1}.json").write_text(json.dumps(ed, ensure_ascii=False), encoding="utf-8")
-        ed2 = dict(ed, data=cls.D2, sinais=[], para_entender=None, ruido=[],
+        ed2 = dict(ed, data=cls.D2, nome="Dia sem sinal acima da régua", sinais=[], para_entender=None, ruido=[],
                    metodo=dict(ed["metodo"], contagem={"brutos": 10, "novos": 5, "candidatos": 2, "publicados": 0}))
         (cls.dados / f"{cls.D2}.json").write_text(json.dumps(ed2, ensure_ascii=False), encoding="utf-8")
         cls.pages = {f"{C.RADAR_DIR}/{k}": v for k, v in B.build(dados=cls.dados).items()}
@@ -7209,6 +7209,57 @@ class RadarTest(unittest.TestCase):
         got = self.edit(self.IDX, '<ul class="lista">', f'<ul class="lista"><li><a href="/radar/{self.D1}/">x</a></li>')
         self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 2"])
 
+    def test_edition_name_on_every_surface(self):
+        """Só o nome muda nos dados e as páginas ficam velhas: o h1, o link da lista e o título do item no RSS acusam."""
+        n1 = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))["nome"]
+        self.assertEqual(self.run_rule(), [])
+        with tempfile.TemporaryDirectory() as t:
+            dados = Path(t)
+            for f in self.dados.iterdir():
+                (dados / f.name).write_bytes(f.read_bytes())
+            e = json.loads((dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+            e["nome"] = "Outro nome para a mesma edição"
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            got = C.check_radar(self.site, dados)
+            self.assertEqual(got, [
+                f"radar/{self.D1}/index.html: o título (h1) da edição é o nome dela nos dados, "
+                f"'Outro nome para a mesma edição'; tem [{n1!r}]",
+                f"{self.IDX}: o link de /radar/{self.D1}/ é o nome da edição, 'Outro nome para a mesma edição'; tem [{n1!r}]",
+                f"{C.RADAR_RSS}: o título do item de {self.D1} começa pelo nome da edição, 'Outro nome para a mesma edição'",
+            ])
+            # o caso da rodada 3: o nome com ": " é encurtado para o prefixo e só as páginas HTML são regeneradas; o
+            # título velho do RSS ("Agentes de IA em produção: balanço: AI ...") começa pelo nome novo seguido de ": "
+            longo, curto = "Agentes de IA em produção: balanço", "Agentes de IA em produção"
+            e["nome"] = longo
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados), [])
+            e["nome"] = curto
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                if not rel.endswith("rss.xml"):
+                    self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados),
+                             [f"{C.RADAR_RSS}: o título do item de {self.D1} começa pelo nome da edição, {curto!r}"])
+            self.assertEqual(C.RADAR_NOME, self.B.NOME)
+            # regenerado, volta a passar; nome com entidade HTML é comparado já decodificado
+            e["nome"] = "Nome com & e <tag> no meio"
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados), [])
+            for ruim in (None, 123, ["lista"], {"x": 1}, "apaga"):
+                with self.subTest(nome=ruim):
+                    if ruim == "apaga":
+                        e.pop("nome", None)
+                    else:
+                        e["nome"] = ruim
+                    (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+                    got = C.check_radar(self.site, dados)
+                    self.assertEqual(len(got), 1)
+                    self.assertIn("edições do radar ilegíveis", got[0])
+
     def test_index_date_meta_is_the_newest(self):
         p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"
         got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{p2}">',
@@ -7250,7 +7301,7 @@ class RadarTest(unittest.TestCase):
             datas = [f"2027-01-{i:02d}" for i in range(1, 32)] + [f"2027-02-{i:02d}" for i in range(1, 29)] + \
                 ["2027-03-01", "2027-03-02"]
             for x in datas:
-                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x), ensure_ascii=False), encoding="utf-8")
+                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x, nome=f"Edição de teste do dia {x}"), ensure_ascii=False), encoding="utf-8")
             site = Path(self.tmp.name) / "s61"
             pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
             for rel, html in pages.items():
