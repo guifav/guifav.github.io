@@ -1944,11 +1944,28 @@ class ToolsTest(unittest.TestCase):
         # #240: o livro foi para /materiais/ e sai da seção, que leva as 4 ferramentas, /ferramentas/ e /materiais/. Na
         # versão 4, Cursos e Ferramentas e guias são a mesma seção (id="aprenda"), então /cursos/ vale nela.
         self.assertEqual(C.TOOLS_SECTION_ID, "aprenda")
-        self.assertEqual(C.HOME_TOOLS_LINKS, ("/ferramentas/", *C.TOOLS_INDEX_LINKS, "/materiais/"))
+        self.assertEqual(C.HOME_TOOLS_LINKS, ("/ferramentas/", *C.TOOLS_INDEX_LINKS, "/materiais/", "/radar/", "/radar/#assinar"))
         self.assertEqual(C.HOME_TOOLS_GONE, (C.BOOK_URL,))
         got = C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (C.BOOK_URL,))))
         self.assertEqual(got, [f'index.html: seção id="aprenda" não leva mais {C.BOOK_URL} (#240)'])
         self.assertEqual(C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (C.COURSES_URL,)))), [])
+
+    def test_home_section_has_the_radar_once(self):
+        # #261 (05/12): o AI Intelligence Radar entra em destaque na seção, com o arquivo e a inscrição, uma vez cada.
+        self.assertEqual(C.HOME_RADAR_LINKS, ("/radar/", "/radar/#assinar"))
+        for href in C.HOME_RADAR_LINKS:
+            rest = [h for h in C.HOME_TOOLS_LINKS if h != href]
+            self.assertEqual(C.check_tools("index.html", self.home(section=self.links(rest))),
+                             [f'index.html: seção id="aprenda" sem o link de Ferramentas e guias {href}'])
+            self.assertEqual(C.check_tools("index.html", self.home(section=self.links(C.HOME_TOOLS_LINKS + (href,)))),
+                             [f'index.html: seção id="aprenda" com o link de Ferramentas e guias {href} 2 vezes'])
+        # a home real leva o destaque, com os textos aprovados
+        html = (Path(C.__file__).resolve().parent.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<div class="card radar-dest">', html)
+        self.assertIn("Todos os dias, às 7h, o que um CTO precisa saber sobre IA: os sinais que mudaram algo, cada um "
+                      "com o que aconteceu, por que importa e o que fazer, sempre com as fontes.", html)
+        self.assertIn('"tools_radar_d": "Every day at 7 a.m. (Brasília time), what a CTO needs to know about AI', html)
+        self.assertEqual(C.check_tools("index.html", html), [])
 
     def missing(self, problems, where):
         """Os links que a regra deu como ausentes no bloco `where` ("rodapé" ou "seção")."""

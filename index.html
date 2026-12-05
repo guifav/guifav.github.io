@@ -118,6 +118,12 @@
     section[id]{scroll-margin-top:48px}
     .sub-h{font-size:18px;font-weight:700;letter-spacing:-.3px;margin:8px 0 14px}
     #aprenda .section-cta{margin-bottom:36px}
+    .radar-dest{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px;align-items:center;border-color:var(--hl)}
+    .radar-dest .card-ico{margin-bottom:0}
+    .radar-dest h3{margin-bottom:6px}
+    .radar-dest p{margin:0}
+    .radar-acoes{display:flex;flex-direction:column;gap:8px;white-space:nowrap}
+    @media(max-width:720px){.radar-dest{grid-template-columns:1fr;gap:12px}.radar-acoes{flex-direction:row;flex-wrap:wrap;gap:16px}}
     #aprenda .section-cta:last-child{margin-bottom:0}
     .dflow-legend a.tema-n{display:inline-block;margin-top:8px;font-size:13px;font-weight:600;color:var(--hl-text)}
     .courses-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px}
@@ -302,6 +308,7 @@
       </div>
       <h3 class="sub-h" data-i18n="section_tools">Ferramentas e guias</h3>
       <div class="grid-2 cols-2">
+        <div class="card radar-dest"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5a4.5 4.5 0 1 0 4.5 4.5"/><path d="M12 12l5.2-5.2"/><circle cx="12" cy="12" r="1.2"/></svg></span><div><h3>AI Intelligence Radar</h3><p data-i18n="tools_radar_d">Todos os dias, às 7h, o que um CTO precisa saber sobre IA: os sinais que mudaram algo, cada um com o que aconteceu, por que importa e o que fazer, sempre com as fontes.</p></div><div class="radar-acoes"><a href="/radar/" hreflang="pt-BR" data-i18n="tools_radar_a">Ler o Radar &#8594;</a><a href="/radar/#assinar" hreflang="pt-BR" data-i18n="tools_radar_a2">Receber por email &#8594;</a></div></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 21V11"/><path d="M12 11L6 5M12 11l6-6"/><path d="M4 5h4M16 5h4"/></svg></span><h3 data-i18n="tools_map_t">Mapa de decisão: RAG, Text-to-SQL ou contexto longo</h3><p data-i18n="tools_map_d">Quatro perguntas de triagem, uma matriz de decisão e a conta do custo por pergunta, para escolher a arquitetura antes de aprovar o projeto.</p><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="tools_map_a">Abrir o mapa &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9 4v16M15 4v16"/></svg></span><h3 data-i18n="tools_sheet_t">Planilha de custos de IA em produção</h3><p data-i18n="tools_sheet_d">Compara o custo mensal de API, assinatura por usuário, GPU própria e plataforma em 1 mil, 10 mil e 100 mil consultas.</p><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="tools_sheet_a">Abrir a planilha &#8594;</a></div>
         <div class="card"><span class="card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 19h16"/><rect x="5" y="11" width="3.5" height="8" rx="1"/><rect x="10.25" y="5" width="3.5" height="14" rx="1"/><rect x="15.5" y="8" width="3.5" height="11" rx="1"/></svg></span><h3 data-i18n="tools_llm_t">Ranking de LLMs (LMArena)</h3><p data-i18n="tools_llm_d">Os 100 melhores modelos de IA na arena de texto, com margem de erro, votos, licença e recortes por tarefa e setor.</p><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="tools_llm_a">Abrir o ranking &#8594;</a></div>
@@ -410,6 +417,9 @@
       "tools_seo_t": "SEO, AEO and GEO framework",
       "tools_seo_d": "How to be found on Google and cited by ChatGPT and Perplexity, with a publishing checklist. In Portuguese.",
       "tools_seo_a": "Open the framework &#8594;",
+      "tools_radar_d": "Every day at 7 a.m. (Brasília time), what a CTO needs to know about AI: the signals that changed something, each with what happened, why it matters and what to do, always with sources. In Portuguese.",
+      "tools_radar_a": "Read the Radar &#8594;",
+      "tools_radar_a2": "Get it by email &#8594;",
       "tools_all": "See all tools &#8594;",
       "tools_materials": "Materials &#8594;",
       "content_yt_d": "Videos for people who make AI decisions in companies, with comparisons and tests measured in real use.",
