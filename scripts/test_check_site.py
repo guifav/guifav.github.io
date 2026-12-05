@@ -7102,7 +7102,7 @@ class RadarTest(unittest.TestCase):
         cls.dados = Path(cls.dados_tmp.name)
         ed = json.loads((B.DADOS / f"{cls.D1}.json").read_text(encoding="utf-8"))
         (cls.dados / f"{cls.D1}.json").write_text(json.dumps(ed, ensure_ascii=False), encoding="utf-8")
-        ed2 = dict(ed, data=cls.D2, sinais=[], para_entender=None, ruido=[],
+        ed2 = dict(ed, data=cls.D2, nome="Dia sem sinal acima da régua", sinais=[], para_entender=None, ruido=[],
                    metodo=dict(ed["metodo"], contagem={"brutos": 10, "novos": 5, "candidatos": 2, "publicados": 0}))
         (cls.dados / f"{cls.D2}.json").write_text(json.dumps(ed2, ensure_ascii=False), encoding="utf-8")
         cls.pages = {f"{C.RADAR_DIR}/{k}": v for k, v in B.build(dados=cls.dados).items()}
@@ -7250,7 +7250,7 @@ class RadarTest(unittest.TestCase):
             datas = [f"2027-01-{i:02d}" for i in range(1, 32)] + [f"2027-02-{i:02d}" for i in range(1, 29)] + \
                 ["2027-03-01", "2027-03-02"]
             for x in datas:
-                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x), ensure_ascii=False), encoding="utf-8")
+                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x, nome=f"Edição de teste do dia {x}"), ensure_ascii=False), encoding="utf-8")
             site = Path(self.tmp.name) / "s61"
             pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
             for rel, html in pages.items():

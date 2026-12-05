@@ -26,6 +26,8 @@ REAL = json.loads((B.DADOS / "2026-12-05.json").read_text(encoding="utf-8"))
 def ed(**kw) -> dict:
     """Edição válida mínima (cópia profunda da real, com trocas)."""
     e = copy.deepcopy(REAL)
+    if "data" in kw and kw["data"] != REAL["data"] and "nome" not in kw:
+        kw["nome"] = f"Edição de teste do dia {kw['data']}"  # nomes iguais entre edições são erro
     e.update(kw)
     return e
 
@@ -82,6 +84,35 @@ class ValidateTest(unittest.TestCase):
         self.bad(ed(data="2026-02-30"), "data inválida", nome="2026-02-30.json")
         self.bad(ed(schema=2), "schema 2")
         self.bad(ed(schema=True), "schema True")
+
+    def test_edition_name(self):
+        for n in ("Cinco palavras bem contadas aqui", "Seis palavras no nome da edição", "Sete palavras: o máximo do nome aceito",
+                  "Qwen4 aberto, SGLang 1.0 e Claude corporativo", "Agentes em produção: o que mudou hoje"):
+            with self.subTest(n=n):
+                B.validate(ed(nome=n), "2026-12-05.json")
+        for n, msg in (("Quatro palavras só aqui", "nome: 4 palavras"), ("Oito palavras é uma além do limite aqui", "nome: 8 palavras"),
+                       ("Um nome com ponto no fim.", "sem pontuação no fim"), ("Um nome que termina em dois pontos:", "sem pontuação no fim"),
+                       ("Nome com `código` dentro e mais", "sem código"), ("", "nome: texto vazio"), (5, "nome: texto vazio"),
+                       ("Nome com dois  espaços no meio", "espaço sobrando"), ("Nome com travessão \u2014 no meio", "travessão"),
+                       ("O Roger escreveu este nome hoje", "nome interno"), ("Nome nao acentuado aqui de novo", "sem acento"),
+                       ("Nome\tcom tabulação no meio ok", "caractere de controle")):
+            with self.subTest(n=n):
+                self.bad(ed(nome=n), msg)
+        e = ed()
+        del e["nome"]
+        self.bad(e, "campos")
+
+    def test_edition_names_are_unique(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for x, n in (("2026-12-05", "Um nome qualquer para a edição"), ("2026-12-06", "UM NOME QUALQUER PARA A EDIÇÃO")):
+                (d / f"{x}.json").write_text(json.dumps(ed(data=x, nome=n), ensure_ascii=False), encoding="utf-8")
+            with self.assertRaises(B.BuildError) as cm:
+                B.carregar(d)
+            self.assertIn("igual ao da edição de", str(cm.exception))
+            (d / "2026-12-06.json").write_text(json.dumps(ed(data="2026-12-06", nome="Outro nome para a outra edição"),
+                                                          ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(len(B.carregar(d)), 2)
 
     def test_exact_keys(self):
         e = ed()
@@ -413,8 +444,13 @@ class RenderTest(unittest.TestCase):
         h = self.pages["2026-12-05/index.html"]
         d = doc(h)
         text = " ".join(" ".join(d.text).split())
-        self.assertIn("<title>AI Intelligence Radar, 5 de dezembro de 2026 | Guilherme Favaron</title>", h)
-        self.assertIn("AI Intelligence Radar, curadoria de Guilherme Favaron", text)
+        self.assertIn("<title>Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar | Guilherme Favaron</title>", h)
+        # o nome da edição é o título; a data fica na trilha e na linha de meta; a linha de assinatura saiu (Gui, 05/12)
+        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", h), ["Qwen4 aberto, SGLang 1.0 e Claude corporativo"])
+        self.assertIn('<p class="meta"><time datetime="2026-12-05">5 de dezembro de 2026</time>', h)
+        self.assertNotIn("curadoria de Guilherme Favaron", h)
+        self.assertNotIn("radar-eyebrow", h)
+        self.assertEqual(json.loads(d.ld[0])["headline"], "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-05/"}])
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
@@ -507,6 +543,12 @@ class RenderTest(unittest.TestCase):
         self.assertIn("/radar/como-funciona/", hrefs)
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
+        self.assertNotIn("curadoria de Guilherme Favaron", h)
+        # cada edição na lista: a data e o nome dela, que é o link (Gui, 05/12)
+        self.assertIn('<li><time datetime="2026-12-05">5 de dezembro de 2026</time><a href="/radar/2026-12-05/">'
+                      'Qwen4 aberto, SGLang 1.0 e Claude corporativo</a><p>', h)
+        self.assertIn('<li><time datetime="2026-12-06">6 de dezembro de 2026</time><a href="/radar/2026-12-06/">'
+                      'Edição de teste do dia 2026-12-06</a><p>', h)
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         ld = json.loads(d.ld[0])
         self.assertEqual(ld["@type"], "CollectionPage")
@@ -540,7 +582,7 @@ class RenderTest(unittest.TestCase):
                                                               "https://guifav.dev/radar/2026-12-05/",
                                                               "https://guifav.dev/radar/2026-12-04/"])
         self.assertEqual([i.findtext("guid") for i in items], [i.findtext("link") for i in items])
-        self.assertEqual(items[1].findtext("title"), "AI Intelligence Radar, 5 de dezembro de 2026")
+        self.assertEqual(items[1].findtext("title"), "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertNotIn("`", items[1].findtext("description"))
 
     def test_rss_keeps_the_newest(self):
@@ -655,7 +697,10 @@ class RepoTest(unittest.TestCase):
         self.assertIn("python3 scripts/build_radar.py --check\n", wf)
 
     def test_footer_links_the_radar_once(self):
-        self.assertEqual(R.rodape().count('<a href="/radar/">AI Intelligence Radar</a>'), 1)
+        self.assertEqual(R.rodape().count('<a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a>'), 1)
+        # na coluna de ferramentas (Gui, 05/12), entre as ferramentas listadas
+        ferramentas = R.rodape().split('data-i18n="rodape_cursos_materiais"')[0]
+        self.assertIn('<a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a>', ferramentas)
 
 
 if __name__ == "__main__":

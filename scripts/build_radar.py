@@ -7,10 +7,10 @@
 Saída em radar/: index.html (arquivo das edições), como-funciona/index.html, <AAAA-MM-DD>/index.html (uma por
 edição) e rss.xml. As páginas são a fonte publicada; não edite à mão.
 
-Decisões do Gui na #261 (04/12): seção própria fora do feed do blog, indexável, com RSS próprio; assinatura
-"AI Intelligence Radar, curadoria de Guilherme Favaron"; página fixa Como funciona dizendo que agentes de IA coletam
-e redigem sob o contrato editorial dele; publicação autônoma com travas automáticas. Formato da edição e textos
-aprovados com "ok nos 4 pontos" (04/12).
+Decisões do Gui na #261 (04/12): seção própria fora do feed do blog, indexável, com RSS próprio; página fixa Como
+funciona dizendo que agentes de IA coletam e redigem sob o contrato editorial dele; publicação autônoma com travas
+automáticas. Formato da edição e textos aprovados com "ok nos 4 pontos" (04/12). Em 05/12: cada edição tem um nome
+de 5 a 7 palavras (o título da página, ao lado da data), e a linha de assinatura acima do título saiu.
 
 As travas editoriais que dependem só do texto ficam em validate() e valem no build e no CI: sem travessão nem emoji,
 nenhum nome interno, PT-BR acentuado, nenhum caractere de controle, toda afirmação de sinal com fonte https num domínio
@@ -50,7 +50,6 @@ RSS = BASE + "rss.xml"
 PERSON_ID = SITE + "/#person"
 SERIES_ID = SITE + BASE + "#radar"
 NOME = "AI Intelligence Radar"
-ASSINATURA = "AI Intelligence Radar, curadoria de Guilherme Favaron"
 OG_IMAGE = SITE + "/og-image.png"
 DATA_META = "dados-publicados-em"  # lastmod do sitemap (scripts/build_sitemaps.py)
 CONTENT_GROUP = "radar"
@@ -104,7 +103,7 @@ DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ARQUIVO_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\.json")
 CODE_RE = re.compile(r"`([^`]+)`")
 
-CAMPOS = {"schema", "data", "abertura", "sinais", "para_entender", "ruido", "metodo", "correcoes"}
+CAMPOS = {"schema", "data", "nome", "abertura", "sinais", "para_entender", "ruido", "metodo", "correcoes"}
 CAMPOS_SINAL = {"titulo", "o_que_aconteceu", "o_que_significa", "por_que_importa", "segmento", "evidencia",
                 "o_que_fazer", "o_que_monitorar", "fontes"}
 CAMPOS_PARA_ENTENDER = {"titulo", "subtitulo", "paragrafos"}
@@ -258,6 +257,20 @@ def publicado(ed: dict) -> str:
     return f"{ed['data']}T07:00:00-03:00"
 
 
+NOME_PALAVRAS = (5, 7)
+
+
+def _nome(v: object, onde: str) -> str:
+    """O nome da edição: de 5 a 7 palavras (separadas por espaço), sem ponto final nem crase."""
+    _texto(v, onde)
+    n = len(v.split(" "))
+    if not NOME_PALAVRAS[0] <= n <= NOME_PALAVRAS[1]:
+        raise BuildError(f"{onde}: {n} palavras, esperado de {NOME_PALAVRAS[0]} a {NOME_PALAVRAS[1]}")
+    if v[-1] in ".,;:!?" or "`" in v:
+        raise BuildError(f"{onde}: sem pontuação no fim e sem código")
+    return v
+
+
 def validate(ed: object, nome_arquivo: str) -> dict:
     """A edição como veio do JSON, conferida; levanta BuildError no primeiro problema."""
     m = ARQUIVO_RE.fullmatch(nome_arquivo)
@@ -273,6 +286,7 @@ def validate(ed: object, nome_arquivo: str) -> dict:
     except ValueError as e:
         raise BuildError(f"{nome_arquivo}: data inválida {ed['data']!r}") from e
     w = nome_arquivo
+    _nome(ed["nome"], f"{w}: nome")
     _texto(ed["abertura"], f"{w}: abertura")
     titulos = set()
     for i, s in enumerate(_lista(ed["sinais"], f"{w}: sinais"), 1):
@@ -341,6 +355,12 @@ def carregar(dados: Path = DADOS) -> list[dict]:
         eds.append(validate(ed, p.name))
     if not eds:
         raise BuildError(f"{dados}: nenhuma edição")
+    nomes: dict[str, str] = {}
+    for e in eds:
+        k = e["nome"].casefold()
+        if k in nomes:
+            raise BuildError(f"{e['data']}.json: nome {e['nome']!r} igual ao da edição de {nomes[k]}")
+        nomes[k] = e["data"]
     return sorted(eds, key=lambda e: e["data"], reverse=True)
 
 
@@ -363,7 +383,8 @@ def quando_extenso(q: str) -> str:
 
 
 def titulo_edicao(ed: dict) -> str:
-    return f"{NOME}, {data_extenso(ed['data'])}"
+    """Título completo (JSON-LD e RSS): o nome da edição, o do radar e a data."""
+    return f"{ed['nome']}: {NOME}, {data_extenso(ed['data'])}"
 
 
 def url_edicao(ed: dict) -> str:
@@ -439,8 +460,7 @@ CSS = """
     .radar{max-width:760px;padding-bottom:64px}
     .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
     .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
-    .radar-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--hl-text);margin:18px 0 8px}
-    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin-bottom:8px}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
     .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
     .radar .meta a{color:var(--hl-text)}
     .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
@@ -457,6 +477,7 @@ CSS = """
     .radar .lista{list-style:none;padding:0}
     .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
     .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
     .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
     .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
     .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
@@ -587,11 +608,9 @@ def edicao_ld(ed: dict) -> dict:
 
 
 def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict | None) -> str:
-    titulo = titulo_edicao(ed)
     body = [f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a> / {E(data_extenso(ed['data']))}</div>
       <article>
-        <p class="radar-eyebrow">{E(ASSINATURA)}</p>
-        <h1>{E(titulo)}</h1>
+        <h1>{E(ed['nome'])}</h1>
         <p class="meta"><time datetime="{ed['data']}">{E(data_extenso(ed['data']))}</time> · <a href="{COMO}">Como funciona</a></p>
         <p class="lead">{inline(ed['abertura'])}</p>
         <h2 id="top-sinais">Top sinais</h2>
@@ -630,12 +649,13 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
 """ if pager else ""
     body.append(f"""{nav}      </article>
 """)
-    return page(parts, f"{titulo} | Guilherme Favaron", description(ed["abertura"]), SITE + url_edicao(ed),
+    return page(parts, f"{ed['nome']}: {NOME} | Guilherme Favaron", description(ed["abertura"]), SITE + url_edicao(ed),
                 edicao_ld(ed), "".join(body), og_type="article", data=atualizado(ed))
 
 
 def render_indice(parts: dict, eds: list[dict]) -> str:
-    itens = "".join(f'<li><a href="{url_edicao(e)}">{E(data_extenso(e["data"]))}</a>'
+    itens = "".join(f'<li><time datetime="{e["data"]}">{E(data_extenso(e["data"]))}</time>'
+                    f'<a href="{url_edicao(e)}">{E(e["nome"])}</a>'
                     f'<p>{E(description(e["abertura"], 240))}</p></li>' for e in eds)
     ld = {
         "@context": "https://schema.org",
@@ -650,7 +670,6 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
                      "url": SITE + url_edicao(e), "datePublished": f"{e['data']}T07:00:00-03:00"} for e in eds],
     }
     body = f"""      <header>
-        <p class="radar-eyebrow">{E(ASSINATURA)}</p>
         <h1>{E(NOME)}</h1>
         <p class="lead">{E(SUB)}</p>
         <p class="meta"><a href="{COMO}">Como funciona</a> · <a href="{RSS}">RSS</a></p>
