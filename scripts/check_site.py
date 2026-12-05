@@ -3864,6 +3864,8 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         for d in datas:
             ed = json.loads((dados / f"{d}.json").read_text(encoding="utf-8"))
             nomes[d] = ed["nome"]
+            if not isinstance(nomes[d], str):
+                raise TypeError(f"{d}.json: nome não é texto")
             corr = ed.get("correcoes") or []
             recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
         mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)

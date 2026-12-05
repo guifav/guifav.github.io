@@ -114,7 +114,13 @@ class ValidateTest(unittest.TestCase):
                        ("Um\xa0dois três quatro cinco", "só o espaço comum"),
                        ("Um dois\u202ftrês quatro cinco seis", "só o espaço comum"),
                        ("Um dois\u2009três quatro cinco seis", "só o espaço comum"),
-                       ("Um dois\u3000três quatro cinco seis", "só o espaço comum")):
+                       ("Um dois\u3000três quatro cinco seis", "só o espaço comum"),
+                       ("Um dois três quatro cinco.\u200b", "caractere de controle"),
+                       ("a \u200b \u200b \u200b b", "caractere de controle"),
+                       ("Um dois três quatro\ufeff cinco", "caractere de controle"),
+                       ("Um dois três quatro\u2060cinco seis", "caractere de controle"),
+                       ("Um dois três quatro cin\u00adco", "caractere de controle"),
+                       (unicodedata.normalize("NFD", "O que já mudou esta semana"), "forma Unicode NFC")):
             with self.subTest(n=n):
                 self.bad(ed(nome=n), msg)
         e = ed()
@@ -151,10 +157,13 @@ class ValidateTest(unittest.TestCase):
     def test_edition_names_are_unique(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            for outro in ("UM NOME QUALQUER PARA A EDIÇÃO", unicodedata.normalize("NFD", "Um nome qualquer para a edição"),
-                          unicodedata.normalize("NFD", "UM NOME QUALQUER PARA A EDIÇÃO")):
+            pares = [("Um nome qualquer para a edição", o) for o in ("UM NOME QUALQUER PARA A EDIÇÃO",)]
+            # casefold desfaz a composição de ΐ: sem o NFC depois dele, as duas caixas dariam chaves diferentes
+            pares.append(("Edição sobre o grego \u0390 e mais", "EDIÇÃO SOBRE O GREGO \u03aa\u0301 E MAIS"))
+            self.assertEqual(B.chave_nome(pares[1][0]), B.chave_nome(unicodedata.normalize("NFC", pares[1][1])))
+            for primeiro, outro in pares:
                 with self.subTest(outro=ascii(outro)):
-                    for x, n in (("2026-12-05", "Um nome qualquer para a edição"), ("2026-12-06", outro)):
+                    for x, n in (("2026-12-05", primeiro), ("2026-12-06", unicodedata.normalize("NFC", outro))):
                         (d / f"{x}.json").write_text(json.dumps(ed(data=x, nome=n), ensure_ascii=False), encoding="utf-8")
                     with self.assertRaises(B.BuildError) as cm:
                         B.carregar(d)
@@ -174,12 +183,20 @@ class ValidateTest(unittest.TestCase):
         e["sinais"][0]["nota"] = 4.4
         self.bad(e, "sinal 1: campos")
 
+    def test_texts_are_nfc(self):
+        self.bad(ed(abertura=unicodedata.normalize("NFD", "Texto já acentuado em NFD.")), "forma Unicode NFC")
+        e = ed()
+        e["sinais"][0]["titulo"] = unicodedata.normalize("NFD", e["sinais"][0]["titulo"])
+        if e["sinais"][0]["titulo"] != REAL["sinais"][0]["titulo"]:
+            self.bad(e, "forma Unicode NFC")
+
     def test_texts_are_single_line_without_padding(self):
         self.bad(ed(abertura=""), "abertura: texto vazio")
         self.bad(ed(abertura=" a"), "espaço sobrando")
         self.bad(ed(abertura="a\nb"), "quebra de linha")
         for c in ("\r", "\t", "\x00", "\x01", "\x0b", "\x0c", "\x1b", "\x1f", "\x7f", "\x85", "\x9f", "\u2028",
-                  "\u2029", "\ud800", "\udfff", "\ufffe", "\uffff"):
+                  "\u2029", "\ud800", "\udfff", "\ufffe", "\uffff", "\u200b", "\ufeff", "\u2060", "\u00ad", "\u200e",
+                  "\u202e"):
             with self.subTest(c=repr(c)):
                 self.bad(ed(abertura=f"Linha 1{c}linha 2."), "caractere de controle")
         B.validate(ed(abertura="Texto com espaço\xa0duro, \u00e9 e \U0001d400 matemática."), "2026-12-05.json")

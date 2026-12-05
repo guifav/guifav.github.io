@@ -7233,11 +7233,16 @@ class RadarTest(unittest.TestCase):
             for rel, html in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}.items():
                 self.w(rel, html)
             self.assertEqual(C.check_radar(self.site, dados), [])
-            del e["nome"]
-            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
-            got = C.check_radar(self.site, dados)
-            self.assertEqual(len(got), 1)
-            self.assertIn("edições do radar ilegíveis", got[0])
+            for ruim in (None, 123, ["lista"], {"x": 1}, "apaga"):
+                with self.subTest(nome=ruim):
+                    if ruim == "apaga":
+                        e.pop("nome", None)
+                    else:
+                        e["nome"] = ruim
+                    (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+                    got = C.check_radar(self.site, dados)
+                    self.assertEqual(len(got), 1)
+                    self.assertIn("edições do radar ilegíveis", got[0])
 
     def test_index_date_meta_is_the_newest(self):
         p1, p2 = f"{self.D1}T07:00:00-03:00", f"{self.D2}T07:00:00-03:00"

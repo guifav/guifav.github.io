@@ -159,9 +159,12 @@ class BuildError(ValueError):
 
 def _controle(c: str) -> bool:
     """Caractere que o texto de uma linha não aceita: controles C0 e C1 (tabulação e quebras incluídas), separadores
-    de linha e parágrafo Unicode, substitutos e os dois não caracteres que o XML 1.0 (RSS) também recusa."""
+    de linha e parágrafo Unicode, substitutos, os dois não caracteres que o XML 1.0 (RSS) também recusa e os de
+    formatação invisíveis (categoria Cf: espaço de largura zero, BOM, hífen condicional), fora os que são parte de
+    emoji (a junção U+200D e as tags de bandeira), que a trava de emoji recusa com a mensagem dela."""
     o = ord(c)
-    return o < 32 or 0x7F <= o <= 0x9F or 0xD800 <= o <= 0xDFFF or c in "\u2028\u2029\uFFFE\uFFFF"
+    return (o < 32 or 0x7F <= o <= 0x9F or 0xD800 <= o <= 0xDFFF or c in "\u2028\u2029\uFFFE\uFFFF"
+            or (unicodedata.category(c) == "Cf" and not EMOJI_RE.match(c)))
 
 
 def _texto(v: object, onde: str) -> str:
@@ -169,6 +172,8 @@ def _texto(v: object, onde: str) -> str:
         raise BuildError(f"{onde}: texto vazio ou ausente")
     if any(_controle(c) for c in v):
         raise BuildError(f"{onde}: caractere de controle ou quebra de linha no texto")
+    if unicodedata.normalize("NFC", v) != v:
+        raise BuildError(f"{onde}: texto fora da forma Unicode NFC (acento como caractere combinante)")
     if v != v.strip() or "  " in v:
         raise BuildError(f"{onde}: texto com espaço sobrando")
     if any(t in v for t in TRAVESSOES):
@@ -276,8 +281,9 @@ def _nome(v: object, onde: str) -> str:
 
 
 def chave_nome(v: str) -> str:
-    """O nome para a comparação entre edições: forma Unicode NFC, sem diferença de caixa."""
-    return unicodedata.normalize("NFC", v).casefold()
+    """O nome para a comparação entre edições: forma Unicode NFC, sem diferença de caixa (NFC de novo depois do
+    casefold, que pode desfazer a composição, como em ΐ)."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", v).casefold())
 
 
 def validate(ed: object, nome_arquivo: str) -> dict:
