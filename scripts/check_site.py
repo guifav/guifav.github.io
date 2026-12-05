@@ -3849,15 +3849,21 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
 
     Cada edição (dados/radar/AAAA-MM-DD.json) tem a página /radar/AAAA-MM-DD/ e nenhuma página de edição existe sem o
     JSON; /radar/, a Como funciona e as edições são indexáveis, com canonical próprio, estão no sitemap e anunciam o
-    RSS; o /radar/ liga cada edição uma vez em <main>; cada edição liga a Como funciona e declara a data dela na meta
-    dados-publicados-em; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
+    RSS; o /radar/ liga cada edição uma vez em <main>; cada edição liga a Como funciona; a meta dados-publicados-em
+    (lastmod do sitemap, que faz o IndexNow avisar) é a data mais recente da edição (a da última correção, ou a dela) e,
+    no /radar/, a mais recente de todas; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
     da edição. Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira
     contra HTML forjado (as travas editoriais ficam no validate() do build_radar.py)."""
     problems: list[str] = []
     dados = dados or RADAR_DADOS  # resolvido na chamada: o teste de main() troca RADAR_DADOS
     try:
         datas = sorted((p.stem for p in dados.glob("*.json")), reverse=True)
-    except OSError as e:
+        # data mais recente de cada edição: a da última correção ou a da própria edição (build_radar.atualizado)
+        recente = {}
+        for d in datas:
+            corr = json.loads((dados / f"{d}.json").read_text(encoding="utf-8")).get("correcoes") or []
+            recente[d] = corr[-1]["data"] if corr else d
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return [f"{dados}: edições do radar ilegíveis: {e}"]
     if not datas:
         return [f"{dados}: nenhuma edição do radar"]
@@ -3893,11 +3899,13 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         main_hrefs = [h for h, _ in links.found["main"]]
         m = RADAR_EDICAO_RE.fullmatch(rel)
         if m:
-            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [m.group(1)]:
-                problems.append(f"{rel}: meta dados-publicados-em precisa ser {m.group(1)}")
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [recente[m.group(1)]]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {recente[m.group(1)]}")
             if main_hrefs.count("/" + RADAR_COMO[: -len("index.html")]) < 1:
                 problems.append(f"{rel}: a edição liga a Como funciona (/radar/como-funciona/)")
         elif rel == f"{RADAR_DIR}/index.html":
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [max(recente.values())]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {max(recente.values())}")
             for d in datas:
                 n = main_hrefs.count(f"{RADAR_URL}{d}/")
                 if n != 1:

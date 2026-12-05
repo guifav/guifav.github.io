@@ -13,7 +13,9 @@ e redigem sob o contrato editorial dele; publicação autônoma com travas autom
 aprovados com "ok nos 4 pontos" (04/12).
 
 As travas editoriais que dependem só do texto ficam em validate() e valem no build e no CI: sem travessão nem emoji,
-nenhum nome interno, PT-BR acentuado, toda afirmação de sinal com fonte https. Edição que falha não vira página.
+nenhum nome interno, PT-BR acentuado, nenhum caractere de controle, toda afirmação de sinal com fonte https num domínio
+público. Edição que falha não vira página. Correção de uma edição publicada entra na lista `correcoes` do JSON, com a
+data: a data mais recente da edição vira a meta dados-publicados-em (lastmod do sitemap), e o IndexNow avisa a página.
 
 O cabeçalho do GA4, do consentimento e do Clarity, o menu, o CSS do site e os scripts com versão vêm do
 cursos/index.html (com o content_group trocado para radar), como nas páginas dos cursos; o rodapé vem da fonte única
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import ipaddress
 import json
 import os
 import re
@@ -101,7 +104,7 @@ DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ARQUIVO_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\.json")
 CODE_RE = re.compile(r"`([^`]+)`")
 
-CAMPOS = {"schema", "data", "abertura", "sinais", "para_entender", "ruido", "metodo"}
+CAMPOS = {"schema", "data", "abertura", "sinais", "para_entender", "ruido", "metodo", "correcoes"}
 CAMPOS_SINAL = {"titulo", "o_que_aconteceu", "o_que_significa", "por_que_importa", "segmento", "evidencia",
                 "o_que_fazer", "o_que_monitorar", "fontes"}
 CAMPOS_PARA_ENTENDER = {"titulo", "subtitulo", "paragrafos"}
@@ -118,10 +121,22 @@ ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovad
 )
 
 # Travas editoriais (contrato do conteúdo público do Gui e decisão de 16/11 sobre textos públicos do guifav.dev).
-TRAVESSOES = ("\u2014", "\u2013")
-EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]")
-# Nomes internos que nunca aparecem numa página pública (agentes, empresa do Gui, processo interno).
-INTERNOS_RE = re.compile(r"\b(?:GRI|Roger|Daisy|Vardo|Nina|Gui|E4|KVM|gui-brain|Paperclip|TalkWithData|Tinna)\b")
+TRAVESSOES = ("\u2014", "\u2013", "\u2015", "\u2012")
+# Pictogramas (U+1F000 a U+1FAFF), símbolos e dingbats, setas e estrelas, os emojis do bloco técnico (relógios e
+# controles de mídia), quadrados médios, o keycap e os junções/seletores de emoji.
+EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u231A\u231B\u23E9-\u23F3\u23F8-\u23FA"
+                      "\u25FD\u25FE\u20E3\uFE0F\u200D]")
+# Nomes internos que nunca aparecem numa página pública (agentes, empresa do Gui, processo interno). Em qualquer caixa,
+# fora "Gui", que em maiúsculas é a sigla de interface gráfica (GUI).
+INTERNOS_RE = re.compile(r"\b(?:Gui|(?i:GRI|Roger|Daisy|Vardo|Nina|E4|KVM|gui-brain|Paperclip|TalkWithData|Tinna))\b")
+# Os mesmos nomes dentro de uma URL de fonte (repositórios e serviços internos).
+INTERNOS_URL_RE = re.compile(r"gui-brain|talkwithdata|paperclip|tinna|roger-guifav|daisy-guifav|vardo-guifav|"
+                             r"griinstitute|gri-group", re.I)
+# Fonte é URL https num domínio público: rótulos DNS válidos, sem IP literal e sem nome de rede local ou reservado.
+ROTULO_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+TLD_RE = re.compile(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}")
+TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test", "example", "lan", "home", "corp",
+                             "intranet", "onion", "localdomain"})
 # Palavras que, sem acento, denunciam texto escrito sem acentuação (o relatório interno era sem acentos).
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
@@ -135,11 +150,20 @@ class BuildError(ValueError):
 # ---------------------------------------------------------------- validação
 
 
+def _controle(c: str) -> bool:
+    """Caractere que o texto de uma linha não aceita: controles C0 e C1 (tabulação e quebras incluídas), separadores
+    de linha e parágrafo Unicode, substitutos e os dois não caracteres que o XML 1.0 (RSS) também recusa."""
+    o = ord(c)
+    return o < 32 or 0x7F <= o <= 0x9F or 0xD800 <= o <= 0xDFFF or c in "\u2028\u2029\uFFFE\uFFFF"
+
+
 def _texto(v: object, onde: str) -> str:
     if not isinstance(v, str) or not v.strip():
         raise BuildError(f"{onde}: texto vazio ou ausente")
-    if v != v.strip() or "\n" in v or "  " in v:
-        raise BuildError(f"{onde}: texto com espaço sobrando ou quebra de linha")
+    if any(_controle(c) for c in v):
+        raise BuildError(f"{onde}: caractere de controle ou quebra de linha no texto")
+    if v != v.strip() or "  " in v:
+        raise BuildError(f"{onde}: texto com espaço sobrando")
     if any(t in v for t in TRAVESSOES):
         raise BuildError(f"{onde}: travessão no texto (use dois-pontos, vírgula ou parênteses)")
     if EMOJI_RE.search(v):
@@ -147,11 +171,14 @@ def _texto(v: object, onde: str) -> str:
     m = INTERNOS_RE.search(v)
     if m:
         raise BuildError(f"{onde}: nome interno {m.group(0)!r} num texto público")
-    m = SEM_ACENTO_RE.search(CODE_RE.sub("", v))
-    if m:
-        raise BuildError(f"{onde}: {m.group(0)!r} sem acento (o texto público é PT-BR acentuado)")
     if v.count("`") % 2:
         raise BuildError(f"{onde}: crase sem par")
+    if "``" in v:
+        raise BuildError(f"{onde}: crases duplas ou trecho de código vazio")
+    # O código sai com um espaço no lugar: as palavras dos dois lados não se colam e a borda de palavra continua valendo.
+    m = SEM_ACENTO_RE.search(CODE_RE.sub(" ", v))
+    if m:
+        raise BuildError(f"{onde}: {m.group(0)!r} sem acento (o texto público é PT-BR acentuado)")
     return v
 
 
@@ -169,11 +196,29 @@ def _chaves(v: object, campos: set, onde: str) -> dict:
 
 
 def _url(v: object, onde: str) -> str:
-    if not isinstance(v, str) or v != v.strip() or any(c.isspace() for c in v):
+    if not isinstance(v, str) or not v or any(c.isspace() or _controle(c) or c in '"<>\\' for c in v):
         raise BuildError(f"{onde}: URL inválida {v!r}")
-    p = urlsplit(v)
-    if p.scheme != "https" or not p.hostname or "." not in p.hostname or p.username or p.password:
-        raise BuildError(f"{onde}: a fonte precisa ser uma URL https pública: {v!r}")
+    try:
+        p = urlsplit(v)
+        p.port  # porta fora de 0..65535 ou não numérica levanta ValueError
+    except ValueError as e:
+        raise BuildError(f"{onde}: URL inválida {v!r}: {e}") from e
+    host = p.hostname or ""
+    if p.scheme != "https" or "@" in p.netloc or not host:
+        raise BuildError(f"{onde}: a fonte precisa ser uma URL https pública, sem usuário: {v!r}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise BuildError(f"{onde}: a fonte não pode ser um endereço IP: {v!r}")
+    rotulos = host.split(".")
+    if (len(rotulos) < 2 or not all(ROTULO_RE.fullmatch(r) for r in rotulos) or not TLD_RE.fullmatch(rotulos[-1])
+            or rotulos[-1] in TLDS_RESERVADOS or len(host) > 253):
+        raise BuildError(f"{onde}: a fonte precisa estar num domínio público: {v!r}")
+    m = INTERNOS_URL_RE.search(v)
+    if m:
+        raise BuildError(f"{onde}: nome interno {m.group(0)!r} na URL da fonte")
     return v
 
 
@@ -181,6 +226,15 @@ def _int(v: object, onde: str) -> int:
     if type(v) is not int or v < 0:
         raise BuildError(f"{onde}: esperava inteiro >= 0, veio {v!r}")
     return v
+
+
+def _data(v: object, onde: str) -> date:
+    if not isinstance(v, str) or not DATA_RE.fullmatch(v):
+        raise BuildError(f"{onde}: data fora do formato AAAA-MM-DD: {v!r}")
+    try:
+        return date.fromisoformat(v)
+    except ValueError as e:
+        raise BuildError(f"{onde}: data inválida {v!r}") from e
 
 
 def validate(ed: object, nome_arquivo: str) -> dict:
@@ -238,6 +292,14 @@ def validate(ed: object, nome_arquivo: str) -> dict:
         raise BuildError(f"{w}: contagem diz {n[3]} publicados, a edição tem {len(ed['sinais'])} sinais")
     for j, li in enumerate(_lista(met["limitacoes"], f"{w}: metodo: limitacoes"), 1):
         _texto(li, f"{w}: limitação {j}")
+    ultima = date.fromisoformat(ed["data"])
+    for j, c in enumerate(_lista(ed["correcoes"], f"{w}: correcoes"), 1):
+        _chaves(c, {"data", "texto"}, f"{w}: correção {j}")
+        d = _data(c["data"], f"{w}: correção {j}")
+        if d < ultima:
+            raise BuildError(f"{w}: correção {j} com data antes da edição ou da correção anterior")
+        ultima = d
+        _texto(c["texto"], f"{w}: correção {j}: texto")
     return ed
 
 
@@ -268,6 +330,11 @@ def data_extenso(d: str) -> str:
     x = date.fromisoformat(d)
     dia = "1º" if x.day == 1 else str(x.day)
     return f"{dia} de {MESES[x.month - 1]} de {x.year}"
+
+
+def atualizado(ed: dict) -> str:
+    """A data mais recente da edição: a da correção mais nova, ou a da própria edição."""
+    return ed["correcoes"][-1]["data"] if ed["correcoes"] else ed["data"]
 
 
 def titulo_edicao(ed: dict) -> str:
@@ -446,7 +513,7 @@ def render_sinal(i: int, s: dict) -> str:
     rows = [f'          <div class="sinal" id="sinal-{i}">', f"            <h3>{i}. {inline(s['titulo'])}</h3>"]
     for k, rotulo in ROTULOS:
         if k == "por_que_importa":
-            itens = "".join(f"<li><strong>{E(p['perfil'])}:</strong> {inline(p['texto'])}</li>" for p in s[k])
+            itens = "".join(f"<li><strong>{inline(p['perfil'])}:</strong> {inline(p['texto'])}</li>" for p in s[k])
             rows.append(f"            <p><strong>{E(rotulo)}</strong></p><ul>{itens}</ul>")
         else:
             rows.append("            " + _p(rotulo, s[k]))
@@ -485,7 +552,7 @@ def edicao_ld(ed: dict) -> dict:
         "mainEntityOfPage": url,
         "inLanguage": "pt-BR",
         "datePublished": quando,
-        "dateModified": quando,
+        "dateModified": atualizado(ed) if ed["correcoes"] else quando,
         "image": OG_IMAGE,
         "author": {"@id": PERSON_ID},
         "publisher": {"@id": PERSON_ID},
@@ -521,6 +588,12 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
           <ul>{lis}</ul>
 """)
     body.append(render_metodo(ed))
+    if ed["correcoes"]:
+        lis = "".join(f'<li><time datetime="{c["data"]}">{E(data_extenso(c["data"]))}</time>: {inline(c["texto"])}</li>'
+                      for c in ed["correcoes"])
+        body.append(f"""          <h2 id="correcoes">Correções</h2>
+          <ul>{lis}</ul>
+""")
     pager = []
     if anterior:
         pager.append(f'<a class="prev" href="{url_edicao(anterior)}"><small>&#8592; Edição anterior</small>'
@@ -528,11 +601,12 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
     if seguinte:
         pager.append(f'<a class="next" href="{url_edicao(seguinte)}"><small>Próxima edição &#8594;</small>'
                      f'{E(data_extenso(seguinte["data"]))}</a>')
-    body.append(f"""        <nav class="pager" aria-label="Edições">{''.join(pager)}</nav>
-      </article>
+    nav = f"""        <nav class="pager" aria-label="Edições">{''.join(pager)}</nav>
+""" if pager else ""
+    body.append(f"""{nav}      </article>
 """)
     return page(parts, f"{titulo} | Guilherme Favaron", description(ed["abertura"]), SITE + url_edicao(ed),
-                edicao_ld(ed), "".join(body), og_type="article", data=ed["data"])
+                edicao_ld(ed), "".join(body), og_type="article", data=atualizado(ed))
 
 
 def render_indice(parts: dict, eds: list[dict]) -> str:
@@ -559,7 +633,7 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
       <h2 id="edicoes">Edições</h2>
       <ul class="lista">{itens}</ul>
 """
-    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=eds[0]["data"])
+    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max(atualizado(e) for e in eds))
 
 
 def render_como(parts: dict) -> str:

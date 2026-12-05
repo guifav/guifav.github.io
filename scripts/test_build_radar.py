@@ -19,7 +19,7 @@ import build_radar as B  # noqa: E402
 import rodape as R  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-REAL = json.loads((B.DADOS / "2026-12-04.json").read_text(encoding="utf-8"))
+REAL = json.loads((B.DADOS / "2026-12-05.json").read_text(encoding="utf-8"))
 
 
 def ed(**kw) -> dict:
@@ -67,17 +67,17 @@ def doc(html: str) -> _Doc:
 
 
 class ValidateTest(unittest.TestCase):
-    def bad(self, e, msg, nome="2026-12-04.json"):
+    def bad(self, e, msg, nome="2026-12-05.json"):
         with self.assertRaises(B.BuildError) as cm:
             B.validate(e, nome)
         self.assertIn(msg, str(cm.exception))
 
     def test_real_edition_is_valid(self):
-        self.assertEqual(B.validate(ed(), "2026-12-04.json")["data"], "2026-12-04")
+        self.assertEqual(B.validate(ed(), "2026-12-05.json")["data"], "2026-12-05")
 
     def test_file_name_and_date(self):
-        self.bad(ed(), "se chama AAAA-MM-DD.json", nome="2026-12-04.md")
-        self.bad(ed(), "diferente do nome do arquivo", nome="2026-12-05.json")
+        self.bad(ed(), "se chama AAAA-MM-DD.json", nome="2026-12-05.md")
+        self.bad(ed(), "diferente do nome do arquivo", nome="2026-12-06.json")
         self.bad(ed(data="2026-02-30"), "data inválida", nome="2026-02-30.json")
         self.bad(ed(schema=2), "schema 2")
         self.bad(ed(schema=True), "schema True")
@@ -97,13 +97,19 @@ class ValidateTest(unittest.TestCase):
         self.bad(ed(abertura=""), "abertura: texto vazio")
         self.bad(ed(abertura=" a"), "espaço sobrando")
         self.bad(ed(abertura="a\nb"), "quebra de linha")
+        for c in ("\r", "\t", "\x00", "\x01", "\x0b", "\x0c", "\x1b", "\x1f", "\x7f", "\x85", "\x9f", "\u2028",
+                  "\u2029", "\ud800", "\udfff", "\ufffe", "\uffff"):
+            with self.subTest(c=repr(c)):
+                self.bad(ed(abertura=f"Linha 1{c}linha 2."), "caractere de controle")
+        B.validate(ed(abertura="Texto com espaço\xa0duro, \u00e9 e \U0001d400 matemática."), "2026-12-05.json")
         self.bad(ed(abertura="a  b"), "espaço sobrando")
         self.bad(ed(abertura=3), "texto vazio ou ausente")
 
     def test_no_dash_no_emoji(self):
-        for ch in ("\u2014", "\u2013"):
+        for ch in ("\u2014", "\u2013", "\u2015", "\u2012"):
             self.bad(ed(abertura=f"Um texto {ch} com travessão."), "travessão")
-        for em in ("\U0001F680", "\u2705", "\u2b50", "a\ufe0f"):
+        for em in ("\U0001F680", "\u2705", "\u2b50", "a\ufe0f", "\u23f0", "\u23f3", "\u231b", "\u231a", "\u23e9",
+                   "\u23f8", "\u25fd", "1\u20e3", "a\u200db"):
             self.bad(ed(abertura=f"Texto {em} com emoji."), "emoji")
 
     def test_internal_names(self):
@@ -114,9 +120,13 @@ class ValidateTest(unittest.TestCase):
         e = ed()
         e["sinais"][1]["fontes"][0]["nome"] = "Nota do Roger"
         self.bad(e, "sinal 2: fonte 1: nome: nome interno")
-        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático.", "O chip XE4 saiu."):
+        for nome in ("paperclip", "PAPERCLIP", "talkwithdata", "Talkwithdata", "GUI-BRAIN", "ROGER", "roger", "tinna",
+                     "vardo", "daisy", "nina", "gri", "kvm", "e4"):
+            with self.subTest(nome=nome):
+                self.bad(ed(abertura=f"Texto com {nome} dentro."), "nome interno")
+        for ok in ("Uma GUI nova.", "Agrimensura.", "E42 e KVMs.", "Guia prático.", "O chip XE4 saiu.", "A gui do app."):
             with self.subTest(ok=ok):
-                B.validate(ed(abertura=ok), "2026-12-04.json")
+                B.validate(ed(abertura=ok), "2026-12-05.json")
 
     def test_unaccented_portuguese(self):
         for w in ("nao", "Voce", "tambem", "SAO", "codigo", "versao", "ja"):
@@ -124,10 +134,15 @@ class ValidateTest(unittest.TestCase):
                 self.bad(ed(abertura=f"Texto {w} sem acento."), "sem acento")
         # Verbos sem acento e código entre crases passam.
         B.validate(ed(abertura="O fabricante publica e analise a `nao` do código; isso evidencia algo."),
-                   "2026-12-04.json")
+                   "2026-12-05.json")
 
     def test_backticks_paired(self):
         self.bad(ed(abertura="Uma `crase solta."), "crase sem par")
+        self.bad(ed(abertura="Use ``--flag`` e ``nao``."), "crases duplas")
+        self.bad(ed(abertura="Texto com `` vazio."), "crases duplas")
+        self.bad(ed(abertura="Texto ``nao e tambem versao`` fim."), "crases duplas")
+        # o código sai com espaço: a palavra colada a ele continua checada
+        self.bad(ed(abertura="Texto o`x`nao fim."), "'nao' sem acento")
 
     def test_signals(self):
         e = ed()
@@ -151,14 +166,49 @@ class ValidateTest(unittest.TestCase):
 
     def test_source_urls(self):
         for u in ("http://github.com/x", "javascript:alert(1)", "https://", "https://localhost/x", "https://a b.com/",
-                  " https://github.com/x", "https://user:pw@github.com/x", "//github.com/x", "ftp://github.com/x", 3):
+                  " https://github.com/x", "https://user:pw@github.com/x", "//github.com/x", "ftp://github.com/x", 3,
+                  "https://[bad/x", "https://@github.com/x", "https://:@github.com/x", "https://127.0.0.1/x",
+                  "https://10.0.0.1/x", "https://192.168.1.1/x", "https://169.254.169.254/latest/meta-data/",
+                  "https://0.0.0.0/x", "https://[::ffff:127.0.0.1]/x", "https://[2001:db8::1]/x", "https://1.1.1.1/x",
+                  "https://localhost./x", "https://foo.local/x", "https://foo.internal/x", "https://../x", "https://./x",
+                  "https://example..com/x", "https://github.com:99999/x", "https://github.com:bad/x", "https://-a.com/x",
+                  "https://a-.com/x", "https://github.c/x", "https://github.123/x", "https://a_b.com/x",
+                  "https://github.com/x\x00", 'https://github.com/x"y', "https://github.com/<x>", "https://github.com\\x",
+                  "https://github.com/guifav/gui-brain", "https://github.com/griinstitute/x", "https://GitHub.com/Roger-Guifav/x",
+                  "https://gitlab.com/gri-group/x", "https://paperclip.guifav.dev/x", "", "https://foo.test/x",
+                  "https://foo.example/x", "https://foo.onion/x"):
             with self.subTest(u=u):
                 e = ed()
                 e["sinais"][0]["fontes"][0]["url"] = u
                 self.bad(e, "sinal 1: fonte 1")
 
+    def test_public_source_urls_pass(self):
+        for u in ("https://huggingface.co/Qwen/Qwen4-35B-A3B", "https://github.com:443/x", "https://xn--bcher-kva.de/x",
+                  "https://a.b.c.example.com/x?q=1#f", "https://arxiv.org/abs/2612.04985v2", "https://x.co.uk",
+                  "https://sub.xn--p1ai/x"):
+            with self.subTest(u=u):
+                e = ed()
+                e["sinais"][0]["fontes"][0]["url"] = u
+                B.validate(e, "2026-12-05.json")
+
+    def test_corrections(self):
+        ok = ed(correcoes=[{"data": "2026-12-05", "texto": "Corrigido o número de parâmetros."},
+                           {"data": "2026-12-07", "texto": "Corrigida a data do lançamento."}])
+        self.assertEqual(B.atualizado(B.validate(ok, "2026-12-05.json")), "2026-12-07")
+        self.assertEqual(B.atualizado(ed()), "2026-12-05")
+        self.bad(ed(correcoes={}), "correcoes: esperava uma lista")
+        self.bad(ed(correcoes=[{"data": "2026-12-04", "texto": "Antes da edição."}]), "correção 1 com data antes")
+        self.bad(ed(correcoes=[{"data": "2026-12-07", "texto": "Uma."}, {"data": "2026-12-06", "texto": "Duas."}]),
+                 "correção 2 com data antes")
+        self.bad(ed(correcoes=[{"data": "7/12/2026", "texto": "Formato."}]), "correção 1: data fora do formato")
+        self.bad(ed(correcoes=[{"data": "2026-12-32", "texto": "Inválida."}]), "correção 1: data inválida")
+        self.bad(ed(correcoes=[{"data": "2026-12-06"}]), "correção 1: campos")
+        self.bad(ed(correcoes=[{"data": "2026-12-06", "texto": "Texto nao acentuado."}]), "correção 1: texto")
+        del ok["correcoes"]
+        self.bad(ok, "campos")
+
     def test_para_entender_ruido_metodo(self):
-        B.validate(ed(para_entender=None, ruido=[]), "2026-12-04.json")
+        B.validate(ed(para_entender=None, ruido=[]), "2026-12-05.json")
         self.bad(ed(para_entender={"titulo": "x"}), "para_entender: campos")
         e = ed()
         e["para_entender"]["paragrafos"] = []
@@ -185,7 +235,7 @@ class ValidateTest(unittest.TestCase):
         self.bad(e, "contagem: campos")
         vazio = ed(sinais=[])
         vazio["metodo"]["contagem"]["publicados"] = 0
-        B.validate(vazio, "2026-12-04.json")
+        B.validate(vazio, "2026-12-05.json")
 
 
 class LoadTest(unittest.TestCase):
@@ -198,20 +248,20 @@ class LoadTest(unittest.TestCase):
         (self.d / name).write_text(json.dumps(e, ensure_ascii=False) if not isinstance(e, str) else e, encoding="utf-8")
 
     def test_order_newest_first(self):
-        self.put("2026-12-04.json", ed())
+        self.put("2026-12-05.json", ed())
         self.put("2026-12-10.json", ed(data="2026-12-10"))
         self.put("2026-11-30.json", ed(data="2026-11-30"))
-        self.assertEqual([e["data"] for e in B.carregar(self.d)], ["2026-12-10", "2026-12-04", "2026-11-30"])
+        self.assertEqual([e["data"] for e in B.carregar(self.d)], ["2026-12-10", "2026-12-05", "2026-11-30"])
 
     def test_errors(self):
         with self.assertRaisesRegex(B.BuildError, "nenhuma edição"):
             B.carregar(self.d)
         with self.assertRaisesRegex(B.BuildError, "pasta das edições ausente"):
             B.carregar(self.d / "x")
-        self.put("2026-12-04.json", "{")
+        self.put("2026-12-05.json", "{")
         with self.assertRaisesRegex(B.BuildError, "JSON ilegível"):
             B.carregar(self.d)
-        self.put("2026-12-04.json", ed())
+        self.put("2026-12-05.json", ed())
         self.put("leia-me.txt", "x")
         with self.assertRaisesRegex(B.BuildError, "se chama AAAA-MM-DD.json|JSON ilegível"):
             B.carregar(self.d)
@@ -224,7 +274,7 @@ class LoadTest(unittest.TestCase):
         with self.assertRaisesRegex(B.BuildError, "só arquivos"):
             B.carregar(self.d)
         (self.d / "sub").rmdir()
-        (self.d / "2026-12-04.json").write_bytes(b"\xff\xfe")
+        (self.d / "2026-12-05.json").write_bytes(b"\xff\xfe")
         with self.assertRaisesRegex(B.BuildError, "JSON ilegível"):
             B.carregar(self.d)
 
@@ -282,9 +332,11 @@ class RenderTest(unittest.TestCase):
         e1 = ed()
         e1["sinais"][0]["o_que_aconteceu"] = "Texto com <script>alert(1)</script> & `--flag`."
         e1["abertura"] = "Abertura com </script><script>alert(2)</script> dentro."
-        e2 = ed(data="2026-12-05", sinais=[], para_entender=None, ruido=[])
+        e1["sinais"][0]["por_que_importa"][0]["perfil"] = "Quem usa `--flag`"
+        e1["correcoes"] = [{"data": "2026-12-08", "texto": "Corrigido o `--flag` do sinal 1."}]
+        e2 = ed(data="2026-12-06", sinais=[], para_entender=None, ruido=[])
         e2["metodo"]["contagem"] = {"brutos": 1, "novos": 1, "candidatos": 1, "publicados": 0}
-        e0 = ed(data="2026-12-03")
+        e0 = ed(data="2026-12-04")
         for e in (e0, e1, e2):
             (d / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
         cls.pages = B.build(dados=d)
@@ -294,17 +346,17 @@ class RenderTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_page_set(self):
-        self.assertEqual(sorted(self.pages), ["2026-12-03/index.html", "2026-12-04/index.html", "2026-12-05/index.html",
+        self.assertEqual(sorted(self.pages), ["2026-12-04/index.html", "2026-12-05/index.html", "2026-12-06/index.html",
                                               "como-funciona/index.html", "index.html", "rss.xml"])
 
     def test_edition_page(self):
-        h = self.pages["2026-12-04/index.html"]
+        h = self.pages["2026-12-05/index.html"]
         d = doc(h)
         text = " ".join(" ".join(d.text).split())
-        self.assertIn("<title>AI Intelligence Radar, 4 de dezembro de 2026 | Guilherme Favaron</title>", h)
+        self.assertIn("<title>AI Intelligence Radar, 5 de dezembro de 2026 | Guilherme Favaron</title>", h)
         self.assertIn("AI Intelligence Radar, curadoria de Guilherme Favaron", text)
-        self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-04/"}])
-        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-04")), 1)
+        self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-05/"}])
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)  # correção
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
         self.assertEqual([a["id"] for a in d.find("div", **{"class": "sinal"})], ["sinal-1", "sinal-2", "sinal-3"])
         self.assertEqual(d.find("section"), [])  # o site.css dá padding e borda a todo <section>
@@ -324,49 +376,65 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(all(a.get("rel") == "noopener" for a in fontes))
         # pager: anterior = 03, próxima = 05
         self.assertEqual([a["href"] for a in d.find("a") if a.get("class") in ("prev", "next")],
-                         ["/radar/2026-12-03/", "/radar/2026-12-05/"])
+                         ["/radar/2026-12-04/", "/radar/2026-12-06/"])
         ld = json.loads(d.ld[0])
         self.assertEqual((ld["@type"], ld["url"], ld["datePublished"]),
-                         ("Article", "https://guifav.dev/radar/2026-12-04/", "2026-12-04T07:00:00-03:00"))
+                         ("Article", "https://guifav.dev/radar/2026-12-05/", "2026-12-05T07:00:00-03:00"))
         self.assertEqual(ld["isPartOf"]["@id"], "https://guifav.dev/radar/#radar")
         self.assertEqual(ld["citation"], [f["url"] for s in REAL["sinais"] for f in s["fontes"]])
 
+    def test_perfil_and_corrections(self):
+        h = self.pages["2026-12-05/index.html"]
+        self.assertIn("<li><strong>Quem usa <code>--flag</code>:</strong>", h)
+        self.assertIn('<h2 id="correcoes">Correções</h2>', h)
+        self.assertIn('<li><time datetime="2026-12-08">8 de dezembro de 2026</time>: Corrigido o <code>--flag</code> do sinal 1.</li>', h)
+        d = doc(h)
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
+        ld = json.loads(d.ld[0])
+        self.assertEqual((ld["datePublished"], ld["dateModified"]), ("2026-12-05T07:00:00-03:00", "2026-12-08"))
+        # o arquivo leva a data mais recente de todas, que aqui é a da correção
+        self.assertEqual(len(doc(self.pages["index.html"]).find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
+        sem = doc(self.pages["2026-12-06/index.html"])
+        self.assertEqual(len(sem.find("meta", name="dados-publicados-em", content="2026-12-06")), 1)
+        self.assertEqual(json.loads(sem.ld[0])["dateModified"], "2026-12-06T07:00:00-03:00")
+        self.assertNotIn('id="correcoes"', self.pages["2026-12-06/index.html"])
+
     def test_jsonld_cannot_close_script(self):
-        h = self.pages["2026-12-04/index.html"]
+        h = self.pages["2026-12-05/index.html"]
         ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', h, re.S).group(1)
         self.assertNotIn("<", ld)
         self.assertIn("\\u003c/script>\\u003cscript>alert(2)", ld)
         self.assertNotIn("<script>alert(2)", h)
 
     def test_empty_edition(self):
-        h = self.pages["2026-12-05/index.html"]
+        h = self.pages["2026-12-06/index.html"]
         text = " ".join(" ".join(doc(h).text).split())
         self.assertIn(B.SEM_SINAIS, text)
         self.assertNotIn("Ruído do dia", text)
         self.assertNotIn("Para entender", text)
         self.assertIn("1 item bruto, 1 novo depois de remover repetidos, 1 candidato avaliado, 0 publicados.", text)
-        self.assertEqual([a["href"] for a in doc(h).find("a") if a.get("class") in ("prev", "next")], ["/radar/2026-12-04/"])
+        self.assertEqual([a["href"] for a in doc(h).find("a") if a.get("class") in ("prev", "next")], ["/radar/2026-12-05/"])
 
     def test_oldest_has_only_next(self):
-        d = doc(self.pages["2026-12-03/index.html"])
+        d = doc(self.pages["2026-12-04/index.html"])
         self.assertEqual([(a["class"], a["href"]) for a in d.find("a") if a.get("class") in ("prev", "next")],
-                         [("next", "/radar/2026-12-04/")])
+                         [("next", "/radar/2026-12-05/")])
 
     def test_index(self):
         h = self.pages["index.html"]
         d = doc(h)
         hrefs = [a["href"] for a in d.find("a")]
         self.assertEqual([x for x in hrefs if re.fullmatch(r"/radar/\d{4}-\d{2}-\d{2}/", x)],
-                         ["/radar/2026-12-05/", "/radar/2026-12-04/", "/radar/2026-12-03/"])
+                         ["/radar/2026-12-06/", "/radar/2026-12-05/", "/radar/2026-12-04/"])
         self.assertIn("/radar/como-funciona/", hrefs)
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
-        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-05")), 1)
+        self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08")), 1)
         ld = json.loads(d.ld[0])
         self.assertEqual(ld["@type"], "CollectionPage")
-        self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-05/",
-                                                             "https://guifav.dev/radar/2026-12-04/",
-                                                             "https://guifav.dev/radar/2026-12-03/"])
+        self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",
+                                                             "https://guifav.dev/radar/2026-12-05/",
+                                                             "https://guifav.dev/radar/2026-12-04/"])
 
     def test_como_funciona_has_the_approved_text(self):
         h = self.pages["como-funciona/index.html"]
@@ -388,13 +456,13 @@ class RenderTest(unittest.TestCase):
         root = ET.fromstring(self.pages["rss.xml"].encode("utf-8"))
         ch = root.find("channel")
         self.assertEqual(ch.findtext("title"), "AI Intelligence Radar")
-        self.assertEqual(ch.findtext("lastBuildDate"), "Sat, 05 Dec 2026 10:00:00 +0000")
+        self.assertEqual(ch.findtext("lastBuildDate"), "Sun, 06 Dec 2026 10:00:00 +0000")
         items = ch.findall("item")
-        self.assertEqual([i.findtext("link") for i in items], ["https://guifav.dev/radar/2026-12-05/",
-                                                              "https://guifav.dev/radar/2026-12-04/",
-                                                              "https://guifav.dev/radar/2026-12-03/"])
+        self.assertEqual([i.findtext("link") for i in items], ["https://guifav.dev/radar/2026-12-06/",
+                                                              "https://guifav.dev/radar/2026-12-05/",
+                                                              "https://guifav.dev/radar/2026-12-04/"])
         self.assertEqual([i.findtext("guid") for i in items], [i.findtext("link") for i in items])
-        self.assertEqual(items[1].findtext("title"), "AI Intelligence Radar, 4 de dezembro de 2026")
+        self.assertEqual(items[1].findtext("title"), "AI Intelligence Radar, 5 de dezembro de 2026")
         self.assertNotIn("`", items[1].findtext("description"))
 
     def test_rss_keeps_the_newest(self):
@@ -419,7 +487,7 @@ class MainTest(unittest.TestCase):
         self.out = Path(self.tmp.name) / "radar"
         self.dados = Path(self.tmp.name) / "dados"
         self.dados.mkdir()
-        (self.dados / "2026-12-04.json").write_text(json.dumps(ed(), ensure_ascii=False), encoding="utf-8")
+        (self.dados / "2026-12-05.json").write_text(json.dumps(ed(), ensure_ascii=False), encoding="utf-8")
 
     def main(self, *argv):
         err, out = io.StringIO(), io.StringIO()
@@ -427,13 +495,35 @@ class MainTest(unittest.TestCase):
             rc = B.main(list(argv), out=self.out, dados=self.dados)
         return rc, out.getvalue() + err.getvalue()
 
+    def test_single_edition_has_no_empty_pager(self):
+        self.assertEqual(self.main()[0], 0)
+        h = (self.out / "2026-12-05" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('class="pager"', h)
+
+    def test_control_char_never_reaches_rss(self):
+        (self.dados / "2026-12-05.json").write_text(json.dumps(ed(abertura="Texto com\x0bcontrole."), ensure_ascii=False),
+                                                    encoding="utf-8")
+        rc, msg = self.main()
+        self.assertEqual(rc, 1)
+        self.assertIn("caractere de controle", msg)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.main("--check")[0], 1)
+
+    def test_bad_url_is_a_build_error_not_a_crash(self):
+        e = ed()
+        e["sinais"][0]["fontes"][0]["url"] = "https://[bad/x"
+        (self.dados / "2026-12-05.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        rc, msg = self.main()
+        self.assertEqual(rc, 1)
+        self.assertIn("URL inválida", msg)
+
     def test_write_then_check(self):
         rc, msg = self.main("--check")
         self.assertEqual(rc, 1)
         self.assertIn("4 arquivo(s) de radar/ diferente(s)", msg)
         self.assertEqual(self.main()[0], 0)
         self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()),
-                         ["2026-12-04/index.html", "como-funciona/index.html", "index.html", "rss.xml"])
+                         ["2026-12-05/index.html", "como-funciona/index.html", "index.html", "rss.xml"])
         self.assertEqual(self.main("--check"), (0, "build_radar: 4 arquivos iguais ao gerador\n"))
         (self.out / "sobra.html").write_text("x", encoding="utf-8")
         rc, msg = self.main("--check")
@@ -447,11 +537,11 @@ class MainTest(unittest.TestCase):
     def test_invalid_edition_keeps_old_tree(self):
         self.assertEqual(self.main()[0], 0)
         before = {p: p.read_bytes() for p in self.out.rglob("*") if p.is_file()}
-        (self.dados / "2026-12-05.json").write_text(json.dumps(ed(data="2026-12-05", abertura="Texto nao acentuado."),
+        (self.dados / "2026-12-06.json").write_text(json.dumps(ed(data="2026-12-06", abertura="Texto nao acentuado."),
                                                                ensure_ascii=False), encoding="utf-8")
         rc, msg = self.main()
         self.assertEqual(rc, 1)
-        self.assertIn("2026-12-05.json: abertura: 'nao' sem acento", msg)
+        self.assertIn("2026-12-06.json: abertura: 'nao' sem acento", msg)
         self.assertEqual({p: p.read_bytes() for p in self.out.rglob("*") if p.is_file()}, before)
 
     def test_failure_mid_write_keeps_old_tree(self):

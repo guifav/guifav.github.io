@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "data": "2026-12-04",
+ "data": "2026-12-05",
  "abertura": "A semana marcou a abertura da série aberta Qwen4: a Alibaba publicou o primeiro peso aberto da família, um MoE de 35B com 3B ativos e 1M de contexto nativo sob Apache 2.0, e o stack de inferência local (transformers, llama.cpp, Ollama) absorveu o modelo em pouco mais de um dia. Em 4 de dezembro, o SGLang publicou a v1.0.0 e abriu a linha 1.x com regras duras de compatibilidade. Os dois sinais apontam na mesma direção: a camada de inferência aberta fecha 2026 com disciplina de produto, não com demo.",
  "sinais": [
   {
@@ -132,5 +132,6 @@
   "limitacoes": [
    "Números de desempenho do Qwen4-35B-A3B são do fabricante e ainda não foram replicados por terceiros."
   ]
- }
+ },
+ "correcoes": []
 }

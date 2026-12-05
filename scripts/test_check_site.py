@@ -7090,7 +7090,7 @@ class RadarTest(unittest.TestCase):
     """#261: seção /radar/ (scripts/build_radar.py) contra as edições de dados/radar/."""
 
     REPO = Path(__file__).resolve().parent.parent
-    D1, D2 = "2026-12-04", "2026-12-05"
+    D1, D2 = "2026-12-05", "2026-12-06"
     E2 = f"radar/{D2}/index.html"
     IDX = "radar/index.html"
 
@@ -7139,7 +7139,7 @@ class RadarTest(unittest.TestCase):
 
     def test_generated_site_passes(self):
         self.assertEqual(self.run_rule(), [])
-        self.assertEqual(sorted(self.pages), ["radar/2026-12-04/index.html", "radar/2026-12-05/index.html",
+        self.assertEqual(sorted(self.pages), ["radar/2026-12-05/index.html", "radar/2026-12-06/index.html",
                                               "radar/como-funciona/index.html", "radar/index.html", "radar/rss.xml"])
 
     def test_real_repo_editions_pass(self):
@@ -7201,6 +7201,61 @@ class RadarTest(unittest.TestCase):
     def test_index_links_each_edition_once(self):
         got = self.edit(self.IDX, f'<a href="/radar/{self.D1}/">', '<a href="/radar/">')
         self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 0"])
+        got = self.edit(self.IDX, '<ul class="lista">', f'<ul class="lista"><li><a href="/radar/{self.D1}/">x</a></li>')
+        self.assertEqual(got, [f"{self.IDX}: o arquivo do radar liga /radar/{self.D1}/ uma vez em <main>, tem 2"])
+
+    def test_index_date_meta_is_the_newest(self):
+        got = self.edit(self.IDX, f'<meta name="dados-publicados-em" content="{self.D2}">',
+                        f'<meta name="dados-publicados-em" content="{self.D1}">')
+        self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {self.D2}"])
+
+    def test_corrected_edition_meta_is_the_correction_date(self):
+        """Uma correção muda a data da página (lastmod), para o IndexNow avisar; página sem a data nova é erro."""
+        with tempfile.TemporaryDirectory() as d:
+            dados = Path(d)
+            for f in self.dados.iterdir():
+                (dados / f.name).write_bytes(f.read_bytes())
+            e = json.loads((dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+            e["correcoes"] = [{"data": "2026-12-09", "texto": "Corrigido um número."}]
+            (dados / f"{self.D1}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
+            for rel, html in pages.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, dados), [])
+            # o site antigo (sem a correção) contra os dados novos: a edição e o arquivo ficam com a data velha
+            self.reset()
+            self.assertEqual(C.check_radar(self.site, dados),
+                             [f"radar/{self.D1}/index.html: meta dados-publicados-em precisa ser 2026-12-09",
+                              f"{self.IDX}: meta dados-publicados-em precisa ser 2026-12-09"])
+            (dados / f"{self.D1}.json").write_text("{", encoding="utf-8")
+            got = C.check_radar(self.site, dados)
+            self.assertEqual(len(got), 1)
+            self.assertIn("edições do radar ilegíveis", got[0])
+
+    def test_rss_keeps_the_60_newest(self):
+        with tempfile.TemporaryDirectory() as d:
+            dados = Path(d)
+            base = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+            datas = [f"2027-01-{i:02d}" for i in range(1, 32)] + [f"2027-02-{i:02d}" for i in range(1, 29)] + \
+                ["2027-03-01", "2027-03-02"]
+            for x in datas:
+                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x), ensure_ascii=False), encoding="utf-8")
+            site = Path(self.tmp.name) / "s61"
+            pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
+            for rel, html in pages.items():
+                (site / rel).parent.mkdir(parents=True, exist_ok=True)
+                (site / rel).write_text(html, encoding="utf-8")
+            (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap([r for r in pages if r.endswith("index.html")]),
+                                                   encoding="utf-8")
+            self.assertEqual(len(datas), 61)
+            self.assertEqual(C.check_radar(site, dados), [])
+            eds = sorted((json.loads((dados / f"{x}.json").read_text(encoding="utf-8")) for x in datas),
+                         key=lambda e: e["data"], reverse=True)
+            with mock.patch.object(self.B, "RSS_MAX", 61):
+                (site / C.RADAR_RSS).write_text(self.B.render_rss(eds), encoding="utf-8")
+            got = C.check_radar(site, dados)
+            self.assertEqual(got, [f"{C.RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga (60), "
+                                   "com link e guid na URL da edição; tem 61"])
 
     def test_rss_missing_invalid_and_items(self):
         (self.site / C.RADAR_RSS).unlink()
