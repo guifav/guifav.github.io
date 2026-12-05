@@ -71,6 +71,7 @@ SEM_SINAIS = "Nenhum sinal passou do corte nesta edição."
 WORKER_SUBSCRIBE = "https://insights.guifav.dev/subscribe"
 TURNSTILE_SITEKEY = "0x4AAAAAAF8raRhCn4ciudgW"
 TURNSTILE_JS = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+TURNSTILE_SCRIPT = f'<script async defer src="{TURNSTILE_JS}"></script>'  # o check_site compara com este texto exato
 ASSINAR_TITULO = "Receba o Radar por email"
 ASSINAR_NOTA = ("Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos "
                 "de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá "
@@ -553,7 +554,7 @@ def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str,
     t, d, u = E(title, quote=True), E(desc, quote=True), E(url, quote=True)
     meta = f'\n  <meta name="{DATA_META}" content="{data}">' if data else ""
     robots = '\n  <meta name="robots" content="noindex, follow">' if noindex else ""
-    turnstile = f'\n  <script async defer src="{TURNSTILE_JS}"></script>' if form else ""
+    turnstile = f"\n  {TURNSTILE_SCRIPT}" if form else ""
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -669,13 +670,10 @@ def edicao_ld(ed: dict) -> dict:
     }
 
 
-def render_assinar(com_erro: bool) -> str:
-    """Caixa de inscrição no Radar (uma por página: o id do campo é fixo). O aviso de verificação reprovada, que o
-    Worker abre por #erro-verificacao, só no /radar/, para onde o Worker devolve."""
-    erro = f'          <p id="erro-verificacao" class="form-error">{E(ERRO_VERIFICACAO)}</p>\n' if com_erro else ""
-    return f"""        <div id="assinar" class="radar-assinar">
-          <h2>{E(ASSINAR_TITULO)}</h2>
-{erro}          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="{WORKER_SUBSCRIBE}">
+def render_form() -> str:
+    """O <form> da inscrição, do "<form" ao "</form>". O check_site exige este texto exato no formulário ativo de cada
+    página com caixa (r5 do #264): qualquer mudança no HTML do formulário passa pelo gerador e pelos testes."""
+    return f"""<form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="{WORKER_SUBSCRIBE}">
             <input type="hidden" name="lista" value="radar">
             <label for="radar-email">{E(ASSINAR_ROTULO)}</label>
             <div class="radar-row">
@@ -684,7 +682,16 @@ def render_assinar(com_erro: bool) -> str:
             </div>
             <div class="cf-turnstile" data-sitekey="{TURNSTILE_SITEKEY}" data-language="pt-br"></div>
             <p class="radar-nota">{E(ASSINAR_NOTA)} <a href="{ASSINAR_PRIVACIDADE}">Como seus dados são usados</a>.</p>
-          </form>
+          </form>"""
+
+
+def render_assinar(com_erro: bool) -> str:
+    """Caixa de inscrição no Radar (uma por página: o id do campo é fixo). O aviso de verificação reprovada, que o
+    Worker abre por #erro-verificacao, só no /radar/, para onde o Worker devolve."""
+    erro = f'          <p id="erro-verificacao" class="form-error">{E(ERRO_VERIFICACAO)}</p>\n' if com_erro else ""
+    return f"""        <div id="assinar" class="radar-assinar">
+          <h2>{E(ASSINAR_TITULO)}</h2>
+{erro}          {render_form()}
         </div>
 """
 

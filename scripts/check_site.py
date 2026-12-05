@@ -45,6 +45,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_sitemaps import canonical_is_self, robots_blocks, robots_disallow  # noqa: E402
 import rodape as _rodape  # noqa: E402
+import build_radar as _radar  # noqa: E402
 
 SITE_HOST = "guifav.dev"
 # Domínio antigo do Substack (#24): depois do cutover, nada no site aponta para ele.
@@ -869,30 +870,35 @@ def _content_groups(html: str) -> list[str]:
     return found
 
 
-# Formulário de inscrição do radar (#261, corte 2): lista fechada do que a tag <form> e os controles podem levar. O
-# gerador (scripts/build_radar.py) emite exatamente isto; qualquer atributo a mais (target, enctype, formaction,
-# formmethod, form=..., onsubmit) muda o envio no navegador e falha a regra (r4 do #264, Kimi P2).
-RADAR_FORM_ATTRS = frozenset({"class", "data-site-form", "data-clarity-mask", "method", "action"})
-RADAR_LISTA_ATTRS = [("type", "hidden"), ("name", "lista"), ("value", "radar")]
-RADAR_EMAIL_ATTRS = frozenset({"id", "type", "name", "required", "autocomplete", "maxlength", "placeholder"})
-RADAR_TURNSTILE_ATTRS = frozenset({"class", "data-sitekey", "data-language"})
+# Formulário de inscrição do radar (#261, corte 2). Desde a r5 do #264 a regra não modela o HTML possível: exige, no
+# documento ativo, o texto exato que o gerador emite (build_radar.render_form e build_radar.TURNSTILE_SCRIPT) e
+# nada mais que monte formulário, widget ou script do Turnstile fora dele. Qualquer variação, hostil ou não, falha.
 _INERTES = {"template", "noscript"}
 
 
 class _RadarFormScan(HTMLParser):
-    """Lê o documento ativo pelo parser de HTML, como o navegador: comentários e o conteúdo de <script> não viram tags,
-    e o que está dentro de <template> ou <noscript> não conta (não carrega nem envia). Guarda cada <form> (atributos e
-    tags internas), quantos <form> abrem, o script do Turnstile e qualquer elemento associado a formulário por
-    atributo `form` (r4 do #264, Kimi P2 e agy P3/P4)."""
+    """Documento ativo pelo parser de HTML: comentários e o corpo de <script> não viram tags, e o conteúdo de
+    <template> ou <noscript> não conta (como no HTML5, `<template/>` também abre o container). Guarda o trecho-fonte
+    de cada <form> ativo, quantos <form> abrem, os scripts que apontam para o Turnstile, os elementos com a classe
+    cf-turnstile e os associados a formulário por atributo `form`."""
 
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
+    def __init__(self, html: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.html = html
+        self._linhas = [0]
+        for m in re.finditer("\n", html):
+            self._linhas.append(m.end())
         self.inerte = 0
         self.abertos = 0
-        self.forms: list[tuple[list[tuple[str, str | None]], list[tuple[str, list[tuple[str, str | None]]]]]] = []
-        self._atual: tuple[list, list] | None = None
-        self.turnstile_js = 0
+        self.forms: list[str] = []
+        self._inicio: int | None = None
+        self.scripts: list[str] = []  # trecho-fonte de cada <script> que aponta para o Turnstile
+        self.widgets = 0
         self.form_attr = 0
+
+    def _pos(self) -> int:
+        linha, col = self.getpos()
+        return self._linhas[linha - 1] + col
 
     def handle_starttag(self, tag, attrs):
         if tag in _INERTES:
@@ -902,56 +908,28 @@ class _RadarFormScan(HTMLParser):
             return
         if any(n == "form" for n, _ in attrs):
             self.form_attr += 1
+        if any(n == "class" and "cf-turnstile" in (v or "").split() for n, v in attrs):
+            self.widgets += 1
+        if tag == "script" and any(n == "src" and "challenges.cloudflare.com" in (v or "").lower() for n, v in attrs):
+            ini = self._pos()
+            fim = self.html.find("</script>", ini)
+            self.scripts.append(self.html[ini:fim + len("</script>")] if fim >= 0 else self.html[ini:])
         if tag == "form":
             self.abertos += 1
-            if self._atual is None:  # <form> dentro de <form> é ignorado pelo navegador; conta só em `abertos`
-                self._atual = (attrs, [])
-            return
-        if tag == "script" and dict(reversed(attrs)).get("src") == RADAR_TURNSTILE_JS:
-            self.turnstile_js += 1
-        if self._atual is not None:
-            self._atual[1].append((tag, attrs))
+            if self._inicio is None:  # <form> dentro de <form> é ignorado pelo navegador; conta só em `abertos`
+                self._inicio = self._pos()
 
-    def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs)
-        if tag in _INERTES:
-            self.handle_endtag(tag)
+    # A barra final não fecha elemento não vazio no HTML5: <template/> e <noscript/> abrem o container, e o trecho de
+    # um <script .../> vai até o próximo </script>, o que nunca é igual a build_radar.TURNSTILE_SCRIPT.
+    handle_startendtag = handle_starttag
 
     def handle_endtag(self, tag):
         if tag in _INERTES:
             self.inerte = max(0, self.inerte - 1)
-        elif tag == "form" and not self.inerte and self._atual is not None:
-            self.forms.append(self._atual)
-            self._atual = None
-
-
-def _radar_form_ok(attrs: list[tuple[str, str | None]], dentro: list[tuple[str, list[tuple[str, str | None]]]]) -> bool:
-    """O formulário do radar: atributos da lista fechada, sem nome repetido, POST para o Worker, com data-site-form e
-    data-clarity-mask; dentro, exatamente o campo lista=radar, o campo de email e o botão de envio, cada um com a sua
-    lista fechada de atributos, e um widget do Turnstile com a chave do site."""
-    fd = dict(reversed(attrs))
-    if (len(fd) != len(attrs) or not set(fd) <= RADAR_FORM_ATTRS or fd.get("action") != RADAR_FORM_ACTION
-            or (fd.get("method") or "").lower() != "post" or "data-site-form" not in fd or fd.get("data-clarity-mask") != "true"):
-        return False
-    # Cada controle tem a própria lista fechada abaixo, o que já barra formaction, formmethod, formtarget e afins.
-    controles = [(t, a) for t, a in dentro if t in ("input", "button", "select", "textarea")]
-    listas = [a for t, a in controles if t == "input" and dict(reversed(a)).get("name") == "lista"]
-    emails = [a for t, a in controles if t == "input" and dict(reversed(a)).get("name") == "email"]
-    botoes = [a for t, a in controles if t == "button"]
-    if listas != [RADAR_LISTA_ATTRS] or len(emails) != 1 or len(botoes) != 1 or len(controles) != 3:
-        return False
-    email = emails[0]
-    ed = dict(reversed(email))
-    if len(ed) != len(email) or not set(ed) <= RADAR_EMAIL_ATTRS or ed.get("type") != "email":
-        return False
-    if botoes[0] != [("type", "submit")]:
-        return False
-    widgets = [a for t, a in dentro if t == "div" and "cf-turnstile" in (dict(reversed(a)).get("class") or "").split()]
-    if len(widgets) != 1:
-        return False
-    wd = dict(reversed(widgets[0]))
-    return (len(wd) == len(widgets[0]) and set(wd) <= RADAR_TURNSTILE_ATTRS
-            and wd.get("class") == "cf-turnstile" and wd.get("data-sitekey") == RADAR_TURNSTILE_SITEKEY)
+        elif tag == "form" and not self.inerte and self._inicio is not None:
+            fim = self.html.find(">", self._pos()) + 1
+            self.forms.append(self.html[self._inicio:fim])
+            self._inicio = None
 
 
 def _visible_html(html: str) -> str:
@@ -3998,19 +3976,21 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
             problems.append(f"sitemap-site.xml: falta {SITE_ORIGIN}{url}")
         # Inscrição (#261, corte 2): o arquivo e cada edição têm um formulário, que vai ao Worker com lista=radar, e
         # carregam o Turnstile; as outras páginas do radar, nenhum. Lido pelo parser de HTML no documento ativo (sem
-        # comentários, scripts, <template> nem <noscript>), com a lista fechada de _radar_form_ok (r4 do #264).
-        scan = _RadarFormScan()
+        # comentários, scripts, <template> nem <noscript>): o <form> ativo é o texto exato do gerador, o único elemento
+        # cf-turnstile é o dele, e o único script do Turnstile é build_radar.TURNSTILE_SCRIPT (r5 do #264).
+        scan = _RadarFormScan(html)
         scan.feed(html)
         scan.close()
         com_form = rel == f"{RADAR_DIR}/index.html" or bool(RADAR_EDICAO_RE.fullmatch(rel))
         if com_form:
-            ok_form = (len(scan.forms) == 1 and scan.abertos == 1 and scan.form_attr == 0 and _radar_form_ok(*scan.forms[0]))
+            ok_form = (len(scan.forms) == 1 and scan.abertos == 1 and scan.forms[0] == _radar.render_form()
+                       and scan.widgets == 1 and scan.form_attr == 0)
             if not ok_form:
                 problems.append(f"{rel}: esperava um formulário de inscrição no radar (POST {RADAR_FORM_ACTION}, lista=radar, "
                                 f"Turnstile); tem {len(scan.forms)}")
-            if scan.turnstile_js != 1:
+            if scan.scripts != [_radar.TURNSTILE_SCRIPT]:
                 problems.append(f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez")
-        elif scan.abertos or RADAR_TURNSTILE_JS in html:
+        elif scan.abertos or scan.widgets or RADAR_TURNSTILE_JS in html:
             problems.append(f"{rel}: página do radar sem formulário de inscrição não carrega formulário nem Turnstile")
         alt = re.findall(r'<link rel="alternate" type="application/rss\+xml"[^>]*href="([^"]*)"', html)
         if [urljoin(SITE_ORIGIN + url, h) for h in alt] != [rss_href]:

@@ -7275,8 +7275,10 @@ class RadarTest(unittest.TestCase):
                 self.assertEqual(self.edit(rel, "</form>", ""), [msg(rel, 0)])
                 # outro <form> aberto na página (mesmo sem fechar) quebra a regra de um formulário só
                 self.assertEqual(self.edit(rel, "</main>", "<FORM action=\"/x\"></main>"), [msg(rel, 1)])
-                # tag em maiúsculas continua sendo o formulário (o HTML não diferencia caixa)
-                self.assertEqual(self.edit(rel, "<form ", "<FORM "), [])
+                # tag em maiúsculas continua sendo um formulário (o HTML não diferencia caixa), mas não é o texto do
+                # gerador: desde a r5 do #264 o formulário ativo precisa ser byte a byte o build_radar.render_form()
+                self.assertEqual(self.edit(rel, "<form ", "<FORM "), [msg(rel, 1)])
+                self.assertIn(self.B.render_form(), self.pages[rel])
                 self.assertEqual(self.edit(rel, f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>', ""),
                                  [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"])
                 script = f'<script async defer src="{C.RADAR_TURNSTILE_JS}"></script>'
@@ -7292,7 +7294,25 @@ class RadarTest(unittest.TestCase):
                 self.assertEqual(self.edit(rel, form, f"<template>{form}</template>"), [msg(rel, 0)])
                 self.assertEqual(self.edit(rel, ' class="radar-form"', ' class="radar-form" data-site-form'),
                                  [msg(rel, 1)])  # atributo repetido
-                self.assertEqual(self.edit(rel, 'class="radar-form"', 'class="radar-form a>b"'), [])
+                self.assertEqual(self.edit(rel, 'class="radar-form"', 'class="radar-form a>b"'), [msg(rel, 1)])
+                # r5 do #264 (Kimi P2 x3, agy P3 x3 e P4): fieldset desabilitado, widget a mais (fora do formulário ou
+                # em outra tag), script inerte, segundo script com query, <script/> e containers inertes autofechados
+                lista = '<input type="hidden" name="lista" value="radar">'
+                widget = '<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>'
+                for old, new in ((lista, f"<fieldset disabled>{lista}</fieldset>"),
+                                 (form, f'<div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW"></div>{form}'),
+                                 (form, f'{form}<span class="cf-turnstile" data-sitekey="0xOUTRA"></span>'),
+                                 (widget, f'{widget}<span class="cf-turnstile" data-sitekey="0xOUTRA"></span>'),
+                                 (form, f"<template/>{form}")):
+                    self.assertEqual(self.edit(rel, old, new), [msg(rel, 0 if "<template/>" in new else 1)], new[:60])
+                faltou = [f"{rel}: o formulário de inscrição precisa do script do Turnstile, uma vez"]
+                for new in (script.replace("<script ", '<script type="text/plain" '),
+                            script.replace("<script ", "<script nomodule "),
+                            script + script.replace("api.js", "api.js?x=1"),
+                            script.replace("></script>", "/>")):
+                    self.assertEqual(self.edit(rel, script, new), faltou, new)
+                # <noscript/> não fecha: o resto da página, formulário incluído, fica inerte
+                self.assertEqual(self.edit(rel, script, f"<noscript/>{script}"), [msg(rel, 0)] + faltou)
                 # controle fora do formulário associado a ele por `form=`
                 self.assertEqual(self.edit(rel, "</main>", '<button form="x" formaction="https://evil.example/">x</button></main>'),
                                  [msg(rel, 1)])
