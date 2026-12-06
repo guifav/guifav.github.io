@@ -206,10 +206,16 @@ class ValidateTest(unittest.TestCase):
     def test_reserved_ids_cover_the_pages_and_the_scripts(self):
         """Todo id que as páginas geradas emitem (fora as âncoras dos sinais) e todo getElementById dos scripts do site
         está em IDS_RESERVADOS: um id novo no menu, na caixa ou num script obriga a reservar."""
-        pages = B.build()
-        ancoras = {s["ancora"] for e in B.carregar() for s in e["sinais"]}
-        emitidos = {x for k, v in pages.items() if k.endswith(".html") for x in B.ids(v)} - ancoras
-        self.assertTrue({"theme-toggle", "radar-email", "assinar"} <= emitidos)
+        # a edição real e uma montagem com duas edições, uma corrigida (blocos que só aparecem assim: edicoes, correcoes)
+        nova = ed(correcoes=[{"quando": "2026-12-05T10:00:00-03:00", "texto": "Corrigido um número."}])
+        with tempfile.TemporaryDirectory() as t:
+            for e in (nova, ed(data="2026-12-04")):
+                (Path(t) / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            montagens = [B.build(), B.build(dados=Path(t))]
+            eds = B.carregar() + B.carregar(Path(t))
+        ancoras = {s["ancora"] for e in eds for s in e["sinais"]}
+        emitidos = {x for pages in montagens for k, v in pages.items() if k.endswith(".html") for x in B.ids(v)} - ancoras
+        self.assertTrue({"theme-toggle", "radar-email", "assinar", "edicoes", "correcoes"} <= emitidos)
         self.assertEqual(emitidos - B.IDS_RESERVADOS, set())
         # ids procurados (getElementById) e ids criados pelos scripts com valor fixo (id: '...'; um prefixo
         # concatenado, como 'aula-' + n, fica fora)
@@ -455,6 +461,15 @@ class ValidateTest(unittest.TestCase):
                   "i18n-en", "lang-toggle", "coverflow"):
             with self.subTest(a=a):
                 self.bad(com("ancora", a), "já é um id da página")
+        for a, nome in (("gui-brain", "gui-brain"), ("roger-release", "roger"), ("paperclip-v1", "paperclip"),
+                        ("talkwithdata", "talkwithdata"), ("gri-model", "gri"), ("kvm-host", "kvm"), ("daisy-v1", "daisy"),
+                        ("vardo-v1", "vardo"), ("nina-v1", "nina"), ("tinna-v1", "tinna"), ("e4-run", "e4"),
+                        ("roger-guifav", "roger-guifav"), ("gri-group-x", "gri-group"), ("gui-app", "gui")):
+            with self.subTest(a=a):
+                self.bad(com("ancora", a), f"sinal 1: ancora: nome interno {nome!r} na âncora")
+        for a in ("guidance-v2", "grid-search", "kvmx", "nineteen"):  # o nome dentro de outra palavra passa
+            with self.subTest(a=a):
+                B.validate(com("ancora", a), "2026-12-05.json")
         e = ed()
         e["sinais"][2]["ancora"] = e["sinais"][0]["ancora"]
         self.bad(e, "sinal 3: âncora repetida na edição")
@@ -976,6 +991,12 @@ class RenderTest(unittest.TestCase):
             for e in eds:
                 (Path(t) / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
             return B.build(dados=Path(t))["index.html"]
+
+    def test_edition_without_signals_has_no_empty_citation(self):
+        art = B.edicao_ld(ed(sinais=[]))["@graph"][0]
+        self.assertNotIn("citation", art)
+        self.assertNotIn("about", art)
+        self.assertIn("citation", B.edicao_ld(ed())["@graph"][0])
 
     def test_archive_template_change_moves_its_lastmod(self):
         """O lastmod do arquivo é o maior entre B.ARQUIVO_ATUALIZADO e as edições. A impressão do molde fica presa ao

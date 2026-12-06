@@ -383,6 +383,9 @@ def _ancora(v: object, onde: str) -> str:
                          f"{ANCORA_CHARS[1]} caracteres)")
     if v in IDS_RESERVADOS or re.fullmatch(r"sinal-\d+", v):
         raise BuildError(f"{onde}: âncora {v!r} já é um id da página")
+    m = INTERNOS_URL_RE.search(v) or INTERNOS_RE.search(v)  # a âncora vai para o id, os links e o RSS: mesma regra da URL
+    if m:
+        raise BuildError(f"{onde}: nome interno {m.group(0)!r} na âncora")
     return v
 
 
@@ -778,8 +781,10 @@ def edicao_ld(ed: dict) -> dict:
         "author": {"@id": PERSON_ID},
         "publisher": {"@id": PERSON_ID},
         "isPartOf": {"@id": SERIES_ID},
-        "citation": [f["url"] for s in ed["sinais"] for f in s["fontes"]],
     }
+    cites = [f["url"] for s in ed["sinais"] for f in s["fontes"]]
+    if cites:
+        art["citation"] = cites
     ents = entidades(ed)
     if ents:
         art["about"] = [{"@type": "Thing", "name": x} for x in ents]
@@ -917,7 +922,7 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
         "hasPart": [{"@type": "NewsArticle", "@id": SITE + url_edicao(e) + "#edicao", "headline": titulo_edicao(e),
                      "url": SITE + url_edicao(e), "datePublished": publicado(e)} for e in eds],
     }
-    ld = {"@context": "https://schema.org", "@graph": [principal, series_ld(), trilha_ld(url, []), person_ld()]}
+    ld = grafo(principal, url, [])
     body = f"""      <header>
         <h1>{E(NOME)}</h1>
         <p class="lead">{E(SUB)}</p>
