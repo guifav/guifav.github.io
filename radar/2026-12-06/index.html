@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Unsloth treina LoRA direto sobre o GGUF que você serve, e o Ray 2.61.0 liga autenticação por token em todo cluster."/>
+  <title>LoRA sobre GGUF e Ray com token | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="LoRA sobre GGUF e Ray com token | Guilherme Favaron">
+  <meta property="og:description" content="Unsloth treina LoRA direto sobre o GGUF que você serve, e o Ray 2.61.0 liga autenticação por token em todo cluster.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-06/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-06T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-06T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="LoRA sobre GGUF e Ray com token | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Unsloth treina LoRA direto sobre o GGUF que você serve, e o Ray 2.61.0 liga autenticação por token em todo cluster."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-06/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-06T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202611302000">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-06/#edicao","headline":"LoRA sobre GGUF e Ray com token: AI Intelligence Radar, 6 de dezembro de 2026","description":"Unsloth treina LoRA direto sobre o GGUF que você serve, e o Ray 2.61.0 liga autenticação por token em todo cluster.","url":"https://guifav.dev/radar/2026-12-06/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-06/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-06/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-06T07:00:00-03:00","dateModified":"2026-12-06T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/unslothai/unsloth/releases/tag/v0.1.929-beta","https://github.com/ray-project/ray/releases/tag/ray-2.61.0"],"about":[{"@type":"Thing","name":"Unsloth"},{"@type":"Thing","name":"LoRA"},{"@type":"Thing","name":"GGUF"},{"@type":"Thing","name":"llama.cpp"},{"@type":"Thing","name":"Ray"},{"@type":"Thing","name":"KubeRay"},{"@type":"Thing","name":"Prometheus"}],"keywords":"Unsloth, LoRA, GGUF, llama.cpp, Ray, KubeRay, Prometheus"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-06/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"LoRA sobre GGUF e Ray com token","item":"https://guifav.dev/radar/2026-12-06/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / LoRA sobre GGUF e Ray com token</div>
+      <article>
+        <h1>LoRA sobre GGUF e Ray com token</h1>
+        <p class="meta"><time datetime="2026-12-06">6 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Adaptar modelo aberto ficou mais simples, e a infraestrutura distribuída ficou mais fechada por padrão. A Unsloth passou a treinar LoRA direto sobre um GGUF baixado e a salvar o adaptador no formato que o llama.cpp carrega; o Ray 2.61.0 liga autenticação por token em todo cluster, com falha imediata para quem não tem a chave. Para quem decide, o mesmo arquivo passa a servir para adaptar e para rodar o modelo, e cluster de IA aberto na rede deixou de ser o padrão.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="unsloth-lora-gguf">
+            <h3>1. Unsloth treina LoRA direto sobre GGUF: o arquivo que serve o modelo vira base de treino</h3>
+            <p><strong>O que aconteceu.</strong> A Unsloth publicou em 4 de dezembro de 2026 a versão v0.1.929-beta. Ela treina um adaptador LoRA sobre um GGUF baixado e, ao fim do treino, salva o adaptador também como LoRA GGUF do llama.cpp, que o chat carrega sobre o GGUF base. Em código, <code>gguf_packed = True</code> passa a carregar GGUFs de DeepSeek-V4.1, Gemma 3, Gemma 4, GLM-5.3-Flash, LFM2 MoE, gpt-oss e Qwen3.8-Flash-Next. A mesma versão traz o otimizador <code>adamw_4bit_unsloth</code>, com cerca de 1,06 byte de estado do AdamW por elemento treinado, contra 2 do AdamW de 8 bits, e fine-tuning completo em FP8 em GPUs L4 e RTX 40. No aplicativo, o treino sobre GGUF não está disponível no Mac.</p>
+            <p><strong>O que isso significa.</strong> O ciclo comum era treinar sobre um checkpoint separado, em precisão cheia ou quantizado só para o treino, e depois gerar o GGUF para servir: dois artefatos e dois pipelines. Treinar o adaptador sobre o próprio GGUF junta os dois, e o resultado sai no formato que o llama.cpp já carrega. Com o estado do otimizador comprimido e FP8 em GPU de consumo, a barreira de hardware para adaptar modelo aberto cai mais um degrau.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> adaptar um modelo aberto passa a partir do mesmo arquivo que já roda na máquina local, e o treino em FP8 chega a GPUs L4 e RTX 40.</li><li><strong>Empresa média e B2B com dado sensível:</strong> adaptar dentro do próprio perímetro sobre um único artefato base simplifica a auditoria: um hash para o modelo base e outro para o adaptador.</li><li><strong>Empresa grande e B2B2C:</strong> plataformas que oferecem modelo ajustado por cliente ganham um caminho mais barato, o que pressiona o preço do fine-tuning gerenciado.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Pequena e média empresa, B2B com restrição de dado, global; pesa mais onde o custo de GPU limita a adoção.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: a versão e o código são públicos, mas as notas não trazem medição de qualidade do LoRA treinado sobre GGUF. Os números de qualidade publicados são da quantização do Qwen4, e o de desempenho é de um passo de treino em FP8 numa L4, todos medidos pelo próprio fornecedor.</p>
+            <p><strong>O que fazer.</strong> Antes de adotar, treinar o mesmo LoRA pequeno duas vezes, uma sobre o GGUF e outra sobre os pesos em BF16, e comparar as saídas numa tarefa real da sua empresa, medindo qualidade e tempo.</p>
+            <p><strong>O que monitorar.</strong> As primeiras medições independentes da qualidade do LoRA treinado sobre GGUF, se o llama.cpp estabiliza o formato de adaptador e se vLLM e SGLang passam a carregar esses adaptadores.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/unslothai/unsloth/releases/tag/v0.1.929-beta" target="_blank" rel="noopener">Unsloth v0.1.929-beta</a></p>
+          </div>
+          <div class="sinal" id="ray-2-61-0-token">
+            <h3>2. Ray 2.61.0 liga autenticação por token em todo cluster, com falha imediata sem a chave</h3>
+            <p><strong>O que aconteceu.</strong> O Ray publicou a versão 2.61.0 na noite de 4 de dezembro de 2026, no horário de Brasília. Todo cluster passa a rodar com autenticação por token, a menos que <code>RAY_AUTH_MODE=disabled</code> seja definido em cada nó e em cada cliente. O <code>ray.init()</code> cria um token para um cluster local novo, o <code>ray start --head</code> não sobe sem token, e o <code>ray up</code> e o autoscaler distribuem o token aos workers. Os endpoints de métricas do Prometheus também passam a exigir o token. Um nó, driver ou cliente sem o token certo falha na hora com <code>AuthenticationError</code>, em vez de tentar de novo por cerca de 20 a 30 segundos, e o Ray força permissão 0600 no arquivo de token padrão (<code>~/.ray/auth_token</code>) e 0700 no diretório <code>~/.ray</code>.</p>
+            <p><strong>O que isso significa.</strong> Um cluster de Ray sem autenticação aceita trabalho de qualquer um que alcance a rede; agora o padrão é fechado e a falha é explícita. É o mesmo movimento do SGLang v1.0.0, que passou a exigir chave própria nas rotas de administração: o que era opcional virou padrão na infraestrutura de IA.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa média e grande que opera Ray em produção:</strong> a atualização exige janela de migração: clusters, nós e clientes configurados na 2.60 ou antes sem token param até receber o token ou desligar a autenticação, e proxies reversos e coletas do Prometheus precisam ser revistos.</li><li><strong>Empresa pequena:</strong> o custo de adotar é baixo e o ganho é imediato: o cluster deixa de aceitar conexão sem credencial.</li><li><strong>B2B2C, onde a plataforma processa dado de clientes:</strong> autenticação ligada por padrão na camada de computação simplifica a conversa de conformidade.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Média e grande empresa que roda treino, inferência em lote ou pipelines de dados com Ray, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total: tag, notas de versão com a seção de mudanças incompatíveis e os pull requests citados são públicos.</p>
+            <p><strong>O que fazer.</strong> Quem opera Ray deve ler a seção de mudanças incompatíveis antes de subir para a 2.61. Com <code>RAY_AUTH_MODE=disabled</code>, o cluster recusa qualquer cabeçalho de autorização não vazio, inclusive <code>Authorization: Basic</code>, então um proxy reverso na frente dele precisa removê-los. No KubeRay, o <code>authOptions: {mode: token}</code> exige a versão 1.7.0 ou posterior (com o Ray 2.52.0 ou posterior); antes disso, o caminho é atualizar o KubeRay ou definir <code>RAY_AUTH_MODE=disabled</code> em cada pod. A partir do KubeRay 1.8.0, um RayCluster sem <code>authOptions</code> sobe com a autenticação desligada.</p>
+            <p><strong>O que monitorar.</strong> Relatos de quebra em frotas grandes, a absorção do modelo de token pelos operadores de Kubernetes e o caminho até o Ray 3.0, que vai remover o Ray Train V1.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/ray-project/ray/releases/tag/ray-2.61.0" target="_blank" rel="noopener">Ray 2.61.0</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: LoRA</h2>
+          <p class="sub">Como se adapta um modelo sem retreinar bilhões de parâmetros.</p>
+          <p>A LoRA (Low-Rank Adaptation), publicada por pesquisadores da Microsoft em 2021, ajusta um modelo sem mexer nos pesos originais. Em cada camada escolhida, o peso W fica congelado e o treino aprende duas matrizes pequenas, B e A, de posto baixo (tipicamente 8 a 64), cujo produto é somado à saída: y = Wx + BAx. Como só A e B recebem gradiente e estado de otimizador, treina-se em geral bem menos de 1% dos parâmetros, e o resultado é um adaptador de megabytes, não um checkpoint de gigabytes.</p><p>Em 2023, a QLoRA deu o passo seguinte: carregar o modelo base quantizado em 4 bits e treinar o adaptador por cima, o que trouxe o ajuste de modelos grandes para uma única GPU. Treinar sobre o GGUF segue a mesma lógica com o formato que o ecossistema local já usa para servir. Na inferência, o adaptador pode ser fundido aos pesos (W + BA) ou carregado ao lado do modelo base, como o llama.cpp faz com adaptadores GGUF.</p><p>O limite a conhecer: a LoRA ajusta comportamento, formato e domínio, mas não ensina fatos novos de forma confiável; para conhecimento, a recuperação de documentos (RAG) continua sendo a ferramenta certa. E treinar sobre base quantizada introduz um erro de precisão pequeno e dependente da tarefa, que só um teste no trabalho real mede.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Pré-lançamentos em série do Codex CLI, com notas de versão vazias.</li><li>Builds contínuos do llama.cpp: trabalho de port, sem mudança material para quem usa.</li><li>Derivados sem censura do Qwen4 no Hugging Face, sem nenhuma avaliação publicada.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: GitHub (168 itens), arXiv (123) e Hugging Face (85). A coleta de blogs oficiais, YouTube e X rodou e voltou sem nenhum item.</li><li>376 itens brutos, 277 novos depois de remover repetidos, 10 candidatos avaliados, 2 publicados.</li><li>Limitação: Blogs oficiais, YouTube e X voltaram vazios na coleta, então a cobertura desta edição se limita a GitHub, arXiv e Hugging Face.</li><li>Limitação: As notas da Unsloth não trazem medição de qualidade do LoRA treinado sobre GGUF; os números que publicam são do próprio fornecedor.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-05/"><small>&#8592; Edição anterior, 5 de dezembro de 2026</small>Qwen4 aberto, SGLang 1.0 e Claude corporativo</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202611300300"></script>
+  <script src="/assets/consent.js?v=202611271230"></script>
+</body>
+</html>
