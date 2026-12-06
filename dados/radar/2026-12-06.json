@@ -1,0 +1,107 @@
+{
+ "schema": 2,
+ "data": "2026-12-06",
+ "nome": "LoRA sobre GGUF e Ray com token",
+ "resumo": "Unsloth treina LoRA direto sobre o GGUF que você serve, e o Ray 2.61.0 liga autenticação por token em todo cluster.",
+ "abertura": "Adaptar modelo aberto ficou mais simples, e a infraestrutura distribuída ficou mais fechada por padrão. A Unsloth passou a treinar LoRA direto sobre um GGUF baixado e a salvar o adaptador no formato que o llama.cpp carrega; o Ray 2.61.0 liga autenticação por token em todo cluster, com falha imediata para quem não tem a chave. Para quem decide, o mesmo arquivo passa a servir para adaptar e para rodar o modelo, e cluster de IA aberto na rede deixou de ser o padrão.",
+ "sinais": [
+  {
+   "titulo": "Unsloth treina LoRA direto sobre GGUF: o arquivo que serve o modelo vira base de treino",
+   "ancora": "unsloth-lora-gguf",
+   "entidades": [
+    "Unsloth",
+    "LoRA",
+    "GGUF",
+    "llama.cpp"
+   ],
+   "o_que_aconteceu": "A Unsloth publicou em 4 de dezembro de 2026 a versão v0.1.929-beta. Ela treina um adaptador LoRA sobre um GGUF baixado e, ao fim do treino, salva o adaptador também como LoRA GGUF do llama.cpp, que o chat carrega sobre o GGUF base. Em código, `gguf_packed = True` passa a carregar GGUFs de DeepSeek-V4.1, Gemma 3, Gemma 4, GLM-5.3-Flash, LFM2 MoE, gpt-oss e Qwen3.8-Flash-Next. A mesma versão traz o otimizador `adamw_4bit_unsloth`, com cerca de 1,06 byte de estado do AdamW por elemento treinado, contra 2 do AdamW de 8 bits, e fine-tuning completo em FP8 em GPUs L4 e RTX 40. No aplicativo, o treino sobre GGUF não está disponível no Mac.",
+   "o_que_significa": "O ciclo comum era treinar sobre pesos em precisão cheia e quantizar para servir: dois artefatos e dois pipelines. Treinar o adaptador sobre o próprio GGUF quantizado junta os dois, e o resultado sai no formato que o llama.cpp já carrega. Com o estado do otimizador comprimido e FP8 em GPU de consumo, a barreira de hardware para adaptar modelo aberto cai mais um degrau.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "adaptar um modelo aberto passa a partir do mesmo arquivo que já roda na máquina local, e o treino em FP8 chega a GPUs L4 e RTX 40."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "adaptar dentro do próprio perímetro sobre um único artefato base simplifica a auditoria: um hash para o modelo base e outro para o adaptador."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "plataformas que oferecem modelo ajustado por cliente ganham um caminho mais barato, o que pressiona o preço do fine-tuning gerenciado."
+    }
+   ],
+   "segmento": "Pequena e média empresa, B2B com restrição de dado, global; pesa mais onde o custo de GPU limita a adoção.",
+   "evidencia": "Evidência parcial: a versão e o código são públicos. Os números de qualidade e de desempenho citados nas notas de versão são medições do próprio fornecedor, sem replicação independente.",
+   "o_que_fazer": "Antes de adotar, treinar o mesmo LoRA pequeno duas vezes, uma sobre o GGUF e outra sobre os pesos em BF16, e comparar as saídas numa tarefa real da sua empresa, medindo qualidade e tempo.",
+   "o_que_monitorar": "Replicação independente da qualidade do LoRA treinado sobre GGUF, se o llama.cpp estabiliza o formato de adaptador e se vLLM e SGLang passam a carregar esses adaptadores.",
+   "fontes": [
+    {
+     "nome": "Unsloth v0.1.929-beta",
+     "url": "https://github.com/unslothai/unsloth/releases/tag/v0.1.929-beta"
+    }
+   ]
+  },
+  {
+   "titulo": "Ray 2.61.0 liga autenticação por token em todo cluster, com falha imediata sem a chave",
+   "ancora": "ray-2-61-0-token",
+   "entidades": [
+    "Ray",
+    "KubeRay",
+    "Prometheus"
+   ],
+   "o_que_aconteceu": "O Ray publicou a versão 2.61.0 na noite de 4 de dezembro de 2026, no horário de Brasília. Todo cluster passa a rodar com autenticação por token, a menos que `RAY_AUTH_MODE=disabled` seja definido em cada nó e em cada cliente. O `ray.init()` cria um token para um cluster local novo, o `ray start --head` não sobe sem token, e o `ray up` e o autoscaler distribuem o token aos workers. Os endpoints de métricas do Prometheus também passam a exigir o token. Um nó, driver ou cliente sem o token certo falha na hora com `AuthenticationError`, em vez de tentar de novo por cerca de 20 a 30 segundos, e o Ray força permissão 0600 no arquivo do token e 0700 no diretório `~/.ray`.",
+   "o_que_significa": "Um cluster de Ray sem autenticação aceita trabalho de qualquer um que alcance a rede; agora o padrão é fechado e a falha é explícita. É o mesmo movimento do SGLang v1.0.0, que passou a exigir chave própria nas rotas de administração: o que era opcional virou padrão na infraestrutura de IA.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa média e grande que opera Ray em produção",
+     "texto": "a atualização exige janela de migração: clusters, nós e clientes configurados na 2.60 ou antes sem token param até receber o token ou desligar a autenticação, e proxies reversos e coletas do Prometheus precisam ser revistos."
+    },
+    {
+     "perfil": "Empresa pequena",
+     "texto": "o custo de adotar é baixo e o ganho é imediato: o cluster deixa de aceitar conexão sem credencial."
+    },
+    {
+     "perfil": "B2B2C, onde a plataforma processa dado de clientes",
+     "texto": "autenticação ligada por padrão na camada de computação simplifica a conversa de conformidade."
+    }
+   ],
+   "segmento": "Média e grande empresa que roda treino, inferência em lote ou pipelines de dados com Ray, B2B e B2B2C, global.",
+   "evidencia": "Evidência total: tag, notas de versão com a seção de mudanças incompatíveis e os pull requests citados são públicos.",
+   "o_que_fazer": "Quem opera Ray deve ler a seção de mudanças incompatíveis antes de subir para a 2.61: com `RAY_AUTH_MODE=disabled`, o cluster recusa qualquer cabeçalho de autorização, o que quebra proxies que injetam autenticação. No KubeRay 1.7.x ou anterior, o RayCluster precisa de `authOptions: {mode: token}` para subir.",
+   "o_que_monitorar": "Relatos de quebra em frotas grandes, a absorção do modelo de token pelos operadores de Kubernetes e o caminho até o Ray 3.0, que vai remover o Ray Train V1.",
+   "fontes": [
+    {
+     "nome": "Ray 2.61.0",
+     "url": "https://github.com/ray-project/ray/releases/tag/ray-2.61.0"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "LoRA",
+  "subtitulo": "Como se adapta um modelo sem retreinar bilhões de parâmetros.",
+  "paragrafos": [
+   "A LoRA (Low-Rank Adaptation), publicada por pesquisadores da Microsoft em 2021, ajusta um modelo sem mexer nos pesos originais. Em cada camada escolhida, o peso W fica congelado e o treino aprende duas matrizes pequenas, B e A, de posto baixo (tipicamente 8 a 64), cujo produto é somado à saída: y = Wx + BAx. Como só A e B recebem gradiente e estado de otimizador, treina-se em geral bem menos de 1% dos parâmetros, e o resultado é um adaptador de megabytes, não um checkpoint de gigabytes.",
+   "Em 2023, a QLoRA deu o passo seguinte: carregar o modelo base quantizado em 4 bits e treinar o adaptador por cima, o que trouxe o ajuste de modelos grandes para uma única GPU. Treinar sobre o GGUF segue a mesma lógica com o formato que o ecossistema local já usa para servir. Na inferência, o adaptador pode ser fundido aos pesos (W + BA) ou carregado ao lado do modelo base, como o llama.cpp faz com adaptadores GGUF.",
+   "O limite a conhecer: a LoRA ajusta comportamento, formato e domínio, mas não ensina fatos novos de forma confiável; para conhecimento, a recuperação de documentos (RAG) continua sendo a ferramenta certa. E treinar sobre base quantizada introduz um erro de precisão pequeno e dependente da tarefa, que só um teste no trabalho real mede."
+  ]
+ },
+ "ruido": [
+  "Pré-lançamentos em série do Codex CLI, com notas de versão vazias.",
+  "Builds contínuos do llama.cpp: trabalho de port, sem mudança material para quem usa.",
+  "Derivados sem censura do Qwen4 no Hugging Face, sem nenhuma avaliação publicada."
+ ],
+ "metodo": {
+  "fontes": "GitHub (168 itens), arXiv (123) e Hugging Face (85). Blogs oficiais, YouTube e X não trouxeram itens novos na janela.",
+  "contagem": {
+   "brutos": 376,
+   "novos": 277,
+   "candidatos": 10,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Os números de qualidade e de desempenho da Unsloth são do fornecedor e ainda não foram replicados por terceiros."
+  ]
+ },
+ "correcoes": []
+}
