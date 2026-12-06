@@ -1035,7 +1035,7 @@ class Rodada4Test(Base):
     def test_pr_com_numero_e_url_coerentes(self):
         base = "https://github.com/guifav/guifav.github.io/pull/"
         for numero, url in ((300, base + "999"), (300, base + "300/files"), (300, base + "300?x=1"), (0, base + "0"),
-                            (-1, base + "-1")):
+                            (-1, base + "-1"), (True, base + "True"), (1.0, base + "1.0")):
             run = Run(gh_out=json.dumps({"head": {"sha": SHA}, "number": numero, "html_url": url}))
             ed = self.conferir(run=run)
             with self.assertRaises(P.PublicarError) as cm:
