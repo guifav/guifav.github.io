@@ -223,7 +223,7 @@ DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12]\d|3[01])\s+
                              + r")\b(?!\s+de\s+\d{4}(?!\d))", re.I)
 # A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
 # última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
-ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semana\b", re.I)  # aspas ou parênteses antes também
+ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semanas?\b", re.I)  # aspas ou parênteses antes também
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
                            r"inferencia|decisao|ja|ha|so|area|unico|unica)\b", re.I)
 

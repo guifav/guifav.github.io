@@ -29,9 +29,18 @@ RESUMO_HOSTIL = 'Resumo com </script><script>alert(2)</script> & "aspas" dentro,
 E_RESUMO = html.escape(RESUMO_HOSTIL, quote=True)
 # Impressão dos textos da Como funciona com a data em que entraram no ar (B.COMO_ATUALIZADO): ver o teste da página.
 COMO_HASH = "b6dcb29bc8f8641e"
-# Impressão do molde do arquivo /radar/ (código das funções e textos dele, sem as edições) e o instante em
-# B.ARQUIVO_ATUALIZADO.
-ARQUIVO_HASH = "37efac2d3cfae34c"
+# Impressão do molde do arquivo /radar/ (a página renderizada com as edições fixas ARQUIVO_FIXAS e as partes do site
+# trocadas por marcadores, sem a meta do lastmod) e o instante em B.ARQUIVO_ATUALIZADO.
+ARQUIVO_HASH = "970d43c81e179d02"
+# Edições congeladas para a impressão do molde: só os campos que o arquivo lê, com texto que nunca muda (as edições
+# reais mudam o lastmod por conta própria).
+ARQUIVO_FIXAS = [
+    {"data": "2026-01-02", "nome": "Edição fixa mais nova", "resumo": "Resumo fixo da edição mais nova, com `código`.",
+     "correcoes": [], "sinais": [{"titulo": "Sinal fixo A com `código`", "ancora": "sinal-fixo-a"},
+                                 {"titulo": "Sinal fixo B", "ancora": "sinal-fixo-b"}]},
+    {"data": "2026-01-01", "nome": "Edição fixa mais antiga", "resumo": "Resumo fixo da edição mais antiga.",
+     "correcoes": [], "sinais": [{"titulo": "Sinal fixo C", "ancora": "sinal-fixo-c"}]},
+]
 SERIE = {"@type": "CreativeWorkSeries", "@id": "https://guifav.dev/radar/#radar", "name": "AI Intelligence Radar",
          "url": "https://guifav.dev/radar/", "inLanguage": "pt-BR", "author": {"@id": "https://guifav.dev/#person"},
          "publisher": {"@id": "https://guifav.dev/#person"}, "publishingPrinciples": "https://guifav.dev/radar/como-funciona/",
@@ -82,6 +91,14 @@ def doc(html: str) -> _Doc:
     d.feed(html)
     d.close()
     return d
+
+
+def arquivo_impressao() -> str:
+    parts = {k: f"<!-- parte {k} -->" for k in B.shared_parts(B.COURSES_INDEX.read_text(encoding="utf-8"))}
+    h = B.render_indice(parts, copy.deepcopy(ARQUIVO_FIXAS))
+    h, n = re.subn(r'\n  <meta name="dados-publicados-em" content="[^"]*">', "", h)
+    assert n == 1, n
+    return hashlib.sha256(h.encode()).hexdigest()[:16]
 
 
 def como_impressao(h: str) -> str:
@@ -221,11 +238,13 @@ class ValidateTest(unittest.TestCase):
                   "Na última semana, modelos abertos avançaram.", "Semana passada, nada mudou.", "Semana de lançamentos.",
                   "Uma semana forte para modelos abertos.", "A\xa0semana começou bem.", "Foi uma boa semana, enfim.",
                   "\u201cSemana decisiva\u201d para agentes.", "(Semana decisiva) para agentes.", "A \u201csemana\u201d foi decisiva.",
-                  '"Semana forte" para modelos.', "Na `semana` passada, x."):
+                  '"Semana forte" para modelos.', "Na `semana` passada, x.",
+                  "Nas últimas quatro semanas, modelos abertos avançaram.", "Semanas de lançamentos trouxeram modelos."):
             with self.subTest(a=a):
                 self.bad(ed(abertura=a), "abertura começa pela semana")
         for a in ("O dia teve três sinais, e a semana segue.", "Três sinais hoje, nenhum da semana passada.",
-                  "Hoje o destaque é a semanal do vLLM.", "A semanal do vLLM saiu hoje."):
+                  "Hoje o destaque é a semanal do vLLM.", "A semanal do vLLM saiu hoje.",
+                  "O dia teve três sinais que levaram semanas."):
             with self.subTest(a=a):
                 B.validate(ed(abertura=a), "2026-12-05.json")
         for t, d in (("Saiu em 3 de dezembro.", "3 de dezembro"), ("Saiu em 1º de março, cedo.", "1º de março"),
@@ -953,13 +972,12 @@ class RenderTest(unittest.TestCase):
             return B.build(dados=Path(t))["index.html"]
 
     def test_archive_template_change_moves_its_lastmod(self):
-        """O lastmod do arquivo é o maior entre B.ARQUIVO_ATUALIZADO e as edições. A impressão do molde (o código das
-        funções que só o arquivo usa e os textos dele; as edições ficam fora, porque já movem o lastmod) fica presa ao
-        instante: mudou o molde, mude B.ARQUIVO_ATUALIZADO e este teste juntos, senão sitemap e IndexNow não veem a
-        mudança."""
-        molde = [inspect.getsource(f) for f in (B.render_indice, B.render_destaque, B.render_assinar, B.series_ld)]
-        molde += [B.NOME, B.SUB, B.DESTAQUE_TITULO, B.ANTERIORES_TITULO]
-        imp = hashlib.sha256(json.dumps(molde, ensure_ascii=False).encode()).hexdigest()[:16]
+        """O lastmod do arquivo é o maior entre B.ARQUIVO_ATUALIZADO e as edições. A impressão do molde fica presa ao
+        instante: é a página renderizada por inteiro (cabeçalho, CSS, formulário, JSON-LD e textos) com edições
+        congeladas e as partes comuns do site (menu, rodapé, CSS e analytics do site) trocadas por marcadores, sem a
+        meta do lastmod. Mudou o molde, mude B.ARQUIVO_ATUALIZADO e este teste juntos, senão sitemap e IndexNow não veem
+        a mudança (rodadas 3 e 4 do #267)."""
+        imp = arquivo_impressao()
         self.assertEqual((imp, B.ARQUIVO_ATUALIZADO), (ARQUIVO_HASH, "2026-12-05T23:00:00-03:00"))
         # edição mais antiga que o molde: vale o molde; edição mais nova: vale a edição
         velha, nova = ed(data="2026-12-04"), ed(data="2026-12-07")

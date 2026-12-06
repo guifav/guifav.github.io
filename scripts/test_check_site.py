@@ -7477,6 +7477,12 @@ class RadarTest(unittest.TestCase):
                         f'<meta name="dados-publicados-em" content="{p1}">')
         self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {p2}"])
 
+    def test_como_date_meta_is_fixed(self):
+        q = self.B.COMO_ATUALIZADO
+        got = self.edit(C.RADAR_COMO, f'<meta name="dados-publicados-em" content="{q}">',
+                        '<meta name="dados-publicados-em" content="2026-12-06T09:00:00-03:00">')
+        self.assertEqual(got, [f"{C.RADAR_COMO}: meta dados-publicados-em precisa ser {q}"])
+
     def test_index_date_meta_includes_the_template_change(self):
         """O arquivo leva o mais recente entre as edições e build_radar.ARQUIVO_ATUALIZADO (rodada 3 do #267): um molde
         mudado depois da última edição move o lastmod do arquivo; as edições não mudam."""

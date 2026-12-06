@@ -4023,6 +4023,9 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
                 problems.append(f"{rel}: o título (h1) da edição é o nome dela nos dados, {nomes[m.group(1)]!r}; tem {h1}")
             if main_hrefs.count("/" + RADAR_COMO[: -len("index.html")]) < 1:
                 problems.append(f"{rel}: a edição liga a Como funciona (/radar/como-funciona/)")
+        elif rel == RADAR_COMO:
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [_radar.COMO_ATUALIZADO]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {_radar.COMO_ATUALIZADO}")
         elif rel == f"{RADAR_DIR}/index.html":
             if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [mais_nova]:
                 problems.append(f"{rel}: meta dados-publicados-em precisa ser {mais_nova}")

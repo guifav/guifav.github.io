@@ -392,7 +392,7 @@ class BuildLlmsTxtTest(Fixture):
             page("Link enviado | Guilherme Favaron", "Enviado", extra_head='<meta name="robots" content="noindex">'),
         )
         text, _ = L.build(self.site, self.posts)
-        tools_block = text.split("## Ferramentas\n\n", 1)[1].split("\n\n## Temas", 1)[0]
+        tools_block = text.split("## Ferramentas\n\n", 1)[1].split("\n\n## AI Intelligence Radar", 1)[0]
         self.assertIn(
             "- [Livro gratuito de IA para empresários (PDF em português)]"
             "(https://guifav.dev/materiais/livro-desbloqueando-a-inteligencia-artificial/): "
