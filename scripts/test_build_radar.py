@@ -2,6 +2,8 @@
 """Testes do scripts/build_radar.py (issue #261): seção /radar/ do AI Intelligence Radar."""
 import contextlib
 import copy
+import hashlib
+import html
 import io
 import json
 import unicodedata
@@ -22,6 +24,14 @@ import rodape as R  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL = json.loads((B.DADOS / "2026-12-05.json").read_text(encoding="utf-8"))
+RESUMO_HOSTIL = 'Resumo com </script><script>alert(2)</script> & "aspas" dentro, longo o bastante para valer.'
+E_RESUMO = html.escape(RESUMO_HOSTIL, quote=True)
+# Impressão dos textos da Como funciona com a data em que entraram no ar (B.COMO_ATUALIZADO): ver o teste da página.
+COMO_HASH = "e794f718959e659d"
+SERIE = {"@type": "CreativeWorkSeries", "@id": "https://guifav.dev/radar/#radar", "name": "AI Intelligence Radar",
+         "url": "https://guifav.dev/radar/", "inLanguage": "pt-BR", "author": {"@id": "https://guifav.dev/#person"},
+         "publisher": {"@id": "https://guifav.dev/#person"}, "publishingPrinciples": "https://guifav.dev/radar/como-funciona/",
+         "isPartOf": {"@id": "https://guifav.dev/#website"}}
 
 
 def ed(**kw) -> dict:
@@ -70,6 +80,14 @@ def doc(html: str) -> _Doc:
     return d
 
 
+def node(d: _Doc, tipo: str) -> dict:
+    """O nó de um tipo no único JSON-LD da página (um @graph): exatamente um."""
+    assert len(d.ld) == 1, len(d.ld)
+    achados = [n for n in json.loads(d.ld[0])["@graph"] if n.get("@type") == tipo]
+    assert len(achados) == 1, (tipo, len(achados))
+    return achados[0]
+
+
 class ValidateTest(unittest.TestCase):
     def bad(self, e, msg, nome="2026-12-05.json"):
         with self.assertRaises(B.BuildError) as cm:
@@ -83,7 +101,8 @@ class ValidateTest(unittest.TestCase):
         self.bad(ed(), "se chama AAAA-MM-DD.json", nome="2026-12-05.md")
         self.bad(ed(), "diferente do nome do arquivo", nome="2026-12-06.json")
         self.bad(ed(data="2026-02-30"), "data inválida", nome="2026-02-30.json")
-        self.bad(ed(schema=2), "schema 2")
+        self.bad(ed(schema=1), "schema 1, esperado 2")
+        self.bad(ed(schema=3), "schema 3")
         self.bad(ed(schema=True), "schema True")
 
     def test_edition_name(self):
@@ -126,6 +145,53 @@ class ValidateTest(unittest.TestCase):
         e = ed()
         del e["nome"]
         self.bad(e, "campos")
+        # o nome é o título da página ("<nome> | Guilherme Favaron"): até 55 caracteres
+        B.validate(ed(nome="Palavrasbemcompridas " * 2 + "a b c"), "2026-12-05.json")  # 47
+        self.bad(ed(nome="Umapalavramuitocomprida outrapalavracomprida maisuma e outra"), "60 caracteres, o máximo é 55")
+        B.validate(ed(nome="a" * 47 + " b c d e"), "2026-12-05.json")  # 55, no limite
+        self.bad(ed(nome="a" * 48 + " b c d e"), "56 caracteres, o máximo é 55")
+
+    def test_resumo(self):
+        """Auditoria de 05/12: resumo próprio de 70 a 160 caracteres, frase com ponto final, sem reticências nem código."""
+        for r in ("a" * 69 + ".", "x " * 79 + "y."):  # 70 e 160 caracteres
+            with self.subTest(n=len(r)):
+                B.validate(ed(resumo=r), "2026-12-05.json")
+        for r, msg in (("a" * 68 + ".", "resumo: 69 caracteres, esperado de 70 a 160"),
+                       ("x " * 80 + ".", "resumo: 161 caracteres"),
+                       ("a" * 80, "termina em ponto final"), ("a" * 80 + "...", "sem reticências"),
+                       ("a" * 80 + "..", "sem reticências"), ("a" * 80 + "\u2026", "termina em ponto final"),
+                       ("Um resumo com `código` dentro e mais texto para passar do mínimo de setenta caracteres.",
+                        "sem código"),
+                       ("Um resumo sem acento nao passa, mesmo com o tamanho certo para o mínimo de setenta.", "sem acento"),
+                       ("", "resumo: texto vazio"), (None, "resumo: texto vazio")):
+            with self.subTest(r=r):
+                self.bad(ed(resumo=r), msg)
+        e = ed()
+        del e["resumo"]
+        self.bad(e, "campos")
+
+    def test_daily_opening_and_dates_with_year(self):
+        """A edição é diária: a abertura não começa pela semana; toda data por extenso leva o ano."""
+        for a in ("A semana marcou tudo.", "Nesta semana, nada.", "esta semana foi forte.", "Na semana passada, x.",
+                  "NESTA SEMANA, nada."):
+            with self.subTest(a=a):
+                self.bad(ed(abertura=a), "abertura começa pela semana")
+        for a in ("Uma semana forte para modelos abertos.", "O dia teve três sinais, e a semana segue."):
+            with self.subTest(a=a):
+                B.validate(ed(abertura=a), "2026-12-05.json")
+        for t, d in (("Saiu em 3 de dezembro.", "3 de dezembro"), ("Saiu em 1º de março, cedo.", "1º de março"),
+                     ("Em 31 de janeiro de manhã.", "31 de janeiro"), ("De 3 a 5 de dezembro.", "5 de dezembro"),
+                     ("Saiu em 12 de outubro, com 2026 depois.", "12 de outubro")):
+            with self.subTest(t=t):
+                self.bad(ed(abertura=t), f"data {d!r} sem o ano")
+                e = ed()
+                e["sinais"][1]["o_que_aconteceu"] = t
+                self.bad(e, f"sinal 2: o_que_aconteceu: data {d!r} sem o ano")
+        for t in ("Saiu em 3 de dezembro de 2026.", "De 3 a 5 de dezembro de 2026.", "Em dezembro de 2026, nada.",
+                  "Saiu em 1º de março de 2027.", "A versão `3 de dezembro` é um nome.", "Os 13 de dezembro de 2026.",
+                  "Venceu por 3 de maioria simples."):  # "de maio" dentro de outra palavra não é data
+            with self.subTest(t=t):
+                B.validate(ed(abertura=t), "2026-12-05.json")
 
     def test_edition_name_is_escaped(self):
         """O nome em todo lugar onde aparece: h1, lista, <title>, og e twitter, JSON-LD e RSS. Nada vira tag, e cada
@@ -140,14 +206,16 @@ class ValidateTest(unittest.TestCase):
             h = pages["2026-12-05/index.html"]
             self.assertIn(f"<h1>{esc}</h1>", h)
             dd = doc(h)
-            titulo = f"{n}: AI Intelligence Radar | Guilherme Favaron"
-            self.assertIn(f"<title>{esc}: AI Intelligence Radar | Guilherme Favaron</title>", h)
+            titulo = f"{n} | Guilherme Favaron"
+            self.assertIn(f"<title>{esc} | Guilherme Favaron</title>", h)
             for k, attr in (("og:title", "property"), ("twitter:title", "name")):
                 with self.subTest(k=k):
                     self.assertEqual([m["content"] for m in dd.find("meta", **{attr: k})], [titulo])
-            self.assertEqual(json.loads(dd.ld[0])["headline"], f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
-            self.assertEqual(json.loads(doc(pages["index.html"]).ld[0])["hasPart"][0]["headline"],
+            self.assertEqual(node(dd, "NewsArticle")["headline"], f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            self.assertEqual(node(dd, "BreadcrumbList")["itemListElement"][2]["name"], n)
+            self.assertEqual(node(doc(pages["index.html"]), "CollectionPage")["hasPart"][0]["headline"],
                              f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
+            self.assertIn(f'<div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / {esc}</div>', h)
             rss = ET.fromstring(pages["rss.xml"])
             self.assertEqual(rss.find("./channel/item/title").text, f"{n}: AI Intelligence Radar, 5 de dezembro de 2026")
             for p in pages.values():
@@ -286,6 +354,43 @@ class ValidateTest(unittest.TestCase):
         e = ed()
         e["sinais"][0]["segmento"] = " "
         self.bad(e, "segmento: texto vazio")
+
+    def test_signal_title_anchor_and_entities(self):
+        """Auditoria de 05/12: título do sinal até 100 caracteres; âncora estável e única; de 1 a 8 entidades."""
+        def com(k, v, i=0):
+            e = ed()
+            e["sinais"][i][k] = v
+            return e
+        B.validate(com("titulo", "t" * 100), "2026-12-05.json")
+        self.bad(com("titulo", "t" * 101), "sinal 1: título com 101 caracteres, o máximo é 100")
+        for a in ("abc", "qwen4-35b-a3b", "a" * 60, "x1-2-3"):
+            with self.subTest(a=a):
+                B.validate(com("ancora", a), "2026-12-05.json")
+        for a in ("ab", "a" * 61, "Qwen4", "qwen4_35b", "-qwen", "qwen-", "qwen--4", "qwen 4", "qwén", "", None, 3,
+                  "qwen4\n", "ｑwen4"):
+            with self.subTest(a=a):
+                self.bad(com("ancora", a), "sinal 1: ancora: âncora")
+        for a in ("top-sinais", "assinar", "correcoes", "edicoes", "sinal-1", "sinal-12", "erro-verificacao",
+                  "fontes-e-metodo", "para-entender", "ruido-do-dia", "edicao-mais-recente"):
+            with self.subTest(a=a):
+                self.bad(com("ancora", a), "já é um id da página")
+        e = ed()
+        e["sinais"][2]["ancora"] = e["sinais"][0]["ancora"]
+        self.bad(e, "sinal 3: âncora repetida na edição")
+        B.validate(com("entidades", ["x"] * 1), "2026-12-05.json")
+        B.validate(com("entidades", [f"Ent{c}" for c in "abcdefgh"]), "2026-12-05.json")
+        B.validate(com("entidades", ["e" * 60]), "2026-12-05.json")
+        for v, msg in (([], "entidade: esperava uma lista de 1 a 8"), ([f"Ent{c}" for c in "abcdefghi"], "de 1 a 8"),
+                       ("Qwen", "esperava uma lista"), (None, "esperava uma lista"),
+                       (["Qwen", "qwen"], "entidade 2: entidade repetida"), (["SGLANG", "SGLang"], "repetida"),
+                       (["e" * 61], "mais de 60 caracteres"), (["`x`"], "com código"), ([""], "entidade 1: texto vazio"),
+                       ([3], "entidade 1: texto vazio"), (["O Roger"], "nome interno"), (["Travessão \u2014 x"], "travessão")):
+            with self.subTest(v=v):
+                self.bad(com("entidades", v), msg)
+        for k in ("ancora", "entidades"):
+            e = ed()
+            del e["sinais"][0][k]
+            self.bad(e, "sinal 1: campos")
 
     def test_source_urls(self):
         for u in ("http://github.com/x", "javascript:alert(1)", "https://", "https://localhost/x", "https://a b.com/",
@@ -443,20 +548,19 @@ class TextTest(unittest.TestCase):
 
     def test_inline_escapes_and_code(self):
         self.assertEqual(B.inline("a <b> & `<x>` c"), "a &lt;b&gt; &amp; <code>&lt;x&gt;</code> c")
-        self.assertEqual(B.plain("use `x`"), "use x")
-
-    def test_description(self):
-        self.assertEqual(B.description("Curta."), "Curta.")
-        longa = "Primeira frase curta. " + "palavra " * 40
-        self.assertEqual(B.description(longa), "Primeira frase curta.")
-        sem_ponto = "palavra " * 40
-        d = B.description(sem_ponto)
-        self.assertTrue(d.endswith("...") and len(d) <= 160)
-        self.assertLessEqual(len(B.description(REAL["abertura"])), 160)
 
     def test_rss_date(self):
         self.assertEqual(B.rss_date("2026-12-04"), "Fri, 04 Dec 2026 10:00:00 +0000")
         self.assertEqual(B.rss_date("2027-03-01"), "Mon, 01 Mar 2027 10:00:00 +0000")
+        # instante BRT em UTC, inclusive na virada do dia
+        self.assertEqual(B.rss_instante("2026-12-05T07:00:00-03:00"), "Sat, 05 Dec 2026 10:00:00 +0000")
+        self.assertEqual(B.rss_instante("2026-12-31T22:15:00-03:00"), "Fri, 01 Jan 2027 01:15:00 +0000")
+
+    def test_entities_of_the_edition(self):
+        e = ed()
+        e["sinais"][1]["entidades"] = ["sglang", "Alibaba", "Nova"]
+        self.assertEqual(B.entidades(e), ["Qwen4-35B-A3B", "Alibaba", "transformers", "Ollama", "llama.cpp", "sglang",
+                                          "Nova", "Claude Code", "Anthropic", "Claude Managed Agents", "Amazon Bedrock"])
 
     def test_plural(self):
         self.assertEqual(B.plural(1, "item", "itens"), "1 item")
@@ -488,6 +592,7 @@ class RenderTest(unittest.TestCase):
         e1 = ed()
         e1["sinais"][0]["o_que_aconteceu"] = "Texto com <script>alert(1)</script> & `--flag`."
         e1["abertura"] = "Abertura com </script><script>alert(2)</script> dentro."
+        e1["resumo"] = RESUMO_HOSTIL
         e1["sinais"][0]["por_que_importa"][0]["perfil"] = "Quem usa `--flag`"
         e1["correcoes"] = [{"quando": "2026-12-05T14:30:00-03:00", "texto": "Corrigido o número do sinal 2."},
                            {"quando": "2026-12-08T09:15:00-03:00", "texto": "Corrigido o `--flag` do sinal 1."}]
@@ -511,17 +616,27 @@ class RenderTest(unittest.TestCase):
         h = self.pages["2026-12-05/index.html"]
         d = doc(h)
         text = " ".join(" ".join(d.text).split())
-        self.assertIn("<title>Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar | Guilherme Favaron</title>", h)
-        # o nome da edição é o título; a data fica na trilha e na linha de meta; a linha de assinatura saiu (Gui, 05/12)
+        # título "<nome> | Guilherme Favaron" (auditoria de 05/12, padrão do site); o nome é o h1 e a ponta da trilha;
+        # a data e a curadoria ficam na linha de meta, abaixo do título (a linha de assinatura acima do título saiu)
+        self.assertIn("<title>Qwen4 aberto, SGLang 1.0 e Claude corporativo | Guilherme Favaron</title>", h)
         self.assertEqual(re.findall(r"<h1>(.*?)</h1>", h), ["Qwen4 aberto, SGLang 1.0 e Claude corporativo"])
-        self.assertIn('<p class="meta"><time datetime="2026-12-05">5 de dezembro de 2026</time>', h)
-        self.assertNotIn("curadoria de Guilherme Favaron", h)
+        self.assertIn('<div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Qwen4 aberto, SGLang 1.0 e Claude '
+                      'corporativo</div>', h)
+        self.assertIn('<p class="meta"><time datetime="2026-12-05">5 de dezembro de 2026</time> · Curadoria de '
+                      '<a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>', h)
+        self.assertLess(h.index("<h1>"), h.index("Curadoria de"))
         self.assertNotIn("radar-eyebrow", h)
-        self.assertEqual(json.loads(d.ld[0])["headline"], "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
+        art = node(d, "NewsArticle")
+        self.assertEqual(art["headline"], "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
+        self.assertEqual([m["content"] for m in d.find("meta", name="description")], [RESUMO_HOSTIL])
+        for k, v in (("article:published_time", "2026-12-05T07:00:00-03:00"),
+                     ("article:modified_time", "2026-12-08T09:15:00-03:00"), ("article:section", "AI Intelligence Radar")):
+            self.assertEqual([m["content"] for m in d.find("meta", property=k)], [v])
         self.assertEqual(d.find("link", rel="canonical"), [{"rel": "canonical", "href": "https://guifav.dev/radar/2026-12-05/"}])
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
         self.assertEqual(len(d.find("meta", property="og:type", content="article")), 1)
-        self.assertEqual([a["id"] for a in d.find("div", **{"class": "sinal"})], ["sinal-1", "sinal-2", "sinal-3"])
+        self.assertEqual([a["id"] for a in d.find("div", **{"class": "sinal"})],
+                         ["qwen4-35b-a3b", "sglang-v1-0-0", "claude-code-governanca-bedrock"])
         self.assertEqual(d.find("section"), [])  # o site.css dá padding e borda a todo <section>
         for rotulo in ("O que aconteceu.", "O que isso significa.", "Por que importa para CTOs.",
                        "Segmento mais impactado.", "Evidência ou promessa.", "O que fazer.", "O que monitorar.",
@@ -537,14 +652,34 @@ class RenderTest(unittest.TestCase):
         fontes = [a for a in d.find("a") if a.get("target") == "_blank" and a["href"] not in R.rodape()]
         self.assertEqual([a["href"] for a in fontes], [f["url"] for s in REAL["sinais"] for f in s["fontes"]])
         self.assertTrue(all(a.get("rel") == "noopener" for a in fontes))
-        # pager: anterior = 03, próxima = 05
+        # pager: anterior = 04, próxima = 06, com o nome da edição vizinha como texto e a data no rótulo
         self.assertEqual([a["href"] for a in d.find("a") if a.get("class") in ("prev", "next")],
                          ["/radar/2026-12-04/", "/radar/2026-12-06/"])
-        ld = json.loads(d.ld[0])
-        self.assertEqual((ld["@type"], ld["url"], ld["datePublished"]),
-                         ("Article", "https://guifav.dev/radar/2026-12-05/", "2026-12-05T07:00:00-03:00"))
-        self.assertEqual(ld["isPartOf"]["@id"], "https://guifav.dev/radar/#radar")
-        self.assertEqual(ld["citation"], [f["url"] for s in REAL["sinais"] for f in s["fontes"]])
+        self.assertIn('<a class="prev" href="/radar/2026-12-04/"><small>&#8592; Edição anterior, 4 de dezembro de 2026</small>'
+                      'Edição de teste do dia 2026-12-04</a>', h)
+        self.assertIn('<a class="next" href="/radar/2026-12-06/"><small>Próxima edição, 6 de dezembro de 2026 &#8594;</small>'
+                      'Edição de teste do dia 2026-12-06</a>', h)
+        url = "https://guifav.dev/radar/2026-12-05/"
+        self.assertEqual((art["url"], art["@id"], art["datePublished"], art["dateModified"]),
+                         (url, url + "#edicao", "2026-12-05T07:00:00-03:00", "2026-12-08T09:15:00-03:00"))
+        self.assertEqual(art["mainEntityOfPage"], {"@type": "WebPage", "@id": url, "breadcrumb": {"@id": url + "#trilha"}})
+        self.assertEqual(art["image"], {"@type": "ImageObject", "url": "https://guifav.dev/og-image.png", "width": 1200,
+                                        "height": 630})
+        self.assertEqual((art["author"], art["publisher"], art["isPartOf"]),
+                         ({"@id": "https://guifav.dev/#person"}, {"@id": "https://guifav.dev/#person"},
+                          {"@id": "https://guifav.dev/radar/#radar"}))
+        self.assertEqual(art["description"], RESUMO_HOSTIL)
+        self.assertEqual(art["citation"], [f["url"] for s in REAL["sinais"] for f in s["fontes"]])
+        ents = [x for s in REAL["sinais"] for x in s["entidades"]]
+        self.assertEqual(art["about"], [{"@type": "Thing", "name": x} for x in ents])
+        self.assertEqual(art["keywords"], ", ".join(ents))
+        self.assertEqual(node(d, "BreadcrumbList"), {"@type": "BreadcrumbList", "@id": url + "#trilha", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Guilherme Favaron", "item": "https://guifav.dev/"},
+            {"@type": "ListItem", "position": 2, "name": "AI Intelligence Radar", "item": "https://guifav.dev/radar/"},
+            {"@type": "ListItem", "position": 3, "name": "Qwen4 aberto, SGLang 1.0 e Claude corporativo", "item": url}]})
+        self.assertEqual(node(d, "Person"), {"@type": "Person", "@id": "https://guifav.dev/#person",
+                                             "name": "Guilherme Favaron", "url": "https://guifav.dev/"})
+        self.assertEqual(node(d, "CreativeWorkSeries"), SERIE)
 
     def test_perfil_and_corrections(self):
         h = self.pages["2026-12-05/index.html"]
@@ -556,13 +691,13 @@ class RenderTest(unittest.TestCase):
         d = doc(h)
         Q = "2026-12-08T09:15:00-03:00"
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content=Q)), 1)
-        ld = json.loads(d.ld[0])
+        ld = node(d, "NewsArticle")
         self.assertEqual((ld["datePublished"], ld["dateModified"]), ("2026-12-05T07:00:00-03:00", Q))
         # o arquivo leva o instante mais recente de todos, que aqui é o da correção
         self.assertEqual(len(doc(self.pages["index.html"]).find("meta", name="dados-publicados-em", content=Q)), 1)
         sem = doc(self.pages["2026-12-06/index.html"])
         self.assertEqual(len(sem.find("meta", name="dados-publicados-em", content="2026-12-06T07:00:00-03:00")), 1)
-        self.assertEqual(json.loads(sem.ld[0])["dateModified"], "2026-12-06T07:00:00-03:00")
+        self.assertEqual(node(sem, "NewsArticle")["dateModified"], "2026-12-06T07:00:00-03:00")
         self.assertNotIn('id="correcoes"', self.pages["2026-12-06/index.html"])
 
     def test_index_meta_is_the_newest_instant(self):
@@ -663,14 +798,29 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("<b>&", h)
 
     def test_jsonld_cannot_close_script(self):
-        h = self.pages["2026-12-05/index.html"]
-        ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', h, re.S).group(1)
-        self.assertNotIn("<", ld)
+        for rel in ("2026-12-05/index.html", "index.html"):
+            with self.subTest(rel=rel):
+                h = self.pages[rel]
+                ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', h, re.S).group(1)
+                self.assertNotIn("<", ld)
+                self.assertNotIn("<script>alert(2)", h)
+                self.assertEqual(h.count("</script>"), h.count("<script"))
+        ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', self.pages["2026-12-05/index.html"], re.S).group(1)
         self.assertIn("\\u003c/script>\\u003cscript>alert(2)", ld)
-        self.assertNotIn("<script>alert(2)", h)
+        # o resumo hostil sai escapado na meta description, no og e no twitter
+        h = self.pages["2026-12-05/index.html"]
+        esc = E_RESUMO
+        for k in ('name="description"', 'property="og:description"', 'name="twitter:description"'):
+            self.assertIn(f'<meta {k} content="{esc}"', h)
 
     def test_empty_edition(self):
+        """Edição sem sinal (auditoria de 05/12): noindex (e por isso fora do sitemap) e fora do RSS; o arquivo a lista."""
         h = self.pages["2026-12-06/index.html"]
+        self.assertEqual(h.count('<meta name="robots" content="noindex, follow">'), 1)
+        self.assertNotIn("https://guifav.dev/radar/2026-12-06/", self.pages["rss.xml"])
+        self.assertNotIn("about", node(doc(h), "NewsArticle"))
+        for rel in ("2026-12-05/index.html", "2026-12-04/index.html"):
+            self.assertNotIn('name="robots"', self.pages[rel])
         text = " ".join(" ".join(doc(h).text).split())
         self.assertIn(B.SEM_SINAIS, text)
         self.assertNotIn("Ruído do dia", text)
@@ -687,33 +837,82 @@ class RenderTest(unittest.TestCase):
         h = self.pages["index.html"]
         d = doc(h)
         hrefs = [a["href"] for a in d.find("a")]
+        # cada edição ligada uma vez: a mais recente no destaque, as outras na lista das anteriores
         self.assertEqual([x for x in hrefs if re.fullmatch(r"/radar/\d{4}-\d{2}-\d{2}/", x)],
                          ["/radar/2026-12-06/", "/radar/2026-12-05/", "/radar/2026-12-04/"])
         self.assertIn("/radar/como-funciona/", hrefs)
         self.assertIn("/radar/rss.xml", hrefs)
         self.assertIn("<title>AI Intelligence Radar | Guilherme Favaron</title>", h)
-        self.assertNotIn("curadoria de Guilherme Favaron", h)
         self.assertNotIn("radar-eyebrow", h)
-        # cada edição na lista: a data e o nome dela, que é o link (Gui, 05/12)
+        # destaque da mais recente (aqui a de 6/12, sem sinal: sem lista de sinais), depois a caixa, depois as anteriores,
+        # cada uma com a data, o nome (o link) e o resumo
+        self.assertIn('<div class="radar-destaque">\n        <h2 id="edicao-mais-recente">Edição mais recente</h2>\n'
+                      '        <p class="meta"><time datetime="2026-12-06">6 de dezembro de 2026</time></p>\n'
+                      '        <h3><a href="/radar/2026-12-06/">Edição de teste do dia 2026-12-06</a></h3>\n'
+                      f'        <p>{html.escape(REAL["resumo"])}</p>\n      </div>', h)
+        self.assertLess(h.index('id="edicao-mais-recente"'), h.index('id="assinar"'))
+        self.assertLess(h.index('id="assinar"'), h.index('<h2 id="edicoes">Edições anteriores</h2>'))
         self.assertIn('<li><time datetime="2026-12-05">5 de dezembro de 2026</time><a href="/radar/2026-12-05/">'
-                      'Qwen4 aberto, SGLang 1.0 e Claude corporativo</a><p>', h)
-        self.assertIn('<li><time datetime="2026-12-06">6 de dezembro de 2026</time><a href="/radar/2026-12-06/">'
-                      'Edição de teste do dia 2026-12-06</a><p>', h)
+                      f'Qwen4 aberto, SGLang 1.0 e Claude corporativo</a><p>{E_RESUMO}</p></li>', h)
+        self.assertIn('<li><time datetime="2026-12-04">4 de dezembro de 2026</time><a href="/radar/2026-12-04/">'
+                      'Edição de teste do dia 2026-12-04</a><p>', h)
+        self.assertNotIn('<li><time datetime="2026-12-06">', h)
         self.assertEqual(len(d.find("meta", name="dados-publicados-em", content="2026-12-08T09:15:00-03:00")), 1)
-        ld = json.loads(d.ld[0])
-        self.assertEqual(ld["@type"], "CollectionPage")
-        self.assertEqual(ld["hasPart"][1]["headline"],
-                         "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
-        self.assertEqual([p["url"] for p in ld["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",
-                                                             "https://guifav.dev/radar/2026-12-05/",
-                                                             "https://guifav.dev/radar/2026-12-04/"])
+        col = node(d, "CollectionPage")
+        self.assertEqual((col["@id"], col["about"], col["isPartOf"], col["breadcrumb"]),
+                         ("https://guifav.dev/radar/", {"@id": "https://guifav.dev/radar/#radar"},
+                          {"@id": "https://guifav.dev/#website"}, {"@id": "https://guifav.dev/radar/#trilha"}))
+        self.assertEqual(col["hasPart"][1], {"@type": "NewsArticle", "@id": "https://guifav.dev/radar/2026-12-05/#edicao",
+                                             "headline": "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence "
+                                                         "Radar, 5 de dezembro de 2026",
+                                             "url": "https://guifav.dev/radar/2026-12-05/",
+                                             "datePublished": "2026-12-05T07:00:00-03:00"})
+        self.assertEqual([p["url"] for p in col["hasPart"]], ["https://guifav.dev/radar/2026-12-06/",
+                                                              "https://guifav.dev/radar/2026-12-05/",
+                                                              "https://guifav.dev/radar/2026-12-04/"])
+        self.assertEqual([i["name"] for i in node(d, "BreadcrumbList")["itemListElement"]],
+                         ["Guilherme Favaron", "AI Intelligence Radar"])
+        self.assertEqual(node(d, "CreativeWorkSeries"), SERIE)
+        node(d, "Person")
+
+    def test_index_highlight_lists_the_signals(self):
+        """Com sinais, o destaque lista cada um, com link para a âncora dele na edição; uma edição só não tem anteriores."""
+        with tempfile.TemporaryDirectory() as t:
+            e = ed()
+            e["sinais"][0]["titulo"] = "Título com `código` & <b>"
+            (Path(t) / "2026-12-05.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            h = B.build(dados=Path(t))["index.html"]
+        self.assertIn('<ul class="destaque-sinais"><li><a href="/radar/2026-12-05/#qwen4-35b-a3b">Título com <code>código'
+                      '</code> &amp; &lt;b&gt;</a></li><li><a href="/radar/2026-12-05/#sglang-v1-0-0">SGLang publica a '
+                      'v1.0.0: a linha 1.x começa com contrato duro de compatibilidade</a></li><li><a href="/radar/'
+                      '2026-12-05/#claude-code-governanca-bedrock">Anthropic leva o Claude Code para a governança '
+                      'corporativa e os Managed Agents ao Bedrock</a></li></ul>', h)
+        self.assertNotIn('id="edicoes"', h)
+        self.assertNotIn('class="lista"', h)
 
     def test_como_funciona_has_the_approved_text(self):
         h = self.pages["como-funciona/index.html"]
-        text = " ".join(" ".join(doc(h).text).split())
+        d = doc(h)
+        text = " ".join(" ".join(d.text).split())
         for t in (B.COMO_TITULO, B.COMO_ABERTURA, B.COMO_QUEM, *B.COMO_ESCOLHA, *B.COMO_ESCRITA, B.COMO_CORRECOES):
             self.assertIn(t, text)
-        self.assertNotIn("dados-publicados-em", h)
+        # texto aprovado na auditoria de 05/12: as fontes de descoberta (a edição cita YouTube e X no método)
+        self.assertIn("Canais oficiais no YouTube e no X servem para descobrir lançamentos; o que entra é sempre o "
+                      "artefato primário.", text)
+        # a data do texto atual vai na meta (lastmod) e no dateModified; o par (texto, data) está fixado aqui: mudou um
+        # texto da página, mude B.COMO_ATUALIZADO e este teste juntos
+        textos = [B.COMO_TITULO, B.COMO_DESC, B.COMO_ABERTURA, B.COMO_QUEM, list(B.COMO_ESCOLHA), list(B.COMO_ESCRITA),
+                  B.COMO_CORRECOES]
+        par = (hashlib.sha256(json.dumps(textos, ensure_ascii=False).encode()).hexdigest()[:16], B.COMO_ATUALIZADO)
+        self.assertEqual(par, (COMO_HASH, "2026-12-05T23:00:00-03:00"))
+        self.assertEqual([m["content"] for m in d.find("meta", name="dados-publicados-em")], [B.COMO_ATUALIZADO])
+        pagina = node(d, "WebPage")
+        self.assertEqual((pagina["dateModified"], pagina["about"], pagina["breadcrumb"]),
+                         (B.COMO_ATUALIZADO, {"@id": "https://guifav.dev/radar/#radar"},
+                          {"@id": "https://guifav.dev/radar/como-funciona/#trilha"}))
+        self.assertEqual([i["name"] for i in node(d, "BreadcrumbList")["itemListElement"]],
+                         ["Guilherme Favaron", "AI Intelligence Radar", "Como funciona"])
+        self.assertEqual(node(d, "CreativeWorkSeries"), SERIE)
 
     def test_every_page_announces_rss_and_has_group_radar(self):
         for k, h in self.pages.items():
@@ -728,14 +927,30 @@ class RenderTest(unittest.TestCase):
         root = ET.fromstring(self.pages["rss.xml"].encode("utf-8"))
         ch = root.find("channel")
         self.assertEqual(ch.findtext("title"), "AI Intelligence Radar")
-        self.assertEqual(ch.findtext("lastBuildDate"), "Sun, 06 Dec 2026 10:00:00 +0000")
+        # o instante mais recente entre os itens: a correção de 8/12 da edição de 5/12, em UTC
+        self.assertEqual(ch.findtext("lastBuildDate"), "Tue, 08 Dec 2026 12:15:00 +0000")
         items = ch.findall("item")
-        self.assertEqual([i.findtext("link") for i in items], ["https://guifav.dev/radar/2026-12-06/",
-                                                              "https://guifav.dev/radar/2026-12-05/",
+        # a edição de 6/12 não tem sinal e fica fora
+        self.assertEqual([i.findtext("link") for i in items], ["https://guifav.dev/radar/2026-12-05/",
                                                               "https://guifav.dev/radar/2026-12-04/"])
         self.assertEqual([i.findtext("guid") for i in items], [i.findtext("link") for i in items])
-        self.assertEqual(items[1].findtext("title"), "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
-        self.assertNotIn("`", items[1].findtext("description"))
+        self.assertEqual(items[0].findtext("title"), "Qwen4 aberto, SGLang 1.0 e Claude corporativo: AI Intelligence Radar, 5 de dezembro de 2026")
+        self.assertEqual(items[0].findtext("description"), RESUMO_HOSTIL)
+        self.assertEqual(items[0].findtext("{http://purl.org/dc/elements/1.1/}creator"), "Guilherme Favaron")
+        conteudo = items[0].findtext("{http://purl.org/rss/1.0/modules/content/}encoded")
+        self.assertTrue(conteudo.startswith("<p>Abertura com &lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; dentro.</p>"))
+        self.assertIn('<div class="sinal" id="sglang-v1-0-0">', conteudo)
+        self.assertEqual(conteudo.count('<p class="fontes">Fontes: '), 3)
+        for f in (f for s in REAL["sinais"] for f in s["fontes"]):
+            self.assertIn(f'href="{f["url"]}"', conteudo)
+
+    def test_rss_last_build_without_signals(self):
+        """Nenhuma edição com sinal: RSS sem item, e lastBuildDate no instante da edição mais nova."""
+        e = ed(data="2026-12-06", sinais=[], para_entender=None, ruido=[])
+        e["metodo"]["contagem"]["publicados"] = 0
+        root = ET.fromstring(B.render_rss([e]).encode("utf-8"))
+        self.assertEqual(root.find("channel").findall("item"), [])
+        self.assertEqual(root.findtext("channel/lastBuildDate"), "Sun, 06 Dec 2026 10:00:00 +0000")
 
     def test_rss_keeps_the_newest(self):
         eds = [ed(data=f"2027-01-{d:02d}") for d in range(1, 32)] + [ed(data=f"2027-02-{d:02d}") for d in range(1, 29)] \

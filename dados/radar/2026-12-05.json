@@ -1,12 +1,21 @@
 {
- "schema": 1,
+ "schema": 2,
  "data": "2026-12-05",
  "nome": "Qwen4 aberto, SGLang 1.0 e Claude corporativo",
- "abertura": "A semana marcou a abertura da série aberta Qwen4: a Alibaba publicou o primeiro peso aberto da família, um MoE de 35B com 3B ativos e 1M de contexto nativo sob Apache 2.0, e o stack de inferência local (transformers, llama.cpp, Ollama) absorveu o modelo em pouco mais de um dia. Em 4 de dezembro, o SGLang publicou a v1.0.0 e abriu a linha 1.x com regras duras de compatibilidade. Os dois sinais apontam na mesma direção: a camada de inferência aberta fecha 2026 com disciplina de produto, não com demo.",
+ "resumo": "Qwen4-35B-A3B aberto com 1M de contexto, SGLang v1.0.0 com contrato de compatibilidade e Claude Code sob governança corporativa.",
+ "abertura": "A camada aberta de inferência e o agente de código corporativo avançaram juntos. A Alibaba abriu a série Qwen4 com um MoE de 35B com 3B ativos, 1M de contexto e licença Apache 2.0, já suportado por transformers, llama.cpp e Ollama; o SGLang publicou a v1.0.0 com regras duras de compatibilidade; e a Anthropic passou a aplicar pelo console de administração as regras da organização no Claude Code, enquanto o SDK Python ganhou suporte a Managed Agents no Amazon Bedrock. Para quem decide, modelo aberto ficou barato de testar, e governança de agente virou configuração de produto.",
  "sinais": [
   {
-   "titulo": "Alibaba abre a série Qwen4 com o 35B-A3B: 3B ativos, 1M de contexto, Apache 2.0 e suporte em todo o stack local em pouco mais de um dia",
-   "o_que_aconteceu": "A Alibaba publicou em 3 de dezembro o Qwen4-35B-A3B, primeiro peso aberto da família Qwen4: MoE com 35B de parâmetros e 3B ativos por token, janela nativa de 1.048.576 tokens, entrada de texto, imagem e vídeo, licença Apache 2.0. A arquitetura combina Gated DeltaNet (atenção linear) com atenção esparsa, segundo o cartão do modelo e o release do transformers v5.26.0. Em 4 de dezembro, transformers v5.26.0, Ollama v0.40.21 e llama.cpp v1.1.1 passaram a suportar o modelo, e a comunidade publicou quantizações GGUF voltadas a GPUs de 24 GB.",
+   "titulo": "Alibaba abre a série Qwen4 com o 35B-A3B: 3B ativos, 1M de contexto e Apache 2.0",
+   "ancora": "qwen4-35b-a3b",
+   "entidades": [
+    "Qwen4-35B-A3B",
+    "Alibaba",
+    "transformers",
+    "Ollama",
+    "llama.cpp"
+   ],
+   "o_que_aconteceu": "A Alibaba publicou em 3 de dezembro de 2026 o Qwen4-35B-A3B, primeiro peso aberto da família Qwen4: MoE com 35B de parâmetros e 3B ativos por token, janela nativa de 1.048.576 tokens, entrada de texto, imagem e vídeo, licença Apache 2.0. A arquitetura combina Gated DeltaNet (atenção linear) com atenção esparsa, segundo o cartão do modelo e o release do transformers v5.26.0. Em 4 de dezembro de 2026, transformers v5.26.0, Ollama v0.40.21 e llama.cpp v1.1.1 passaram a suportar o modelo, e a comunidade publicou quantizações GGUF voltadas a GPUs de 24 GB.",
    "o_que_significa": "3B ativos com 1M de contexto só é viável porque a arquitetura híbrida derruba o custo quadrático e o KV cache da atenção densa. O eixo de competição dos modelos abertos em dezembro de 2026 é o mínimo de parâmetros ativos com o máximo de contexto, não o tamanho total.",
    "por_que_importa": [
     {
@@ -47,7 +56,12 @@
   },
   {
    "titulo": "SGLang publica a v1.0.0: a linha 1.x começa com contrato duro de compatibilidade",
-   "o_que_aconteceu": "O SGLang publicou a release v1.0.0. A versão consolida a série 0.5 e abre a linha 1.x com regras novas: nos casos corrigidos nesta versão, configurações que a 0.5 ajustava ou ignorava com um aviso agora param o servidor ou falham a requisição com um erro que nomeia a configuração, e requisições inválidas recebem erro 4xx na entrada; opções obsoletas foram removidas; as rotas de administração passam a exigir chave própria (`--admin-api-key`). A release também traz a primeira versão numerada do roteador em Rust, o sgl-router 0.1.0.",
+   "ancora": "sglang-v1-0-0",
+   "entidades": [
+    "SGLang",
+    "sgl-router"
+   ],
+   "o_que_aconteceu": "O SGLang publicou a release v1.0.0 em 4 de dezembro de 2026. A versão consolida a série 0.5 e abre a linha 1.x com regras novas: nos casos corrigidos nesta versão, configurações que a 0.5 ajustava ou ignorava com um aviso agora param o servidor ou falham a requisição com um erro que nomeia a configuração, e requisições inválidas recebem erro 4xx na entrada; opções obsoletas foram removidas; as rotas de administração passam a exigir chave própria (`--admin-api-key`). A release também traz a primeira versão numerada do roteador em Rust, o sgl-router 0.1.0.",
    "o_que_significa": "Um motor de inferência usado em produção por boa parte do ecossistema aberto assume versionamento com disciplina de quebra de compatibilidade. Nos casos que a versão cobre, a configuração passa a ser contrato, não sugestão, o oposto do padrão histórico dos frameworks de serving, que aceitavam opções mortas em silêncio.",
    "por_que_importa": [
     {
@@ -75,8 +89,15 @@
    ]
   },
   {
-   "titulo": "Anthropic leva o stack de agentes para a governança corporativa: Claude Code sob console de administração e Managed Agents no Bedrock",
-   "o_que_aconteceu": "Dois artefatos do mesmo movimento na mesma semana. O Claude Code v2.1.336, de 3 de dezembro, passa a aplicar hooks e barra de status definidos pela organização no console de administração Enterprise, aceita URL base para conexões via Amazon Bedrock, Google Cloud e Microsoft Foundry nessas organizações e adiciona login por provedor de identidade num proxy do Bedrock. O SDK Python da Anthropic v2.16.0, de 1º de dezembro, adiciona suporte a Claude Managed Agents no Amazon Bedrock.",
+   "titulo": "Anthropic leva o Claude Code para a governança corporativa e os Managed Agents ao Bedrock",
+   "ancora": "claude-code-governanca-bedrock",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "Claude Managed Agents",
+    "Amazon Bedrock"
+   ],
+   "o_que_aconteceu": "O Claude Code v2.1.336, de 3 de dezembro de 2026, passa a aplicar hooks e barra de status definidos pela organização no console de administração Enterprise, aceita URL base para conexões via Amazon Bedrock, Google Cloud e Microsoft Foundry nessas organizações e adiciona login por provedor de identidade num proxy do Bedrock. O SDK Python da Anthropic v2.16.0, de 1º de dezembro de 2026, adiciona suporte a Claude Managed Agents no Amazon Bedrock.",
    "o_que_significa": "A Anthropic está construindo a camada de governança corporativa do agente de código: a organização impõe hooks, ou seja, verificações obrigatórias, de cima para baixo, e o agente roda como carga gerenciada dentro do provedor de nuvem. Verificação de agente deixa de ser convenção de equipe e vira configuração de console.",
    "por_que_importa": [
     {

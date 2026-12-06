@@ -5754,6 +5754,9 @@ class LlmsTxtTest(Base):
         "- [Consultoria](https://guifav.dev/consultoria/): Consultoria em IA.\n\n"
         "## Ferramentas\n\n"
         "- [Ferramentas](https://guifav.dev/ferramentas/): Lista de ferramentas.\n\n"
+        "## AI Intelligence Radar\n\n"
+        "Edição diária.\n\n"
+        "- [AI Intelligence Radar](https://guifav.dev/radar/): O radar.\n\n"
         "## Temas\n\n"
         "- [Tema](https://guifav.dev/blog/tema/ia-sobre-dados-da-empresa/): Artigos sobre dados.\n"
         "  - [Um post](https://guifav.dev/blog/um-post/): Resumo do post.\n\n"
@@ -5767,6 +5770,7 @@ class LlmsTxtTest(Base):
         self.w("consultoria/index.html", page("c", robots=""))
         self.w("ferramentas/index.html", page("f", robots=""))
         self.w("ferramentas/enviado/index.html", page("e", robots=ROBOTS_NOINDEX))
+        self.w("radar/index.html", page("r", robots=""))
         self.w("blog/index.html", page("b", robots=""))
         self.w("blog/um-post/index.html", page("p", robots=""))
         self.w("blog/tema/ia-sobre-dados-da-empresa/index.html", page("t", robots=""))
@@ -5803,6 +5807,10 @@ class LlmsTxtTest(Base):
             with self.subTest(case=name):
                 self.w("llms.txt", content)
                 self.assertTrue(C.check_llms_txt(self.site, self.posts), name)
+        # #261 (auditoria de 05/12): a seção do AI Intelligence Radar é obrigatória
+        self.w("llms.txt", self.VALID_LLMS.replace("## AI Intelligence Radar\n\nEdição diária.\n\n"
+                                                   "- [AI Intelligence Radar](https://guifav.dev/radar/): O radar.\n\n", ""))
+        self.assertEqual(C.check_llms_txt(self.site, self.posts), ["llms.txt: falta a seção obrigatória '## AI Intelligence Radar'"])
 
     def test_broken_page_or_dir_without_slash_fails(self):
         for bad_url in ("https://guifav.dev/nao-existe/", "https://guifav.dev/consultoria", "https://guifav.dev/assets/a.png"):
@@ -7175,8 +7183,7 @@ class RadarTest(unittest.TestCase):
         cls.dados = Path(cls.dados_tmp.name)
         ed = json.loads((B.DADOS / f"{cls.D1}.json").read_text(encoding="utf-8"))
         (cls.dados / f"{cls.D1}.json").write_text(json.dumps(ed, ensure_ascii=False), encoding="utf-8")
-        ed2 = dict(ed, data=cls.D2, nome="Dia sem sinal acima da régua", sinais=[], para_entender=None, ruido=[],
-                   metodo=dict(ed["metodo"], contagem={"brutos": 10, "novos": 5, "candidatos": 2, "publicados": 0}))
+        ed2 = dict(ed, data=cls.D2, nome="Segundo dia de teste do radar")
         (cls.dados / f"{cls.D2}.json").write_text(json.dumps(ed2, ensure_ascii=False), encoding="utf-8")
         cls.pages = {f"{C.RADAR_DIR}/{k}": v for k, v in B.build(dados=cls.dados).items()}
 
@@ -7520,8 +7527,8 @@ class RadarTest(unittest.TestCase):
             with mock.patch.object(self.B, "RSS_MAX", 61):
                 (site / C.RADAR_RSS).write_text(self.B.render_rss(eds), encoding="utf-8")
             got = C.check_radar(site, dados)
-            self.assertEqual(got, [f"{C.RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga (60), "
-                                   "com link e guid na URL da edição; tem 61"])
+            self.assertEqual(got, [f"{C.RADAR_RSS}: esperava um item por edição com sinal, da mais nova para a mais antiga "
+                                   "(60), com link e guid na URL da edição; tem 61"])
 
     def test_rss_missing_invalid_and_items(self):
         (self.site / C.RADAR_RSS).unlink()
@@ -7538,8 +7545,58 @@ class RadarTest(unittest.TestCase):
         end = rss.index("    </item>\n", second) + len("    </item>\n")
         swapped = rss[:first] + rss[second:end] + rss[first:second] + rss[end:]
         self.w(C.RADAR_RSS, swapped)
-        self.assertEqual(self.run_rule(), [f"{C.RADAR_RSS}: esperava um item por edição, da mais nova para a mais "
-                                           "antiga (2), com link e guid na URL da edição; tem 2"])
+        self.assertEqual(self.run_rule(), [f"{C.RADAR_RSS}: esperava um item por edição com sinal, da mais nova para a "
+                                           "mais antiga (2), com link e guid na URL da edição; tem 2"])
+
+    def test_unreadable_signals(self):
+        ed = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+        for v in ("x", None, {"a": 1}):
+            with self.subTest(v=v), tempfile.TemporaryDirectory() as d:
+                (Path(d) / f"{self.D1}.json").write_text(json.dumps(dict(ed, sinais=v), ensure_ascii=False), encoding="utf-8")
+                self.assertEqual(C.check_radar(self.site, Path(d)),
+                                 [f"{d}: edições do radar ilegíveis: {self.D1}.json: sinais não é lista"])
+
+    def test_edition_without_signals_is_private(self):
+        """Auditoria de SEO de 05/12: edição sem sinal tem noindex e fica fora do sitemap e do RSS; as outras não."""
+        ed = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))
+        vazia = dict(ed, data="2026-12-07", nome="Dia sem sinal acima da régua", sinais=[], para_entender=None, ruido=[],
+                     metodo=dict(ed["metodo"], contagem={"brutos": 10, "novos": 5, "candidatos": 2, "publicados": 0}))
+        with tempfile.TemporaryDirectory() as d:
+            dados = Path(d)
+            for e in (json.loads((self.dados / f"{x}.json").read_text(encoding="utf-8")) for x in (self.D1, self.D2)):
+                (dados / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            (dados / "2026-12-07.json").write_text(json.dumps(vazia, ensure_ascii=False), encoding="utf-8")
+            site = Path(self.tmp.name) / "vazia"
+            pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
+            E3 = "radar/2026-12-07/index.html"
+            publicas = [r for r in pages if r.endswith("index.html") and r not in C.RADAR_PRIVADAS and r != E3]
+
+            def montar(paginas, mapa):
+                for rel, html in paginas.items():
+                    (site / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (site / rel).write_text(html, encoding="utf-8")
+                (site / "sitemap-site.xml").write_text(CourseSutskeverTest.sitemap(mapa), encoding="utf-8")
+                return C.check_radar(site, dados)
+
+            self.assertEqual(montar(pages, publicas), [])
+            self.assertIn('<meta name="robots" content="noindex, follow">', pages[E3])
+            self.assertNotIn("/radar/2026-12-07/", pages["radar/rss.xml"])
+            # no sitemap, sem noindex ou no RSS: cada um é um problema
+            self.assertEqual(montar(pages, publicas + [E3]),
+                             ["sitemap-site.xml: a edição sem sinal https://guifav.dev/radar/2026-12-07/ fica fora do sitemap"])
+            sem_robots = dict(pages, **{E3: pages[E3].replace('\n  <meta name="robots" content="noindex, follow">', "")})
+            self.assertEqual(montar(sem_robots, publicas), [f"{E3}: edição sem sinal precisa de noindex"])
+            eds = self.B.carregar(dados)
+            with mock.patch.object(self.B, "com_sinais", lambda x: x):
+                rss = self.B.render_rss(eds)
+            got = montar(dict(pages, **{"radar/rss.xml": rss}), publicas)
+            self.assertEqual(got, [f"{C.RADAR_RSS}: esperava um item por edição com sinal, da mais nova para a mais antiga "
+                                   "(2), com link e guid na URL da edição; tem 3"])
+            # a edição com sinal continua sem poder ter noindex
+            com_robots = dict(pages, **{"radar/2026-12-06/index.html": pages["radar/2026-12-06/index.html"].replace(
+                '<meta name="author"', '<meta name="robots" content="noindex"><meta name="author"', 1)})
+            self.assertEqual(montar(com_robots, publicas),
+                             ["radar/2026-12-06/index.html: página do radar não pode ter noindex (decisão 5 da #261)"])
 
     def test_committed_pages_equal_the_generator(self):
         for rel, content in {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build().items()}.items():

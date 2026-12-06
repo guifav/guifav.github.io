@@ -143,6 +143,17 @@ class Fixture(unittest.TestCase):
                 extra_head='<link rel="canonical" href="https://guifav.dev/blog/tema/ia-sobre-dados-da-empresa/">',
             ),
         )
+        self.w("radar/index.html", page("AI Intelligence Radar | Guilherme Favaron",
+                                        "O que um CTO precisa saber sobre IA, todo dia.",
+                                        extra_head='<link rel="canonical" href="https://guifav.dev/radar/">'))
+        self.w("radar/como-funciona/index.html", page(
+            "Como funciona o AI Intelligence Radar | Guilherme Favaron", "Como o Radar escolhe os sinais.",
+            extra_head='<link rel="canonical" href="https://guifav.dev/radar/como-funciona/">'))
+        self.radar_edicao("2026-12-05", "Qwen4 aberto, SGLang 1.0 e Claude corporativo", "Resumo da edição de 5/12.")
+        self.radar_edicao("2026-12-06", "Dia sem sinal acima da régua", "Nada passou.", noindex=True)
+        self.w("radar/inscricao-enviada/index.html", page("Confira seu email: AI Intelligence Radar | Guilherme Favaron",
+                                                          "Enviado.", extra_head='<meta name="robots" content="noindex, follow">'))
+        self.w("radar/rss.xml", "<rss/>")
         self.add_post(
             "post-com-summary",
             title="Quanto custa rodar IA [em produção]",
@@ -165,6 +176,11 @@ class Fixture(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def radar_edicao(self, d: str, nome: str, resumo: str, noindex: bool = False) -> None:
+        robots = '<meta name="robots" content="noindex, follow">' if noindex else ""
+        self.w(f"radar/{d}/index.html", page(f"{nome} | Guilherme Favaron", resumo,
+                                             extra_head=f'{robots}<link rel="canonical" href="https://guifav.dev/radar/{d}/">'))
 
     def w(self, rel: str, text: str) -> Path:
         p = self.site / rel
@@ -221,8 +237,8 @@ class BuildLlmsTxtTest(Fixture):
         self.assertIn(L.SITE_INTRO, text)
         self.assertIn("mais de 20 sistemas construídos no portfólio", L.SITE_INTRO)
         self.assertNotIn("22 sistemas em operação no portfólio", text)
-        for heading in ("## Consultoria", "## Ferramentas", "## Temas", "## Portfólio e Expert Insights"):
-            self.assertIn(heading, lines)
+        headings = ["## Consultoria", "## Ferramentas", "## AI Intelligence Radar", "## Temas", "## Portfólio e Expert Insights"]
+        self.assertEqual([ln for ln in lines if ln.startswith("## ")], headings)
 
         # Sufixo removido dos títulos das páginas estáticas e colchetes escapados no título do post.
         self.assertIn(
@@ -277,6 +293,42 @@ class BuildLlmsTxtTest(Fixture):
         self.assertNotIn("post-podado", text)
         self.assertNotIn("ep-podcast", text)
         self.assertNotIn("404.html", text)
+
+    def test_radar_section(self):
+        """Auditoria de 05/12 (texto aprovado pelo Gui): o que é o radar, a diferença para o MIR, o arquivo, as edições
+        indexáveis da mais nova para a mais antiga (a sem sinal, noindex, fica fora), com a data, e a Como funciona."""
+        self.radar_edicao("2026-12-04", "Edição de quatro de dezembro aqui", "Resumo de 4/12.")
+        text, count = L.build(self.site, self.posts)
+        bloco = text.split("## AI Intelligence Radar\n\n", 1)[1].split("\n\n## Temas", 1)[0]
+        self.assertEqual(bloco, L.RADAR_INTRO + "\n\n" + "\n".join([
+            "- [AI Intelligence Radar](https://guifav.dev/radar/): O que um CTO precisa saber sobre IA, todo dia.",
+            "  - [Qwen4 aberto, SGLang 1.0 e Claude corporativo (5 de dezembro de 2026)](https://guifav.dev/radar/2026-12-05/): "
+            "Resumo da edição de 5/12.",
+            "  - [Edição de quatro de dezembro aqui (4 de dezembro de 2026)](https://guifav.dev/radar/2026-12-04/): Resumo de 4/12.",
+            "- [Como funciona o AI Intelligence Radar](https://guifav.dev/radar/como-funciona/): Como o Radar escolhe os sinais.",
+        ]))
+        self.assertEqual(L.RADAR_INTRO, "Edição diária, às 7h (horário de Brasília), em português, com os sinais de IA que um "
+                                        "CTO precisa conhecer, cada um com fontes primárias. Diferente do Market Intelligence "
+                                        "Radar (MIR), o projeto de código aberto descrito num artigo do blog.")
+        self.assertNotIn("inscricao", text)
+        self.assertNotIn("2026-12-06", text)
+
+    def test_radar_lists_the_ten_newest_editions(self):
+        for i in range(1, 13):
+            self.radar_edicao(f"2027-01-{i:02d}", f"Edição de teste número {i} do mês", f"Resumo {i}.")
+        text, _ = L.build(self.site, self.posts)
+        datas = re.findall(r"https://guifav\.dev/radar/(\d{4}-\d{2}-\d{2})/", text)
+        self.assertEqual(datas, [f"2027-01-{i:02d}" for i in range(12, 2, -1)])
+
+    def test_radar_pages_are_required(self):
+        for rel in ("radar/index.html", "radar/como-funciona/index.html"):
+            with self.subTest(rel=rel):
+                p = self.site / rel
+                guardado = p.read_text(encoding="utf-8")
+                p.unlink()
+                with self.assertRaisesRegex(L.LlmsTxtError, re.escape(rel)):
+                    L.build(self.site, self.posts)
+                p.write_text(guardado, encoding="utf-8")
 
     def test_excludes_noindex_index_false_podcast_and_robots_blocked_posts_even_if_listed_in_topic(self):
         # Mesmo se uma página de tema listar um post podado, um podcast ou um post com HTML noindex ou bloqueado no robots,
