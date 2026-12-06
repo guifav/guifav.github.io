@@ -266,7 +266,9 @@ class ValidateTest(unittest.TestCase):
                      ("Saiu em 3 de dezembro de 2026.5.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026,5.", "3 de dezembro"),
                      ("Saiu em 3 de dezembro de 2026\u0301.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026-27.", "3 de dezembro"),
                      ("Saiu em 3 de dezembro de 2026/27.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026_x.", "3 de dezembro"),
-                     ("Saiu em 3 de dezembro de 2026.\u0665.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026,\uff15.", "3 de dezembro")):
+                     ("Saiu em 3 de dezembro de 2026.\u0665.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026,\uff15.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de 2026\u20265.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026\u2026\u0665.", "3 de dezembro"),
+                     ("Saiu em (3 de dezembro de 2026)5.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026:5.", "3 de dezembro")):
             with self.subTest(t=t):
                 self.bad(ed(abertura=t), f"data {d!r} sem o ano")
                 e = ed()

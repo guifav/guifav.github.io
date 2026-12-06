@@ -219,11 +219,11 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
 # tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
 # Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano é um token de
 # exatamente 4 dígitos ASCII, seguido só do fim do texto, de espaço, de fecho (aspas, parênteses, colchetes), de ";:!?"
-# de reticência ("…") ou de "." e "," que não iniciem número em nenhum sistema de dígitos (lista fechada: "2026a", "20260", "2026.5", "2026-27", marca combinante e
+# de reticência ("…"), "." ou ","; a pontuação não pode vir colada a um dígito de nenhum sistema (lista fechada: "2026a", "20260", "2026.5", "2026-27", marca combinante e
 # dígitos de outros sistemas não são ano). Um número decimal ou de
 # versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia. O código entre crases vira um separador que não é
 # espaço nem palavra, para a regex não juntar os dois lados dele ("3 `releases` de maio").
-ANO_FIM = r"""(?=$|[\s)\]"'»”’;:!?\u2026]|[.,](?!\d))"""  # \d aqui é Unicode: nenhum dígito depois de "." ou ","
+ANO_FIM = r"""(?=$|\s|[)\]"'»”’;:!?\u2026.,](?!\d))"""  # \d é Unicode: pontuação colada a dígito não fecha o ano
 DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12][0-9]|3[01])\s+de\s+(?:" + "|".join(MESES)
                              + r")\b(?!\s+de\s+[0-9]{4}" + ANO_FIM + ")", re.I)
 # A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
