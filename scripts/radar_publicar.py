@@ -141,7 +141,7 @@ class Rede:
 
     def get(self, url: str, api: bool = False) -> tuple[int, str, bytes]:
         p = urlsplit(url)
-        github = api and p.scheme == "https" and p.netloc.lower() == "api.github.com"
+        github = api and p.netloc.lower() == "api.github.com"  # o esquema já é https (barra abaixo)
         h = {"User-Agent": UA, "Accept": "application/vnd.github+json" if github else "application/json" if api else "*/*"}
         if github and self.token:
             h["Authorization"] = f"Bearer {self.token}"
