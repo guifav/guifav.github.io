@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,17 @@ class Rede:
         return v
 
 
+def nome_cmd(args):
+    """Nome do passo de montagem, como em P.montagem."""
+    if args[0] == "npm":
+        return "build do blog"
+    return Path(args[1]).name + (" --check" if "--check" in args else "")
+
+
+MONTAGEM = ["build_radar.py", "build_radar.py --check", "build do blog", "assemble_site.py", "build_llm_ranking.py",
+            "build_sitemaps.py", "build_llms_txt.py", "check_site.py"]
+
+
 def cp(rc=0, out="", err=""):
     return subprocess.CompletedProcess([], rc, out, err)
 
@@ -70,8 +82,11 @@ class Run:
         self.na_main = kw.get("na_main", False)
         self.head = kw.get("head", SHA)
         self.remoto = kw.get("remoto", "")
-        self.build_rc = kw.get("build_rc", 0)
-        self.check_rc = kw.get("check_rc", 0)
+        self.falha_cmd = set(kw.get("falha_cmd", ()))
+        if kw.get("build_rc"):
+            self.falha_cmd.add("build_radar.py")
+        if kw.get("check_rc"):
+            self.falha_cmd.add("build_radar.py --check")
         self.pr_sha = kw.get("pr_sha", SHA)
         self.pr_rc = kw.get("pr_rc", 0)
         self.token_rc = kw.get("token_rc", 0)
@@ -91,8 +106,9 @@ class Run:
             out = self.gh_out if self.gh_out is not None else json.dumps(
                 {"number": 300, "html_url": "https://github.com/guifav/guifav.github.io/pull/300", "head": {"sha": self.pr_sha}})
             return cp(self.pr_rc, out, "erro do gh" if self.pr_rc else "")
-        if args[0] == sys.executable:
-            return cp(self.check_rc if "--check" in args else self.build_rc, "", "falhou")
+        if args[0] in (sys.executable, "npm"):
+            nome = nome_cmd(args)
+            return cp(1 if nome in self.falha_cmd else 0, "", f"{nome} falhou")
         g = args[3:]
         if g[0] in self.falha:
             return cp(128, "", f"fatal: {g[0]} falhou")
@@ -355,24 +371,44 @@ class PublicarTest(Base):
     def test_ordem_dos_passos_e_saida(self):
         saida, run = self.publicar()
         self.assertEqual(saida, {"pr": 300, "url": "https://github.com/guifav/guifav.github.io/pull/300", "sha": SHA})
-        seq = [c[1] if c[0] == sys.executable else (c[3] if c[0] == "git" else c[1]) for c in run.cmds]
-        i = seq.index(str(self.root / "scripts" / "build_radar.py"))
-        self.assertEqual(seq[i:], [str(self.root / "scripts" / "build_radar.py")] * 2
-                         + ["ls-remote", "checkout", "add", "-c", "diff", "rev-parse", "push", "api"])
-        self.assertEqual(run.git("ls-remote")[0][4:], ["--heads", "origin", f"refs/heads/radar/{D}"])
-        self.assertEqual(run.git("diff")[0][4:], ["--name-only", "--no-renames", "-z", "origin/main", "HEAD"])
-        self.assertEqual(run.cmds[i + 1][-1], "--check")
+        seq = [nome_cmd(c) if c[0] in (sys.executable, "npm") else (c[3] if c[0] == "git" else c[1]) for c in run.cmds]
+        i = seq.index("ls-remote")
+        self.assertEqual(seq[i:], ["ls-remote"] + MONTAGEM + ["checkout", "add", "-c", "diff", "rev-parse", "push", "api"])
         self.assertEqual(run.git("checkout")[0][-1], f"radar/{D}")
         self.assertEqual(run.git("add")[0][4:], [f"dados/radar/{D}.json", "radar"])
         commit = run.git("-c")[0]
         self.assertIn("user.name=roger-guifav", commit)
         self.assertIn("user.email=roger-guifav@proton.me", commit)
         self.assertEqual(run.git("push")[0][4:], ["-q", "-u", "origin", f"radar/{D}"])
+        self.assertEqual(run.git("ls-remote")[0][4:], ["--heads", "origin", f"refs/heads/radar/{D}"])
+        self.assertEqual(run.git("diff")[0][4:], ["--name-only", "--no-renames", "-z", "origin/main", "HEAD"])
+
+    def test_comandos_da_montagem(self):
+        m = dict(P.montagem(self.root))
+        sc = self.root / "scripts"
+        self.assertEqual(list(m), MONTAGEM)
+        self.assertEqual(m["build do blog"], ["npm", "--prefix", str(self.root / "blog-src"), "run", "build"])
+        self.assertEqual(m["build_llm_ranking.py"], [sys.executable, str(sc / "build_llm_ranking.py"), "--snapshot",
+                                                     P.SNAPSHOT_LLM, "--site", str(self.root / "_site")])
+        self.assertEqual(m["check_site.py"], [sys.executable, str(sc / "check_site.py")])
+
+    def test_falha_em_qualquer_passo_da_montagem_para_antes_do_ramo(self):
+        for nome in MONTAGEM:
+            run = Run(falha_cmd={nome})
+            ed = self.conferir(run=run)
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn(f"{nome}: {nome} falhou", str(cm.exception))
+            self.assertEqual(run.git("checkout"), [], nome)
+            self.assertFalse(any(c[:2] == ["gh", "api"] for c in run.cmds), nome)
+            feitos = [nome_cmd(c) for c in run.cmds if c[0] in (sys.executable, "npm")]
+            self.assertEqual(feitos, MONTAGEM[:MONTAGEM.index(nome) + 1])
 
     def test_pedido_do_pr(self):
         _s, run = self.publicar()
         i = next(k for k, c in enumerate(run.cmds) if c[:2] == ["gh", "api"])
-        self.assertEqual(run.cmds[i], ["gh", "api", "repos/guifav/guifav.github.io/pulls", "--input", "-"])
+        self.assertEqual(run.cmds[i], ["gh", "api", "--hostname", "github.com", "repos/guifav/guifav.github.io/pulls",
+                                       "--input", "-"])
         pedido = json.loads(run.entradas[i])
         self.assertEqual(pedido["title"], "Radar: edição de 07/12/2026")
         self.assertEqual((pedido["head"], pedido["base"]), (f"radar/{D}", "main"))
@@ -397,6 +433,7 @@ class PublicarTest(Base):
             P.publicar(ed, self.root, run)
         self.assertIn("já existe no origin", str(cm.exception))
         self.assertEqual(run.git("checkout"), [])
+        self.assertFalse([c for c in run.cmds if c[0] in (sys.executable, "npm")], "nenhuma página gerada")
 
     def test_pr_falha_ou_aponta_outro_head(self):
         for kw, msg in (({"pr_rc": 1}, "abrir o PR"), ({"pr_sha": "c" * 40}, "aponta para outro head")):
@@ -426,7 +463,7 @@ class MainTest(Base):
         self.assertIn("conferida (2 sinais); nada publicado", out)
         escrita = {"checkout", "add", "-c", "push"}
         self.assertFalse([c for c in run.cmds if c[0] == "git" and c[3] in escrita])
-        self.assertFalse([c for c in run.cmds if c[0] == sys.executable])
+        self.assertFalse([c for c in run.cmds if c[0] in (sys.executable, "npm")])
         self.assertFalse([c for c in run.cmds if c[:2] == ["gh", "api"]])
 
     def test_publicar_imprime_json(self):
@@ -442,7 +479,7 @@ class MainTest(Base):
     def test_token_do_gh_quando_nao_ha_variavel(self):
         run = Run()
         self.main([D], run)
-        self.assertIn(["gh", "auth", "token"], run.cmds)
+        self.assertIn(["gh", "auth", "token", "--hostname", "github.com"], run.cmds)
         for r in (Run(token_rc=1), Run(token_out="  \n")):
             with self.assertRaises(P.PublicarError) as cm:
                 P._token(r)
@@ -662,7 +699,7 @@ class ErrosControladosTest(Base):
         with mock.patch.object(P.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git", "status"], 600)):
             with self.assertRaises(P.PublicarError) as cm:
                 P._run(["git", "status"])
-        self.assertIn("git status: passou de 600 s", str(cm.exception))
+        self.assertIn(f"git status: passou de {P.TIMEOUT_CMD} s", str(cm.exception))
         with mock.patch.object(P.subprocess, "run", side_effect=PermissionError()):
             with self.assertRaises(P.PublicarError):
                 P._run(["git", "status"])
@@ -683,7 +720,7 @@ class ErrosControladosTest(Base):
             rc = P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA)
         self.assertEqual(rc, 1)
         self.assertIn("sem token do GitHub", err.getvalue())
-        self.assertEqual(run.cmds, [["gh", "auth", "token"]])
+        self.assertEqual(run.cmds, [["gh", "auth", "token", "--hostname", "github.com"]])
 
     def test_redirecionamento_para_url_invalida(self):
         with self.assertRaises(P.PublicarError) as cm:
@@ -738,6 +775,122 @@ class RedeErrosTest(unittest.TestCase):
             with self.assertRaises(P.PublicarError):
                 P.Rede("segredo").get("https://API.github.com/repos/a/b", api=True)
         self.assertEqual(visto["req"].get_header("Authorization"), "Bearer segredo")
+
+
+class Rodada2Test(Base):
+    """Rodada 2 do #269."""
+
+    def test_fonte_em_forma_de_api_barra_antes_da_rede(self):
+        for url in ("https://api.github.com/repos/ray-project/ray/releases/tags/ray-2.61.0",
+                    "https://api.github.com/repos/exemplo-org/motor/releases/latest",
+                    "https://huggingface.co/api/models/Qwen/Qwen4-35B-A3B", "https://huggingface.co/API/models/a/b"):
+            e = edicao()
+            e["sinais"][0]["fontes"] = [{"nome": "API", "url": url}]
+            self.escrever(e)
+            r = Rede()
+            self.erro("forma de API", rede=r)
+            self.assertEqual(r.chamadas, [], url)
+
+    def test_redirecionamento_para_forma_de_api_barra(self):
+        url = "https://huggingface.co/exemplo-org/atalho"
+        e = edicao()
+        e["sinais"][1]["fontes"] = [{"nome": "Atalho", "url": url}]
+        self.escrever(e)
+        self.erro("forma de API", rede=Rede({url: (302, "/api/models/exemplo-org/Modelo-7B", b""),
+                                             "https://huggingface.co/api/models/exemplo-org/atalho":
+                                             (200, "", b'{"createdAt": "2026-12-05T12:00:00.000Z"}')}))
+
+    def test_token_das_variaveis_com_espacos_e_github_token(self):
+        for env, esperado in (({"GH_TOKEN": "  \n", "GITHUB_TOKEN": " real "}, "real"), ({"GITHUB_TOKEN": "gt"}, "gt"),
+                              ({"GH_TOKEN": " gh\n"}, "gh")):
+            with mock.patch.dict("os.environ", env, clear=True):
+                r = Run()
+                self.assertEqual(P._token(r), esperado)
+                self.assertEqual(r.cmds, [])
+        with mock.patch.dict("os.environ", {"GH_TOKEN": " ", "GITHUB_TOKEN": "\n"}, clear=True):
+            r = Run(token_out="")
+            with self.assertRaises(P.PublicarError):
+                P._token(r)
+            self.assertEqual(r.cmds, [["gh", "auth", "token", "--hostname", "github.com"]])
+
+    def test_html_url_nao_string(self):
+        run = Run(gh_out=json.dumps({"head": {"sha": SHA}, "number": 300, "html_url": None}))
+        ed = self.conferir(run=run)
+        with self.assertRaises(P.PublicarError) as cm:
+            P.publicar(ed, self.root, run)
+        self.assertIn("resposta inesperada", str(cm.exception))
+
+    def test_leitura_das_edicoes_falha(self):
+        for exc in (PermissionError("x"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")):
+            with mock.patch.object(P.B, "carregar", side_effect=exc):
+                self.erro("travas do gerador")
+
+    def test_run_saida_fora_de_utf8_cwd_e_path(self):
+        with self.assertRaises(P.PublicarError) as cm:
+            P._run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff\\xfe')"])
+        self.assertIn("saída fora de UTF-8", str(cm.exception))
+        antes = os.getcwd()
+        os.chdir(self.root)  # o teste não pode depender do diretório de onde a suíte roda
+        try:
+            r = P._run([sys.executable, "-c", "import os; print(os.getcwd()); print(os.environ['PATH']); "
+                        "print(os.environ['ASTRO_TELEMETRY_DISABLED'])"])
+        finally:
+            os.chdir(antes)
+        cwd, path, astro = r.stdout.splitlines()
+        self.assertEqual(Path(cwd), P.B.ROOT)
+        self.assertEqual(astro, "1")
+        if Path(P.NODE_DIR).is_dir():
+            self.assertTrue(path.startswith(P.NODE_DIR + os.pathsep))
+
+
+class Rodada2RedeTest(unittest.TestCase):
+    def capturar(self, url, api, exc=None, token="tok"):
+        visto = {}
+
+        class Resp:
+            status = 200
+            headers = {"Location": ""}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return b"{}"
+
+        class Op:
+            def open(self, req, timeout):
+                visto["req"] = req
+                if exc:
+                    raise exc
+                return Resp()
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            visto["r"] = P.Rede(token).get(url, api=api)
+        return visto
+
+    def test_token_e_accept_so_na_api_do_github(self):
+        req = self.capturar(REL1_API, False)["req"]
+        self.assertIsNone(req.get_header("Authorization"))
+        self.assertEqual(req.get_header("Accept"), "*/*")
+        req = self.capturar(REL1_API, True)["req"]
+        self.assertEqual(req.get_header("Accept"), "application/vnd.github+json")
+        req = self.capturar(HF1_API, True)["req"]
+        self.assertEqual(req.get_header("Accept"), "application/json")
+        self.assertIsNone(req.get_header("Authorization"))
+
+    def test_http_error_3xx_devolve_location_e_fecha(self):
+        fechado = []
+
+        class Err(urllib.error.HTTPError):
+            def close(self):
+                fechado.append(True)
+
+        exc = Err(DOC, 301, "Moved", {"Location": "/novo"}, None)
+        self.assertEqual(self.capturar(DOC, False, exc)["r"], (301, "/novo", b""))
+        self.assertEqual(fechado, [True])
 
 
 if __name__ == "__main__":

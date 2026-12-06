@@ -27,8 +27,13 @@ tudo com PublicarError, sem página gerada, commit ou PR.
    data verificável (artigo, blog, arXiv) passam por este passo sem conferência de data: a data delas continua sendo
    responsabilidade de quem redige.
 
-Com --publicar: build_radar.py e --check, branch radar/AAAA-MM-DD, commit como roger-guifav, conferência de que o
-commit só muda o JSON da edição e radar/, push e PR para main. A saída final é uma linha JSON com o número do PR, a URL
+Fonte em forma de API (`api.github.com`, `huggingface.co/api/...`) barra antes da rede: a fonte publicada é a página
+pública, que é a que o passo 5 sabe datar.
+
+Com --publicar: confere que o ramo radar/AAAA-MM-DD não existe no origin, roda build_radar.py e --check, monta o site
+como o pages.yml (build do blog, assemble_site.py, build_llm_ranking.py com o snapshot local, build_sitemaps.py,
+build_llms_txt.py) e roda check_site.py no _site; só então cria o ramo, commita como roger-guifav, confere que o
+commit só muda o JSON da edição e radar/, faz push e abre o PR para main (o gh sempre com --hostname github.com). A saída final é uma linha JSON com o número do PR, a URL
 e o SHA do head, para quem orquestra a rodada de revisão. O merge nunca sai daqui: ele espera o gate de revisão e a CI.
 """
 from __future__ import annotations
@@ -55,7 +60,9 @@ BRT = ZoneInfo("America/Sao_Paulo")
 JANELA_DIAS = 7
 MAX_REDIRECTS = 5
 TIMEOUT = 20
-TIMEOUT_CMD = 600
+TIMEOUT_CMD = 900
+SNAPSHOT_LLM = os.environ.get("RADAR_LLM_SNAPSHOT", "/root/.roger/gui-projects/llm-ranking-data/arena-texto.json")
+NODE_DIR = "/root/.nvm/versions/node/v24.19.0/bin"
 UA = "guifav.dev radar-publicar (+https://guifav.dev/radar/como-funciona/)"
 AUTOR = ("roger-guifav", "roger-guifav@proton.me")
 NAO_RESERVADOS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -82,9 +89,10 @@ class Rede:
         self.token = token
 
     def get(self, url: str, api: bool = False) -> tuple[int, str, bytes]:
-        h = {"User-Agent": UA, "Accept": "application/vnd.github+json" if api else "*/*"}
         p = urlsplit(url)
-        if api and self.token and p.scheme == "https" and p.netloc.lower() == "api.github.com":
+        github = api and p.scheme == "https" and p.netloc.lower() == "api.github.com"
+        h = {"User-Agent": UA, "Accept": "application/vnd.github+json" if github else "application/json" if api else "*/*"}
+        if github and self.token:
             h["Authorization"] = f"Bearer {self.token}"
 
         class _Sem(urllib.request.HTTPRedirectHandler):
@@ -96,7 +104,10 @@ class Rede:
             with op.open(urllib.request.Request(url, headers=h), timeout=TIMEOUT) as r:
                 return r.status, r.headers.get("Location", ""), r.read(2_000_000)
         except urllib.error.HTTPError as e:
-            return e.code, e.headers.get("Location", "") if e.headers else "", b""
+            try:
+                return e.code, e.headers.get("Location", "") if e.headers else "", b""
+            finally:
+                e.close()
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise PublicarError(f"{url}: sem resposta ({type(e).__name__})") from e
 
@@ -163,6 +174,8 @@ def identidade(url: str) -> tuple | None:
     Barra (PublicarError) porta diferente de 443 nesses hosts e página de releases do GitHub sem tag fixa."""
     p = urlsplit(url)
     host = (p.hostname or "").lower()
+    if host == "api.github.com":
+        raise PublicarError(f"fonte {url}: forma de API; use a página pública (github.com/<dono>/<repo>/releases/tag/<tag>)")
     if host not in ("github.com", "huggingface.co"):
         return None
     try:
@@ -178,6 +191,8 @@ def identidade(url: str) -> tuple | None:
         if len(seg) < 5 or seg[3].lower() != "tag" or not DONO_RE.fullmatch(seg[0]) or not REPO_RE.fullmatch(seg[1]):
             raise PublicarError(f"fonte {url}: página de releases sem tag fixa; use .../releases/tag/<tag>")
         return ("gh", seg[0], seg[1], unquote("/".join(seg[4:])))
+    if seg and seg[0].lower() == "api":
+        raise PublicarError(f"fonte {url}: forma de API; use a página pública (huggingface.co/<org>/<modelo>)")
     if len(seg) < 2 or seg[0].lower() in HF_RESERVADOS:
         return None
     if not HF_ID_RE.fullmatch(seg[0]) or not HF_ID_RE.fullmatch(seg[1]):
@@ -267,7 +282,7 @@ def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
     conferir_repo(run, root, d)
     try:
         eds = B.carregar(root / "dados" / "radar")
-    except B.BuildError as e:
+    except (B.BuildError, OSError, UnicodeDecodeError) as e:
         raise PublicarError(f"travas do gerador: {e}") from e
     ed = next((e for e in eds if e["data"] == d), None)
     if ed is None:
@@ -344,17 +359,30 @@ def _pr(saida: str) -> dict:
     return pr
 
 
+def montagem(root: Path) -> list[tuple[str, list[str]]]:
+    """Os passos do pages.yml que geram e conferem o _site, na ordem (nome, comando)."""
+    py, sc = sys.executable, root / "scripts"
+    return [("build_radar.py", [py, str(sc / "build_radar.py")]),
+            ("build_radar.py --check", [py, str(sc / "build_radar.py"), "--check"]),
+            ("build do blog", ["npm", "--prefix", str(root / "blog-src"), "run", "build"]),
+            ("assemble_site.py", [py, str(sc / "assemble_site.py")]),
+            ("build_llm_ranking.py", [py, str(sc / "build_llm_ranking.py"), "--snapshot", SNAPSHOT_LLM, "--site",
+                                      str(root / "_site")]),
+            ("build_sitemaps.py", [py, str(sc / "build_sitemaps.py")]),
+            ("build_llms_txt.py", [py, str(sc / "build_llms_txt.py")]),
+            ("check_site.py", [py, str(sc / "check_site.py")])]
+
+
 def publicar(ed: dict, root: Path, run) -> dict:
     d = ed["data"]
     esperado = f"dados/radar/{d}.json"
-    for args in ([sys.executable, str(root / "scripts" / "build_radar.py")],
-                 [sys.executable, str(root / "scripts" / "build_radar.py"), "--check"]):
-        r = run(args)
-        if r.returncode != 0:
-            raise PublicarError(f"{' '.join(args[1:])}: {(r.stderr or r.stdout).strip()[:300]}")
     ramo = f"radar/{d}"
     if git(run, root, "ls-remote", "--heads", "origin", f"refs/heads/{ramo}").strip():
         raise PublicarError(f"o ramo {ramo} já existe no origin")
+    for nome, args in montagem(root):
+        r = run(args)
+        if r.returncode != 0:
+            raise PublicarError(f"{nome}: {(r.stderr or r.stdout).strip()[-300:]}")
     git(run, root, "checkout", "-q", "-b", ramo)
     git(run, root, "add", esperado, "radar")
     git(run, root, "-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}", "commit", "-q", "-m",
@@ -366,7 +394,7 @@ def publicar(ed: dict, root: Path, run) -> dict:
     x = date.fromisoformat(d)
     pedido = {"title": f"Radar: edição de {x.day:02d}/{x.month:02d}/{x.year}", "head": ramo, "base": "main",
               "body": corpo_pr(ed)}
-    r = run(["gh", "api", f"repos/{REPO}/pulls", "--input", "-"], json.dumps(pedido))
+    r = run(["gh", "api", "--hostname", "github.com", f"repos/{REPO}/pulls", "--input", "-"], json.dumps(pedido))
     if r.returncode != 0:
         raise PublicarError(f"abrir o PR: {(r.stderr or r.stdout).strip()[:300]}")
     pr = _pr(r.stdout)
@@ -376,9 +404,16 @@ def publicar(ed: dict, root: Path, run) -> dict:
 
 
 def _run(args: list[str], entrada: str | None = None) -> subprocess.CompletedProcess:
+    """Roda no ROOT do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH."""
     oque = " ".join([Path(args[0]).name, *args[1:2]])
+    env = dict(os.environ, ASTRO_TELEMETRY_DISABLED="1")
+    if Path(NODE_DIR).is_dir():
+        env["PATH"] = NODE_DIR + os.pathsep + env.get("PATH", "")
     try:
-        return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=TIMEOUT_CMD)
+        return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=TIMEOUT_CMD, cwd=B.ROOT,
+                              env=env)
+    except UnicodeDecodeError as e:
+        raise PublicarError(f"{oque}: saída fora de UTF-8") from e
     except subprocess.TimeoutExpired as e:
         raise PublicarError(f"{oque}: passou de {TIMEOUT_CMD} s") from e
     except OSError as e:
@@ -386,10 +421,10 @@ def _run(args: list[str], entrada: str | None = None) -> subprocess.CompletedPro
 
 
 def _token(run) -> str:
-    t = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    t = (os.environ.get("GH_TOKEN") or "").strip() or (os.environ.get("GITHUB_TOKEN") or "").strip()
     if t:
         return t
-    r = run(["gh", "auth", "token"])
+    r = run(["gh", "auth", "token", "--hostname", "github.com"])
     t = r.stdout.strip() if r.returncode == 0 else ""
     if not t:
         raise PublicarError("sem token do GitHub (GH_TOKEN, GITHUB_TOKEN ou gh auth token)")
