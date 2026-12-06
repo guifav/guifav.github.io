@@ -98,9 +98,24 @@ class PublicarError(Exception):
 # ---------------------------------------------------------------- rede
 
 
-def _resolver(host: str, porta: int) -> str:
-    """Um endereço do host, desde que TODOS os endereços resolvidos sejam públicos (global unicast). Loopback, rede
-    privada, link-local, CGNAT, multicast e reservado barram: a edição não pode fazer a KVM acessar serviço interno."""
+UNICAST_GLOBAL_V6 = ipaddress.ip_network("2000::/3")
+
+
+def _publico(ip) -> bool:
+    """Endereço público. IPv4: is_global e não multicast. IPv6: só unicast global (2000::/3) e is_global, e o IPv4
+    mapeado (::ffff:a.b.c.d) vale pelo IPv4; NAT64 (64:ff9b::/96 e /48), SIIT, Teredo, 6to4, site-local e blocos
+    reservados barram, porque a tradução pode levar a um endereço interno."""
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            return _publico(ip.ipv4_mapped)
+        if ip not in UNICAST_GLOBAL_V6:  # Teredo (2001::/32) e 6to4 (2002::/16) já não são is_global
+            return False
+    return ip.is_global and not ip.is_multicast
+
+
+def _resolver(host: str, porta: int) -> list[str]:
+    """Os endereços do host, desde que TODOS sejam públicos (_publico). Loopback, rede privada, link-local, CGNAT,
+    multicast, NAT64 e reservado barram: a edição não pode fazer a KVM acessar serviço interno."""
     try:
         infos = socket.getaddrinfo(host, porta, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError) as e:
@@ -108,12 +123,12 @@ def _resolver(host: str, porta: int) -> str:
     ips = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global or ip.is_multicast:
+        if not _publico(ip):
             raise PublicarError(f"{host}: resolve para endereço não público ({ip})")
         ips.append(str(ip))
     if not ips:
         raise PublicarError(f"{host}: não resolveu")
-    return ips[0]
+    return list(dict.fromkeys(ips))
 
 
 class _ConexaoPublica(http.client.HTTPSConnection):
@@ -121,9 +136,20 @@ class _ConexaoPublica(http.client.HTTPSConnection):
     SNI e conferência do certificado pelo nome do host."""
 
     def connect(self):
-        ip = _resolver(self.host, self.port)
-        sock = socket.create_connection((ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        erro: OSError | None = None
+        for ip in _resolver(self.host, self.port):  # todos já validados; tenta o próximo se um não conecta
+            try:
+                sock = socket.create_connection((ip, self.port), self.timeout)
+            except OSError as e:
+                erro = e
+                continue
+            try:
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            except BaseException:
+                sock.close()
+                raise
+            return
+        raise erro if erro else OSError(f"{self.host}: sem endereço")
 
 
 class _HttpsPublico(urllib.request.HTTPSHandler):
@@ -215,8 +241,11 @@ def conferir_url(rede, url: str) -> str:
             raise PublicarError(f"fonte {url}: redirecionamento ambíguo ({local!r}); só caminho (/x) ou URL absoluta")
         try:
             prox = urljoin(atual, local)
+            frag = urlsplit(atual).fragment
         except ValueError as e:
             raise PublicarError(f"fonte {url}: redirecionamento para URL inválida") from e
+        if "#" not in local and frag:  # RFC 9110, 10.2.2: sem fragmento no Location, herda o da URL anterior
+            prox = f"{prox}#{frag}"
         destino = _origem(prox, f"fonte {url}: redirecionamento")
         if destino != origem:  # a origem é https (trava do gerador), então isso também barra http
             raise PublicarError(f"fonte {url}: redireciona para fora do host ({prox})")
@@ -239,7 +268,7 @@ def _json(rede, url: str, onde: str) -> dict:
         raise PublicarError(f"{onde}: a API respondeu HTTP {status} ({url})")
     try:
         d = json.loads(corpo)
-    except (ValueError, UnicodeDecodeError) as e:
+    except (ValueError, UnicodeDecodeError, RecursionError) as e:
         raise PublicarError(f"{onde}: resposta ilegível da API ({url})") from e
     if not isinstance(d, dict):
         raise PublicarError(f"{onde}: resposta inesperada da API ({url})")
@@ -257,15 +286,16 @@ def _sem_escape(texto: str) -> str:
 
 
 def _segmentos(caminho: str) -> list[str]:
-    """Segmentos não vazios do caminho, sem escapes não reservados e com "." e ".." resolvidos (RFC 3986, 5.2.4)."""
+    """Segmentos não vazios do caminho, sem escapes não reservados e com "." e ".." resolvidos como na RFC 3986, 5.2.4
+    (e no urljoin e no navegador): o segmento vazio de "//" conta ao resolver "..", e só depois sai."""
     seg: list[str] = []
-    for s in _sem_escape(caminho).split("/"):
+    for s in _sem_escape(caminho).split("/")[1:]:  # o caminho começa com "/" (ou é vazio)
         if s == "..":
             if seg:
                 seg.pop()
-        elif s and s != ".":
+        elif s != ".":
             seg.append(s)
-    return seg
+    return [s for s in seg if s]
 
 
 def identidade(url: str) -> tuple | None:
@@ -552,7 +582,7 @@ def corpo_pr(ed: dict) -> str:
 def _pr(saida: str) -> dict:
     try:
         pr = json.loads(saida)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise PublicarError("abrir o PR: resposta ilegível do gh") from e
     if (not isinstance(pr, dict) or not isinstance(pr.get("head"), dict) or not isinstance(pr["head"].get("sha"), str)
             or type(pr.get("number")) is not int or pr["number"] <= 0

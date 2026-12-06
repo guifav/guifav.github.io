@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Testes do scripts/radar_publicar.py (issue #261, corte 3a): conferência e PR de uma edição do Radar."""
 import contextlib
+import ipaddress
+import ssl
 import socket
 import http.client
 import io
@@ -15,7 +17,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_radar as B  # noqa: E402
@@ -1304,7 +1306,7 @@ class Rodada7Test(Base):
             self.assertIn("não público", str(cm.exception), ips)
         infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.3", 443))]
         with mock.patch.object(P.socket, "getaddrinfo", return_value=infos):
-            self.assertEqual(P._resolver("github.com", 443), "140.82.112.3")
+            self.assertEqual(P._resolver("github.com", 443), ["140.82.112.3"])
         for exc in (socket.gaierror("x"), UnicodeError("x")):
             with mock.patch.object(P.socket, "getaddrinfo", side_effect=exc):
                 with self.assertRaises(P.PublicarError) as cm:
@@ -1327,7 +1329,7 @@ class Rodada7Test(Base):
             return "sock"
 
         c = P._ConexaoPublica("docs.exemplo.com", 443, timeout=5, context=Ctx())
-        with mock.patch.object(P, "_resolver", return_value="203.0.113.10") as res, \
+        with mock.patch.object(P, "_resolver", return_value=["203.0.113.10"]) as res, \
                 mock.patch.object(P.socket, "create_connection", criar):
             c.connect()
         res.assert_called_once_with("docs.exemplo.com", 443)
@@ -1469,6 +1471,108 @@ class Rodada7Test(Base):
 
         with mock.patch.object(P.B, "carregar", carregar):
             self.erro("mudou durante a conferência")
+
+
+class Rodada8Test(Base):
+    """Rodada 8 do #269."""
+
+    def test_ipv6_que_embute_ou_traduz_para_interno_barra(self):
+        for ip in ("64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b::a9fe:a9fe", "64:ff9b::808:808", "64:ff9b:1::a00:1",
+                   "::ffff:0:7f00:1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "2002:7f00:1::1", "2002:a00:1::1", "2002:808:808::1",
+                   "2001:0:4136:e378:8000:63bf:3fff:fdd2", "fec0::1", "4000::1", "::1", "fe80::1", "fd00::1", "::",
+                   "ff02::1", "100::1", "2001:db8::1"):
+            self.assertFalse(P._publico(ipaddress.ip_address(ip)), ip)
+        for ip in ("2606:4700::6810:84e5", "2a03:2880:f10c:83:face:b00c:0:25de", "::ffff:8.8.8.8",
+                   "8.8.8.8", "140.82.112.3"):
+            self.assertTrue(P._publico(ipaddress.ip_address(ip)), ip)
+        for ip in ("127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.169.254", "224.0.0.1", "0.0.0.0", "192.0.2.1"):
+            self.assertFalse(P._publico(ipaddress.ip_address(ip)), ip)
+
+    def test_resolver_devolve_todos_sem_repetir(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.3", 443)),
+                 (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.3", 443)),
+                 (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700::6810:84e5", 443, 0, 0))]
+        with mock.patch.object(P.socket, "getaddrinfo", return_value=infos):
+            self.assertEqual(P._resolver("x.exemplo.com", 443), ["140.82.112.3", "2606:4700::6810:84e5"])
+
+    def test_conexao_tenta_o_proximo_e_fecha_o_socket_se_o_tls_falha(self):
+        tentados = []
+
+        class Sock:
+            fechado = False
+
+            def close(self):
+                Sock.fechado = True
+
+        def criar(endereco, timeout):
+            tentados.append(endereco[0])
+            if endereco[0] == "203.0.113.10":
+                raise OSError("recusou")
+            return Sock()
+
+        class Ctx:
+            def __init__(self, falha=False):
+                self.falha = falha
+
+            def wrap_socket(self, sock, server_hostname):
+                if self.falha:
+                    raise ssl.SSLError("certificado")
+                return sock
+
+        with mock.patch.object(P, "_resolver", return_value=["203.0.113.10", "203.0.113.11"]), \
+                mock.patch.object(P.socket, "create_connection", criar):
+            c = P._ConexaoPublica("docs.exemplo.com", 443, context=Ctx())
+            c.connect()
+            self.assertEqual(tentados, ["203.0.113.10", "203.0.113.11"])
+            self.assertIsInstance(c.sock, Sock)
+            tentados.clear()
+            with self.assertRaises(ssl.SSLError):
+                P._ConexaoPublica("docs.exemplo.com", 443, context=Ctx(True)).connect()
+            self.assertEqual(tentados, ["203.0.113.10", "203.0.113.11"])
+            self.assertTrue(Sock.fechado)
+        with mock.patch.object(P, "_resolver", return_value=["203.0.113.10"]), \
+                mock.patch.object(P.socket, "create_connection", criar):
+            with self.assertRaises(OSError) as cm:
+                P._ConexaoPublica("docs.exemplo.com", 443, context=Ctx()).connect()
+            self.assertIn("recusou", str(cm.exception))
+
+    def test_json_aninhado_da_api_ou_do_gh(self):
+        fundo = ("[" * 200_000 + "]" * 200_000)
+        with self.assertRaises(P.PublicarError) as cm:
+            P._json(Rede({REL1_API: (200, "", fundo.encode())}), REL1_API, "x")
+        self.assertIn("ilegível", str(cm.exception))
+        with self.assertRaises(P.PublicarError) as cm:
+            P._pr(fundo)
+        self.assertIn("ilegível", str(cm.exception))
+        run = Run(gh_out=fundo)
+        ed = self.conferir(run=Run())
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(P, "conferir", return_value=ed), mock.patch.dict("os.environ", {"GH_TOKEN": "tok"}):
+            self.assertEqual(P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA), 1)
+        self.assertIn("resposta ilegível do gh", err.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            r = Rede({REL1_API: (200, "", fundo.encode())})
+            self.assertEqual(P.main([D], root=self.root, rede=r, run=Run(), agora=AGORA), 1)
+        self.assertIn("resposta ilegível da API", err.getvalue())
+
+    def test_segmento_vazio_conta_ao_resolver_ponto_ponto(self):
+        base = "https://github.com/a/b/releases/tag/v1"
+        self.assertEqual(P.identidade("https://github.com/a/b//../releases/tag/v1"), ("gh", "a", "b", "v1"))
+        self.assertEqual(P.identidade("https://huggingface.co/org/modelo//.."), ("hf", "org", "modelo"))
+        for u_ in ("https://github.com/a/b//../releases/tag/v1", "https://github.com//a/b/releases/tag/v1",
+                   "https://github.com/a/b/x/../releases/tag/v1"):
+            self.assertEqual(P.chave(u_), P.chave(base), u_)
+            self.assertEqual(urlsplit(urljoin(u_, ".")).path.rstrip("/").split("/")[-1], "tag")  # mesma leitura do urljoin
+        self.assertNotEqual(P.chave("https://github.com/a/b/c//../releases/tag/v1"), P.chave(base))
+
+    def test_redirecionamento_herda_o_fragmento(self):
+        doc = "https://docs.exemplo.com/changelog#v2"
+        r = Rede({doc: (301, "/changelog/", b""), "https://docs.exemplo.com/changelog/#v2": (200, "", b"")})
+        self.assertEqual(P.conferir_url(r, doc), "https://docs.exemplo.com/changelog/#v2")
+        r = Rede({doc: (301, "/changelog/#v3", b""), "https://docs.exemplo.com/changelog/#v3": (200, "", b"")})
+        self.assertEqual(P.conferir_url(r, doc), "https://docs.exemplo.com/changelog/#v3")  # o do Location vale
+        self.assertNotEqual(P.chave("https://docs.exemplo.com/changelog/#v3"), P.chave(doc))
+        self.assertEqual(P.chave("https://docs.exemplo.com/changelog/#v2"), P.chave(doc))
 
 
 if __name__ == "__main__":
