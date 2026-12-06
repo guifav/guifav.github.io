@@ -7477,6 +7477,20 @@ class RadarTest(unittest.TestCase):
                         f'<meta name="dados-publicados-em" content="{p1}">')
         self.assertEqual(got, [f"{self.IDX}: meta dados-publicados-em precisa ser {p2}"])
 
+    def test_index_date_meta_includes_the_template_change(self):
+        """O arquivo leva o mais recente entre as edições e build_radar.ARQUIVO_ATUALIZADO (rodada 3 do #267): um molde
+        mudado depois da última edição move o lastmod do arquivo; as edições não mudam."""
+        q = "2026-12-06T08:00:00-03:00"
+        self.assertIs(C._radar, self.B)
+        with mock.patch.object(self.B, "ARQUIVO_ATUALIZADO", q):
+            self.assertEqual(C.check_radar(self.site, self.dados), [f"{self.IDX}: meta dados-publicados-em precisa ser {q}"])
+            pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=self.dados).items()}
+            self.assertEqual(sorted(k for k, v in pages.items() if v != (self.site / k).read_text(encoding="utf-8")),
+                             [self.IDX])
+            for rel, html in pages.items():
+                self.w(rel, html)
+            self.assertEqual(C.check_radar(self.site, self.dados), [])
+
     def test_corrected_edition_meta_is_the_correction_date(self):
         """Uma correção muda o instante da página (lastmod), para o IndexNow avisar, inclusive no mesmo dia da edição;
         página sem o instante novo é erro. O arquivo leva o mais recente: uma correção antes das 07:00 de 6/12 fica antes

@@ -3948,7 +3948,8 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
                 vazias.add(d)
             corr = ed.get("correcoes") or []
             recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
-        mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)
+        # o arquivo leva o mais recente entre as edições e a última mudança no molde dele (build_radar.ARQUIVO_ATUALIZADO)
+        mais_nova = max((_radar.ARQUIVO_ATUALIZADO, *recente.values()), key=datetime.fromisoformat) if recente else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return [f"{dados}: edições do radar ilegíveis: {e}"]
     if not datas:
