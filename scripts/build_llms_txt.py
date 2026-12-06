@@ -57,13 +57,12 @@ SITE_INTRO = (
 )
 
 
-# Seção do AI Intelligence Radar (#261, auditoria de SEO, AEO e GEO de 05/12, texto aprovado pelo Gui): o que é, e a
-# diferença para o Market Intelligence Radar, o projeto de código aberto de um artigo do blog.
+# Seção do AI Intelligence Radar (#261, auditoria de SEO, AEO e GEO de 05/12, texto aprovado pelo Gui; a frase do MIR
+# foi corrigida por ele em 05/12): o que é, e a inspiração no Market Intelligence Radar, citado num artigo do blog.
 RADAR_TITULO = "AI Intelligence Radar"
 RADAR_INTRO = (
     "Edição diária, às 7h (horário de Brasília), em português, com os sinais de IA que um CTO precisa conhecer, cada um "
-    "com fontes primárias. Diferente do Market Intelligence Radar (MIR), o projeto de código aberto descrito num artigo "
-    "do blog."
+    "com fontes primárias. O Radar se inspira no Market Intelligence Radar (MIR), citado num artigo do blog."
 )
 
 
@@ -364,8 +363,14 @@ def _build_radar_section(site: Path, robots_txt: str) -> list[str]:
         url = page_url(rel)
         meta = _parse_html(f)
         if _is_indexable(rel, url, meta, robots_txt):
-            edicoes.append(_format_item(f"{_clean_title(meta.title)} ({data_extenso(m.group(1))})", url, meta.description,
-                                        indent="  "))
+            titulo = _clean_title(meta.title)
+            if not titulo:
+                raise LlmsTxtError(f"{url}: título vazio")
+            try:
+                data = data_extenso(m.group(1))
+            except ValueError as e:
+                raise LlmsTxtError(f"{rel}: data inválida na pasta da edição: {e}") from e
+            edicoes.append(_format_item(f"{titulo} ({data})", url, meta.description, indent="  "))
     return [_format_item(_clean_title(idx.title), idx_url, idx.description), *edicoes[:RADAR_LLMS_MAX],
             _format_item(_clean_title(como.title), como_url, como.description)]
 

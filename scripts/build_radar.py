@@ -35,6 +35,7 @@ import shutil
 import sys
 import tempfile
 from datetime import date, datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -69,9 +70,15 @@ ENTIDADES = (1, 8)
 ENTIDADE_MAX = 60
 ANCORA_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
 ANCORA_CHARS = (3, 60)
-# ids que a página já usa: a âncora de um sinal não pode colidir com eles
+# ids que as páginas do radar já usam (os blocos da edição e do arquivo, o campo da inscrição, o botão de tema do
+# menu) e os que os scripts do site procuram com getElementById: a âncora de um sinal não pode colidir com eles. Os
+# testes conferem que todo id das páginas geradas (fora as âncoras) e todo getElementById de assets/*.js estão aqui, e
+# o build recusa página com id repetido.
 IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "fontes-e-metodo", "correcoes", "assinar",
-                            "erro-verificacao", "edicoes", "edicao-mais-recente"})
+                            "erro-verificacao", "edicoes", "edicao-mais-recente", "radar-email", "theme-toggle",
+                            "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
+                            "coverflow", "guifav-auth-style", "aula-assistida", "aula-login", "aula-player",
+                            "aula-status", "curso-capa", "curso-progresso"})
 
 # Textos aprovados pelo Gui ("ok nos 4 pontos", 04/12; arquivo textos-para-ok.md da #261).
 SUB = "O que um CTO precisa saber sobre IA, todo dia. Curadoria de Guilherme Favaron."
@@ -206,9 +213,13 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
 # Data por extenso sem o ano ("3 de dezembro"): fora do cabeçalho da edição, o trecho citado perde a referência no
 # tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
-DATA_SEM_ANO_RE = re.compile(r"(?<!\w)(?:1º|[1-9]|[12]\d|3[01]) de (?:" + "|".join(MESES) + r")\b(?! de \d{4})")
-# A edição é diária: a abertura não começa pela semana (auditoria de 05/12).
-ABERTURA_SEMANA_RE = re.compile(r"(?:a|esta|nesta|na) semana\b", re.I)
+# Dia com ou sem zero, "1º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano tem exatamente 4 dígitos. Um
+# número decimal ou de versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia.
+DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1[º°]|0?[1-9]|[12]\d|3[01])\s+de\s+(?:" + "|".join(MESES)
+                             + r")\b(?!\s+de\s+\d{4}(?!\d))", re.I)
+# A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
+# última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
+ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}semana\b", re.I)
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
                            r"inferencia|decisao|ja|ha|so|area|unico|unica)\b", re.I)
 
@@ -349,12 +360,12 @@ def _nome(v: object, onde: str) -> str:
 
 
 def _resumo(v: object, onde: str) -> str:
-    """O resumo da edição (meta description, og, arquivo e RSS): uma frase completa, de 70 a 160 caracteres, que termina
-    em ponto final, nunca em reticências, e sem código (a meta description não tem <code>)."""
+    """O resumo da edição (meta description, og, arquivo e RSS): de 70 a 160 caracteres, termina em ponto final, sem
+    reticências em lugar nenhum e sem código (a meta description não tem <code>)."""
     _texto(v, onde)
     if not RESUMO_CHARS[0] <= len(v) <= RESUMO_CHARS[1]:
         raise BuildError(f"{onde}: {len(v)} caracteres, esperado de {RESUMO_CHARS[0]} a {RESUMO_CHARS[1]}")
-    if not v.endswith(".") or v.endswith("..") or "`" in v:
+    if not v.endswith(".") or ".." in v or "\u2026" in v or "`" in v:
         raise BuildError(f"{onde}: termina em ponto final, sem reticências e sem código")
     return v
 
@@ -992,6 +1003,24 @@ def render_rss(eds: list[dict]) -> str:
 """
 
 
+class _Ids(HTMLParser):
+    """Os ids das tags de uma página (texto de <script> e <style> não vira tag no HTMLParser)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.ids += [v for k, v in attrs if k == "id" and v is not None]
+
+
+def ids(html_text: str) -> list[str]:
+    p = _Ids()
+    p.feed(html_text)
+    p.close()
+    return p.ids
+
+
 def build(dados: Path = DADOS, index: Path = COURSES_INDEX) -> dict[str, str]:
     """{caminho relativo a radar/: conteúdo}."""
     eds = carregar(dados)
@@ -1004,6 +1033,11 @@ def build(dados: Path = DADOS, index: Path = COURSES_INDEX) -> dict[str, str]:
         anterior = eds[i + 1] if i + 1 < len(eds) else None  # lista da mais nova para a mais antiga
         seguinte = eds[i - 1] if i > 0 else None
         pages[f"{e['data']}/index.html"] = render_edicao(parts, e, anterior, seguinte)
+    for k, v in pages.items():
+        vistos = ids(v) if k.endswith(".html") else []
+        repetidos = sorted({x for x in vistos if vistos.count(x) > 1})
+        if repetidos:
+            raise BuildError(f"radar/{k}: id repetido na página: {', '.join(repetidos)} (âncora de sinal igual a um id do site?)")
     return pages
 
 

@@ -27,7 +27,7 @@ REAL = json.loads((B.DADOS / "2026-12-05.json").read_text(encoding="utf-8"))
 RESUMO_HOSTIL = 'Resumo com </script><script>alert(2)</script> & "aspas" dentro, longo o bastante para valer.'
 E_RESUMO = html.escape(RESUMO_HOSTIL, quote=True)
 # Impressão dos textos da Como funciona com a data em que entraram no ar (B.COMO_ATUALIZADO): ver o teste da página.
-COMO_HASH = "e794f718959e659d"
+COMO_HASH = "b6dcb29bc8f8641e"
 SERIE = {"@type": "CreativeWorkSeries", "@id": "https://guifav.dev/radar/#radar", "name": "AI Intelligence Radar",
          "url": "https://guifav.dev/radar/", "inLanguage": "pt-BR", "author": {"@id": "https://guifav.dev/#person"},
          "publisher": {"@id": "https://guifav.dev/#person"}, "publishingPrinciples": "https://guifav.dev/radar/como-funciona/",
@@ -78,6 +78,15 @@ def doc(html: str) -> _Doc:
     d.feed(html)
     d.close()
     return d
+
+
+def como_impressao(h: str) -> str:
+    """Impressão do que o leitor vê na Como funciona: a description e o texto visível do <main> (títulos, listas,
+    botão), sem as tags. Cabeçalho, menu e rodapé ficam fora: são do site, não da página."""
+    main = re.search(r"<main[^>]*>(.*?)</main>", h, flags=re.S).group(1)
+    texto = " ".join(" ".join(doc(main).text).split())
+    desc = [m["content"] for m in doc(h).find("meta", name="description")]
+    return hashlib.sha256(json.dumps([desc, texto], ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def node(d: _Doc, tipo: str) -> dict:
@@ -160,6 +169,9 @@ class ValidateTest(unittest.TestCase):
                        ("x " * 80 + ".", "resumo: 161 caracteres"),
                        ("a" * 80, "termina em ponto final"), ("a" * 80 + "...", "sem reticências"),
                        ("a" * 80 + "..", "sem reticências"), ("a" * 80 + "\u2026", "termina em ponto final"),
+                       ("Qwen4 aberto com 1M de contexto... e SGLang v1.0.0 com contrato duro de compatibilidade.", "sem reticências"),
+                       ("Qwen4 aberto com 1M de contexto\u2026 e SGLang v1.0.0 com contrato duro de compatibilidade.", "sem reticências"),
+                       ("Qwen4 aberto com 1M de contexto e SGLang v1.0.0 com contrato duro de compatibilidade\u2026.", "sem reticências"),
                        ("Um resumo com `código` dentro e mais texto para passar do mínimo de setenta caracteres.",
                         "sem código"),
                        ("Um resumo sem acento nao passa, mesmo com o tamanho certo para o mínimo de setenta.", "sem acento"),
@@ -170,18 +182,49 @@ class ValidateTest(unittest.TestCase):
         del e["resumo"]
         self.bad(e, "campos")
 
+    def test_reserved_ids_cover_the_pages_and_the_scripts(self):
+        """Todo id que as páginas geradas emitem (fora as âncoras dos sinais) e todo getElementById dos scripts do site
+        está em IDS_RESERVADOS: um id novo no menu, na caixa ou num script obriga a reservar."""
+        pages = B.build()
+        ancoras = {s["ancora"] for e in B.carregar() for s in e["sinais"]}
+        emitidos = {x for k, v in pages.items() if k.endswith(".html") for x in B.ids(v)} - ancoras
+        self.assertTrue({"theme-toggle", "radar-email", "assinar"} <= emitidos)
+        self.assertEqual(emitidos - B.IDS_RESERVADOS, set())
+        js = {m for f in sorted((ROOT / "assets").glob("*.js"))
+              for m in re.findall(r"getElementById\(['\"]([^'\"]+)['\"]\)", f.read_text(encoding="utf-8"))}
+        self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle"} <= js)
+        self.assertEqual(js - B.IDS_RESERVADOS, set())
+
+    def test_build_refuses_a_repeated_id(self):
+        with tempfile.TemporaryDirectory() as t:
+            e = ed()
+            e["sinais"][0]["ancora"] = "radar-email"
+            (Path(t) / "2026-12-05.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            with mock.patch.object(B, "IDS_RESERVADOS", frozenset()):
+                with self.assertRaises(B.BuildError) as cm:
+                    B.build(dados=Path(t))
+        self.assertEqual(str(cm.exception), "radar/2026-12-05/index.html: id repetido na página: radar-email (âncora de "
+                                            "sinal igual a um id do site?)")
+        self.assertEqual(B.ids('<a id="x"><b id="y"/><script>var s = \'<i id="z">\';</script>'), ["x", "y"])
+
     def test_daily_opening_and_dates_with_year(self):
         """A edição é diária: a abertura não começa pela semana; toda data por extenso leva o ano."""
         for a in ("A semana marcou tudo.", "Nesta semana, nada.", "esta semana foi forte.", "Na semana passada, x.",
-                  "NESTA SEMANA, nada."):
+                  "NESTA SEMANA, nada.", "Nessa semana, três sinais.", "Essa semana trouxe novidades.",
+                  "Na última semana, modelos abertos avançaram.", "Semana passada, nada mudou.", "Semana de lançamentos.",
+                  "Uma semana forte para modelos abertos.", "A\xa0semana começou bem.", "Foi uma boa semana, enfim."):
             with self.subTest(a=a):
                 self.bad(ed(abertura=a), "abertura começa pela semana")
-        for a in ("Uma semana forte para modelos abertos.", "O dia teve três sinais, e a semana segue."):
+        for a in ("O dia teve três sinais, e a semana segue.", "Três sinais hoje, nenhum da semana passada.",
+                  "Hoje o destaque é a semanal do vLLM.", "A semanal do vLLM saiu hoje."):
             with self.subTest(a=a):
                 B.validate(ed(abertura=a), "2026-12-05.json")
         for t, d in (("Saiu em 3 de dezembro.", "3 de dezembro"), ("Saiu em 1º de março, cedo.", "1º de março"),
                      ("Em 31 de janeiro de manhã.", "31 de janeiro"), ("De 3 a 5 de dezembro.", "5 de dezembro"),
-                     ("Saiu em 12 de outubro, com 2026 depois.", "12 de outubro")):
+                     ("Saiu em 12 de outubro, com 2026 depois.", "12 de outubro"), ("Saiu em 03 de dezembro.", "03 de dezembro"),
+                     ("Saiu em 3 de Dezembro.", "3 de Dezembro"), ("Saiu em 1° de dezembro.", "1° de dezembro"),
+                     ("Saiu em 3 de dezembro de 20260.", "3 de dezembro"), ("Saiu em 3\xa0de dezembro.", "3\xa0de dezembro"),
+                     ("Saiu em 3 de dezembro de 26.", "3 de dezembro")):
             with self.subTest(t=t):
                 self.bad(ed(abertura=t), f"data {d!r} sem o ano")
                 e = ed()
@@ -189,7 +232,9 @@ class ValidateTest(unittest.TestCase):
                 self.bad(e, f"sinal 2: o_que_aconteceu: data {d!r} sem o ano")
         for t in ("Saiu em 3 de dezembro de 2026.", "De 3 a 5 de dezembro de 2026.", "Em dezembro de 2026, nada.",
                   "Saiu em 1º de março de 2027.", "A versão `3 de dezembro` é um nome.", "Os 13 de dezembro de 2026.",
-                  "Venceu por 3 de maioria simples."):  # "de maio" dentro de outra palavra não é data
+                  "Venceu por 3 de maioria simples.",  # "de maio" dentro de outra palavra não é data
+                  "Queda de 1,5 de maio a julho de 2026.", "Da versão 2.5 de abril até a 3.0 de dezembro de 2026.",
+                  "Saiu em 3 de dezembro de\xa02026.", "Saiu em 03 de Dezembro de 2026.", "Saiu em 1° de março de 2027."):
             with self.subTest(t=t):
                 B.validate(ed(abertura=t), "2026-12-05.json")
 
@@ -371,7 +416,8 @@ class ValidateTest(unittest.TestCase):
             with self.subTest(a=a):
                 self.bad(com("ancora", a), "sinal 1: ancora: âncora")
         for a in ("top-sinais", "assinar", "correcoes", "edicoes", "sinal-1", "sinal-12", "erro-verificacao",
-                  "fontes-e-metodo", "para-entender", "ruido-do-dia", "edicao-mais-recente"):
+                  "fontes-e-metodo", "para-entender", "ruido-do-dia", "edicao-mais-recente", "radar-email", "theme-toggle",
+                  "i18n-en", "lang-toggle", "coverflow"):
             with self.subTest(a=a):
                 self.bad(com("ancora", a), "já é um id da página")
         e = ed()
@@ -901,9 +947,7 @@ class RenderTest(unittest.TestCase):
                       "artefato primário.", text)
         # a data do texto atual vai na meta (lastmod) e no dateModified; o par (texto, data) está fixado aqui: mudou um
         # texto da página, mude B.COMO_ATUALIZADO e este teste juntos
-        textos = [B.COMO_TITULO, B.COMO_DESC, B.COMO_ABERTURA, B.COMO_QUEM, list(B.COMO_ESCOLHA), list(B.COMO_ESCRITA),
-                  B.COMO_CORRECOES]
-        par = (hashlib.sha256(json.dumps(textos, ensure_ascii=False).encode()).hexdigest()[:16], B.COMO_ATUALIZADO)
+        par = (como_impressao(h), B.COMO_ATUALIZADO)
         self.assertEqual(par, (COMO_HASH, "2026-12-05T23:00:00-03:00"))
         self.assertEqual([m["content"] for m in d.find("meta", name="dados-publicados-em")], [B.COMO_ATUALIZADO])
         pagina = node(d, "WebPage")

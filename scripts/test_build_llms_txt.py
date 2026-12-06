@@ -308,8 +308,8 @@ class BuildLlmsTxtTest(Fixture):
             "- [Como funciona o AI Intelligence Radar](https://guifav.dev/radar/como-funciona/): Como o Radar escolhe os sinais.",
         ]))
         self.assertEqual(L.RADAR_INTRO, "Edição diária, às 7h (horário de Brasília), em português, com os sinais de IA que um "
-                                        "CTO precisa conhecer, cada um com fontes primárias. Diferente do Market Intelligence "
-                                        "Radar (MIR), o projeto de código aberto descrito num artigo do blog.")
+                                        "CTO precisa conhecer, cada um com fontes primárias. O Radar se inspira no Market "
+                                        "Intelligence Radar (MIR), citado num artigo do blog.")
         self.assertNotIn("inscricao", text)
         self.assertNotIn("2026-12-06", text)
 
@@ -319,6 +319,16 @@ class BuildLlmsTxtTest(Fixture):
         text, _ = L.build(self.site, self.posts)
         datas = re.findall(r"https://guifav\.dev/radar/(\d{4}-\d{2}-\d{2})/", text)
         self.assertEqual(datas, [f"2027-01-{i:02d}" for i in range(12, 2, -1)])
+
+    def test_radar_edition_with_empty_title_or_bad_date_fails(self):
+        self.w("radar/2026-12-07/index.html", page("", "Resumo.",
+                                                   extra_head='<link rel="canonical" href="https://guifav.dev/radar/2026-12-07/">'))
+        with self.assertRaisesRegex(L.LlmsTxtError, r"^/radar/2026-12-07/: título vazio$"):
+            L.build(self.site, self.posts)
+        (self.site / "radar/2026-12-07/index.html").unlink()
+        self.radar_edicao("2026-02-30", "Edição com data que não existe", "Resumo.")
+        with self.assertRaisesRegex(L.LlmsTxtError, r"radar/2026-02-30/index\.html: data inválida"):
+            L.build(self.site, self.posts)
 
     def test_radar_pages_are_required(self):
         for rel in ("radar/index.html", "radar/como-funciona/index.html"):
