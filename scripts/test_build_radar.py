@@ -217,6 +217,26 @@ class ValidateTest(unittest.TestCase):
         emitidos = {x for pages in montagens for k, v in pages.items() if k.endswith(".html") for x in B.ids(v)} - ancoras
         self.assertTrue({"theme-toggle", "radar-email", "assinar", "edicoes", "correcoes"} <= emitidos)
         self.assertEqual(emitidos - B.IDS_RESERVADOS, set())
+        # fragmentos de @id do JSON-LD que apontam para a própria página (url#x): um sinal com âncora x seria o mesmo nó
+        def ids_ld(o):
+            if isinstance(o, dict):
+                if isinstance(o.get("@id"), str):
+                    yield o["@id"]
+                for v in o.values():
+                    yield from ids_ld(v)
+            elif isinstance(o, list):
+                for v in o:
+                    yield from ids_ld(v)
+        frag = set()
+        for pages in montagens:
+            for k, v in pages.items():
+                if not k.endswith(".html"):
+                    continue
+                url = B.SITE + B.BASE + k.rsplit("index.html", 1)[0]  # as chaves são relativas a /radar/
+                for bloco in re.findall(r'<script type="application/ld\+json">(.*?)</script>', v, re.S):
+                    frag |= {i.split("#", 1)[1] for i in ids_ld(json.loads(bloco)) if i.startswith(url + "#")}
+        self.assertTrue({"edicao", "trilha", "radar"} <= frag, frag)
+        self.assertEqual(frag - B.IDS_RESERVADOS, set())
         # ids procurados (getElementById) e ids criados pelos scripts com valor fixo (id: '...'; um prefixo
         # concatenado, como 'aula-' + n, fica fora)
         padroes = (r"getElementById\(['\"]([^'\"]+)['\"]\)", r"\bid:\s*['\"]([^'\"]+)['\"](?!\s*\+)")
@@ -481,6 +501,9 @@ class ValidateTest(unittest.TestCase):
                         ("roger-guifav", "roger-guifav"), ("gri-group-x", "gri-group"), ("gui-app", "gui")):
             with self.subTest(a=a):
                 self.bad(com("ancora", a), f"sinal 1: ancora: nome interno {nome!r} na âncora")
+        for a in ("edicao", "trilha", "radar"):  # fragmentos do JSON-LD das páginas do Radar
+            with self.subTest(a=a):
+                self.bad(com("ancora", a), "já é um id da página")
         for a in ("guidance-v2", "grid-search", "kvmx", "nineteen"):  # o nome dentro de outra palavra passa
             with self.subTest(a=a):
                 B.validate(com("ancora", a), "2026-12-05.json")

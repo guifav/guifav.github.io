@@ -78,7 +78,10 @@ IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "font
                             "erro-verificacao", "edicoes", "edicao-mais-recente", "radar-email", "theme-toggle",
                             "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
                             "coverflow", "guifav-auth-style", "guifav-auth-menu", "aula-assistida", "aula-login", "aula-player",
-                            "aula-status", "curso-capa", "curso-progresso"})
+                            "aula-status", "curso-capa", "curso-progresso",
+                            # fragmentos dos @id do JSON-LD que apontam para páginas do Radar (NewsArticle, BreadcrumbList
+                            # e a série em /radar/#radar)
+                            "edicao", "trilha", "radar"})
 
 # Textos aprovados pelo Gui ("ok nos 4 pontos", 04/12; arquivo textos-para-ok.md da #261).
 SUB = "O que um CTO precisa saber sobre IA, todo dia. Curadoria de Guilherme Favaron."
