@@ -6,7 +6,7 @@
 
 Roda na KVM, num worktree limpo no origin/main com só o dados/radar/AAAA-MM-DD.json novo (escrito por quem redige a
 edição). Cada passo falha FECHADO: o primeiro problema (inclusive resposta inesperada de rede, API, git ou gh) para
-tudo com PublicarError, sem página gerada, commit ou PR.
+tudo com PublicarError, sem página gerada, commit ou PR. A mensagem de erro sai com o token do GitHub trocado por ***.
 
 0. Há token do GitHub (GH_TOKEN, GITHUB_TOKEN ou `gh auth token`).
 1. A data é ontem, hoje ou amanhã (America/Sao_Paulo), a edição ainda não está no origin/main, o HEAD é o origin/main
@@ -15,10 +15,15 @@ tudo com PublicarError, sem página gerada, commit ou PR.
 3. Nenhuma fonte da edição já saiu numa edição anterior: o Radar não repete sinal. A chave é a identidade da fonte
    (dono, repositório e tag de uma release do GitHub; organização e modelo do Hugging Face) ou, nas demais, a URL com
    host em minúsculas, porta 443 igual a nenhuma, escapes de caracteres não reservados desfeitos e sem barras vazias
-   ou finais. Confere antes da rede pela URL publicada e de novo pela URL final, depois dos redirecionamentos.
-4. Toda fonte responde 200 a um GET, seguindo no máximo 5 redirecionamentos, todos https e no mesmo host. Fonte que
+   ou finais, segmentos "." e ".." resolvidos, escapes não reservados desfeitos também na query e no fragmento. O
+   fragmento conta (como na chave do gerador): seções diferentes de um changelog de página única são fontes diferentes.
+4. Toda fonte responde 200 a um GET, seguindo no máximo 5 redirecionamentos, todos https e no mesmo host (hostname em
+   minúsculas e porta efetiva, 443 quando omitida). A fonte publicada é a URL final: um redirecionamento só passa se
+   a URL final tiver a mesma chave da publicada (caixa, barra final, :443, escapes); senão barra, pedindo a URL final.
+   Assim as edições guardam só URLs finais, e uma URL nova não repete por alias uma fonte antiga. URL com credencial,
+   barra invertida, espaço ou caractere de controle barra, na fonte e em cada destino de redirecionamento. Fonte que
    recusa acesso automatizado também barra: troque-a pela fonte primária que responde.
-5. Fontes com data verificável, reconhecidas na URL publicada e na final: release do GitHub
+5. Fontes com data verificável: release do GitHub
    (`github.com/<dono>/<repo>/releases/tag/<tag>`, `published_at` na API, `draft` falso) e modelo do Hugging Face
    (`huggingface.co/<org>/<modelo>[/...]`, `createdAt` na API). Uma página de releases do GitHub sem tag fixa
    (`/releases`, `/releases/latest`, `/releases/download/...`) e porta diferente de 443 nesses hosts barram. Cada
@@ -33,8 +38,8 @@ pública, que é a que o passo 5 sabe datar.
 Com --publicar: confere que o ramo radar/AAAA-MM-DD não existe no origin, roda build_radar.py e --check, monta o site
 como o pages.yml (build do blog, assemble_site.py, build_llm_ranking.py com o snapshot local, build_sitemaps.py,
 build_llms_txt.py) e roda check_site.py no _site; só então cria o ramo, commita como roger-guifav, confere que o
-commit só muda o JSON da edição e radar/, faz push e abre o PR para main (o gh sempre com --hostname github.com). A saída final é uma linha JSON com o número do PR, a URL
-e o SHA do head, para quem orquestra a rodada de revisão. O merge nunca sai daqui: ele espera o gate de revisão e a CI.
+commit só muda o JSON da edição e radar/, faz push e abre o PR para main (o gh sempre com --hostname github.com). A saída final é uma linha JSON com o
+número do PR, a URL e o SHA do head, para quem orquestra a rodada de revisão. O merge nunca sai daqui: ele espera o gate de revisão e a CI.
 """
 from __future__ import annotations
 
@@ -112,9 +117,26 @@ class Rede:
             raise PublicarError(f"{url}: sem resposta ({type(e).__name__})") from e
 
 
+URL_PROIBIDO_RE = re.compile(r"[\x00-\x20\x7f\\]")
+
+
+def _origem(url: str, onde: str) -> tuple[str, str, int]:
+    """(esquema, hostname em minúsculas, porta efetiva) de uma URL sem credencial nem caractere ambíguo."""
+    if URL_PROIBIDO_RE.search(url):
+        raise PublicarError(f"{onde}: URL com barra invertida, espaço ou caractere de controle ({url!r})")
+    try:
+        p = urlsplit(url)
+        porta = p.port
+    except ValueError as e:
+        raise PublicarError(f"{onde}: URL inválida ({url!r})") from e
+    if p.username is not None or "@" in p.netloc:
+        raise PublicarError(f"{onde}: URL com credencial ({url!r})")
+    return p.scheme, (p.hostname or "").lower(), porta if porta is not None else 443 if p.scheme == "https" else 80
+
+
 def conferir_url(rede, url: str) -> str:
     """URL final, com 200, ao fim de no máximo MAX_REDIRECTS redirecionamentos, todos https e no host da original."""
-    host = urlsplit(url).netloc.lower()
+    origem = _origem(url, f"fonte {url}")
     atual = url
     for _ in range(MAX_REDIRECTS + 1):
         status, local, _corpo = rede.get(atual)
@@ -124,12 +146,15 @@ def conferir_url(rede, url: str) -> str:
             raise PublicarError(f"fonte {url}: HTTP {status}")
         if not local:
             raise PublicarError(f"fonte {url}: redirecionamento {status} sem destino")
+        if URL_PROIBIDO_RE.search(local):
+            raise PublicarError(f"fonte {url}: redirecionamento com barra invertida, espaço ou caractere de controle "
+                                f"({local!r})")
         try:
             prox = urljoin(atual, local)
-            p = urlsplit(prox)
         except ValueError as e:
             raise PublicarError(f"fonte {url}: redirecionamento para URL inválida") from e
-        if p.scheme != "https" or p.netloc.lower() != host:
+        destino = _origem(prox, f"fonte {url}: redirecionamento")
+        if destino != origem:  # a origem é https (trava do gerador), então isso também barra http
             raise PublicarError(f"fonte {url}: redireciona para fora do host ({prox})")
         atual = prox
     raise PublicarError(f"fonte {url}: mais de {MAX_REDIRECTS} redirecionamentos")
@@ -162,9 +187,21 @@ def _desescapar(m: re.Match) -> str:
     return c if c in NAO_RESERVADOS else "%" + m.group(1).upper()
 
 
+def _sem_escape(texto: str) -> str:
+    """Escapes de caracteres não reservados desfeitos ("%72" vira "r"); os demais em maiúsculas."""
+    return re.sub(r"%([0-9A-Fa-f]{2})", _desescapar, texto)
+
+
 def _segmentos(caminho: str) -> list[str]:
-    """Segmentos não vazios do caminho, com escapes de caracteres não reservados desfeitos ("%72" vira "r")."""
-    return [s for s in re.sub(r"%([0-9A-Fa-f]{2})", _desescapar, caminho).split("/") if s]
+    """Segmentos não vazios do caminho, sem escapes não reservados e com "." e ".." resolvidos (RFC 3986, 5.2.4)."""
+    seg: list[str] = []
+    for s in _sem_escape(caminho).split("/"):
+        if s == "..":
+            if seg:
+                seg.pop()
+        elif s and s != ".":
+            seg.append(s)
+    return seg
 
 
 def identidade(url: str) -> tuple | None:
@@ -209,9 +246,13 @@ def chave(url: str) -> tuple:
     if i:  # dono, repositório, organização e modelo não distinguem caixa; a tag distingue
         return (i[0], i[1].lower(), i[2].lower(), *i[3:])
     p = urlsplit(url)
-    host, _, porta = p.netloc.lower().partition(":")
+    try:
+        porta = p.port
+    except ValueError:
+        porta = p.netloc  # inválida: a conferência da URL barra depois; aqui só não pode quebrar
+    host = (p.hostname or "").lower() + ("" if porta in (None, 443) else f":{porta}")
     caminho = "/".join([""] + _segmentos(p.path)) or "/"
-    return ("url", host + ("" if porta in ("", "443") else ":" + porta), caminho, p.query, p.fragment)
+    return ("url", host, caminho, _sem_escape(p.query), _sem_escape(p.fragment))
 
 
 def data_da_fonte(rede, url: str) -> datetime | None:
@@ -304,14 +345,13 @@ def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
         datadas = []
         for f in s["fontes"]:
             final = conferir_url(rede, f["url"])
-            urls = [f["url"]]
             if final != f["url"]:
-                repetida(final, f"{f['url']} (redireciona para {final})")
-                urls.append(final)
-            qs = [q for q in (data_da_fonte(rede, u) for u in urls) if q is not None]
-            if not qs:
+                identidade(final)  # destino em forma de API ou releases sem tag: a mensagem certa
+                if chave(final) != chave(f["url"]):
+                    raise PublicarError(f"fonte {f['url']}: redireciona para {final}; publique a URL final")
+            q = data_da_fonte(rede, f["url"])
+            if q is None:
                 continue
-            q = max(qs)
             if q >= limite:
                 raise PublicarError(f"fonte {f['url']}: publicada em {q.isoformat()}, depois das 07:00 de {d}")
             datas[f["url"]] = q
@@ -403,15 +443,15 @@ def publicar(ed: dict, root: Path, run) -> dict:
     return {"pr": pr["number"], "url": pr["html_url"], "sha": sha}
 
 
-def _run(args: list[str], entrada: str | None = None) -> subprocess.CompletedProcess:
-    """Roda no ROOT do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH."""
+def _run(args: list[str], entrada: str | None = None, cwd: Path = B.ROOT) -> subprocess.CompletedProcess:
+    """Roda na raiz do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH."""
     oque = " ".join([Path(args[0]).name, *args[1:2]])
     env = dict(os.environ, ASTRO_TELEMETRY_DISABLED="1")
     if Path(NODE_DIR).is_dir():
         env["PATH"] = NODE_DIR + os.pathsep + env.get("PATH", "")
     try:
-        return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=TIMEOUT_CMD, cwd=B.ROOT,
-                              env=env)
+        return subprocess.run(args, input=entrada, capture_output=True, text=True, encoding="utf-8",
+                              timeout=TIMEOUT_CMD, cwd=cwd, env=env)
     except UnicodeDecodeError as e:
         raise PublicarError(f"{oque}: saída fora de UTF-8") from e
     except subprocess.TimeoutExpired as e:
@@ -431,11 +471,13 @@ def _token(run) -> str:
     return t
 
 
-def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=_run, agora: datetime | None = None) -> int:
+def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None, agora: datetime | None = None) -> int:
+    run = run or (lambda args, entrada=None: _run(args, entrada, cwd=root))
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("data", help="AAAA-MM-DD da edição")
     ap.add_argument("--publicar", action="store_true", help="gera as páginas, commita e abre o PR")
     a = ap.parse_args(argv)
+    token = ""
     try:
         token = _token(run)
         ed = conferir(a.data, root, rede or Rede(token), run, agora or datetime.now(timezone.utc))
@@ -445,7 +487,8 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=_run
         print(json.dumps(publicar(ed, root, run), ensure_ascii=False))
         return 0
     except PublicarError as e:
-        print(f"radar_publicar: {e}", file=sys.stderr)
+        msg = str(e).replace(token, "***") if token else str(e)
+        print(f"radar_publicar: {msg}", file=sys.stderr)
         return 1
 
 

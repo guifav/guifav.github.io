@@ -13,6 +13,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_radar as B  # noqa: E402
@@ -94,6 +95,7 @@ class Run:
         self.diff = kw.get("diff", f"dados/radar/{D}.json\0radar/index.html\0radar/{D}/index.html\0")
         self.falha = kw.get("falha", set())
         self.gh_out = kw.get("gh_out")
+        self.gh_err = kw.get("gh_err", "erro do gh")
         self.cmds = []
         self.entradas = []
 
@@ -105,7 +107,7 @@ class Run:
         if args[0] == "gh":
             out = self.gh_out if self.gh_out is not None else json.dumps(
                 {"number": 300, "html_url": "https://github.com/guifav/guifav.github.io/pull/300", "head": {"sha": self.pr_sha}})
-            return cp(self.pr_rc, out, "erro do gh" if self.pr_rc else "")
+            return cp(self.pr_rc, out, self.gh_err if self.pr_rc else "")
         if args[0] in (sys.executable, "npm"):
             nome = nome_cmd(args)
             return cp(1 if nome in self.falha_cmd else 0, "", f"{nome} falhou")
@@ -481,7 +483,7 @@ class MainTest(Base):
         self.main([D], run)
         self.assertIn(["gh", "auth", "token", "--hostname", "github.com"], run.cmds)
         for r in (Run(token_rc=1), Run(token_out="  \n")):
-            with self.assertRaises(P.PublicarError) as cm:
+            with mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(P.PublicarError) as cm:
                 P._token(r)
             self.assertIn("sem token do GitHub", str(cm.exception))
         with mock.patch.dict("os.environ", {"GH_TOKEN": "env"}, clear=True):
@@ -604,34 +606,37 @@ class IdentidadeTest(Base):
             self.erro("já saiu na edição", rede=r)
             self.assertEqual(r.chamadas, [], url)
 
-    def test_redirecionamento_para_release_ja_publicada(self):
-        url = "https://github.com/ray-project/ray/commit/abc123"
-        e = edicao()
-        e["sinais"][0]["fontes"] = [{"nome": "Commit", "url": url}]
-        self.escrever(e)
-        self.erro("redireciona para https://github.com/ray-project/ray/releases/tag/ray-2.61.0) já saiu na edição de "
-                  "2026-12-06", rede=Rede({url: (302, "/ray-project/ray/releases/tag/ray-2.61.0", b""),
-                                           "https://github.com/ray-project/ray/releases/tag/ray-2.61.0": (200, "", b"")}))
+    def test_redirecionamento_para_outra_url_barra_pedindo_a_final(self):
+        casos = (("https://github.com/ray-project/ray/commit/abc123", "/ray-project/ray/releases/tag/ray-2.61.0"),
+                 ("https://github.com/exemplo-org/motor/commit/abc123", "/exemplo-org/motor/releases/tag/v2.0.0"),
+                 ("https://github.com/exemplo-org/motor/releases/tag/v1.9.0", "/exemplo-org/motor/releases/tag/v2.0.0"),
+                 (DOC, "/guia/outra-pagina"))
+        for url, destino in casos:
+            e = edicao()
+            e["sinais"][0]["fontes"] = [{"nome": "Alias", "url": url}]
+            self.escrever(e)
+            final = "https://" + urlsplit(url).netloc + destino
+            self.erro(f"redireciona para {final}; publique a URL final",
+                      rede=Rede({url: (302, destino, b""), final: (200, "", b"")}))
 
-    def test_redirecionamento_para_release_confere_a_data_da_final(self):
-        url = "https://github.com/exemplo-org/motor/commit/abc123"
-        e = edicao()
-        e["sinais"][0]["fontes"] = [{"nome": "Commit", "url": url}]
-        self.escrever(e)
-        rede = Rede({url: (302, "/exemplo-org/motor/releases/tag/v2.0.0", b""), REL1_API: self.api_rel(z(LIMITE))})
-        self.erro("depois das 07:00", rede=rede)
-        ed = self.conferir(rede=Rede({url: (302, "/exemplo-org/motor/releases/tag/v2.0.0", b"")}))
-        self.assertEqual(ed["_datas"][url], LIMITE - timedelta(hours=30))
-
-    def test_a_mais_nova_entre_publicada_e_final(self):
-        url = "https://github.com/exemplo-org/motor/releases/tag/v1.9.0"
-        api = "https://api.github.com/repos/exemplo-org/motor/releases/tags/v1.9.0"
+    def test_redirecionamento_equivalente_passa_e_data_pela_publicada(self):
+        url = "https://github.com/Exemplo-Org/Motor/releases/tag/v2.0.0/"
         e = edicao()
         e["sinais"][0]["fontes"] = [{"nome": "Motor", "url": url}]
         self.escrever(e)
-        rede = Rede({url: (301, "/exemplo-org/motor/releases/tag/v2.0.0", b""), api: self.api_rel("2026-11-01T00:00:00Z"),
-                     REL1_API: self.api_rel(z(LIMITE))})
-        self.erro("depois das 07:00", rede=rede)
+        final = "https://github.com/exemplo-org/motor/releases/tag/v2.0.0"
+        api = "https://api.github.com/repos/Exemplo-Org/Motor/releases/tags/v2.0.0"
+        ed = self.conferir(rede=Rede({url: (301, final, b""), final: (200, "", b""), api: self.api_rel()}))
+        self.assertEqual(ed["_datas"][url], datetime(2026, 12, 6, 9, tzinfo=timezone.utc))
+
+    def test_alias_antigo_e_url_final_nova(self):
+        """Sonda do Kimi na rodada 3: com a regra da URL final, a edição antiga não guarda alias."""
+        for d_ant, url in (("2026-12-06", "https://docs.exemplo.com/alias"),):
+            e = edicao()
+            e["sinais"][1]["fontes"] = [{"nome": "Alias", "url": url}]
+            self.escrever(e)
+            self.erro("publique a URL final", rede=Rede({url: (302, "/guia/novidade", b""),
+                                                          "https://docs.exemplo.com/guia/novidade": (200, "", b"")}))
 
     def test_nome_fora_do_formato(self):
         for url in ("https://github.com/dono_com_sublinhado/motor/releases/tag/v1", "https://huggingface.co/-org/modelo"):
@@ -891,6 +896,100 @@ class Rodada2RedeTest(unittest.TestCase):
         exc = Err(DOC, 301, "Moved", {"Location": "/novo"}, None)
         self.assertEqual(self.capturar(DOC, False, exc)["r"], (301, "/novo", b""))
         self.assertEqual(fechado, [True])
+
+
+class Rodada3Test(Base):
+    """Rodada 3 do #269."""
+
+    def test_location_com_barra_invertida_ou_controle_barra(self):
+        for local in ("/\\fora.example/x", "\\\\fora.example/x", "/a\tb", "/a b", "/a\x00", "/a\x7f"):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.conferir_url(Rede({DOC: (301, local, b"")}), DOC)
+            self.assertIn("barra invertida, espaço ou caractere de controle", str(cm.exception), repr(local))
+
+    def test_fonte_com_barra_invertida_credencial_ou_porta_invalida_barra_antes_da_rede(self):
+        """O gerador já barra essas fontes (travas do passo 2); conferir_url barra de novo antes do primeiro GET."""
+        for url, msg in (("https://docs.exemplo.com/a\\b", "barra invertida"), ("https://u:s@docs.exemplo.com/a", "credencial"),
+                         ("https://u@docs.exemplo.com/a", "credencial"), ("https://docs.exemplo.com:99999/a", "URL inválida")):
+            r = Rede()
+            with self.assertRaises(P.PublicarError) as cm:
+                P.conferir_url(r, url)
+            self.assertIn(msg, str(cm.exception), url)
+            self.assertEqual(r.chamadas, [], url)
+            e = edicao()
+            e["sinais"][1]["fontes"] = [{"nome": "X", "url": url}]
+            self.escrever(e)
+            self.erro("travas do gerador", rede=Rede())
+
+    def test_redirecionamento_com_443_explicita_nas_duas_direcoes(self):
+        r = Rede({DOC: (301, "https://docs.exemplo.com:443/guia/novidade/", b""),
+                  "https://docs.exemplo.com:443/guia/novidade/": (200, "", b"")})
+        self.assertEqual(P.conferir_url(r, DOC), "https://docs.exemplo.com:443/guia/novidade/")
+        u443 = "https://docs.exemplo.com:443/guia/novidade"
+        r = Rede({u443: (301, "https://DOCS.exemplo.com/guia/novidade/", b""),
+                  "https://DOCS.exemplo.com/guia/novidade/": (200, "", b"")})
+        self.assertEqual(P.conferir_url(r, u443), "https://DOCS.exemplo.com/guia/novidade/")
+        with self.assertRaises(P.PublicarError):
+            P.conferir_url(Rede({DOC: (301, "https://docs.exemplo.com:8443/x", b"")}), DOC)
+        with self.assertRaises(P.PublicarError):
+            P.conferir_url(Rede({DOC: (301, "https://u@docs.exemplo.com/x", b"")}), DOC)
+
+    def test_chave_query_fragmento_e_pontos(self):
+        base = "https://docs.exemplo.com/busca"
+        self.assertEqual(P.chave(base + "?q=a"), P.chave(base + "?q=%61"))
+        self.assertEqual(P.chave(base + "?q=%2f"), P.chave(base + "?q=%2F"))
+        self.assertNotEqual(P.chave(base + "?q=%2F"), P.chave(base + "?q=/"))
+        self.assertEqual(P.chave("https://arxiv.org/abs/./2612.00514"), P.chave("https://arxiv.org/abs/2612.00514"))
+        self.assertEqual(P.chave("https://arxiv.org/x/../abs/%2e/2612.00514"), P.chave("https://arxiv.org/abs/2612.00514"))
+        self.assertEqual(P.chave("https://docs.exemplo.com/../a"), P.chave("https://docs.exemplo.com/a"))
+        # o fragmento conta (seções de um changelog de página única), com os escapes normalizados
+        self.assertNotEqual(P.chave(base + "#v1"), P.chave(base + "#v2"))
+        self.assertNotEqual(P.chave(base + "#v1"), P.chave(base))
+        self.assertEqual(P.chave(base + "#%761"), P.chave(base + "#v1"))
+        self.assertEqual(P.chave("https://docs.exemplo.com:99999/a")[0], "url")
+        self.assertEqual(P.identidade("https://github.com/a/b/x/../releases/tag/v1"), ("gh", "a", "b", "v1"))
+
+    def test_query_escapada_repetida_no_fluxo_completo(self):
+        """Sonda da sombra na rodada 3: ?q=a numa edição anterior e ?q=%61 na nova."""
+        e5 = json.loads((self.root / "dados" / "radar" / "2026-12-05.json").read_text(encoding="utf-8"))
+        e5["sinais"][0]["fontes"].append({"nome": "Busca", "url": "https://docs.exemplo.com/busca?q=a"})
+        (self.root / "dados" / "radar" / "2026-12-05.json").write_text(json.dumps(e5, ensure_ascii=False), encoding="utf-8")
+        e = edicao()
+        e["sinais"][1]["fontes"] = [{"nome": "Busca", "url": "https://docs.exemplo.com/busca?q=%61"}]
+        self.escrever(e)
+        r = Rede()
+        self.erro("já saiu na edição de 2026-12-05", rede=r)
+        self.assertEqual(r.chamadas, [])
+
+    def test_token_redigido_na_mensagem_de_erro(self):
+        segredo = "ghp_" + "x" * 36
+        run = Run(gh_out="", pr_rc=1, gh_err=f"HTTP 401: Authorization: Bearer {segredo}")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.dict("os.environ", {"GH_TOKEN": segredo}, clear=True):
+            rc = P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertNotIn(segredo, err.getvalue() + out.getvalue())
+        self.assertIn("Bearer ***", err.getvalue())
+
+    def test_main_roda_no_root_recebido(self):
+        vistos = []
+
+        def falso(args, entrada=None, cwd=None):
+            vistos.append(cwd)
+            raise P.PublicarError("parar")
+
+        with mock.patch.object(P, "_run", falso), mock.patch.dict("os.environ", {}, clear=True), \
+                contextlib.redirect_stderr(io.StringIO()):
+            P.main([D], root=self.root, rede=Rede(), agora=AGORA)
+        self.assertEqual(vistos, [self.root])
+
+    def test_run_decodifica_utf8_mesmo_com_locale_ascii(self):
+        r = P._run([sys.executable, "-c", "import sys; sys.stdout.buffer.write('p\\u00e1gina'.encode('utf-8'))"])
+        self.assertEqual(r.stdout, "página")
+        with mock.patch.object(P.subprocess, "run", wraps=P.subprocess.run) as sr:
+            P._run([sys.executable, "-c", "pass"])
+        self.assertEqual(sr.call_args.kwargs["encoding"], "utf-8")
 
 
 if __name__ == "__main__":
