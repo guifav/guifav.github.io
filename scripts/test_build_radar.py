@@ -4,6 +4,7 @@ import contextlib
 import copy
 import hashlib
 import html
+import inspect
 import io
 import json
 import unicodedata
@@ -28,6 +29,9 @@ RESUMO_HOSTIL = 'Resumo com </script><script>alert(2)</script> & "aspas" dentro,
 E_RESUMO = html.escape(RESUMO_HOSTIL, quote=True)
 # Impressão dos textos da Como funciona com a data em que entraram no ar (B.COMO_ATUALIZADO): ver o teste da página.
 COMO_HASH = "b6dcb29bc8f8641e"
+# Impressão do molde do arquivo /radar/ (código das funções e textos dele, sem as edições) e o instante em
+# B.ARQUIVO_ATUALIZADO.
+ARQUIVO_HASH = "37efac2d3cfae34c"
 SERIE = {"@type": "CreativeWorkSeries", "@id": "https://guifav.dev/radar/#radar", "name": "AI Intelligence Radar",
          "url": "https://guifav.dev/radar/", "inLanguage": "pt-BR", "author": {"@id": "https://guifav.dev/#person"},
          "publisher": {"@id": "https://guifav.dev/#person"}, "publishingPrinciples": "https://guifav.dev/radar/como-funciona/",
@@ -941,6 +945,29 @@ class RenderTest(unittest.TestCase):
                       'corporativa e os Managed Agents ao Bedrock</a></li></ul>', h)
         self.assertNotIn('id="edicoes"', h)
         self.assertNotIn('class="lista"', h)
+
+    def arquivo(self, eds: list[dict]) -> str:
+        with tempfile.TemporaryDirectory() as t:
+            for e in eds:
+                (Path(t) / f"{e['data']}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            return B.build(dados=Path(t))["index.html"]
+
+    def test_archive_template_change_moves_its_lastmod(self):
+        """O lastmod do arquivo é o maior entre B.ARQUIVO_ATUALIZADO e as edições. A impressão do molde (o código das
+        funções que só o arquivo usa e os textos dele; as edições ficam fora, porque já movem o lastmod) fica presa ao
+        instante: mudou o molde, mude B.ARQUIVO_ATUALIZADO e este teste juntos, senão sitemap e IndexNow não veem a
+        mudança."""
+        molde = [inspect.getsource(f) for f in (B.render_indice, B.render_destaque, B.render_assinar, B.series_ld)]
+        molde += [B.NOME, B.SUB, B.DESTAQUE_TITULO, B.ANTERIORES_TITULO]
+        imp = hashlib.sha256(json.dumps(molde, ensure_ascii=False).encode()).hexdigest()[:16]
+        self.assertEqual((imp, B.ARQUIVO_ATUALIZADO), (ARQUIVO_HASH, "2026-12-05T23:00:00-03:00"))
+        # edição mais antiga que o molde: vale o molde; edição mais nova: vale a edição
+        velha, nova = ed(data="2026-12-04"), ed(data="2026-12-07")
+        self.assertEqual((B.publicado(velha), B.publicado(nova)), ("2026-12-04T07:00:00-03:00", "2026-12-07T07:00:00-03:00"))
+        for eds, esperado in (([velha], B.ARQUIVO_ATUALIZADO), ([velha, nova], "2026-12-07T07:00:00-03:00")):
+            with self.subTest(esperado=esperado):
+                self.assertEqual([m["content"] for m in doc(self.arquivo(eds)).find("meta", name="dados-publicados-em")],
+                                 [esperado])
 
     def test_como_funciona_has_the_approved_text(self):
         h = self.pages["como-funciona/index.html"]

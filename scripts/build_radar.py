@@ -156,6 +156,10 @@ COMO_ESCRITA = (
 # Instante em que o texto atual da Como funciona entrou no ar: a meta dados-publicados-em da página (lastmod do sitemap).
 # Mudou um texto da página, mude este valor junto (o teste da página confere o par).
 COMO_ATUALIZADO = "2026-12-05T23:00:00-03:00"
+# Instante da última mudança no molde do arquivo /radar/ (textos, blocos, JSON-LD), fora as edições: o lastmod do
+# arquivo é o maior entre este instante e o das edições, para que uma mudança só no molde também avise sitemap e
+# IndexNow (rodada 3 do #267). Um teste fixa o par (impressão do molde, instante): mudou o molde, mude este instante.
+ARQUIVO_ATUALIZADO = "2026-12-05T23:00:00-03:00"
 COMO_CORRECOES = ("Achou um erro? Responda ao email ou escreva para contact@guifav.dev; a correção entra na própria "
                   "edição, com a data.")
 
@@ -918,7 +922,8 @@ def render_indice(parts: dict, eds: list[dict]) -> str:
         <p class="meta"><a href="{COMO}">Como funciona</a> · <a href="{RSS}">RSS</a></p>
       </header>
 {render_destaque(eds[0])}{render_assinar(com_erro=True)}{anteriores}"""
-    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=datetime.fromisoformat))
+    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body,
+                data=max((ARQUIVO_ATUALIZADO, *(atualizado(e) for e in eds)), key=datetime.fromisoformat))
 
 
 def render_como(parts: dict) -> str:

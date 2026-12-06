@@ -316,6 +316,7 @@ class BuildLlmsTxtTest(Fixture):
     def test_radar_lists_the_ten_newest_editions(self):
         for i in range(1, 13):
             self.radar_edicao(f"2027-01-{i:02d}", f"Edição de teste número {i} do mês", f"Resumo {i}.")
+        self.radar_edicao("2027-01-13", "Edição sem sinal no topo", "Resumo 13.", noindex=True)  # filtra antes de cortar
         text, _ = L.build(self.site, self.posts)
         datas = re.findall(r"https://guifav\.dev/radar/(\d{4}-\d{2}-\d{2})/", text)
         self.assertEqual(datas, [f"2027-01-{i:02d}" for i in range(12, 2, -1)])
