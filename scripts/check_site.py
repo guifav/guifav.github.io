@@ -3388,7 +3388,7 @@ def check_legal(site: Path) -> list[str]:
 
 
 LLMS_TXT_NAME = "llms.txt"
-LLMS_REQUIRED_SECTIONS = ("Consultoria", "Ferramentas", "Temas", "Portfólio e Expert Insights")
+LLMS_REQUIRED_SECTIONS = ("Consultoria", "Ferramentas", "AI Intelligence Radar", "Temas", "Portfólio e Expert Insights")
 _MD_LINK_RE = re.compile(r"\[((?:\\.|[^\]])+)\]\(([^)\s]+)\)")
 
 
@@ -3924,11 +3924,11 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
     RSS próprio, Como funciona fixa).
 
     Cada edição (dados/radar/AAAA-MM-DD.json) tem a página /radar/AAAA-MM-DD/ e nenhuma página de edição existe sem o
-    JSON; /radar/, a Como funciona e as edições são indexáveis, com canonical próprio, estão no sitemap e anunciam o
-    RSS; o /radar/ liga cada edição uma vez em <main>, com o nome dela como texto do link; o h1 da edição e o título
+    JSON; /radar/, a Como funciona e as edições com sinal são indexáveis, com canonical próprio, estão no sitemap e
+    anunciam o RSS (edição sem sinal: noindex, fora do sitemap e do RSS, auditoria de 05/12); o /radar/ liga cada edição uma vez em <main>, com o nome dela como texto do link; o h1 da edição e o título
     do item no RSS são (ou começam por) o nome da edição; cada edição liga a Como funciona; a meta dados-publicados-em
     (lastmod do sitemap, que faz o IndexNow avisar) é o instante mais recente da edição (data e hora da última correção,
-    ou a publicação, 07:00 BRT do dia) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição (até as 60 mais recentes), link e guid na URL
+    ou a publicação, 07:00 BRT do dia) e, no /radar/, o mais recente de todos; o rss.xml é XML válido com um item por edição com sinal (até as 60 mais recentes), link e guid na URL
     da edição. Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira
     contra HTML forjado (as travas editoriais ficam no validate() do build_radar.py)."""
     problems: list[str] = []
@@ -3936,15 +3936,20 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
     try:
         datas = sorted((p.stem for p in dados.glob("*.json")), reverse=True)
         # data mais recente de cada edição: a da última correção ou a da própria edição (build_radar.atualizado)
-        recente, nomes = {}, {}
+        recente, nomes, vazias = {}, {}, set()
         for d in datas:
             ed = json.loads((dados / f"{d}.json").read_text(encoding="utf-8"))
             nomes[d] = ed["nome"]
             if not isinstance(nomes[d], str):
                 raise TypeError(f"{d}.json: nome não é texto")
+            if not isinstance(ed["sinais"], list):
+                raise TypeError(f"{d}.json: sinais não é lista")
+            if not ed["sinais"]:
+                vazias.add(d)
             corr = ed.get("correcoes") or []
             recente[d] = corr[-1]["quando"] if corr else f"{d}T07:00:00-03:00"
-        mais_nova = max(recente.values(), key=datetime.fromisoformat, default=None)
+        # o arquivo leva o mais recente entre as edições e a última mudança no molde dele (build_radar.ARQUIVO_ATUALIZADO)
+        mais_nova = max((_radar.ARQUIVO_ATUALIZADO, *recente.values()), key=datetime.fromisoformat) if recente else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return [f"{dados}: edições do radar ilegíveis: {e}"]
     if not datas:
@@ -3966,8 +3971,15 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         p = _Page()
         p.feed(html)
         p.close()
-        privada = rel in RADAR_PRIVADAS
-        if privada:
+        m = RADAR_EDICAO_RE.fullmatch(rel)
+        # Edição sem sinal (auditoria de SEO de 05/12): noindex e fora do sitemap e do RSS, como as páginas privadas.
+        privada = rel in RADAR_PRIVADAS or bool(m and m.group(1) in vazias)
+        if privada and m:
+            if not any(_robots_noindex(r) for r in p.robots):
+                problems.append(f"{rel}: edição sem sinal precisa de noindex")
+            if sitemap_locs is not None and SITE_ORIGIN + url in sitemap_locs:
+                problems.append(f"sitemap-site.xml: a edição sem sinal {SITE_ORIGIN}{url} fica fora do sitemap")
+        elif privada:
             if not any(_robots_noindex(r) for r in p.robots):
                 problems.append(f"{rel}: página da inscrição no radar precisa de noindex")
             if sitemap_locs is not None and SITE_ORIGIN + url in sitemap_locs:
@@ -4003,7 +4015,6 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         links.feed(html)
         links.close()
         main_hrefs = [h for h, _ in links.found["main"]]
-        m = RADAR_EDICAO_RE.fullmatch(rel)
         if m:
             if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [recente[m.group(1)]]:
                 problems.append(f"{rel}: meta dados-publicados-em precisa ser {recente[m.group(1)]}")
@@ -4012,6 +4023,9 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
                 problems.append(f"{rel}: o título (h1) da edição é o nome dela nos dados, {nomes[m.group(1)]!r}; tem {h1}")
             if main_hrefs.count("/" + RADAR_COMO[: -len("index.html")]) < 1:
                 problems.append(f"{rel}: a edição liga a Como funciona (/radar/como-funciona/)")
+        elif rel == RADAR_COMO:
+            if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [_radar.COMO_ATUALIZADO]:
+                problems.append(f"{rel}: meta dados-publicados-em precisa ser {_radar.COMO_ATUALIZADO}")
         elif rel == f"{RADAR_DIR}/index.html":
             if _meta_contents(html, "dados-publicados-em", attrs=("name",)) != [mais_nova]:
                 problems.append(f"{rel}: meta dados-publicados-em precisa ser {mais_nova}")
@@ -4034,12 +4048,13 @@ def check_radar(site: Path, dados: Path | None = None) -> list[str]:
         else:
             items = root.findall("./channel/item")
             got = [(i.findtext("link"), i.findtext("guid")) for i in items]
-            exp = [(f"{SITE_ORIGIN}{RADAR_URL}{d}/",) * 2 for d in datas[:60]]
+            no_rss = [d for d in datas if d not in vazias][:60]
+            exp = [(f"{SITE_ORIGIN}{RADAR_URL}{d}/",) * 2 for d in no_rss]
             if root.tag != "rss" or got != exp:
-                problems.append(f"{RADAR_RSS}: esperava um item por edição, da mais nova para a mais antiga "
+                problems.append(f"{RADAR_RSS}: esperava um item por edição com sinal, da mais nova para a mais antiga "
                                 f"({len(exp)}), com link e guid na URL da edição; tem {len(got)}")
             else:
-                for d, i in zip(datas, items):
+                for d, i in zip(no_rss, items):
                     if not (i.findtext("title") or "").startswith(f"{nomes[d]}: {RADAR_NOME}, "):
                         problems.append(f"{RADAR_RSS}: o título do item de {d} começa pelo nome da edição, {nomes[d]!r}")
     return problems

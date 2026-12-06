@@ -4,10 +4,11 @@ Lê as páginas publicadas em _site/ e o frontmatter dos posts em blog-src/src/c
 selecionando somente páginas indexáveis (sem noindex, sem index: false, sem podcasts, sem
 404, sem canonical para outra URL e fora dos Disallow do robots.txt).
 
-Formato: título H1, citação curta, abertura fixa e quatro seções H2 com listas de links e
+Formato: título H1, citação curta, abertura fixa e cinco seções H2 com listas de links e
 uma linha de descrição:
 - Consultoria (/consultoria/);
 - Ferramentas (páginas indexáveis sob /ferramentas/);
+- AI Intelligence Radar (/radar/, as 10 edições indexáveis mais recentes e a Como funciona);
 - Temas (cada /blog/tema/<id>/ com os seus posts principais e o summary do frontmatter);
 - Portfólio e Expert Insights (/portfolio/ e /blog/).
 
@@ -25,6 +26,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_sitemaps import HTML_SUFFIXES, SITE_ORIGIN, canonical_is_self, noindex, page_url, robots_blocks  # noqa: E402
+from build_radar import data_extenso  # noqa: E402
 
 OUTPUT_NAME = "llms.txt"
 TITLE_SUFFIX = " | Guilherme Favaron"
@@ -34,6 +36,8 @@ INERT_TAGS = {"script", "style", "template", "noscript"}
 TOPIC_PAGE_RE = re.compile(r"^blog/tema/([a-z0-9][a-z0-9-]*)/index\.html$")
 TOPIC_HREF_RE = re.compile(r"^/blog/tema/([a-z0-9][a-z0-9-]*)/$")
 POST_HREF_RE = re.compile(r"^/blog/([a-z0-9][a-z0-9-]*)/$")
+RADAR_EDICAO_RE = re.compile(r"^radar/(\d{4}-\d{2}-\d{2})/index\.html$")
+RADAR_LLMS_MAX = 10  # edições indexáveis mais recentes listadas na seção do radar
 _YAML_BLOCK_INDICATOR = re.compile(r"^[|>][+-]?(?:\d+)?(?:\s+#.*)?$")
 _YAML_NULLS = {"~", "null", "Null", "NULL"}
 
@@ -50,6 +54,15 @@ SITE_INTRO = (
     "conduzidos pessoalmente por ele para CEOs, CFOs e CTOs.\n"
     "O trabalho documentado aqui começa pelo problema do negócio e escolhe a ferramenta por último, com "
     "dono, custo e métrica definidos desde o início."
+)
+
+
+# Seção do AI Intelligence Radar (#261, auditoria de SEO, AEO e GEO de 05/12, texto aprovado pelo Gui; a frase do MIR
+# foi corrigida por ele em 05/12): o que é, e a inspiração no Market Intelligence Radar, citado num artigo do blog.
+RADAR_TITULO = "AI Intelligence Radar"
+RADAR_INTRO = (
+    "Edição diária, às 7h (horário de Brasília), em português, com os sinais de IA que um CTO precisa conhecer, cada um "
+    "com fontes primárias. O Radar se inspira no Market Intelligence Radar (MIR), citado num artigo do blog."
 )
 
 
@@ -230,6 +243,8 @@ def _clean_line(text: str) -> str:
 
 def _clean_title(title: str) -> str:
     t = _clean_line(title)
+    if t == TITLE_SUFFIX.strip():  # título só com o sufixo: vazio
+        return ""
     if t.endswith(TITLE_SUFFIX):
         t = t[: -len(TITLE_SUFFIX)].strip()
     return t
@@ -334,6 +349,34 @@ def _build_tools_section(site: Path, robots_txt: str) -> list[str]:
     return [_format_item(_clean_title(discovered[u].title), u, discovered[u].description) for u in ordered]
 
 
+def _build_radar_section(site: Path, robots_txt: str) -> list[str]:
+    """O arquivo do radar, as edições indexáveis mais recentes (edição sem sinal tem noindex e fica fora), com a data,
+    e a Como funciona."""
+    idx_url, idx = _load_required_page(site, "radar/index.html", robots_txt)
+    como_url, como = _load_required_page(site, "radar/como-funciona/index.html", robots_txt)
+    edicoes = []
+    for f in sorted((site / "radar").glob("*/index.html"), reverse=True):
+        if f.is_symlink() or not f.is_file():
+            continue
+        rel = f.relative_to(site).as_posix()
+        m = RADAR_EDICAO_RE.fullmatch(rel)
+        if not m:
+            continue
+        url = page_url(rel)
+        meta = _parse_html(f)
+        if _is_indexable(rel, url, meta, robots_txt):
+            titulo = _clean_title(meta.title)
+            if not titulo:
+                raise LlmsTxtError(f"{url}: título vazio")
+            try:
+                data = data_extenso(m.group(1))
+            except ValueError as e:
+                raise LlmsTxtError(f"{rel}: data inválida na pasta da edição: {e}") from e
+            edicoes.append(_format_item(f"{titulo} ({data})", url, meta.description, indent="  "))
+    return [_format_item(_clean_title(idx.title), idx_url, idx.description), *edicoes[:RADAR_LLMS_MAX],
+            _format_item(_clean_title(como.title), como_url, como.description)]
+
+
 def _build_topics_section(site: Path, posts_meta: dict[str, dict[str, str]], blog_meta: _PageMeta, robots_txt: str) -> list[str]:
     tema_dir = site / "blog" / "tema"
     if not tema_dir.is_dir():
@@ -418,6 +461,7 @@ def build(site: Path, posts: Path) -> tuple[str, int]:
 
     consulting_lines = [_format_item(_clean_title(cons_meta.title), cons_url, cons_meta.description)]
     tools_lines = _build_tools_section(site, robots_txt)
+    radar_lines = _build_radar_section(site, robots_txt)
     topics_lines = _build_topics_section(site, posts_meta, blog_meta, robots_txt)
     portfolio_blog_lines = [
         _format_item(_clean_title(port_meta.title), port_url, port_meta.description),
@@ -430,12 +474,13 @@ def build(site: Path, posts: Path) -> tuple[str, int]:
         SITE_INTRO,
         "## Consultoria\n\n" + "\n".join(consulting_lines),
         "## Ferramentas\n\n" + "\n".join(tools_lines),
+        f"## {RADAR_TITULO}\n\n{RADAR_INTRO}\n\n" + "\n".join(radar_lines),
         "## Temas\n\n" + "\n".join(topics_lines),
         "## Portfólio e Expert Insights\n\n" + "\n".join(portfolio_blog_lines),
     ]
     text = "\n\n".join(sections) + "\n"
     out.write_text(text, encoding="utf-8")
-    count = len(consulting_lines) + len(tools_lines) + len(topics_lines) + len(portfolio_blog_lines)
+    count = len(consulting_lines) + len(tools_lines) + len(radar_lines) + len(topics_lines) + len(portfolio_blog_lines)
     return text, count
 
 

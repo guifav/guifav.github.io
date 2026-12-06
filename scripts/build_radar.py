@@ -34,7 +34,8 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -50,15 +51,37 @@ BASE = "/radar/"
 COMO = BASE + "como-funciona/"
 RSS = BASE + "rss.xml"
 PERSON_ID = SITE + "/#person"
+PERSON_NOME = "Guilherme Favaron"
+WEBSITE_ID = SITE + "/#website"
 SERIES_ID = SITE + BASE + "#radar"
 NOME = "AI Intelligence Radar"
 OG_IMAGE = SITE + "/og-image.png"
 DATA_META = "dados-publicados-em"  # lastmod do sitemap (scripts/build_sitemaps.py)
 CONTENT_GROUP = "radar"
-DESCRIPTION_MAX = 160
 HORA_UTC = "10:00:00"  # 07:00 BRT, horário da edição (decisão do Gui, 04/12)
 RSS_MAX = 60
-SCHEMA = 1
+# Schema 2 (auditoria de SEO, AEO e GEO de 05/12, aprovada pelo Gui): resumo próprio da edição (meta description, og,
+# arquivo e RSS, sem reticências), âncora estável e entidades em cada sinal.
+SCHEMA = 2
+RESUMO_CHARS = (70, 160)
+NOME_MAX_CHARS = 55  # o <title> da edição é "<nome> | Guilherme Favaron"; o Google corta perto de 60 a 65 caracteres
+TITULO_SINAL_MAX = 100
+ENTIDADES = (1, 8)
+ENTIDADE_MAX = 60
+ANCORA_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+ANCORA_CHARS = (3, 60)
+# ids que as páginas do radar já usam (os blocos da edição e do arquivo, o campo da inscrição, o botão de tema do
+# menu) e os que os scripts do site procuram com getElementById: a âncora de um sinal não pode colidir com eles. Os
+# testes conferem que todo id das páginas geradas (fora as âncoras) e todo getElementById de assets/*.js estão aqui, e
+# o build recusa página com id repetido.
+IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "fontes-e-metodo", "correcoes", "assinar",
+                            "erro-verificacao", "edicoes", "edicao-mais-recente", "radar-email", "theme-toggle",
+                            "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
+                            "coverflow", "guifav-auth-style", "guifav-auth-menu", "aula-assistida", "aula-login", "aula-player",
+                            "aula-status", "curso-capa", "curso-progresso",
+                            # fragmentos dos @id do JSON-LD que apontam para páginas do Radar (NewsArticle, BreadcrumbList
+                            # e a série em /radar/#radar)
+                            "edicao", "trilha", "radar"})
 
 # Textos aprovados pelo Gui ("ok nos 4 pontos", 04/12; arquivo textos-para-ok.md da #261).
 SUB = "O que um CTO precisa saber sobre IA, todo dia. Curadoria de Guilherme Favaron."
@@ -66,6 +89,11 @@ DECLARACAO = ("Esta edição foi produzida por agentes de IA que coletam e redig
               "Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de "
               "evidência, nada publicado sem fonte.")
 SEM_SINAIS = "Nenhum sinal passou do corte nesta edição."
+# Textos da auditoria de SEO, AEO e GEO (05/12, aprovados pelo Gui): a assinatura abaixo do título da edição, os
+# blocos do arquivo e o rótulo da paginação entre edições.
+CURADORIA = "Curadoria de"
+DESTAQUE_TITULO = "Edição mais recente"
+ANTERIORES_TITULO = "Edições anteriores"
 # Inscrição (issue #261, corte 2; textos aprovados pelo Gui em 05/12, "ok texto"). O formulário vai ao Worker
 # blog-newsletter com lista=radar; a inscrição no Radar inclui os Expert Insights, e as listas ficam separadas.
 WORKER_SUBSCRIBE = "https://insights.guifav.dev/subscribe"
@@ -112,7 +140,8 @@ COMO_QUEM = ("Agentes de IA coletam e redigem cada edição sob o contrato edito
              "por verificações automáticas.")
 COMO_ESCOLHA = (
     "A coleta lê fontes primárias: lançamentos e releases no GitHub, modelos e artigos no Hugging Face, preprints do "
-    "arXiv, blogs e documentação oficiais dos laboratórios.",
+    "arXiv, blogs e documentação oficiais dos laboratórios. Canais oficiais no YouTube e no X servem para descobrir "
+    "lançamentos; o que entra é sempre o artefato primário.",
     "Cada candidato passa por uma avaliação que tenta derrubá-lo. Sem artefato público verificável (código, pesos, "
     "release, artigo), ele não entra.",
     "Os aprovados são pontuados em oito critérios: novidade, força da evidência, confirmação por mais de uma fonte, "
@@ -127,6 +156,13 @@ COMO_ESCRITA = (
     "Número de fabricante fica marcado como não replicado até alguém de fora confirmar.",
     "Toda edição termina com as fontes consultadas, as contagens e as limitações do dia.",
 )
+# Instante em que o texto atual da Como funciona entrou no ar: a meta dados-publicados-em da página (lastmod do sitemap).
+# Mudou um texto da página, mude este valor junto (o teste da página confere o par).
+COMO_ATUALIZADO = "2026-12-05T23:00:00-03:00"
+# Instante da última mudança no molde do arquivo /radar/ (textos, blocos, JSON-LD), fora as edições: o lastmod do
+# arquivo é o maior entre este instante e o das edições, para que uma mudança só no molde também avise sitemap e
+# IndexNow (rodada 3 do #267). Um teste fixa o par (impressão do molde, instante): mudou o molde, mude este instante.
+ARQUIVO_ATUALIZADO = "2026-12-05T23:00:00-03:00"
 COMO_CORRECOES = ("Achou um erro? Responda ao email ou escreva para contact@guifav.dev; a correção entra na própria "
                   "edição, com a data.")
 
@@ -140,9 +176,9 @@ DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ARQUIVO_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\.json")
 CODE_RE = re.compile(r"`([^`]+)`")
 
-CAMPOS = {"schema", "data", "nome", "abertura", "sinais", "para_entender", "ruido", "metodo", "correcoes"}
-CAMPOS_SINAL = {"titulo", "o_que_aconteceu", "o_que_significa", "por_que_importa", "segmento", "evidencia",
-                "o_que_fazer", "o_que_monitorar", "fontes"}
+CAMPOS = {"schema", "data", "nome", "resumo", "abertura", "sinais", "para_entender", "ruido", "metodo", "correcoes"}
+CAMPOS_SINAL = {"titulo", "ancora", "entidades", "o_que_aconteceu", "o_que_significa", "por_que_importa", "segmento",
+                "evidencia", "o_que_fazer", "o_que_monitorar", "fontes"}
 CAMPOS_PARA_ENTENDER = {"titulo", "subtitulo", "paragrafos"}
 CAMPOS_METODO = {"fontes", "contagem", "limitacoes"}
 CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
@@ -182,6 +218,21 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
                              "intranet", "onion", "localdomain", "arpa"})
 # Palavras que, sem acento, denunciam texto escrito sem acentuação (o relatório interno era sem acentos).
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
+# Data por extenso sem o ano ("3 de dezembro"): fora do cabeçalho da edição, o trecho citado perde a referência no
+# tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
+# Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano é um token de
+# exatamente 4 dígitos ASCII, seguido só do fim do texto, de espaço, de fecho (aspas, parênteses, colchetes), de ";:!?"
+# de reticência ("…"), "." ou ","; depois dessa pontuação, só o fim do texto ou espaço. Ou seja: o token do ano é
+# 4 dígitos, mais pontuação de fecho opcional, até o próximo espaço (lista fechada: "2026a", "20260", "2026.5", "2026-27", marca combinante e
+# dígitos de outros sistemas não são ano). Um número decimal ou de
+# versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia. O código entre crases vira um separador que não é
+# espaço nem palavra, para a regex não juntar os dois lados dele ("3 `releases` de maio").
+ANO_FIM = r"""[)\]"'»”’;:!?\u2026.,]*(?=$|\s)"""  # ano + pontuação de fecho opcional + fim ou espaço, nada mais
+DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12][0-9]|3[01])\s+de\s+(?:" + "|".join(MESES)
+                             + r")\b(?!\s+de\s+[0-9]{4}" + ANO_FIM + ")", re.I)
+# A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
+# última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
+ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semanas?\b", re.I)  # aspas ou parênteses antes também
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
                            r"inferencia|decisao|ja|ha|so|area|unico|unica)\b", re.I)
 
@@ -227,6 +278,9 @@ def _texto(v: object, onde: str) -> str:
     m = SEM_ACENTO_RE.search(CODE_RE.sub(" ", v))
     if m:
         raise BuildError(f"{onde}: {m.group(0)!r} sem acento (o texto público é PT-BR acentuado)")
+    m = DATA_SEM_ANO_RE.search(CODE_RE.sub("\x00", v))
+    if m:
+        raise BuildError(f"{onde}: data {m.group(0)!r} sem o ano (escreva \"{m.group(0)} de AAAA\")")
     return v
 
 
@@ -313,6 +367,48 @@ def _nome(v: object, onde: str) -> str:
         raise BuildError(f"{onde}: {n} palavras, esperado de {NOME_PALAVRAS[0]} a {NOME_PALAVRAS[1]}")
     if unicodedata.category(v[-1]).startswith("P") or "`" in v:
         raise BuildError(f"{onde}: sem pontuação no fim e sem código")
+    if len(v) > NOME_MAX_CHARS:
+        raise BuildError(f"{onde}: {len(v)} caracteres, o máximo é {NOME_MAX_CHARS} (o nome é o título da página)")
+    return v
+
+
+def _resumo(v: object, onde: str) -> str:
+    """O resumo da edição (meta description, og, arquivo e RSS): de 70 a 160 caracteres, termina em ponto final, sem
+    reticências em lugar nenhum e sem código (a meta description não tem <code>)."""
+    _texto(v, onde)
+    if not RESUMO_CHARS[0] <= len(v) <= RESUMO_CHARS[1]:
+        raise BuildError(f"{onde}: {len(v)} caracteres, esperado de {RESUMO_CHARS[0]} a {RESUMO_CHARS[1]}")
+    if not v.endswith(".") or ".." in v or "\u2026" in v or "`" in v:
+        raise BuildError(f"{onde}: termina em ponto final, sem reticências e sem código")
+    return v
+
+
+def _ancora(v: object, onde: str) -> str:
+    """O id do sinal na página (link direto para ele): minúsculas, dígitos e hífens, de 3 a 60 caracteres."""
+    if (not isinstance(v, str) or not ANCORA_RE.fullmatch(v) or not ANCORA_CHARS[0] <= len(v) <= ANCORA_CHARS[1]):
+        raise BuildError(f"{onde}: âncora {v!r} fora do formato (minúsculas, dígitos e hífens, de {ANCORA_CHARS[0]} a "
+                         f"{ANCORA_CHARS[1]} caracteres)")
+    if v in IDS_RESERVADOS or re.fullmatch(r"sinal-\d+", v):
+        raise BuildError(f"{onde}: âncora {v!r} já é um id da página")
+    m = INTERNOS_URL_RE.search(v) or INTERNOS_RE.search(v)  # a âncora vai para o id, os links e o RSS: mesma regra da URL
+    if m:
+        raise BuildError(f"{onde}: nome interno {m.group(0)!r} na âncora")
+    return v
+
+
+def _entidades(v: object, onde: str) -> list:
+    """As entidades do sinal (produtos, empresas, projetos), para o JSON-LD e para páginas por tema no futuro: de 1 a 8,
+    cada uma um texto curto, sem repetir (sem diferença de caixa)."""
+    if not isinstance(v, list) or not ENTIDADES[0] <= len(v) <= ENTIDADES[1]:
+        raise BuildError(f"{onde}: esperava uma lista de {ENTIDADES[0]} a {ENTIDADES[1]} entidades")
+    vistas = set()
+    for j, x in enumerate(v, 1):
+        _texto(x, f"{onde} {j}")
+        if len(x) > ENTIDADE_MAX or "`" in x:
+            raise BuildError(f"{onde} {j}: entidade com mais de {ENTIDADE_MAX} caracteres ou com código")
+        if chave_nome(x) in vistas:
+            raise BuildError(f"{onde} {j}: entidade repetida no sinal")
+        vistas.add(chave_nome(x))
     return v
 
 
@@ -338,16 +434,25 @@ def validate(ed: object, nome_arquivo: str) -> dict:
         raise BuildError(f"{nome_arquivo}: data inválida {ed['data']!r}") from e
     w = nome_arquivo
     _nome(ed["nome"], f"{w}: nome")
+    _resumo(ed["resumo"], f"{w}: resumo")
     _texto(ed["abertura"], f"{w}: abertura")
-    titulos = set()
+    if ABERTURA_SEMANA_RE.match(ed["abertura"]):
+        raise BuildError(f"{w}: abertura começa pela semana; a edição é diária")
+    titulos, ancoras = set(), set()
     for i, s in enumerate(_lista(ed["sinais"], f"{w}: sinais"), 1):
         o = f"{w}: sinal {i}"
         _chaves(s, CAMPOS_SINAL, o)
-        for k in CAMPOS_SINAL - {"por_que_importa", "fontes"}:
+        for k in CAMPOS_SINAL - {"por_que_importa", "fontes", "ancora", "entidades"}:
             _texto(s[k], f"{o}: {k}")
         if s["titulo"] in titulos:
             raise BuildError(f"{o}: título repetido na edição")
         titulos.add(s["titulo"])
+        if len(s["titulo"]) > TITULO_SINAL_MAX:
+            raise BuildError(f"{o}: título com {len(s['titulo'])} caracteres, o máximo é {TITULO_SINAL_MAX}")
+        if _ancora(s["ancora"], f"{o}: ancora") in ancoras:
+            raise BuildError(f"{o}: âncora repetida na edição")
+        ancoras.add(s["ancora"])
+        _entidades(s["entidades"], f"{o}: entidade")
         for j, p in enumerate(_lista(s["por_que_importa"], f"{o}: por_que_importa", 1), 1):
             _chaves(p, {"perfil", "texto"}, f"{o}: por_que_importa {j}")
             _texto(p["perfil"], f"{o}: por_que_importa {j}: perfil")
@@ -453,27 +558,6 @@ def inline(text: str) -> str:
     return "".join(out)
 
 
-def plain(text: str) -> str:
-    return text.replace("`", "")
-
-
-def description(text: str, limit: int = DESCRIPTION_MAX) -> str:
-    """Meta description: as frases inteiras que cabem no limite; sem nenhuma, corta na palavra e fecha com reticências."""
-    text = " ".join(plain(text).split())
-    if len(text) <= limit:
-        return text
-    out = ""
-    for sent in re.split(r"(?<=[.!?])\s+", text):
-        cand = (out + " " + sent).strip()
-        if len(cand) > limit:
-            break
-        out = cand
-    if out:
-        return out
-    cut = text[: limit - 3].rsplit(" ", 1)[0].rstrip(",;:")
-    return cut + "..."
-
-
 def plural(n: int, um: str, varios: str) -> str:
     return f"{n} {um if n == 1 else varios}"
 
@@ -538,6 +622,10 @@ CSS = """
     .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
     .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
     .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
     .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
     .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
     .pager a.next{text-align:right;margin-left:auto}
@@ -548,13 +636,17 @@ CSS = """
 
 
 def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str, data: str | None,
-         noindex: bool = False, form: bool = False) -> str:
+         noindex: bool = False, form: bool = False, artigo: tuple[str, str] | None = None) -> str:
     # "<" vira \\u003c: nenhum texto da edição fecha o <script> nem abre tag dentro do JSON-LD.
     ld_json = json.dumps(ld, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     t, d, u = E(title, quote=True), E(desc, quote=True), E(url, quote=True)
     meta = f'\n  <meta name="{DATA_META}" content="{data}">' if data else ""
     robots = '\n  <meta name="robots" content="noindex, follow">' if noindex else ""
     turnstile = f"\n  {TURNSTILE_SCRIPT}" if form else ""
+    # Open Graph de artigo (edições): publicação, última mudança e a seção, que é o próprio radar.
+    art = (f'\n  <meta property="article:published_time" content="{artigo[0]}">'
+           f'\n  <meta property="article:modified_time" content="{artigo[1]}">'
+           f'\n  <meta property="article:section" content="{E(NOME, quote=True)}">') if artigo else ""
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -569,7 +661,7 @@ def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str,
   <meta property="og:image" content="{OG_IMAGE}"/>
   <meta property="og:image:width" content="1200"/>
   <meta property="og:image:height" content="630"/>
-  <meta property="og:type" content="{og_type}">
+  <meta property="og:type" content="{og_type}">{art}
   <meta property="og:locale" content="pt_BR">
   <meta property="og:site_name" content="Guilherme Favaron">
   <meta name="twitter:card" content="summary_large_image"/>
@@ -588,9 +680,9 @@ def head(parts: dict, title: str, desc: str, url: str, ld: object, og_type: str,
 
 
 def page(parts: dict, title: str, desc: str, url: str, ld: object, body: str, og_type: str = "website",
-         data: str | None = None, noindex: bool = False) -> str:
+         data: str | None = None, noindex: bool = False, artigo: tuple[str, str] | None = None) -> str:
     form = 'class="radar-assinar"' in body
-    return head(parts, title, desc, url, ld, og_type, data, noindex, form) + f"""<body>
+    return head(parts, title, desc, url, ld, og_type, data, noindex, form, artigo) + f"""<body>
   <div class="container">
 {parts['nav']}
 
@@ -606,8 +698,40 @@ def page(parts: dict, title: str, desc: str, url: str, ld: object, body: str, og
 
 
 def series_ld() -> dict:
+    """A série: autor e publisher são a Person da home; os princípios editoriais são a Como funciona."""
     return {"@type": "CreativeWorkSeries", "@id": SERIES_ID, "name": NOME, "url": SITE + BASE, "inLanguage": "pt-BR",
-            "author": {"@id": PERSON_ID}}
+            "author": {"@id": PERSON_ID}, "publisher": {"@id": PERSON_ID}, "publishingPrinciples": SITE + COMO,
+            "isPartOf": {"@id": WEBSITE_ID}}
+
+
+def person_ld() -> dict:
+    """A Person mínima, igual à dos posts do blog (#105): o Google lê uma página por vez e resolve o autor sem seguir
+    o @id até a home, onde fica a Person completa."""
+    return {"@type": "Person", "@id": PERSON_ID, "name": PERSON_NOME, "url": SITE + "/"}
+
+
+def trilha_ld(url: str, depois: list[tuple[str, str]]) -> dict:
+    """BreadcrumbList: Guilherme Favaron (home), AI Intelligence Radar e o que vier depois (nome, URL)."""
+    trilha = [(PERSON_NOME, SITE + "/"), (NOME, SITE + BASE), *depois]
+    return {"@type": "BreadcrumbList", "@id": url + "#trilha",
+            "itemListElement": [{"@type": "ListItem", "position": i, "name": n, "item": u}
+                                for i, (n, u) in enumerate(trilha, 1)]}
+
+
+def grafo(principal: dict, url: str, depois: list[tuple[str, str]]) -> dict:
+    """O JSON-LD de uma página indexável do radar: o nó da página, a série, a trilha e a Person."""
+    return {"@context": "https://schema.org", "@graph": [principal, series_ld(), trilha_ld(url, depois), person_ld()]}
+
+
+def entidades(ed: dict) -> list[str]:
+    """As entidades dos sinais da edição, na ordem, sem repetir (sem diferença de caixa)."""
+    out, vistas = [], set()
+    for s in ed["sinais"]:
+        for x in s["entidades"]:
+            if chave_nome(x) not in vistas:
+                vistas.add(chave_nome(x))
+                out.append(x)
+    return out
 
 
 # ---------------------------------------------------------------- páginas
@@ -619,7 +743,7 @@ def _p(rotulo: str, texto: str) -> str:
 
 def render_sinal(i: int, s: dict) -> str:
     # <div>, não <section>: o site.css dá padding e borda a todo <section> (seções da home).
-    rows = [f'          <div class="sinal" id="sinal-{i}">', f"            <h3>{i}. {inline(s['titulo'])}</h3>"]
+    rows = [f'          <div class="sinal" id="{s["ancora"]}">', f"            <h3>{i}. {inline(s['titulo'])}</h3>"]
     for k, rotulo in ROTULOS:
         if k == "por_que_importa":
             itens = "".join(f"<li><strong>{inline(p['perfil'])}:</strong> {inline(p['texto'])}</li>" for p in s[k])
@@ -650,24 +774,29 @@ def render_metodo(ed: dict) -> str:
 
 def edicao_ld(ed: dict) -> dict:
     url = SITE + url_edicao(ed)
-    quando = publicado(ed)
-    return {
-        "@context": "https://schema.org",
-        "@type": "Article",
+    art = {
+        "@type": "NewsArticle",
         "@id": url + "#edicao",
         "headline": titulo_edicao(ed),
-        "description": description(ed["abertura"]),
+        "description": ed["resumo"],
         "url": url,
-        "mainEntityOfPage": url,
+        "mainEntityOfPage": {"@type": "WebPage", "@id": url, "breadcrumb": {"@id": url + "#trilha"}},
         "inLanguage": "pt-BR",
-        "datePublished": quando,
+        "datePublished": publicado(ed),
         "dateModified": atualizado(ed),
-        "image": OG_IMAGE,
+        "image": {"@type": "ImageObject", "url": OG_IMAGE, "width": 1200, "height": 630},
         "author": {"@id": PERSON_ID},
         "publisher": {"@id": PERSON_ID},
-        "isPartOf": series_ld(),
-        "citation": [f["url"] for s in ed["sinais"] for f in s["fontes"]],
+        "isPartOf": {"@id": SERIES_ID},
     }
+    cites = [f["url"] for s in ed["sinais"] for f in s["fontes"]]
+    if cites:
+        art["citation"] = cites
+    ents = entidades(ed)
+    if ents:
+        art["about"] = [{"@type": "Thing", "name": x} for x in ents]
+        art["keywords"] = ", ".join(ents)
+    return grafo(art, url, [(ed["nome"], url)])
 
 
 def render_form() -> str:
@@ -712,10 +841,12 @@ def render_inscricao(parts: dict, slug: str, mais_nova: dict) -> str:
 
 
 def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict | None) -> str:
-    body = [f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a> / {E(data_extenso(ed['data']))}</div>
+    # A trilha leva o nome da edição (a data está logo abaixo do título); a assinatura fica na linha de meta, abaixo do
+    # título (auditoria de 05/12; a linha de assinatura acima do título continua fora, decisão do Gui de 05/12).
+    body = [f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a> / {E(ed['nome'])}</div>
       <article>
         <h1>{E(ed['nome'])}</h1>
-        <p class="meta"><time datetime="{ed['data']}">{E(data_extenso(ed['data']))}</time> · <a href="{COMO}">Como funciona</a></p>
+        <p class="meta"><time datetime="{ed['data']}">{E(data_extenso(ed['data']))}</time> · {E(CURADORIA)} <a href="/">{E(PERSON_NOME)}</a> · <a href="{COMO}">Como funciona</a></p>
         <p class="lead">{inline(ed['abertura'])}</p>
         <h2 id="top-sinais">Top sinais</h2>
 """]
@@ -742,54 +873,80 @@ def render_edicao(parts: dict, ed: dict, anterior: dict | None, seguinte: dict |
         body.append(f"""          <h2 id="correcoes">Correções</h2>
           <ul>{lis}</ul>
 """)
+    # Paginação: o nome da edição vizinha é o texto do link, com a data no rótulo (auditoria de 05/12).
     pager = []
     if anterior:
-        pager.append(f'<a class="prev" href="{url_edicao(anterior)}"><small>&#8592; Edição anterior</small>'
-                     f'{E(data_extenso(anterior["data"]))}</a>')
+        pager.append(f'<a class="prev" href="{url_edicao(anterior)}"><small>&#8592; Edição anterior, '
+                     f'{E(data_extenso(anterior["data"]))}</small>{E(anterior["nome"])}</a>')
     if seguinte:
-        pager.append(f'<a class="next" href="{url_edicao(seguinte)}"><small>Próxima edição &#8594;</small>'
-                     f'{E(data_extenso(seguinte["data"]))}</a>')
+        pager.append(f'<a class="next" href="{url_edicao(seguinte)}"><small>Próxima edição, '
+                     f'{E(data_extenso(seguinte["data"]))} &#8594;</small>{E(seguinte["nome"])}</a>')
     nav = f"""        <nav class="pager" aria-label="Edições">{''.join(pager)}</nav>
 """ if pager else ""
     body.append(render_assinar(com_erro=False))
     body.append(f"""{nav}      </article>
 """)
-    return page(parts, f"{ed['nome']}: {NOME} | Guilherme Favaron", description(ed["abertura"]), SITE + url_edicao(ed),
-                edicao_ld(ed), "".join(body), og_type="article", data=atualizado(ed))
+    # Título "<nome> | Guilherme Favaron" (padrão do site, #57); edição sem sinal fica fora da busca (noindex, e por
+    # isso fora do sitemap) e do RSS: uma frase não é página.
+    return page(parts, f"{ed['nome']} | {PERSON_NOME}", ed["resumo"], SITE + url_edicao(ed), edicao_ld(ed),
+                "".join(body), og_type="article", data=atualizado(ed), noindex=not ed["sinais"],
+                artigo=(publicado(ed), atualizado(ed)))
+
+
+def render_destaque(ed: dict) -> str:
+    """A edição mais recente no topo do arquivo: data, nome (o link da edição), resumo e os sinais, cada um com link
+    para a âncora dele (auditoria de 05/12)."""
+    sinais = "".join(f'<li><a href="{url_edicao(ed)}#{s["ancora"]}">{inline(s["titulo"])}</a></li>' for s in ed["sinais"])
+    lista = f'\n        <ul class="destaque-sinais">{sinais}</ul>' if sinais else ""
+    return f"""      <div class="radar-destaque">
+        <h2 id="edicao-mais-recente">{E(DESTAQUE_TITULO)}</h2>
+        <p class="meta"><time datetime="{ed['data']}">{E(data_extenso(ed['data']))}</time></p>
+        <h3><a href="{url_edicao(ed)}">{E(ed['nome'])}</a></h3>
+        <p>{E(ed['resumo'])}</p>{lista}
+      </div>
+"""
 
 
 def render_indice(parts: dict, eds: list[dict]) -> str:
+    # A mais recente vai no destaque; a lista leva as anteriores (cada edição é ligada uma vez no arquivo).
     itens = "".join(f'<li><time datetime="{e["data"]}">{E(data_extenso(e["data"]))}</time>'
                     f'<a href="{url_edicao(e)}">{E(e["nome"])}</a>'
-                    f'<p>{E(description(e["abertura"], 240))}</p></li>' for e in eds)
-    ld = {
-        "@context": "https://schema.org",
+                    f'<p>{E(e["resumo"])}</p></li>' for e in eds[1:])
+    anteriores = f"""      <h2 id="edicoes">{E(ANTERIORES_TITULO)}</h2>
+      <ul class="lista">{itens}</ul>
+""" if itens else ""
+    url = SITE + BASE
+    principal = {
         "@type": "CollectionPage",
-        "@id": SITE + BASE,
+        "@id": url,
         "name": NOME,
         "description": SUB,
-        "url": SITE + BASE,
+        "url": url,
         "inLanguage": "pt-BR",
-        "about": series_ld(),
-        "hasPart": [{"@type": "Article", "@id": SITE + url_edicao(e) + "#edicao", "headline": titulo_edicao(e),
-                     "url": SITE + url_edicao(e), "datePublished": f"{e['data']}T07:00:00-03:00"} for e in eds],
+        "about": {"@id": SERIES_ID},
+        "isPartOf": {"@id": WEBSITE_ID},
+        "breadcrumb": {"@id": url + "#trilha"},
+        "hasPart": [{"@type": "NewsArticle", "@id": SITE + url_edicao(e) + "#edicao", "headline": titulo_edicao(e),
+                     "url": SITE + url_edicao(e), "datePublished": publicado(e)} for e in eds],
     }
+    ld = grafo(principal, url, [])
     body = f"""      <header>
         <h1>{E(NOME)}</h1>
         <p class="lead">{E(SUB)}</p>
         <p class="meta"><a href="{COMO}">Como funciona</a> · <a href="{RSS}">RSS</a></p>
       </header>
-{render_assinar(com_erro=True)}      <h2 id="edicoes">Edições</h2>
-      <ul class="lista">{itens}</ul>
-"""
-    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body, data=max((atualizado(e) for e in eds), key=datetime.fromisoformat))
+{render_destaque(eds[0])}{render_assinar(com_erro=True)}{anteriores}"""
+    return page(parts, f"{NOME} | Guilherme Favaron", SUB, SITE + BASE, ld, body,
+                data=max((ARQUIVO_ATUALIZADO, *(atualizado(e) for e in eds)), key=datetime.fromisoformat))
 
 
 def render_como(parts: dict) -> str:
     escolha = "".join(f"<li>{E(x)}</li>" for x in COMO_ESCOLHA)
     escrita = "".join(f"<li>{E(x)}</li>" for x in COMO_ESCRITA)
-    ld = {"@context": "https://schema.org", "@type": "WebPage", "@id": SITE + COMO, "name": COMO_TITULO,
-          "description": COMO_DESC, "url": SITE + COMO, "inLanguage": "pt-BR", "about": series_ld()}
+    principal = {"@type": "WebPage", "@id": SITE + COMO, "name": COMO_TITULO, "description": COMO_DESC, "url": SITE + COMO,
+                 "inLanguage": "pt-BR", "about": {"@id": SERIES_ID}, "isPartOf": {"@id": WEBSITE_ID},
+                 "breadcrumb": {"@id": SITE + COMO + "#trilha"}, "dateModified": COMO_ATUALIZADO}
+    ld = grafo(principal, SITE + COMO, [("Como funciona", SITE + COMO)])
     body = f"""      <div class="crumbs"><a href="{BASE}">{E(NOME)}</a> / Como funciona</div>
       <article>
         <h1>{E(COMO_TITULO)}</h1>
@@ -805,7 +962,7 @@ def render_como(parts: dict) -> str:
         <p><a class="btn btn-primary" href="{BASE}">Ver as edições &#8594;</a></p>
       </article>
 """
-    return page(parts, f"{COMO_TITULO} | Guilherme Favaron", COMO_DESC, SITE + COMO, ld, body)
+    return page(parts, f"{COMO_TITULO} | Guilherme Favaron", COMO_DESC, SITE + COMO, ld, body, data=COMO_ATUALIZADO)
 
 
 def rss_date(d: str) -> str:
@@ -813,35 +970,74 @@ def rss_date(d: str) -> str:
     return f"{DIAS_RSS[x.weekday()]}, {x.day:02d} {MESES_RSS[x.month - 1]} {x.year} {HORA_UTC} +0000"
 
 
+def rss_instante(q: str) -> str:
+    """Um instante AAAA-MM-DDTHH:MM:SS-03:00 no formato RFC 822 do RSS, em UTC."""
+    x = datetime.fromisoformat(q).astimezone(timezone.utc)
+    return f"{DIAS_RSS[x.weekday()]}, {x.day:02d} {MESES_RSS[x.month - 1]} {x.year} {x:%H:%M:%S} +0000"
+
+
+def rss_conteudo(e: dict) -> str:
+    """O HTML do item no RSS (content:encoded): a abertura e os sinais completos, com as fontes."""
+    return f'<p>{inline(e["abertura"])}</p>\n' + "".join(render_sinal(i, s) for i, s in enumerate(e["sinais"], 1))
+
+
 def _x(s: str) -> str:
     return E(s, quote=False)
 
 
+def com_sinais(eds: list[dict]) -> list[dict]:
+    """As edições que entram no RSS e na busca: as que têm ao menos um sinal."""
+    return [e for e in eds if e["sinais"]]
+
+
 def render_rss(eds: list[dict]) -> str:
-    """RSS 2.0 das edições mais recentes. Sem relógio: lastBuildDate é a data da edição mais nova (saída determinística)."""
-    items = []
-    for e in eds[:RSS_MAX]:
+    """RSS 2.0 das edições mais recentes com sinal (edição sem sinal fica fora, como fica fora da busca). Sem relógio:
+    lastBuildDate é o instante mais recente (publicação ou correção) entre os itens, ou o da edição mais nova quando
+    nenhuma tem sinal (saída determinística)."""
+    items, no_rss = [], com_sinais(eds)[:RSS_MAX]
+    for e in no_rss:
         url = SITE + url_edicao(e)
         items.append(f"""    <item>
       <title>{_x(titulo_edicao(e))}</title>
       <link>{_x(url)}</link>
       <guid isPermaLink="true">{_x(url)}</guid>
       <pubDate>{rss_date(e['data'])}</pubDate>
-      <description>{_x(plain(e['abertura']))}</description>
+      <dc:creator>{_x(PERSON_NOME)}</dc:creator>
+      <description>{_x(e['resumo'])}</description>
+      <content:encoded>{_x(rss_conteudo(e))}</content:encoded>
     </item>
 """)
+    ultimo = max((atualizado(e) for e in (no_rss or eds[:1])), key=datetime.fromisoformat)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
     <title>{_x(NOME)}</title>
     <link>{SITE}{BASE}</link>
     <description>{_x(SUB)}</description>
     <language>pt-BR</language>
-    <lastBuildDate>{rss_date(eds[0]['data'])}</lastBuildDate>
+    <lastBuildDate>{rss_instante(ultimo)}</lastBuildDate>
     <atom:link href="{SITE}{RSS}" rel="self" type="application/rss+xml"/>
 {''.join(items)}  </channel>
 </rss>
 """
+
+
+class _Ids(HTMLParser):
+    """Os ids das tags de uma página (texto de <script> e <style> não vira tag no HTMLParser)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.ids += [v for k, v in attrs if k == "id" and v is not None]
+
+
+def ids(html_text: str) -> list[str]:
+    p = _Ids()
+    p.feed(html_text)
+    p.close()
+    return p.ids
 
 
 def build(dados: Path = DADOS, index: Path = COURSES_INDEX) -> dict[str, str]:
@@ -856,6 +1052,11 @@ def build(dados: Path = DADOS, index: Path = COURSES_INDEX) -> dict[str, str]:
         anterior = eds[i + 1] if i + 1 < len(eds) else None  # lista da mais nova para a mais antiga
         seguinte = eds[i - 1] if i > 0 else None
         pages[f"{e['data']}/index.html"] = render_edicao(parts, e, anterior, seguinte)
+    for k, v in pages.items():
+        vistos = ids(v) if k.endswith(".html") else []
+        repetidos = sorted({x for x in vistos if vistos.count(x) > 1})
+        if repetidos:
+            raise BuildError(f"radar/{k}: id repetido na página: {', '.join(repetidos)} (âncora de sinal igual a um id do site?)")
     return pages
 
 
