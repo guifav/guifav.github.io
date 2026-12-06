@@ -40,6 +40,7 @@ def edicao(**kw) -> dict:
     e["nome"] = "Edição de teste do publicador diário"
     e["sinais"][0]["fontes"] = [{"nome": "Motor v2.0.0", "url": REL1}]
     e["sinais"][1]["fontes"] = [{"nome": "Modelo 7B", "url": HF1}, {"nome": "Guia", "url": DOC}]
+    e["correcoes"] = []
     e.update(kw)
     return e
 
@@ -261,6 +262,7 @@ class RedirecionamentoTest(unittest.TestCase):
     def test_outro_host_ou_http(self):
         self.erro("fora do host", {DOC: (302, "https://outro.exemplo.com/a", b"")})
         self.erro("fora do host", {DOC: (302, "http://docs.exemplo.com/a", b"")})
+        self.erro("fora do host", {DOC: (302, "http://docs.exemplo.com:443/a", b"")})
         self.erro("fora do host", {DOC: (302, "https://docs.exemplo.com:8443/a", b"")})
 
     def test_sem_destino(self):
@@ -639,9 +641,16 @@ class IdentidadeTest(Base):
                                                           "https://docs.exemplo.com/guia/novidade": (200, "", b"")}))
 
     def test_nome_fora_do_formato(self):
-        for url in ("https://github.com/dono_com_sublinhado/motor/releases/tag/v1", "https://huggingface.co/-org/modelo"):
-            with self.assertRaises(P.PublicarError):
+        for url, msg in (("https://github.com/dono_com_sublinhado/motor/releases/tag/v1", "sem tag fixa"),
+                         ("https://github.com/dono/repo%20com%20espaco/releases/tag/v1", "sem tag fixa"),
+                         ("https://huggingface.co/-org/modelo", "fora do formato"),
+                         ("https://huggingface.co/org/-modelo", "fora do formato")):
+            with self.assertRaises(P.PublicarError) as cm:
                 P.data_da_fonte(Rede(), url)
+            self.assertIn(msg, str(cm.exception), url)
+        r = Rede()
+        self.assertIsNotNone(P.data_da_fonte(r, "https://github.com/exemplo-org/motor/RELEASES/TAG/v2.0.0"))
+        self.assertEqual(r.chamadas, [(REL1_API, True)])
 
     def test_hf_reservado_em_caixa_alta(self):
         self.assertIsNone(P.data_da_fonte(Rede(), "https://huggingface.co/Datasets/org/base"))
@@ -990,6 +999,48 @@ class Rodada3Test(Base):
         with mock.patch.object(P.subprocess, "run", wraps=P.subprocess.run) as sr:
             P._run([sys.executable, "-c", "pass"])
         self.assertEqual(sr.call_args.kwargs["encoding"], "utf-8")
+
+
+class Rodada4Test(Base):
+    """Rodada 4 do #269."""
+
+    def test_token_na_edicao_barra_antes_da_rede_e_de_qualquer_escrita(self):
+        segredo = "tok-" + "s" * 20
+        gerais = ("ghp_" + "a" * 36, "github_pat_" + "b" * 30, "gho_" + "c" * 40)
+        casos = [("resumo", segredo, segredo)] + [("resumo", g, "") for g in gerais] + [
+            ("url", "https://docs.exemplo.com/a?t=" + segredo, segredo), ("nome", "Nome " + gerais[0], "")]
+        for campo, valor, token in casos:
+            e = edicao()
+            if campo == "url":
+                e["sinais"][1]["fontes"] = [{"nome": "X", "url": valor}]
+            else:
+                e[campo] = valor
+            self.escrever(e)
+            r, run = Rede(), Run()
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    mock.patch.dict("os.environ", {"GH_TOKEN": token} if token else {}, clear=True):
+                rc = P.main([D, "--publicar"], root=self.root, rede=r, run=run, agora=AGORA)
+            self.assertEqual(rc, 1, valor)
+            self.assertIn("contém um token do GitHub", err.getvalue(), valor)
+            self.assertNotIn(valor if campo != "url" else segredo, err.getvalue() + out.getvalue())
+            self.assertEqual(r.chamadas, [], valor)
+            self.assertFalse([c for c in run.cmds if c[0] in (sys.executable, "npm") or c[3:4] in (["checkout"], ["push"])])
+
+    def test_texto_comum_parecido_nao_barra(self):
+        e = edicao(resumo=edicao()["resumo"] + " O prefixo ghp_ aparece em documentação.")
+        self.escrever(e)
+        self.conferir()
+
+    def test_pr_com_numero_e_url_coerentes(self):
+        base = "https://github.com/guifav/guifav.github.io/pull/"
+        for numero, url in ((300, base + "999"), (300, base + "300/files"), (300, base + "300?x=1"), (0, base + "0"),
+                            (-1, base + "-1")):
+            run = Run(gh_out=json.dumps({"head": {"sha": SHA}, "number": numero, "html_url": url}))
+            ed = self.conferir(run=run)
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn("resposta inesperada", str(cm.exception), url)
 
 
 if __name__ == "__main__":

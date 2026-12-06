@@ -11,7 +11,8 @@ tudo com PublicarError, sem página gerada, commit ou PR. A mensagem de erro sai
 0. Há token do GitHub (GH_TOKEN, GITHUB_TOKEN ou `gh auth token`).
 1. A data é ontem, hoje ou amanhã (America/Sao_Paulo), a edição ainda não está no origin/main, o HEAD é o origin/main
    e o worktree não tem mudança além do JSON da edição e das páginas em radar/ (renomeação conta como saída e entrada).
-2. As travas do gerador (build_radar.carregar: todas as edições, inclusive o nome único entre elas).
+2. O JSON da edição não contém o token em uso nem nada com forma de token do GitHub (o texto vira página, corpo de PR
+   e, na URL, pedido à fonte). As travas do gerador (build_radar.carregar: todas as edições, inclusive o nome único entre elas).
 3. Nenhuma fonte da edição já saiu numa edição anterior: o Radar não repete sinal. A chave é a identidade da fonte
    (dono, repositório e tag de uma release do GitHub; organização e modelo do Hugging Face) ou, nas demais, a URL com
    host em minúsculas, porta 443 igual a nenhuma, escapes de caracteres não reservados desfeitos e sem barras vazias
@@ -309,7 +310,16 @@ def conferir_repo(run, root: Path, d: str) -> None:
     _caminhos_ok(nomes, esperado, "no worktree")
 
 
-def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
+SEGREDO_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")
+
+
+def sem_segredo(texto: str, token: str, onde: str) -> None:
+    """Barra o token em uso ou qualquer token do GitHub no JSON da edição, antes da rede e de qualquer escrita."""
+    if (token and token in texto) or SEGREDO_RE.search(texto):
+        raise PublicarError(f"{onde}: contém um token do GitHub; tire-o antes de publicar")
+
+
+def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") -> dict:
     """A edição de `d`, conferida (passos 1 a 5 da docstring). Levanta PublicarError no primeiro problema."""
     if not B.DATA_RE.fullmatch(d):
         raise PublicarError(f"data {d!r} fora do formato AAAA-MM-DD")
@@ -321,6 +331,11 @@ def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
     if abs((dia - hoje).days) > 1:
         raise PublicarError(f"a edição de {d} não é de ontem, hoje ou amanhã ({hoje.isoformat()} em Brasília)")
     conferir_repo(run, root, d)
+    try:
+        bruto = (root / "dados" / "radar" / f"{d}.json").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise PublicarError(f"dados/radar/{d}.json: leitura falhou ({type(e).__name__})") from e
+    sem_segredo(bruto, token, f"dados/radar/{d}.json")
     try:
         eds = B.carregar(root / "dados" / "radar")
     except (B.BuildError, OSError, UnicodeDecodeError) as e:
@@ -393,8 +408,8 @@ def _pr(saida: str) -> dict:
     except ValueError as e:
         raise PublicarError("abrir o PR: resposta ilegível do gh") from e
     if (not isinstance(pr, dict) or not isinstance(pr.get("head"), dict) or not isinstance(pr["head"].get("sha"), str)
-            or type(pr.get("number")) is not int or not isinstance(pr.get("html_url"), str)
-            or not pr["html_url"].startswith(f"https://github.com/{REPO}/pull/")):
+            or type(pr.get("number")) is not int or pr["number"] <= 0
+            or pr.get("html_url") != f"https://github.com/{REPO}/pull/{pr['number']}"):
         raise PublicarError("abrir o PR: resposta inesperada do gh")
     return pr
 
@@ -480,7 +495,7 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None
     token = ""
     try:
         token = _token(run)
-        ed = conferir(a.data, root, rede or Rede(token), run, agora or datetime.now(timezone.utc))
+        ed = conferir(a.data, root, rede or Rede(token), run, agora or datetime.now(timezone.utc), token)
         if not a.publicar:
             print(f"radar_publicar: edição de {a.data} conferida ({len(ed['sinais'])} sinais); nada publicado")
             return 0
