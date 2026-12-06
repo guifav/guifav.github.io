@@ -218,11 +218,14 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
 # Data por extenso sem o ano ("3 de dezembro"): fora do cabeçalho da edição, o trecho citado perde a referência no
 # tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
 # Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano é um token de
-# exatamente 4 dígitos ASCII ("2026a", "20260", "26" e dígitos de outros sistemas não são ano). Um número decimal ou de
+# exatamente 4 dígitos ASCII, seguido só do fim do texto, de espaço, de fecho (aspas, parênteses, colchetes), de ";:!?"
+# ou de "." e "," que não iniciem número (lista fechada: "2026a", "20260", "2026.5", "2026-27", marca combinante e
+# dígitos de outros sistemas não são ano). Um número decimal ou de
 # versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia. O código entre crases vira um separador que não é
 # espaço nem palavra, para a regex não juntar os dois lados dele ("3 `releases` de maio").
+ANO_FIM = r"""(?=$|[\s)\]"'»”’;:!?]|[.,](?![0-9]))"""
 DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12][0-9]|3[01])\s+de\s+(?:" + "|".join(MESES)
-                             + r")\b(?!\s+de\s+[0-9]{4}(?!\w))", re.I)
+                             + r")\b(?!\s+de\s+[0-9]{4}" + ANO_FIM + ")", re.I)
 # A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
 # última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
 ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semanas?\b", re.I)  # aspas ou parênteses antes também
