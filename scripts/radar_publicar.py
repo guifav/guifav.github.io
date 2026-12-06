@@ -6,13 +6,15 @@
 
 Roda na KVM, num worktree limpo no origin/main com só o dados/radar/AAAA-MM-DD.json novo (escrito por quem redige a
 edição). Cada passo falha FECHADO: o primeiro problema (inclusive resposta inesperada de rede, API, git ou gh) para
-tudo com PublicarError, sem página gerada, commit ou PR. A mensagem de erro sai com o token do GitHub trocado por ***.
+tudo com PublicarError, sem página gerada, commit ou PR. A mensagem de erro sai com o token em uso, GH_TOKEN, GITHUB_TOKEN e
+qualquer texto com forma de token do GitHub trocados por ***.
 
 0. Há token do GitHub (GH_TOKEN, GITHUB_TOKEN ou `gh auth token`).
 1. A data é ontem, hoje ou amanhã (America/Sao_Paulo), a edição ainda não está no origin/main, o HEAD é o origin/main
    e o worktree não tem mudança além do JSON da edição e das páginas em radar/ (renomeação conta como saída e entrada).
-2. O JSON da edição não contém o token em uso nem nada com forma de token do GitHub (o texto vira página, corpo de PR
-   e, na URL, pedido à fonte). As travas do gerador (build_radar.carregar: todas as edições, inclusive o nome único entre elas).
+2. O JSON da edição não contém o token em uso nem nada com forma de token do GitHub, no texto cru e em cada string
+   decodificada (escapes \\uXXXX e de URL desfeitos), antes de qualquer acesso à rede: o texto vira página, corpo de
+   PR e, na URL, pedido à fonte. As travas do gerador (build_radar.carregar: todas as edições, inclusive o nome único entre elas).
 3. Nenhuma fonte da edição já saiu numa edição anterior: o Radar não repete sinal. A chave é a identidade da fonte
    (dono, repositório e tag de uma release do GitHub; organização e modelo do Hugging Face) ou, nas demais, a URL com
    host em minúsculas, porta 443 igual a nenhuma, escapes de caracteres não reservados desfeitos e sem barras vazias
@@ -55,7 +57,7 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.parse import quote, unquote, unquote_plus, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -310,13 +312,54 @@ def conferir_repo(run, root: Path, d: str) -> None:
     _caminhos_ok(nomes, esperado, "no worktree")
 
 
-SEGREDO_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")
+SEGREDO_RE = re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}")
+
+
+def _formas(v: str) -> list[str]:
+    """O texto e as formas decodificadas que podem chegar à rede ou à página (escape de URL, inclusive repetido)."""
+    formas = [v]
+    for dec in (unquote, unquote_plus):
+        x = v
+        for _ in range(5):
+            y = dec(x)
+            if y == x:
+                break
+            formas.append(y)
+            x = y
+    return formas
+
+
+def _textos(o) -> list[str]:
+    """Todas as strings (chaves e valores) do JSON já decodificado (escapes \\uXXXX resolvidos)."""
+    if isinstance(o, str):
+        return [o]
+    if isinstance(o, dict):
+        return [t for k, v in o.items() for t in _textos(k) + _textos(v)]
+    if isinstance(o, list):
+        return [t for v in o for t in _textos(v)]
+    return []
 
 
 def sem_segredo(texto: str, token: str, onde: str) -> None:
-    """Barra o token em uso ou qualquer token do GitHub no JSON da edição, antes da rede e de qualquer escrita."""
-    if (token and token in texto) or SEGREDO_RE.search(texto):
-        raise PublicarError(f"{onde}: contém um token do GitHub; tire-o antes de publicar")
+    """Barra o token em uso ou qualquer texto com forma de token do GitHub no JSON da edição: no texto cru e em cada
+    string do JSON decodificado, também com os escapes de URL desfeitos. Roda antes de qualquer acesso à rede (o fetch
+    do git inclusive) e de qualquer escrita."""
+    try:
+        textos = [texto] + _textos(json.loads(texto))
+    except ValueError as e:
+        raise PublicarError(f"{onde}: JSON inválido") from e
+    for v in textos:
+        for f in _formas(v):
+            if (token and token in f) or SEGREDO_RE.search(f):
+                raise PublicarError(f"{onde}: contém um token do GitHub; tire-o antes de publicar")
+
+
+def redigir(msg: str, *tokens: str) -> str:
+    """Mensagem sem os tokens dados nem texto com forma de token do GitHub."""
+    for t in tokens:
+        if t:
+            msg = msg.replace(t, "***")
+    return SEGREDO_RE.sub("***", msg)
 
 
 def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") -> dict:
@@ -330,12 +373,14 @@ def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") ->
     hoje = agora.astimezone(BRT).date()
     if abs((dia - hoje).days) > 1:
         raise PublicarError(f"a edição de {d} não é de ontem, hoje ou amanhã ({hoje.isoformat()} em Brasília)")
+    arq = root / "dados" / "radar" / f"{d}.json"
+    if arq.exists():  # ausente: conferir_repo diz que a edição não está no worktree
+        try:
+            bruto = arq.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise PublicarError(f"dados/radar/{d}.json: leitura falhou ({type(e).__name__})") from e
+        sem_segredo(bruto, token, f"dados/radar/{d}.json")
     conferir_repo(run, root, d)
-    try:
-        bruto = (root / "dados" / "radar" / f"{d}.json").read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as e:
-        raise PublicarError(f"dados/radar/{d}.json: leitura falhou ({type(e).__name__})") from e
-    sem_segredo(bruto, token, f"dados/radar/{d}.json")
     try:
         eds = B.carregar(root / "dados" / "radar")
     except (B.BuildError, OSError, UnicodeDecodeError) as e:
@@ -458,10 +503,18 @@ def publicar(ed: dict, root: Path, run) -> dict:
     return {"pr": pr["number"], "url": pr["html_url"], "sha": sha}
 
 
-def _run(args: list[str], entrada: str | None = None, cwd: Path = B.ROOT) -> subprocess.CompletedProcess:
-    """Roda na raiz do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH."""
+def _run(args: list[str], entrada: str | None = None, cwd: Path = B.ROOT, token: str = "") -> subprocess.CompletedProcess:
+    """Roda na raiz do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH.
+
+    GH_TOKEN e GITHUB_TOKEN em branco não passam ao processo filho, e o token escolhido por _token vai como GH_TOKEN:
+    o gh resolve a mesma credencial que o Python (o GH_TOKEN tem precedência no gh)."""
     oque = " ".join([Path(args[0]).name, *args[1:2]])
     env = dict(os.environ, ASTRO_TELEMETRY_DISABLED="1")
+    for k in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if not env.get(k, "").strip():
+            env.pop(k, None)
+    if token:
+        env["GH_TOKEN"] = token
     if Path(NODE_DIR).is_dir():
         env["PATH"] = NODE_DIR + os.pathsep + env.get("PATH", "")
     try:
@@ -487,7 +540,8 @@ def _token(run) -> str:
 
 
 def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None, agora: datetime | None = None) -> int:
-    run = run or (lambda args, entrada=None: _run(args, entrada, cwd=root))
+    escolhido = {"token": ""}
+    run = run or (lambda args, entrada=None: _run(args, entrada, cwd=root, token=escolhido["token"]))
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("data", help="AAAA-MM-DD da edição")
     ap.add_argument("--publicar", action="store_true", help="gera as páginas, commita e abre o PR")
@@ -495,6 +549,7 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None
     token = ""
     try:
         token = _token(run)
+        escolhido["token"] = token
         ed = conferir(a.data, root, rede or Rede(token), run, agora or datetime.now(timezone.utc), token)
         if not a.publicar:
             print(f"radar_publicar: edição de {a.data} conferida ({len(ed['sinais'])} sinais); nada publicado")
@@ -502,7 +557,7 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None
         print(json.dumps(publicar(ed, root, run), ensure_ascii=False))
         return 0
     except PublicarError as e:
-        msg = str(e).replace(token, "***") if token else str(e)
+        msg = redigir(str(e), token, os.environ.get("GH_TOKEN", "").strip(), os.environ.get("GITHUB_TOKEN", "").strip())
         print(f"radar_publicar: {msg}", file=sys.stderr)
         return 1
 

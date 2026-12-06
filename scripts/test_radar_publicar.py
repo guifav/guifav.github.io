@@ -195,6 +195,8 @@ class ConferirTest(Base):
         self.erro("mudança fora da edição no worktree: 'scripts/injetado.py'",
                   run=Run(status=f"?? dados/radar/{D}.json\nD  radar/index.html\nA  scripts/injetado.py\n"))
         self.conferir(run=Run(status=f"?? dados/radar/{D}.json\n?? radar/com espaço \"aspas\".html\n"))
+        self.erro("mudança fora da edição no worktree: 'radar-injetado.py'",
+                  run=Run(status=f"?? dados/radar/{D}.json\n?? radar-injetado.py\n"))
 
     def test_status_sem_renomeacao_e_separado_por_nul(self):
         run = Run()
@@ -687,6 +689,7 @@ class ErrosControladosTest(Base):
 
     def test_commit_com_caminho_fora_da_edicao_nao_sobe(self):
         for diff, msg in ((f"dados/radar/{D}.json\0scripts/injetado.py\0", "mudança fora da edição no commit"),
+                          (f"dados/radar/{D}.json\0radar-injetado.py\0", "mudança fora da edição no commit"),
                           ("radar/index.html\0", f"dados/radar/{D}.json não está no commit")):
             run = Run(diff=diff)
             ed = self.conferir(run=run)
@@ -984,7 +987,7 @@ class Rodada3Test(Base):
     def test_main_roda_no_root_recebido(self):
         vistos = []
 
-        def falso(args, entrada=None, cwd=None):
+        def falso(args, entrada=None, cwd=None, token=""):
             vistos.append(cwd)
             raise P.PublicarError("parar")
 
@@ -1041,6 +1044,118 @@ class Rodada4Test(Base):
             with self.assertRaises(P.PublicarError) as cm:
                 P.publicar(ed, self.root, run)
             self.assertIn("resposta inesperada", str(cm.exception), url)
+
+
+class Rodada5Test(Base):
+    """Rodada 5 do #269."""
+
+    SEGREDO = "ghp_" + "s" * 36
+
+    def publicar_com(self, campo, valor, env):
+        e = edicao()
+        if campo == "url":
+            e["sinais"][1]["fontes"] = [{"nome": "X", "url": valor}]
+        else:
+            e[campo] = valor
+        bruto = json.dumps(e, ensure_ascii=False)
+        return self.publicar_bruto(bruto, env)
+
+    def publicar_bruto(self, bruto, env):
+        (self.root / "dados" / "radar" / f"{D}.json").write_text(bruto, encoding="utf-8")
+        r, run = Rede(), Run()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict("os.environ", env, clear=True):
+            rc = P.main([D, "--publicar"], root=self.root, rede=r, run=run, agora=AGORA)
+        return rc, out.getvalue() + err.getvalue(), r, run
+
+    def assert_barrado(self, rc, saida, r, run, segredo):
+        self.assertEqual(rc, 1)
+        self.assertIn("contém um token do GitHub", saida)
+        self.assertNotIn(segredo, saida)
+        self.assertEqual(r.chamadas, [])
+        self.assertEqual([c for c in run.cmds if c[0] != "gh"], [], "nem fetch, nem montagem, nem escrita")
+
+    def test_token_com_escape_json_ou_de_url_barra_antes_de_qualquer_rede(self):
+        tok = "tok-" + "t" * 24
+        for env, segredo, bruto_de in (
+                ({"GH_TOKEN": tok}, tok, lambda b: b.replace(tok, "\\u0074ok-" + "t" * 24)),
+                ({}, self.SEGREDO, lambda b: b.replace(self.SEGREDO, "\\u0067hp_" + "s" * 36)),
+                ({}, self.SEGREDO, lambda b: b.replace(self.SEGREDO, "ghp\\u005f" + "s" * 36))):
+            e = edicao(resumo=edicao()["resumo"] + " " + segredo)
+            bruto = bruto_de(json.dumps(e, ensure_ascii=False))
+            self.assertNotIn(segredo, bruto)
+            self.assert_barrado(*self.publicar_bruto(bruto, env), segredo)
+        for url in ("https://docs.exemplo.com/a?t=%67hp_" + "s" * 36, "https://docs.exemplo.com/a?t=ghp%5F" + "s" * 36,
+                    "https://docs.exemplo.com/a?t=ghp%255F" + "s" * 36, "https://docs.exemplo.com/a?t=" + tok.replace("-", "%2D")):
+            self.assert_barrado(*self.publicar_com("url", url, {"GH_TOKEN": tok}), self.SEGREDO if "hp" in url else tok)
+
+    def test_token_escapado_dentro_de_lista_ou_em_chave(self):
+        esc = "\\u0067hp_" + "s" * 36
+        e = edicao()
+        e["sinais"][0]["fontes"][0]["nome"] = "MARCA"
+        bruto = json.dumps(e, ensure_ascii=False).replace("MARCA", esc)
+        self.assert_barrado(*self.publicar_bruto(bruto, {}), self.SEGREDO)
+        bruto = json.dumps(edicao(), ensure_ascii=False)
+        bruto = bruto[:-1] + ', "' + esc + '": 1}'
+        self.assert_barrado(*self.publicar_bruto(bruto, {}), self.SEGREDO)
+
+    def test_token_colado_a_prefixo_barra(self):
+        for valor in ("chave_" + self.SEGREDO, "id_github_pat_" + "y" * 30, "x" + self.SEGREDO):
+            self.assert_barrado(*self.publicar_com("resumo", valor, {}), valor[-30:])
+
+    def test_json_invalido_ou_fora_de_utf8(self):
+        rc, saida, r, run = self.publicar_bruto("{", {})
+        self.assertEqual(rc, 1)
+        self.assertIn("JSON inválido", saida)
+        self.assertEqual([c for c in run.cmds if c[0] != "gh"], [])
+        (self.root / "dados" / "radar" / f"{D}.json").write_bytes(b'{"a": "\xff"}')
+        r, run = Rede(), Run()
+        with contextlib.redirect_stderr(io.StringIO()) as err, mock.patch.dict("os.environ", {}, clear=True):
+            rc = P.main([D], root=self.root, rede=r, run=run, agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertIn(f"dados/radar/{D}.json: leitura falhou (UnicodeDecodeError)", err.getvalue())
+
+    def test_edicao_ausente_continua_com_a_mensagem_do_repositorio(self):
+        (self.root / "dados" / "radar" / f"{D}.json").unlink(missing_ok=True)
+        self.erro(f"dados/radar/{D}.json não está no worktree", run=Run(status=""))
+
+    def test_redacao_de_qualquer_token_e_das_variaveis(self):
+        outro = "github_pat_" + "z" * 30
+        self.assertEqual(P.redigir(f"a {self.SEGREDO} b {outro} c segredo-a d segredo-b", "segredo-a", "segredo-b", ""),
+                         "a *** b *** c *** d ***")
+        url = "https://docs.exemplo.com/a?t=" + self.SEGREDO
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.dict("os.environ", {"GH_TOKEN": "gh-env", "GITHUB_TOKEN": "outra-env"}, clear=True), \
+                mock.patch.object(P, "conferir", side_effect=P.PublicarError(f"fonte {url}: HTTP 404 outra-env gh-env")):
+            rc = P.main([D], root=self.root, rede=Rede(), run=Run(), agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertNotIn(self.SEGREDO, err.getvalue())
+        self.assertNotIn("outra-env", err.getvalue())
+        self.assertNotIn("gh-env", err.getvalue())
+
+    def test_run_passa_o_token_escolhido_e_tira_variaveis_em_branco(self):
+        cod = "import os; print(repr(os.environ.get('GH_TOKEN'))); print(repr(os.environ.get('GITHUB_TOKEN')))"
+        with mock.patch.dict("os.environ", {"GH_TOKEN": " \n ", "GITHUB_TOKEN": "gt"}, clear=True):
+            r = P._run([sys.executable, "-c", cod], token="gt")
+            self.assertEqual(r.stdout.splitlines(), ["'gt'", "'gt'"])
+        with mock.patch.dict("os.environ", {"GH_TOKEN": " ", "GITHUB_TOKEN": "\n"}, clear=True):
+            r = P._run([sys.executable, "-c", cod])
+            self.assertEqual(r.stdout.splitlines(), ["None", "None"])
+
+    def test_main_liga_o_token_escolhido_ao_run_padrao(self):
+        vistos = []
+
+        def falso(args, entrada=None, cwd=None, token=""):
+            vistos.append((args[:2], token))
+            if args[:2] == ["git", "-C"]:
+                raise P.PublicarError("parar")
+            return cp(0, "")
+
+        with mock.patch.object(P, "_run", falso), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.dict("os.environ", {"GH_TOKEN": " \n", "GITHUB_TOKEN": "gt"}, clear=True):
+            P.main([D], root=self.root, rede=Rede(), agora=AGORA)
+        self.assertEqual(vistos[-1], (["git", "-C"], "gt"))
 
 
 if __name__ == "__main__":
