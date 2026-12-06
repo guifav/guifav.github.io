@@ -217,10 +217,12 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
 # Data por extenso sem o ano ("3 de dezembro"): fora do cabeçalho da edição, o trecho citado perde a referência no
 # tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
-# Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano tem exatamente 4 dígitos. Um
-# número decimal ou de versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia.
-DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12]\d|3[01])\s+de\s+(?:" + "|".join(MESES)
-                             + r")\b(?!\s+de\s+\d{4}(?!\d))", re.I)
+# Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano é um token de
+# exatamente 4 dígitos ASCII ("2026a", "20260", "26" e dígitos de outros sistemas não são ano). Um número decimal ou de
+# versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia. O código entre crases vira um separador que não é
+# espaço nem palavra, para a regex não juntar os dois lados dele ("3 `releases` de maio").
+DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12][0-9]|3[01])\s+de\s+(?:" + "|".join(MESES)
+                             + r")\b(?!\s+de\s+[0-9]{4}(?!\w))", re.I)
 # A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
 # última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
 ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semanas?\b", re.I)  # aspas ou parênteses antes também
@@ -269,7 +271,7 @@ def _texto(v: object, onde: str) -> str:
     m = SEM_ACENTO_RE.search(CODE_RE.sub(" ", v))
     if m:
         raise BuildError(f"{onde}: {m.group(0)!r} sem acento (o texto público é PT-BR acentuado)")
-    m = DATA_SEM_ANO_RE.search(CODE_RE.sub(" ", v))
+    m = DATA_SEM_ANO_RE.search(CODE_RE.sub("\x00", v))
     if m:
         raise BuildError(f"{onde}: data {m.group(0)!r} sem o ano (escreva \"{m.group(0)} de AAAA\")")
     return v

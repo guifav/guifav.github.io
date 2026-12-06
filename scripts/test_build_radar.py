@@ -252,7 +252,11 @@ class ValidateTest(unittest.TestCase):
                      ("Saiu em 12 de outubro, com 2026 depois.", "12 de outubro"), ("Saiu em 03 de dezembro.", "03 de dezembro"),
                      ("Saiu em 3 de Dezembro.", "3 de Dezembro"), ("Saiu em 1° de dezembro.", "1° de dezembro"),
                      ("Saiu em 3 de dezembro de 20260.", "3 de dezembro"), ("Saiu em 3\xa0de dezembro.", "3\xa0de dezembro"),
-                     ("Saiu em 3 de dezembro de 26.", "3 de dezembro"), ("Saiu em 1.º de dezembro.", "1.º de dezembro")):
+                     ("Saiu em 3 de dezembro de 26.", "3 de dezembro"), ("Saiu em 1.º de dezembro.", "1.º de dezembro"),
+                     ("Saiu em 3 de dezembro de 2026a.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de \u0662\u0660\u0662\u0666.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de \uff12\uff10\uff12\uff16.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de 2026\u0661.", "3 de dezembro")):
             with self.subTest(t=t):
                 self.bad(ed(abertura=t), f"data {d!r} sem o ano")
                 e = ed()
@@ -263,7 +267,9 @@ class ValidateTest(unittest.TestCase):
                   "Venceu por 3 de maioria simples.",  # "de maio" dentro de outra palavra não é data
                   "Queda de 1,5 de maio a julho de 2026.", "Da versão 2.5 de abril até a 3.0 de dezembro de 2026.",
                   "Saiu em 3 de dezembro de\xa02026.", "Saiu em 03 de Dezembro de 2026.", "Saiu em 1° de março de 2027.",
-                  "Saiu em 1.º de dezembro de 2026.", "O dia teve três sinais, e a (semana) segue."):
+                  "Saiu em 1.º de dezembro de 2026.", "O dia teve três sinais, e a (semana) segue.",
+                  "Os 3 `releases` de maio trouxeram ganhos.", "Saiu em 3 de dezembro de 2026, às 9h.",
+                  "Saiu em 3 de dezembro de 2026; depois, nada."):
             with self.subTest(t=t):
                 B.validate(ed(abertura=t), "2026-12-05.json")
 
