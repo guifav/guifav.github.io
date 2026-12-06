@@ -268,7 +268,9 @@ class ValidateTest(unittest.TestCase):
                      ("Saiu em 3 de dezembro de 2026/27.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026_x.", "3 de dezembro"),
                      ("Saiu em 3 de dezembro de 2026.\u0665.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026,\uff15.", "3 de dezembro"),
                      ("Saiu em 3 de dezembro de 2026\u20265.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026\u2026\u0665.", "3 de dezembro"),
-                     ("Saiu em (3 de dezembro de 2026)5.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026:5.", "3 de dezembro")):
+                     ("Saiu em (3 de dezembro de 2026)5.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026:5.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de 2026..5.", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026.)\u0665.", "3 de dezembro"),
+                     ("Saiu em 3 de dezembro de 2026.).a", "3 de dezembro"), ("Saiu em 3 de dezembro de 2026\u2026\u2026x", "3 de dezembro")):
             with self.subTest(t=t):
                 self.bad(ed(abertura=t), f"data {d!r} sem o ano")
                 e = ed()
@@ -285,7 +287,9 @@ class ValidateTest(unittest.TestCase):
                   "Saiu em \u201c3 de dezembro de 2026\u201d.", "Saiu em 3 de dezembro de 2026: cedo.", "Saiu em 3 de dezembro de 2026",
                   "Saiu em 3 de dezembro de 2026! Enfim.", "Saiu em 3 de dezembro de 2026, e 4 de dezembro de 2026.",
                   "Saiu em 3 de dezembro de 2026\xa0cedo.", "Saiu em [3 de dezembro de 2026].",
-                  "O lançamento saiu em 3 de dezembro de 2026\u2026", "Saiu em 3 de dezembro de 2026\u2026 e depois mais nada."):
+                  "O lançamento saiu em 3 de dezembro de 2026\u2026", "Saiu em 3 de dezembro de 2026\u2026 e depois mais nada.",
+                  "Saiu (em 3 de dezembro de 2026).", "Saiu em \u201c3 de dezembro de 2026\u201d), enfim.",
+                  "Saiu em 3 de dezembro de 2026?! Sim."):
             with self.subTest(t=t):
                 B.validate(ed(abertura=t), "2026-12-05.json")
 
