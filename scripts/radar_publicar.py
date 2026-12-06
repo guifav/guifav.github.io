@@ -114,13 +114,20 @@ class Rede:
         except urllib.error.HTTPError as e:
             try:
                 return e.code, e.headers.get("Location", "") if e.headers else "", b""
+            except (AttributeError, ValueError, OSError) as x:
+                raise PublicarError(f"{url}: resposta {e.code} ilegível ({type(x).__name__})") from x
             finally:
-                e.close()
+                try:
+                    e.close()
+                except OSError as x:
+                    raise PublicarError(f"{url}: resposta {e.code} não fechou ({type(x).__name__})") from x
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise PublicarError(f"{url}: sem resposta ({type(e).__name__})") from e
 
 
 URL_PROIBIDO_RE = re.compile(r"[\x00-\x20\x7f\\]")
+ESQUEMA_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+ABSOLUTA_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]")
 
 
 def _origem(url: str, onde: str) -> tuple[str, str, int]:
@@ -152,6 +159,9 @@ def conferir_url(rede, url: str) -> str:
         if URL_PROIBIDO_RE.search(local):
             raise PublicarError(f"fonte {url}: redirecionamento com barra invertida, espaço ou caractere de controle "
                                 f"({local!r})")
+        # o navegador (WHATWG) lê "//host", "///host" e "https:///host" como outro host; o urljoin, como caminho
+        if local.startswith("//") or (ESQUEMA_RE.match(local) and not ABSOLUTA_RE.match(local)):
+            raise PublicarError(f"fonte {url}: redirecionamento ambíguo ({local!r}); só caminho (/x) ou URL absoluta")
         try:
             prox = urljoin(atual, local)
         except ValueError as e:
@@ -280,7 +290,7 @@ def data_da_fonte(rede, url: str) -> datetime | None:
 def git(run, root: Path, *args: str) -> str:
     r = run(["git", "-C", str(root), *args])
     if r.returncode != 0:
-        raise PublicarError(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()[:300]}")
+        raise PublicarError(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()}")
     return r.stdout
 
 
@@ -315,6 +325,11 @@ def conferir_repo(run, root: Path, d: str) -> None:
 SEGREDO_RE = re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}")
 
 
+# na redação, tudo o que vem depois de um prefixo de token sai, mesmo curto ou colado a outro token: redigir demais é
+# inofensivo, e a busca gulosa da SEGREDO_RE engoliria o prefixo de um segundo token colado ao primeiro
+REDIGIR_RE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]*")
+
+
 def _formas(v: str) -> list[str]:
     """O texto e as formas decodificadas que podem chegar à rede ou à página (escape de URL, inclusive repetido)."""
     formas = [v]
@@ -344,8 +359,14 @@ def sem_segredo(texto: str, token: str, onde: str) -> None:
     """Barra o token em uso ou qualquer texto com forma de token do GitHub no JSON da edição: no texto cru e em cada
     string do JSON decodificado, também com os escapes de URL desfeitos. Roda antes de qualquer acesso à rede (o fetch
     do git inclusive) e de qualquer escrita."""
+    def sem_repetidas(pares: list) -> dict:
+        chaves = [k for k, _ in pares]
+        if len(set(chaves)) != len(chaves):  # json.loads guardaria só a última ocorrência
+            raise PublicarError(f"{onde}: chave repetida no JSON")
+        return dict(pares)
+
     try:
-        textos = [texto] + _textos(json.loads(texto))
+        textos = [texto] + _textos(json.loads(texto, object_pairs_hook=sem_repetidas))
     except ValueError as e:
         raise PublicarError(f"{onde}: JSON inválido") from e
     for v in textos:
@@ -354,12 +375,18 @@ def sem_segredo(texto: str, token: str, onde: str) -> None:
                 raise PublicarError(f"{onde}: contém um token do GitHub; tire-o antes de publicar")
 
 
+def encurtar(msg: str, lado: int = 600) -> str:
+    """Começo e fim de uma mensagem longa (saída de processo). Sempre DEPOIS de redigir: cortar antes partiria um token
+    ao meio, e a metade escaparia da redação."""
+    return msg if len(msg) <= 2 * lado + 5 else f"{msg[:lado]} [...] {msg[-lado:]}"
+
+
 def redigir(msg: str, *tokens: str) -> str:
     """Mensagem sem os tokens dados nem texto com forma de token do GitHub."""
     for t in tokens:
         if t:
             msg = msg.replace(t, "***")
-    return SEGREDO_RE.sub("***", msg)
+    return REDIGIR_RE.sub("***", msg)
 
 
 def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") -> dict:
@@ -374,6 +401,8 @@ def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") ->
     if abs((dia - hoje).days) > 1:
         raise PublicarError(f"a edição de {d} não é de ontem, hoje ou amanhã ({hoje.isoformat()} em Brasília)")
     arq = root / "dados" / "radar" / f"{d}.json"
+    if arq.is_symlink():
+        raise PublicarError(f"dados/radar/{d}.json é um link simbólico; precisa ser arquivo comum")
     if arq.exists():  # ausente: conferir_repo diz que a edição não está no worktree
         try:
             bruto = arq.read_text(encoding="utf-8")
@@ -482,7 +511,7 @@ def publicar(ed: dict, root: Path, run) -> dict:
     for nome, args in montagem(root):
         r = run(args)
         if r.returncode != 0:
-            raise PublicarError(f"{nome}: {(r.stderr or r.stdout).strip()[-300:]}")
+            raise PublicarError(f"{nome}: {(r.stderr or r.stdout).strip()}")
     git(run, root, "checkout", "-q", "-b", ramo)
     git(run, root, "add", esperado, "radar")
     git(run, root, "-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}", "commit", "-q", "-m",
@@ -496,7 +525,7 @@ def publicar(ed: dict, root: Path, run) -> dict:
               "body": corpo_pr(ed)}
     r = run(["gh", "api", "--hostname", "github.com", f"repos/{REPO}/pulls", "--input", "-"], json.dumps(pedido))
     if r.returncode != 0:
-        raise PublicarError(f"abrir o PR: {(r.stderr or r.stdout).strip()[:300]}")
+        raise PublicarError(f"abrir o PR: {(r.stderr or r.stdout).strip()}")
     pr = _pr(r.stdout)
     if pr["head"]["sha"] != sha:
         raise PublicarError(f"o PR {pr['number']} aponta para outro head que não o commit {sha[:7]}")
@@ -506,14 +535,14 @@ def publicar(ed: dict, root: Path, run) -> dict:
 def _run(args: list[str], entrada: str | None = None, cwd: Path = B.ROOT, token: str = "") -> subprocess.CompletedProcess:
     """Roda na raiz do repositório (os scripts de montagem usam caminhos relativos), com o Node no PATH.
 
-    GH_TOKEN e GITHUB_TOKEN em branco não passam ao processo filho, e o token escolhido por _token vai como GH_TOKEN:
-    o gh resolve a mesma credencial que o Python (o GH_TOKEN tem precedência no gh)."""
+    GH_TOKEN e GITHUB_TOKEN nunca passam do ambiente ao processo filho. Só gh e git (o git autentica pelo helper
+    `gh auth git-credential`) recebem o token escolhido por _token, como GH_TOKEN, para resolverem a mesma credencial
+    que o Python; a montagem (npm e scripts Python) roda sem credencial do GitHub."""
     oque = " ".join([Path(args[0]).name, *args[1:2]])
     env = dict(os.environ, ASTRO_TELEMETRY_DISABLED="1")
     for k in ("GH_TOKEN", "GITHUB_TOKEN"):
-        if not env.get(k, "").strip():
-            env.pop(k, None)
-    if token:
+        env.pop(k, None)
+    if token and Path(args[0]).name in ("gh", "git"):
         env["GH_TOKEN"] = token
     if Path(NODE_DIR).is_dir():
         env["PATH"] = NODE_DIR + os.pathsep + env.get("PATH", "")
@@ -557,7 +586,8 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=None
         print(json.dumps(publicar(ed, root, run), ensure_ascii=False))
         return 0
     except PublicarError as e:
-        msg = redigir(str(e), token, os.environ.get("GH_TOKEN", "").strip(), os.environ.get("GITHUB_TOKEN", "").strip())
+        msg = encurtar(redigir(str(e), token, os.environ.get("GH_TOKEN", "").strip(),
+                               os.environ.get("GITHUB_TOKEN", "").strip()))
         print(f"radar_publicar: {msg}", file=sys.stderr)
         return 1
 

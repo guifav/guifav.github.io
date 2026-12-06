@@ -111,10 +111,10 @@ class Run:
             return cp(self.pr_rc, out, self.gh_err if self.pr_rc else "")
         if args[0] in (sys.executable, "npm"):
             nome = nome_cmd(args)
-            return cp(1 if nome in self.falha_cmd else 0, "", f"{nome} falhou")
+            return cp(1 if nome in self.falha_cmd else 0, "", getattr(self, "erro_cmd", f"{nome} falhou"))
         g = args[3:]
         if g[0] in self.falha:
-            return cp(128, "", f"fatal: {g[0]} falhou")
+            return cp(128, "", getattr(self, "erro_git", f"fatal: {g[0]} falhou"))
         if g[0] == "ls-tree":
             return cp(0, f"dados/radar/{D}.json\n" if self.na_main else "")
         if g[:2] == ["rev-parse", "HEAD"]:
@@ -1134,14 +1134,25 @@ class Rodada5Test(Base):
         self.assertNotIn("outra-env", err.getvalue())
         self.assertNotIn("gh-env", err.getvalue())
 
-    def test_run_passa_o_token_escolhido_e_tira_variaveis_em_branco(self):
+    def test_token_so_para_gh_e_git(self):
+        """Montagem (npm e Python) sem credencial; gh e git (helper gh auth git-credential) com o token escolhido."""
         cod = "import os; print(repr(os.environ.get('GH_TOKEN'))); print(repr(os.environ.get('GITHUB_TOKEN')))"
-        with mock.patch.dict("os.environ", {"GH_TOKEN": " \n ", "GITHUB_TOKEN": "gt"}, clear=True):
-            r = P._run([sys.executable, "-c", cod], token="gt")
-            self.assertEqual(r.stdout.splitlines(), ["'gt'", "'gt'"])
-        with mock.patch.dict("os.environ", {"GH_TOKEN": " ", "GITHUB_TOKEN": "\n"}, clear=True):
-            r = P._run([sys.executable, "-c", cod])
-            self.assertEqual(r.stdout.splitlines(), ["None", "None"])
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        for nome in ("gh", "git", "npm"):
+            f = bindir / nome
+            f.write_text(f"#!{sys.executable}\n{cod}\n", encoding="utf-8")
+            f.chmod(0o755)
+        for env in ({"GH_TOKEN": " \n ", "GITHUB_TOKEN": "gt-env"}, {"GH_TOKEN": "gh-env"}, {}):
+            with mock.patch.dict("os.environ", env, clear=True):
+                for nome in ("gh", "git"):
+                    r = P._run([str(bindir / nome)], token="escolhido")
+                    self.assertEqual(r.stdout.splitlines(), ["'escolhido'", "None"], (nome, env))
+                    r = P._run([str(bindir / nome)])
+                    self.assertEqual(r.stdout.splitlines(), ["None", "None"], (nome, env))
+                for args in ([str(bindir / "npm")], [sys.executable, "-c", cod]):
+                    r = P._run(args, token="escolhido")
+                    self.assertEqual(r.stdout.splitlines(), ["None", "None"], (args[0], env))
 
     def test_main_liga_o_token_escolhido_ao_run_padrao(self):
         vistos = []
@@ -1156,6 +1167,110 @@ class Rodada5Test(Base):
                 mock.patch.dict("os.environ", {"GH_TOKEN": " \n", "GITHUB_TOKEN": "gt"}, clear=True):
             P.main([D], root=self.root, rede=Rede(), agora=AGORA)
         self.assertEqual(vistos[-1], (["git", "-C"], "gt"))
+
+
+class Rodada6Test(Base):
+    """Rodada 6 do #269."""
+
+    SEGREDO = "ghp_" + "s" * 36
+
+    def test_location_ambigua_barra(self):
+        for local in ("///evil.com/x", "////evil.com/x", "//evil.com/x", "//docs.exemplo.com/x", "https:///evil.com/x",
+                      "HTTPS:///evil.com/x", "https:evil.com/x", "https:/evil.com/x"):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.conferir_url(Rede({DOC: (301, local, b"")}), DOC)
+            self.assertIn("redirecionamento ambíguo", str(cm.exception), local)
+        ok = "https://docs.exemplo.com/guia/outra"
+        self.assertEqual(P.conferir_url(Rede({DOC: (301, "HTTPS://docs.exemplo.com/guia/outra", b""), ok: (200, "", b"")}),
+                                        DOC), ok)
+        self.assertEqual(P.conferir_url(Rede({DOC: (301, "outra", b""), ok: (200, "", b"")}), DOC), ok)
+
+    def test_chave_repetida_no_json_barra(self):
+        e = edicao()
+        bruto = json.dumps(e, ensure_ascii=False)
+        bruto = '{"resumo": "\\u0067hp_' + "s" * 36 + '", ' + bruto[1:]
+        rc, saida, r, run = Rodada5Test.publicar_bruto(self, bruto, {})
+        self.assertEqual(rc, 1)
+        self.assertIn("chave repetida no JSON", saida)
+        self.assertEqual([c for c in run.cmds if c[0] != "gh"], [])
+        self.assertEqual(r.chamadas, [])
+
+    def test_link_simbolico_barra(self):
+        alvo = self.root / "fora.json"
+        arq = self.root / "dados" / "radar" / f"{D}.json"
+        alvo.write_text(arq.read_text(encoding="utf-8"), encoding="utf-8")
+        arq.unlink()
+        arq.symlink_to(alvo)
+        r, run = Rede(), Run()
+        with self.assertRaises(P.PublicarError) as cm:
+            P.conferir(D, self.root, r, run, AGORA)
+        self.assertIn("link simbólico", str(cm.exception))
+        self.assertEqual(run.cmds, [])
+
+    def test_saida_longa_com_token_na_fronteira_nao_vaza(self):
+        tok = "tok-" + "s" * 36  # token sem forma de token do GitHub: só a troca exata o redige
+        casos = [({"gh_err": "E" * 280 + segredo + " fim", "pr_rc": 1}, segredo, env) for segredo, env in
+                 ((self.SEGREDO, {}), (tok, {"GH_TOKEN": tok}))]
+        casos += [({"falha": {"push"}}, segredo, env) for segredo, env in ((self.SEGREDO, {}), (tok, {"GH_TOKEN": tok}))]
+        for falha, segredo, env in casos:
+            run = Run(**falha)
+            if "falha" in falha:
+                run.erro_git = "G" * 280 + segredo + " fim"
+            ed = self.conferir(run=run)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    mock.patch.object(P, "conferir", return_value=ed), mock.patch.dict("os.environ", env, clear=True):
+                rc = P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA)
+            self.assertEqual(rc, 1)
+            self.assertNotIn("ssssssssss", err.getvalue(), falha)
+            self.assertIn("***", err.getvalue(), falha)
+        tok_env = {"GH_TOKEN": tok}
+        run = Run(falha_cmd={"build do blog"})
+        run.erro_cmd = "inicio " + tok + "X" * 280
+        ed = self.conferir(run=run)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(P, "conferir", return_value=ed), mock.patch.dict("os.environ", tok_env, clear=True):
+            self.assertEqual(P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA), 1)
+        self.assertNotIn("ssssssssss", err.getvalue())
+        self.assertIn("build do blog: inicio ***XXX", err.getvalue())
+        longo = "inicio " + self.SEGREDO + " " + "X" * 2000 + " " + self.SEGREDO + " fim"
+        msg = P.encurtar(P.redigir(longo))
+        self.assertNotIn("sss", msg)
+        self.assertTrue(msg.startswith("inicio *** X") and msg.endswith("X *** fim") and "[...]" in msg, msg[:40])
+        self.assertEqual(P.redigir("a " + self.SEGREDO + self.SEGREDO + " b ghp_curto c gho_x d github_pat_y"),
+                         "a *** b *** c *** d ***")
+        self.assertEqual(P.encurtar("curta"), "curta")
+        self.assertEqual(len(P.encurtar("a" * 5000)), 600 + len(" [...] ") + 600)
+
+    def test_falha_ao_ler_ou_fechar_http_error(self):
+        class Err(urllib.error.HTTPError):
+            def close(self):
+                raise OSError("close")
+
+        class Op:
+            def open(self, req, timeout):
+                raise Err(DOC, 301, "Moved", {"Location": "/x"}, None)
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.Rede().get(DOC)
+        self.assertIn("não fechou (OSError)", str(cm.exception))
+
+        class Cab:
+            def get(self, *a):
+                raise ValueError("cabeçalho")
+
+            def __bool__(self):
+                return True
+
+        class Op2:
+            def open(self, req, timeout):
+                raise urllib.error.HTTPError(DOC, 302, "Found", Cab(), None)
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op2()):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.Rede().get(DOC)
+        self.assertIn("ilegível (ValueError)", str(cm.exception))
 
 
 if __name__ == "__main__":
