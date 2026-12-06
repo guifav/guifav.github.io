@@ -5,28 +5,36 @@
     python3 scripts/radar_publicar.py AAAA-MM-DD --publicar   # confere, gera as páginas, commita e abre o PR
 
 Roda na KVM, num worktree limpo no origin/main com só o dados/radar/AAAA-MM-DD.json novo (escrito por quem redige a
-edição). Cada passo falha FECHADO: o primeiro problema para tudo, sem página gerada, commit ou PR.
+edição). Cada passo falha FECHADO: o primeiro problema (inclusive resposta inesperada de rede, API, git ou gh) para
+tudo com PublicarError, sem página gerada, commit ou PR.
 
+0. Há token do GitHub (GH_TOKEN, GITHUB_TOKEN ou `gh auth token`).
 1. A data é ontem, hoje ou amanhã (America/Sao_Paulo), a edição ainda não está no origin/main, o HEAD é o origin/main
-   e o worktree não tem mudança além do JSON da edição e das páginas em radar/.
+   e o worktree não tem mudança além do JSON da edição e das páginas em radar/ (renomeação conta como saída e entrada).
 2. As travas do gerador (build_radar.carregar: todas as edições, inclusive o nome único entre elas).
-3. Nenhuma fonte da edição já saiu numa edição anterior (mesma chave de deduplicação do gerador): o Radar não repete
-   sinal.
+3. Nenhuma fonte da edição já saiu numa edição anterior: o Radar não repete sinal. A chave é a identidade da fonte
+   (dono, repositório e tag de uma release do GitHub; organização e modelo do Hugging Face) ou, nas demais, a URL com
+   host em minúsculas, porta 443 igual a nenhuma, escapes de caracteres não reservados desfeitos e sem barras vazias
+   ou finais. Confere antes da rede pela URL publicada e de novo pela URL final, depois dos redirecionamentos.
 4. Toda fonte responde 200 a um GET, seguindo no máximo 5 redirecionamentos, todos https e no mesmo host. Fonte que
    recusa acesso automatizado também barra: troque-a pela fonte primária que responde.
-5. Fontes com data verificável: release do GitHub (`github.com/<dono>/<repo>/releases/tag/<tag>`, `published_at` na
-   API) e modelo do Hugging Face (`huggingface.co/<org>/<modelo>`, `createdAt` na API). Cada uma saiu antes das 07:00
-   BRT do dia da edição, e em cada sinal com alguma fonte datada a mais nova tem no máximo JANELA_DIAS dias antes desse
-   instante (item antigo não é novidade, mesmo com o card atualizado). Fontes sem data verificável (artigo, blog,
-   arXiv) passam por este passo sem conferência de data: a data delas continua sendo responsabilidade de quem redige.
+5. Fontes com data verificável, reconhecidas na URL publicada e na final: release do GitHub
+   (`github.com/<dono>/<repo>/releases/tag/<tag>`, `published_at` na API, `draft` falso) e modelo do Hugging Face
+   (`huggingface.co/<org>/<modelo>[/...]`, `createdAt` na API). Uma página de releases do GitHub sem tag fixa
+   (`/releases`, `/releases/latest`, `/releases/download/...`) e porta diferente de 443 nesses hosts barram. Cada
+   fonte datada saiu antes das 07:00 BRT do dia da edição, e em cada sinal com alguma fonte datada a mais nova tem no
+   máximo JANELA_DIAS dias antes desse instante (item antigo não é novidade, mesmo com o card atualizado). Fontes sem
+   data verificável (artigo, blog, arXiv) passam por este passo sem conferência de data: a data delas continua sendo
+   responsabilidade de quem redige.
 
-Com --publicar: build_radar.py e --check, branch radar/AAAA-MM-DD, commit como roger-guifav, push e PR para main.
-A saída final é uma linha JSON com o número do PR, a URL e o SHA do head, para quem orquestra a rodada de revisão.
-O merge nunca sai daqui: ele espera o gate de revisão e a CI.
+Com --publicar: build_radar.py e --check, branch radar/AAAA-MM-DD, commit como roger-guifav, conferência de que o
+commit só muda o JSON da edição e radar/, push e PR para main. A saída final é uma linha JSON com o número do PR, a URL
+e o SHA do head, para quem orquestra a rodada de revisão. O merge nunca sai daqui: ele espera o gate de revisão e a CI.
 """
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -47,12 +55,16 @@ BRT = ZoneInfo("America/Sao_Paulo")
 JANELA_DIAS = 7
 MAX_REDIRECTS = 5
 TIMEOUT = 20
+TIMEOUT_CMD = 600
 UA = "guifav.dev radar-publicar (+https://guifav.dev/radar/como-funciona/)"
 AUTOR = ("roger-guifav", "roger-guifav@proton.me")
-GITHUB_RELEASE_RE = re.compile(r"/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})/releases/tag/(.+?)/?")
+NAO_RESERVADOS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+DONO_RE = re.compile(r"[A-Za-z0-9-]{1,39}", re.ASCII)
+REPO_RE = re.compile(r"[A-Za-z0-9._-]{1,100}", re.ASCII)
+HF_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", re.ASCII)
 HF_RESERVADOS = frozenset({"datasets", "spaces", "docs", "blog", "papers", "collections", "models", "api", "learn",
-                           "organizations", "settings", "join", "login", "pricing", "tasks", "posts", "chat"})
-HF_MODELO_RE = re.compile(r"/([A-Za-z0-9][A-Za-z0-9._-]{0,95})/([A-Za-z0-9][A-Za-z0-9._-]{0,95})/?")
+                           "organizations", "settings", "join", "login", "pricing", "tasks", "posts", "chat",
+                           "enterprise", "inference-endpoints", "search", "new"})
 INSTANTE_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", re.ASCII)
 
 
@@ -71,7 +83,8 @@ class Rede:
 
     def get(self, url: str, api: bool = False) -> tuple[int, str, bytes]:
         h = {"User-Agent": UA, "Accept": "application/vnd.github+json" if api else "*/*"}
-        if api and self.token and urlsplit(url).netloc == "api.github.com":
+        p = urlsplit(url)
+        if api and self.token and p.scheme == "https" and p.netloc.lower() == "api.github.com":
             h["Authorization"] = f"Bearer {self.token}"
 
         class _Sem(urllib.request.HTTPRedirectHandler):
@@ -84,24 +97,27 @@ class Rede:
                 return r.status, r.headers.get("Location", ""), r.read(2_000_000)
         except urllib.error.HTTPError as e:
             return e.code, e.headers.get("Location", "") if e.headers else "", b""
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise PublicarError(f"{url}: sem resposta ({type(e).__name__})") from e
 
 
-def conferir_url(rede, url: str) -> None:
-    """200 ao fim de no máximo MAX_REDIRECTS redirecionamentos, todos https e no host da URL original."""
+def conferir_url(rede, url: str) -> str:
+    """URL final, com 200, ao fim de no máximo MAX_REDIRECTS redirecionamentos, todos https e no host da original."""
     host = urlsplit(url).netloc.lower()
     atual = url
     for _ in range(MAX_REDIRECTS + 1):
         status, local, _corpo = rede.get(atual)
         if status == 200:
-            return
+            return atual
         if status not in (301, 302, 303, 307, 308):
             raise PublicarError(f"fonte {url}: HTTP {status}")
         if not local:
             raise PublicarError(f"fonte {url}: redirecionamento {status} sem destino")
-        prox = urljoin(atual, local)
-        p = urlsplit(prox)
+        try:
+            prox = urljoin(atual, local)
+            p = urlsplit(prox)
+        except ValueError as e:
+            raise PublicarError(f"fonte {url}: redirecionamento para URL inválida") from e
         if p.scheme != "https" or p.netloc.lower() != host:
             raise PublicarError(f"fonte {url}: redireciona para fora do host ({prox})")
         atual = prox
@@ -111,7 +127,10 @@ def conferir_url(rede, url: str) -> None:
 def _instante(v: object, onde: str) -> datetime:
     if not isinstance(v, str) or not INSTANTE_RE.fullmatch(v):
         raise PublicarError(f"{onde}: data de publicação fora do formato ISO em UTC: {v!r}")
-    return datetime.fromisoformat(v.replace("Z", "+00:00"))
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError as e:
+        raise PublicarError(f"{onde}: data de publicação inexistente: {v!r}") from e
 
 
 def _json(rede, url: str, onde: str) -> dict:
@@ -127,26 +146,73 @@ def _json(rede, url: str, onde: str) -> dict:
     return d
 
 
+def _desescapar(m: re.Match) -> str:
+    c = chr(int(m.group(1), 16))
+    return c if c in NAO_RESERVADOS else "%" + m.group(1).upper()
+
+
+def _segmentos(caminho: str) -> list[str]:
+    """Segmentos não vazios do caminho, com escapes de caracteres não reservados desfeitos ("%72" vira "r")."""
+    return [s for s in re.sub(r"%([0-9A-Fa-f]{2})", _desescapar, caminho).split("/") if s]
+
+
+def identidade(url: str) -> tuple | None:
+    """("gh", dono, repo, tag) da release do GitHub, ("hf", org, modelo) do modelo do Hugging Face, senão None.
+
+    Caixa original (a API distingue o caminho que recebe; a chave de deduplicação passa para minúsculas).
+    Barra (PublicarError) porta diferente de 443 nesses hosts e página de releases do GitHub sem tag fixa."""
+    p = urlsplit(url)
+    host = (p.hostname or "").lower()
+    if host not in ("github.com", "huggingface.co"):
+        return None
+    try:
+        porta = p.port
+    except ValueError as e:
+        raise PublicarError(f"fonte {url}: porta inválida") from e
+    if porta not in (None, 443):
+        raise PublicarError(f"fonte {url}: porta {porta} em {host}")
+    seg = _segmentos(p.path)
+    if host == "github.com":
+        if len(seg) < 3 or seg[2].lower() != "releases":
+            return None
+        if len(seg) < 5 or seg[3].lower() != "tag" or not DONO_RE.fullmatch(seg[0]) or not REPO_RE.fullmatch(seg[1]):
+            raise PublicarError(f"fonte {url}: página de releases sem tag fixa; use .../releases/tag/<tag>")
+        return ("gh", seg[0], seg[1], unquote("/".join(seg[4:])))
+    if len(seg) < 2 or seg[0].lower() in HF_RESERVADOS:
+        return None
+    if not HF_ID_RE.fullmatch(seg[0]) or not HF_ID_RE.fullmatch(seg[1]):
+        raise PublicarError(f"fonte {url}: modelo do Hugging Face com nome fora do formato")
+    return ("hf", seg[0], seg[1])
+
+
+def chave(url: str) -> tuple:
+    """Chave de deduplicação (ver o passo 3 da docstring)."""
+    try:
+        i = identidade(url)
+    except PublicarError:
+        i = None
+    if i:  # dono, repositório, organização e modelo não distinguem caixa; a tag distingue
+        return (i[0], i[1].lower(), i[2].lower(), *i[3:])
+    p = urlsplit(url)
+    host, _, porta = p.netloc.lower().partition(":")
+    caminho = "/".join([""] + _segmentos(p.path)) or "/"
+    return ("url", host + ("" if porta in ("", "443") else ":" + porta), caminho, p.query, p.fragment)
+
+
 def data_da_fonte(rede, url: str) -> datetime | None:
     """Instante de publicação na fonte primária, para release do GitHub e modelo do Hugging Face; senão None."""
-    p = urlsplit(url)
-    host = p.netloc.lower()
-    caminho = p.path  # cru: uma tag com "/" codificado ("%2F") continua um segmento só
-    if host == "github.com":
-        m = GITHUB_RELEASE_RE.fullmatch(caminho)
-        if m:
-            dono, repo, tag = m.groups()
-            api = f"https://api.github.com/repos/{dono}/{repo}/releases/tags/{quote(unquote(tag), safe='')}"
-            d = _json(rede, api, f"fonte {url}")
-            if d.get("draft") is not False:
-                raise PublicarError(f"fonte {url}: release em rascunho ou sem o campo draft")
-            return _instante(d.get("published_at"), f"fonte {url}")
-    if host == "huggingface.co":
-        m = HF_MODELO_RE.fullmatch(caminho)
-        if m and m.group(1).lower() not in HF_RESERVADOS:
-            d = _json(rede, f"https://huggingface.co/api/models/{m.group(1)}/{m.group(2)}", f"fonte {url}")
-            return _instante(d.get("createdAt"), f"fonte {url}")
-    return None
+    i = identidade(url)
+    if i is None:
+        return None
+    if i[0] == "gh":
+        _, dono, repo, tag = i
+        d = _json(rede, f"https://api.github.com/repos/{dono}/{repo}/releases/tags/{quote(tag, safe='')}",
+                  f"fonte {url}")
+        if d.get("draft") is not False:
+            raise PublicarError(f"fonte {url}: release em rascunho ou sem o campo draft")
+        return _instante(d.get("published_at"), f"fonte {url}")
+    d = _json(rede, f"https://huggingface.co/api/models/{i[1]}/{i[2]}", f"fonte {url}")
+    return _instante(d.get("createdAt"), f"fonte {url}")
 
 
 # ---------------------------------------------------------------- conferência
@@ -159,24 +225,32 @@ def git(run, root: Path, *args: str) -> str:
     return r.stdout
 
 
+def _caminhos_ok(nomes: list[str], esperado: str, onde: str) -> None:
+    if esperado not in nomes:
+        raise PublicarError(f"{esperado} não está {onde}")
+    for n in nomes:
+        if n != esperado and not n.startswith("radar/"):
+            raise PublicarError(f"mudança fora da edição {onde}: {n!r}")
+
+
 def conferir_repo(run, root: Path, d: str) -> None:
+    esperado = f"dados/radar/{d}.json"
     git(run, root, "fetch", "-q", "origin", "main")
-    if run(["git", "-C", str(root), "cat-file", "-e", f"origin/main:dados/radar/{d}.json"]).returncode == 0:
+    if git(run, root, "ls-tree", "--name-only", "origin/main", "--", esperado).strip():
         raise PublicarError(f"a edição de {d} já está no origin/main")
     head = git(run, root, "rev-parse", "HEAD").strip()
     main = git(run, root, "rev-parse", "origin/main").strip()
     if head != main:
         raise PublicarError(f"o HEAD ({head[:7]}) não é o origin/main ({main[:7]})")
-    esperado = f"dados/radar/{d}.json"
-    vistos = set()
-    for linha in git(run, root, "status", "--porcelain", "--untracked-files=all").splitlines():
-        caminho = linha[3:]
-        if caminho == esperado and linha[:2] in ("??", "A ", " M", "M ", "AM"):
-            vistos.add(caminho)
-        elif not caminho.startswith("radar/"):
-            raise PublicarError(f"mudança fora da edição no worktree: {linha!r}")
-    if esperado not in vistos:
-        raise PublicarError(f"{esperado} não está no worktree como arquivo novo")
+    nomes = []
+    for item in git(run, root, "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z").split("\0"):
+        if not item:
+            continue
+        xy, caminho = item[:2], item[3:]
+        if caminho == esperado and xy not in ("??", "A ", " M", "M ", "AM", "MM"):
+            raise PublicarError(f"{esperado} no worktree com estado {xy!r}; precisa ser arquivo novo")
+        nomes.append(caminho)
+    _caminhos_ok(nomes, esperado, "no worktree")
 
 
 def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
@@ -198,20 +272,31 @@ def conferir(d: str, root: Path, rede, run, agora: datetime) -> dict:
     ed = next((e for e in eds if e["data"] == d), None)
     if ed is None:
         raise PublicarError(f"dados/radar/{d}.json não carregou")
-    vistas = {B._chave_url(f["url"]): e["data"] for e in eds if e["data"] != d for s in e["sinais"] for f in s["fontes"]}
+    vistas = {chave(f["url"]): e["data"] for e in eds if e["data"] != d for s in e["sinais"] for f in s["fontes"]}
+
+    def repetida(url: str, origem: str) -> None:
+        k = chave(url)
+        if k in vistas:
+            raise PublicarError(f"fonte {origem} já saiu na edição de {vistas[k]}")
+
     for s in ed["sinais"]:
         for f in s["fontes"]:
-            if B._chave_url(f["url"]) in vistas:
-                raise PublicarError(f"fonte {f['url']} já saiu na edição de {vistas[B._chave_url(f['url'])]}")
+            repetida(f["url"], f["url"])
+            identidade(f["url"])  # porta ou página de releases sem tag barram antes da rede
     limite = datetime.fromisoformat(B.publicado(ed))
     datas = {}
     for i, s in enumerate(ed["sinais"], 1):
         datadas = []
         for f in s["fontes"]:
-            conferir_url(rede, f["url"])
-            q = data_da_fonte(rede, f["url"])
-            if q is None:
+            final = conferir_url(rede, f["url"])
+            urls = [f["url"]]
+            if final != f["url"]:
+                repetida(final, f"{f['url']} (redireciona para {final})")
+                urls.append(final)
+            qs = [q for q in (data_da_fonte(rede, u) for u in urls) if q is not None]
+            if not qs:
                 continue
+            q = max(qs)
             if q >= limite:
                 raise PublicarError(f"fonte {f['url']}: publicada em {q.isoformat()}, depois das 07:00 de {d}")
             datas[f["url"]] = q
@@ -239,7 +324,7 @@ def corpo_pr(ed: dict) -> str:
         for f in s["fontes"]:
             q = ed["_datas"].get(f["url"])
             quando = f"{q.strftime('%Y-%m-%dT%H:%M:%SZ')} ({_brt(q)})" if q else "sem data verificável"
-            linhas.append(f"| {s['titulo'].replace('|', '/')} | {f['url']} | {quando} |")
+            linhas.append(f"| {s['titulo'].replace('|', '/')} | {f['url'].replace('|', '%7C')} | {quando} |")
     linhas += ["", "**Conferência automática:** travas do gerador, nenhuma fonte repetida de edição anterior, toda fonte "
                "com HTTP 200 (redirecionamento só no mesmo host), fontes datadas antes das 07:00 do dia e com a mais nova "
                f"de cada sinal em até {JANELA_DIAS} dias, `build_radar.py --check` igual ao gerador.", "",
@@ -247,20 +332,35 @@ def corpo_pr(ed: dict) -> str:
     return "\n".join(linhas) + "\n"
 
 
-def publicar(ed: dict, root: Path, run, token: str) -> dict:
+def _pr(saida: str) -> dict:
+    try:
+        pr = json.loads(saida)
+    except ValueError as e:
+        raise PublicarError("abrir o PR: resposta ilegível do gh") from e
+    if (not isinstance(pr, dict) or not isinstance(pr.get("head"), dict) or not isinstance(pr["head"].get("sha"), str)
+            or type(pr.get("number")) is not int or not isinstance(pr.get("html_url"), str)
+            or not pr["html_url"].startswith(f"https://github.com/{REPO}/pull/")):
+        raise PublicarError("abrir o PR: resposta inesperada do gh")
+    return pr
+
+
+def publicar(ed: dict, root: Path, run) -> dict:
     d = ed["data"]
+    esperado = f"dados/radar/{d}.json"
     for args in ([sys.executable, str(root / "scripts" / "build_radar.py")],
                  [sys.executable, str(root / "scripts" / "build_radar.py"), "--check"]):
         r = run(args)
         if r.returncode != 0:
             raise PublicarError(f"{' '.join(args[1:])}: {(r.stderr or r.stdout).strip()[:300]}")
     ramo = f"radar/{d}"
-    if git(run, root, "ls-remote", "--heads", "origin", ramo).strip():
+    if git(run, root, "ls-remote", "--heads", "origin", f"refs/heads/{ramo}").strip():
         raise PublicarError(f"o ramo {ramo} já existe no origin")
     git(run, root, "checkout", "-q", "-b", ramo)
-    git(run, root, "add", f"dados/radar/{d}.json", "radar")
+    git(run, root, "add", esperado, "radar")
     git(run, root, "-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}", "commit", "-q", "-m",
         f"feat(radar #261): edição de {B.data_extenso(d)} ({ed['nome']})")
+    nomes = [n for n in git(run, root, "diff", "--name-only", "--no-renames", "-z", "origin/main", "HEAD").split("\0") if n]
+    _caminhos_ok(nomes, esperado, "no commit")
     sha = git(run, root, "rev-parse", "HEAD").strip()
     git(run, root, "push", "-q", "-u", "origin", ramo)
     x = date.fromisoformat(d)
@@ -269,21 +369,30 @@ def publicar(ed: dict, root: Path, run, token: str) -> dict:
     r = run(["gh", "api", f"repos/{REPO}/pulls", "--input", "-"], json.dumps(pedido))
     if r.returncode != 0:
         raise PublicarError(f"abrir o PR: {(r.stderr or r.stdout).strip()[:300]}")
-    pr = json.loads(r.stdout)
-    if pr.get("head", {}).get("sha") != sha:
-        raise PublicarError(f"o PR {pr.get('number')} aponta para outro head que não o commit {sha[:7]}")
+    pr = _pr(r.stdout)
+    if pr["head"]["sha"] != sha:
+        raise PublicarError(f"o PR {pr['number']} aponta para outro head que não o commit {sha[:7]}")
     return {"pr": pr["number"], "url": pr["html_url"], "sha": sha}
 
 
 def _run(args: list[str], entrada: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=600)
+    oque = " ".join([Path(args[0]).name, *args[1:2]])
+    try:
+        return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=TIMEOUT_CMD)
+    except subprocess.TimeoutExpired as e:
+        raise PublicarError(f"{oque}: passou de {TIMEOUT_CMD} s") from e
+    except OSError as e:
+        raise PublicarError(f"{oque}: não executou ({type(e).__name__})") from e
 
 
 def _token(run) -> str:
     t = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    if t:
+        return t
+    r = run(["gh", "auth", "token"])
+    t = r.stdout.strip() if r.returncode == 0 else ""
     if not t:
-        r = run(["gh", "auth", "token"])
-        t = r.stdout.strip() if r.returncode == 0 else ""
+        raise PublicarError("sem token do GitHub (GH_TOKEN, GITHUB_TOKEN ou gh auth token)")
     return t
 
 
@@ -298,7 +407,7 @@ def main(argv: list[str] | None = None, root: Path = B.ROOT, rede=None, run=_run
         if not a.publicar:
             print(f"radar_publicar: edição de {a.data} conferida ({len(ed['sinais'])} sinais); nada publicado")
             return 0
-        print(json.dumps(publicar(ed, root, run, token), ensure_ascii=False))
+        print(json.dumps(publicar(ed, root, run), ensure_ascii=False))
         return 0
     except PublicarError as e:
         print(f"radar_publicar: {e}", file=sys.stderr)

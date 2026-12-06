@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Testes do scripts/radar_publicar.py (issue #261, corte 3a): conferência e PR de uma edição do Radar."""
 import contextlib
-import copy
+import http.client
 import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -74,6 +75,10 @@ class Run:
         self.pr_sha = kw.get("pr_sha", SHA)
         self.pr_rc = kw.get("pr_rc", 0)
         self.token_rc = kw.get("token_rc", 0)
+        self.token_out = kw.get("token_out", "tok-gh\n")
+        self.diff = kw.get("diff", f"dados/radar/{D}.json\0radar/index.html\0radar/{D}/index.html\0")
+        self.falha = kw.get("falha", set())
+        self.gh_out = kw.get("gh_out")
         self.cmds = []
         self.entradas = []
 
@@ -81,21 +86,26 @@ class Run:
         self.cmds.append(list(args))
         self.entradas.append(entrada)
         if args[0] == "gh" and args[1:3] == ["auth", "token"]:
-            return cp(self.token_rc, "tok-gh\n" if self.token_rc == 0 else "")
+            return cp(self.token_rc, self.token_out if self.token_rc == 0 else "")
         if args[0] == "gh":
-            return cp(self.pr_rc, json.dumps({"number": 300, "html_url": "https://github.com/x/pull/300",
-                                              "head": {"sha": self.pr_sha}}), "erro do gh" if self.pr_rc else "")
+            out = self.gh_out if self.gh_out is not None else json.dumps(
+                {"number": 300, "html_url": "https://github.com/guifav/guifav.github.io/pull/300", "head": {"sha": self.pr_sha}})
+            return cp(self.pr_rc, out, "erro do gh" if self.pr_rc else "")
         if args[0] == sys.executable:
             return cp(self.check_rc if "--check" in args else self.build_rc, "", "falhou")
         g = args[3:]
-        if g[0] == "cat-file":
-            return cp(0 if self.na_main else 1)
+        if g[0] in self.falha:
+            return cp(128, "", f"fatal: {g[0]} falhou")
+        if g[0] == "ls-tree":
+            return cp(0, f"dados/radar/{D}.json\n" if self.na_main else "")
         if g[:2] == ["rev-parse", "HEAD"]:
             return cp(0, self.head + "\n")
         if g[:2] == ["rev-parse", "origin/main"]:
             return cp(0, SHA + "\n")
         if g[0] == "status":
-            return cp(0, self.status)
+            return cp(0, self.status.replace("\n", "\0"))
+        if g[0] == "diff":
+            return cp(0, self.diff)
         if g[0] == "ls-remote":
             return cp(0, self.remoto)
         return cp(0)
@@ -161,8 +171,25 @@ class ConferirTest(Base):
         self.conferir(run=Run(status=f"A  dados/radar/{D}.json\n"))
         self.erro("mudança fora da edição", run=Run(status=f"?? dados/radar/{D}.json\n M scripts/build_radar.py\n"))
         self.erro("mudança fora da edição", run=Run(status=f"?? dados/radar/{D}.json\n M dados/radar/2026-12-06.json\n"))
-        self.erro("não está no worktree como arquivo novo", run=Run(status=""))
-        self.erro("mudança fora da edição", run=Run(status=f" D dados/radar/{D}.json\n"))
+        self.erro(f"dados/radar/{D}.json não está no worktree", run=Run(status=""))
+        self.erro("com estado ' D'", run=Run(status=f" D dados/radar/{D}.json\n"))
+        self.erro("mudança fora da edição no worktree: 'scripts/injetado.py'",
+                  run=Run(status=f"?? dados/radar/{D}.json\nD  radar/index.html\nA  scripts/injetado.py\n"))
+        self.conferir(run=Run(status=f"?? dados/radar/{D}.json\n?? radar/com espaço \"aspas\".html\n"))
+
+    def test_status_sem_renomeacao_e_separado_por_nul(self):
+        run = Run()
+        self.conferir(run=run)
+        self.assertEqual(run.git("status")[0][4:], ["--porcelain", "--untracked-files=all", "--no-renames", "-z"])
+
+    def test_falha_de_qualquer_git_para(self):
+        for sub in ("fetch", "ls-tree", "rev-parse", "status"):
+            self.erro(f"git {sub}", run=Run(falha={sub}))
+
+    def test_edicao_no_main_por_ls_tree(self):
+        run = Run()
+        self.conferir(run=run)
+        self.assertEqual(run.git("ls-tree")[0][4:], ["--name-only", "origin/main", "--", f"dados/radar/{D}.json"])
 
     def test_travas_do_gerador(self):
         e = edicao()
@@ -273,11 +300,11 @@ class DataDaFonteTest(Base):
         self.assertEqual(P.data_da_fonte(r, url), datetime(2026, 12, 6, 9, tzinfo=timezone.utc))
 
     def test_fontes_sem_data_verificavel(self):
-        for url in ("https://github.com/exemplo-org/motor", "https://github.com/exemplo-org/motor/releases",
+        for url in ("https://github.com/exemplo-org/motor",
                     "https://github.com/exemplo-org/motor/blob/main/README.md",
                     "https://huggingface.co/datasets/exemplo-org/base", "https://huggingface.co/spaces/a/b",
                     "https://huggingface.co/blog/novidade", "https://huggingface.co/exemplo-org",
-                    "https://huggingface.co/a/b/tree/main", "https://arxiv.org/abs/2612.00514", DOC):
+                    "https://arxiv.org/abs/2612.00514", DOC):
             r = Rede()
             self.assertIsNone(P.data_da_fonte(r, url), url)
             self.assertEqual(r.chamadas, [], url)
@@ -323,15 +350,17 @@ class PublicarTest(Base):
     def publicar(self, run=None):
         run = run or Run()
         ed = self.conferir(run=run)
-        return P.publicar(ed, self.root, run, "tok"), run
+        return P.publicar(ed, self.root, run), run
 
     def test_ordem_dos_passos_e_saida(self):
         saida, run = self.publicar()
-        self.assertEqual(saida, {"pr": 300, "url": "https://github.com/x/pull/300", "sha": SHA})
+        self.assertEqual(saida, {"pr": 300, "url": "https://github.com/guifav/guifav.github.io/pull/300", "sha": SHA})
         seq = [c[1] if c[0] == sys.executable else (c[3] if c[0] == "git" else c[1]) for c in run.cmds]
         i = seq.index(str(self.root / "scripts" / "build_radar.py"))
         self.assertEqual(seq[i:], [str(self.root / "scripts" / "build_radar.py")] * 2
-                         + ["ls-remote", "checkout", "add", "-c", "rev-parse", "push", "api"])
+                         + ["ls-remote", "checkout", "add", "-c", "diff", "rev-parse", "push", "api"])
+        self.assertEqual(run.git("ls-remote")[0][4:], ["--heads", "origin", f"refs/heads/radar/{D}"])
+        self.assertEqual(run.git("diff")[0][4:], ["--name-only", "--no-renames", "-z", "origin/main", "HEAD"])
         self.assertEqual(run.cmds[i + 1][-1], "--check")
         self.assertEqual(run.git("checkout")[0][-1], f"radar/{D}")
         self.assertEqual(run.git("add")[0][4:], [f"dados/radar/{D}.json", "radar"])
@@ -357,7 +386,7 @@ class PublicarTest(Base):
             run = Run(**kw)
             ed = self.conferir(run=run)
             with self.assertRaises(P.PublicarError):
-                P.publicar(ed, self.root, run, "tok")
+                P.publicar(ed, self.root, run)
             self.assertEqual(run.git("checkout"), [])
             self.assertFalse(any(c[0] == "gh" and c[1] == "api" for c in run.cmds))
 
@@ -365,7 +394,7 @@ class PublicarTest(Base):
         run = Run(remoto=f"{SHA}\trefs/heads/radar/{D}\n")
         ed = self.conferir(run=run)
         with self.assertRaises(P.PublicarError) as cm:
-            P.publicar(ed, self.root, run, "tok")
+            P.publicar(ed, self.root, run)
         self.assertIn("já existe no origin", str(cm.exception))
         self.assertEqual(run.git("checkout"), [])
 
@@ -374,7 +403,7 @@ class PublicarTest(Base):
             run = Run(**kw)
             ed = self.conferir(run=run)
             with self.assertRaises(P.PublicarError) as cm:
-                P.publicar(ed, self.root, run, "tok")
+                P.publicar(ed, self.root, run)
             self.assertIn(msg, str(cm.exception))
 
     def test_titulo_com_barra_vertical_na_tabela(self):
@@ -403,7 +432,7 @@ class MainTest(Base):
     def test_publicar_imprime_json(self):
         rc, out, _ = self.main([D, "--publicar"])
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out), {"pr": 300, "url": "https://github.com/x/pull/300", "sha": SHA})
+        self.assertEqual(json.loads(out), {"pr": 300, "url": "https://github.com/guifav/guifav.github.io/pull/300", "sha": SHA})
 
     def test_erro_vira_rc_1_sem_traceback(self):
         rc, out, err = self.main([D, "--publicar"], Run(na_main=True))
@@ -414,7 +443,10 @@ class MainTest(Base):
         run = Run()
         self.main([D], run)
         self.assertIn(["gh", "auth", "token"], run.cmds)
-        self.assertEqual(P._token(Run(token_rc=1)), "")
+        for r in (Run(token_rc=1), Run(token_out="  \n")):
+            with self.assertRaises(P.PublicarError) as cm:
+                P._token(r)
+            self.assertIn("sem token do GitHub", str(cm.exception))
         with mock.patch.dict("os.environ", {"GH_TOKEN": "env"}, clear=True):
             r = Run()
             self.assertEqual(P._token(r), "env")
@@ -463,6 +495,249 @@ class RedeRealTest(unittest.TestCase):
         h = self.pegar(DOC, False)["handlers"]
         self.assertEqual(len(h), 1)
         self.assertIsNone(h[0]().redirect_request(None, None, 301, "", {}, "https://outro.exemplo.com/"))
+
+
+class IdentidadeTest(Base):
+    """Rodada 1 do #269: a mesma release ou o mesmo modelo escrito de outra forma não escapa da data nem da repetição."""
+
+    def api_rel(self, quando="2026-12-06T09:00:00Z"):
+        return (200, "", json.dumps({"draft": False, "published_at": quando}).encode())
+
+    def test_porta_443_explicita_e_escape_nao_reservado(self):
+        for url in ("https://github.com:443/exemplo-org/motor/releases/tag/v2.0.0",
+                    "https://GitHub.com/exemplo-org/motor/releases/tag/v2.0.0/",
+                    "https://github.com/%65xemplo-org/motor/releases/tag/v2.0.0",
+                    "https://github.com//exemplo-org/motor/releases//tag/v2.0.0"):
+            r = Rede({REL1_API: self.api_rel()})
+            self.assertEqual(P.data_da_fonte(r, url), datetime(2026, 12, 6, 9, tzinfo=timezone.utc), url)
+        for url in ("https://huggingface.co:443/exemplo-org/Modelo-7B", "https://huggingface.co/exemplo-org/Modelo-7B//",
+                    "https://huggingface.co/exemplo-org/Modelo-7B/tree/main", "https://huggingface.co/%65xemplo-org/Modelo-7B"):
+            r = Rede()
+            self.assertIsNotNone(P.data_da_fonte(r, url), url)
+            self.assertEqual(r.chamadas, [(HF1_API, True)], url)
+
+    def test_fonte_tardia_com_porta_443_e_recusada(self):
+        e = edicao()
+        url = "https://github.com:443/exemplo-org/motor/releases/tag/v2.0.0"
+        e["sinais"][0]["fontes"] = [{"nome": "Motor", "url": url}]
+        self.escrever(e)
+        self.erro("depois das 07:00", rede=Rede({url: (200, "", b""), REL1_API: self.api_rel(z(LIMITE))}))
+
+    def test_outra_porta_barra(self):
+        for url in ("https://github.com:8443/exemplo-org/motor/releases/tag/v2.0.0", "https://huggingface.co:444/a/b"):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.data_da_fonte(Rede(), url)
+            self.assertIn("porta", str(cm.exception))
+
+    def test_releases_sem_tag_fixa_barra(self):
+        for url in ("https://github.com/exemplo-org/motor/releases", "https://github.com/exemplo-org/motor/releases/latest",
+                    "https://github.com/exemplo-org/motor/releases/download/v2.0.0/motor.tar.gz",
+                    "https://github.com/exemplo-org/motor/releases/tag"):
+            r = Rede()
+            with self.assertRaises(P.PublicarError) as cm:
+                P.data_da_fonte(r, url)
+            self.assertIn("sem tag fixa", str(cm.exception), url)
+            self.assertEqual(r.chamadas, [], url)
+
+    def test_releases_sem_tag_barra_antes_da_rede(self):
+        e = edicao()
+        e["sinais"][0]["fontes"] = [{"nome": "Motor", "url": "https://github.com/exemplo-org/motor/releases/latest"}]
+        self.escrever(e)
+        r = Rede()
+        self.erro("sem tag fixa", rede=r)
+        self.assertEqual(r.chamadas, [])
+
+    def test_chave_ignora_caixa_porta_escape_e_barras(self):
+        self.assertEqual(P.chave("https://github.com/Ray-Project/Ray/releases/tag/ray-2.61.0"),
+                         P.chave("https://github.com:443/ray-project/%72ay/releases/tag/ray-2.61.0/"))
+        self.assertNotEqual(P.chave(REL1), P.chave(REL1.replace("v2.0.0", "V2.0.0")))
+        self.assertEqual(P.chave("https://Docs.exemplo.com:443/a//b/"), P.chave("https://docs.exemplo.com/a/%62"))
+        self.assertNotEqual(P.chave("https://docs.exemplo.com/a%2Fb"), P.chave("https://docs.exemplo.com/a/b"))
+        self.assertNotEqual(P.chave("https://docs.exemplo.com:8443/a"), P.chave("https://docs.exemplo.com/a"))
+        self.assertNotEqual(P.chave("https://docs.exemplo.com/a?x=1"), P.chave("https://docs.exemplo.com/a"))
+        self.assertEqual(P.chave("https://github.com/a/b/releases/latest")[0], "url")
+
+    def test_repetida_escrita_de_outra_forma(self):
+        for url in ("https://github.com/ray-project/%72ay/releases/tag/ray-2.61.0",
+                    "https://huggingface.co/qwen/qwen4-35b-a3b/tree/main"):
+            e = edicao()
+            e["sinais"][0]["fontes"] = [{"nome": "Repetida", "url": url}]
+            self.escrever(e)
+            r = Rede()
+            self.erro("já saiu na edição", rede=r)
+            self.assertEqual(r.chamadas, [], url)
+
+    def test_redirecionamento_para_release_ja_publicada(self):
+        url = "https://github.com/ray-project/ray/commit/abc123"
+        e = edicao()
+        e["sinais"][0]["fontes"] = [{"nome": "Commit", "url": url}]
+        self.escrever(e)
+        self.erro("redireciona para https://github.com/ray-project/ray/releases/tag/ray-2.61.0) já saiu na edição de "
+                  "2026-12-06", rede=Rede({url: (302, "/ray-project/ray/releases/tag/ray-2.61.0", b""),
+                                           "https://github.com/ray-project/ray/releases/tag/ray-2.61.0": (200, "", b"")}))
+
+    def test_redirecionamento_para_release_confere_a_data_da_final(self):
+        url = "https://github.com/exemplo-org/motor/commit/abc123"
+        e = edicao()
+        e["sinais"][0]["fontes"] = [{"nome": "Commit", "url": url}]
+        self.escrever(e)
+        rede = Rede({url: (302, "/exemplo-org/motor/releases/tag/v2.0.0", b""), REL1_API: self.api_rel(z(LIMITE))})
+        self.erro("depois das 07:00", rede=rede)
+        ed = self.conferir(rede=Rede({url: (302, "/exemplo-org/motor/releases/tag/v2.0.0", b"")}))
+        self.assertEqual(ed["_datas"][url], LIMITE - timedelta(hours=30))
+
+    def test_a_mais_nova_entre_publicada_e_final(self):
+        url = "https://github.com/exemplo-org/motor/releases/tag/v1.9.0"
+        api = "https://api.github.com/repos/exemplo-org/motor/releases/tags/v1.9.0"
+        e = edicao()
+        e["sinais"][0]["fontes"] = [{"nome": "Motor", "url": url}]
+        self.escrever(e)
+        rede = Rede({url: (301, "/exemplo-org/motor/releases/tag/v2.0.0", b""), api: self.api_rel("2026-11-01T00:00:00Z"),
+                     REL1_API: self.api_rel(z(LIMITE))})
+        self.erro("depois das 07:00", rede=rede)
+
+    def test_nome_fora_do_formato(self):
+        for url in ("https://github.com/dono_com_sublinhado/motor/releases/tag/v1", "https://huggingface.co/-org/modelo"):
+            with self.assertRaises(P.PublicarError):
+                P.data_da_fonte(Rede(), url)
+
+    def test_hf_reservado_em_caixa_alta(self):
+        self.assertIsNone(P.data_da_fonte(Rede(), "https://huggingface.co/Datasets/org/base"))
+
+
+class ErrosControladosTest(Base):
+    """Rodada 1 do #269: toda resposta inesperada vira PublicarError, nunca traceback."""
+
+    def test_data_inexistente_no_calendario(self):
+        for v in ("2026-02-30T09:00:00Z", "2026-99-99T99:99:99Z"):
+            with self.assertRaises(P.PublicarError) as cm:
+                P._instante(v, "fonte x")
+            self.assertIn("inexistente", str(cm.exception))
+
+    def test_data_inexistente_pela_cli(self):
+        rede = Rede({REL1_API: (200, "", b'{"draft": false, "published_at": "2026-02-30T09:00:00Z"}')})
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict("os.environ", {}, clear=True):
+            rc = P.main([D], root=self.root, rede=rede, run=Run(), agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertIn("data de publicação inexistente", err.getvalue())
+
+    def test_resposta_do_gh_inesperada(self):
+        for out in ("", "<html>", "[]", '{"head": null}', json.dumps({"head": {"sha": SHA}}),
+                    json.dumps({"head": {"sha": SHA}, "number": "300", "html_url": "https://github.com/guifav/guifav.github.io/pull/300"}),
+                    json.dumps({"head": {"sha": SHA}, "number": True, "html_url": "https://github.com/guifav/guifav.github.io/pull/300"}),
+                    json.dumps({"head": {"sha": SHA}, "number": 300, "html_url": "https://github.com/outro/repo/pull/300"}),
+                    json.dumps({"head": {"sha": 1}, "number": 300, "html_url": "https://github.com/guifav/guifav.github.io/pull/300"})):
+            run = Run(gh_out=out)
+            ed = self.conferir(run=run)
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn("abrir o PR: resposta", str(cm.exception), out)
+
+    def test_commit_com_caminho_fora_da_edicao_nao_sobe(self):
+        for diff, msg in ((f"dados/radar/{D}.json\0scripts/injetado.py\0", "mudança fora da edição no commit"),
+                          ("radar/index.html\0", f"dados/radar/{D}.json não está no commit")):
+            run = Run(diff=diff)
+            ed = self.conferir(run=run)
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn(msg, str(cm.exception))
+            self.assertEqual(run.git("push"), [])
+            self.assertFalse(any(c[:2] == ["gh", "api"] for c in run.cmds))
+
+    def test_falha_de_git_na_publicacao_para(self):
+        for sub in ("ls-remote", "checkout", "add", "-c", "diff", "push"):
+            run = Run()
+            ed = self.conferir(run=run)
+            run.falha = {sub}
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn(f"git {sub}", str(cm.exception))
+            self.assertFalse(any(c[:2] == ["gh", "api"] for c in run.cmds), sub)
+
+    def test_run_sem_executavel_ou_com_timeout(self):
+        with self.assertRaises(P.PublicarError) as cm:
+            P._run(["/caminho/que/nao/existe/gh", "auth", "token"])
+        self.assertIn("gh auth: não executou (FileNotFoundError)", str(cm.exception))
+        with mock.patch.object(P.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git", "status"], 600)):
+            with self.assertRaises(P.PublicarError) as cm:
+                P._run(["git", "status"])
+        self.assertIn("git status: passou de 600 s", str(cm.exception))
+        with mock.patch.object(P.subprocess, "run", side_effect=PermissionError()):
+            with self.assertRaises(P.PublicarError):
+                P._run(["git", "status"])
+
+    def test_main_sem_gh_no_path_nao_da_traceback(self):
+        def run(args, entrada=None):
+            raise P.PublicarError("gh auth: não executou (FileNotFoundError)")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict("os.environ", {}, clear=True):
+            rc = P.main([D], root=self.root, rede=Rede(), run=run, agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertIn("não executou", err.getvalue())
+
+    def test_token_falho_para_antes_de_tudo(self):
+        run = Run(token_rc=1)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict("os.environ", {}, clear=True):
+            rc = P.main([D, "--publicar"], root=self.root, rede=Rede(), run=run, agora=AGORA)
+        self.assertEqual(rc, 1)
+        self.assertIn("sem token do GitHub", err.getvalue())
+        self.assertEqual(run.cmds, [["gh", "auth", "token"]])
+
+    def test_redirecionamento_para_url_invalida(self):
+        with self.assertRaises(P.PublicarError) as cm:
+            P.conferir_url(Rede({DOC: (301, "https://[::1/x", b"")}), DOC)
+        self.assertIn("URL inválida", str(cm.exception))
+
+    def test_barra_vertical_na_url_da_tabela(self):
+        e = edicao()
+        e["sinais"][0]["fontes"] = [{"nome": "Busca", "url": "https://docs.exemplo.com/busca?q=a|b"}]
+        corpo = P.corpo_pr({**e, "_datas": {}})
+        self.assertIn("| https://docs.exemplo.com/busca?q=a%7Cb | sem data verificável |", corpo)
+
+
+class RedeErrosTest(unittest.TestCase):
+    """Rede.get com o urllib trocado: cada falha de transporte vira PublicarError sem o token na mensagem."""
+
+    def get(self, exc, url=REL1_API):
+        class Op:
+            def open(self, req, timeout):
+                raise exc
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            return P.Rede("segredo-do-token").get(url, api=True)
+
+    def test_falhas_de_transporte(self):
+        for exc in (ValueError("url"), OSError("rede"), urllib.error.URLError("dns"), http.client.IncompleteRead(b"x"),
+                    http.client.BadStatusLine("x"), http.client.InvalidURL("x"), http.client.LineTooLong("x"),
+                    TimeoutError()):
+            with self.assertRaises(P.PublicarError) as cm:
+                self.get(exc)
+            self.assertIn("sem resposta", str(cm.exception), exc)
+            self.assertIn(type(exc).__name__, str(cm.exception))
+            self.assertNotIn("segredo", str(cm.exception))
+
+    def test_http_error_devolve_o_status(self):
+        exc = urllib.error.HTTPError(REL1_API, 404, "x", None, None)
+        self.assertEqual(self.get(exc), (404, "", b""))
+
+    def test_token_so_em_https(self):
+        visto = {}
+
+        class Op:
+            def open(self, req, timeout):
+                visto["req"] = req
+                raise OSError("x")
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            with self.assertRaises(P.PublicarError):
+                P.Rede("segredo").get("http://api.github.com/repos/a/b", api=True)
+        self.assertIsNone(visto["req"].get_header("Authorization"))
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            with self.assertRaises(P.PublicarError):
+                P.Rede("segredo").get("https://API.github.com/repos/a/b", api=True)
+        self.assertEqual(visto["req"].get_header("Authorization"), "Bearer segredo")
 
 
 if __name__ == "__main__":
