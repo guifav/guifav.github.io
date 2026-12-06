@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Testes do scripts/radar_publicar.py (issue #261, corte 3a): conferência e PR de uma edição do Radar."""
 import contextlib
+import socket
 import http.client
 import io
 import json
@@ -8,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -74,6 +76,13 @@ MONTAGEM = ["build_radar.py", "build_radar.py --check", "build do blog", "assemb
             "build_sitemaps.py", "build_llms_txt.py", "check_site.py"]
 
 
+def cabecalhos(*pares):
+    m = http.client.HTTPMessage()
+    for k, v in pares:
+        m[k] = v
+    return m
+
+
 def cp(rc=0, out="", err=""):
     return subprocess.CompletedProcess([], rc, out, err)
 
@@ -117,6 +126,9 @@ class Run:
             return cp(128, "", getattr(self, "erro_git", f"fatal: {g[0]} falhou"))
         if g[0] == "ls-tree":
             return cp(0, f"dados/radar/{D}.json\n" if self.na_main else "")
+        if g[0] == "rev-parse" and g[1].startswith(":"):
+            arq = Path(args[2]) / g[1][1:]
+            return cp(0, (getattr(self, "blob_indice", None) or P.blob_git(arq.read_bytes())) + "\n")
         if g[:2] == ["rev-parse", "HEAD"]:
             return cp(0, self.head + "\n")
         if g[:2] == ["rev-parse", "origin/main"]:
@@ -379,7 +391,9 @@ class PublicarTest(Base):
         self.assertEqual(saida, {"pr": 300, "url": "https://github.com/guifav/guifav.github.io/pull/300", "sha": SHA})
         seq = [nome_cmd(c) if c[0] in (sys.executable, "npm") else (c[3] if c[0] == "git" else c[1]) for c in run.cmds]
         i = seq.index("ls-remote")
-        self.assertEqual(seq[i:], ["ls-remote"] + MONTAGEM + ["checkout", "add", "-c", "diff", "rev-parse", "push", "api"])
+        self.assertEqual(seq[i:], ["ls-remote"] + MONTAGEM + ["checkout", "add", "rev-parse", "-c", "diff", "rev-parse", "push",
+                                                               "api"])
+        self.assertEqual(run.git("rev-parse")[-2][4:], [f":dados/radar/{D}.json"])
         self.assertEqual(run.git("checkout")[0][-1], f"radar/{D}")
         self.assertEqual(run.git("add")[0][4:], [f"dados/radar/{D}.json", "radar"])
         commit = run.git("-c")[0]
@@ -534,10 +548,13 @@ class RedeRealTest(unittest.TestCase):
         self.assertIsNone(self.pegar(HF1_API, True)["req"].get_header("Authorization"))
         self.assertIsNone(self.pegar(REL1_API, True, token="")["req"].get_header("Authorization"))
 
-    def test_nao_segue_redirecionamento(self):
+    def test_nao_segue_redirecionamento_sem_proxy_e_so_endereco_publico(self):
         h = self.pegar(DOC, False)["handlers"]
-        self.assertEqual(len(h), 1)
+        self.assertEqual(len(h), 3)
         self.assertIsNone(h[0]().redirect_request(None, None, 301, "", {}, "https://outro.exemplo.com/"))
+        self.assertIsInstance(h[1], urllib.request.ProxyHandler)
+        self.assertEqual(h[1].proxies, {})
+        self.assertIsInstance(h[2], P._HttpsPublico)
 
 
 class IdentidadeTest(Base):
@@ -785,9 +802,10 @@ class RedeErrosTest(unittest.TestCase):
                 raise OSError("x")
 
         with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
-            with self.assertRaises(P.PublicarError):
+            with self.assertRaises(P.PublicarError) as cm:
                 P.Rede("segredo").get("http://api.github.com/repos/a/b", api=True)
-        self.assertIsNone(visto["req"].get_header("Authorization"))
+        self.assertIn("só https", str(cm.exception))
+        self.assertNotIn("req", visto)
         with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
             with self.assertRaises(P.PublicarError):
                 P.Rede("segredo").get("https://API.github.com/repos/a/b", api=True)
@@ -905,7 +923,7 @@ class Rodada2RedeTest(unittest.TestCase):
             def close(self):
                 fechado.append(True)
 
-        exc = Err(DOC, 301, "Moved", {"Location": "/novo"}, None)
+        exc = Err(DOC, 301, "Moved", cabecalhos(("Location", "/novo")), None)
         self.assertEqual(self.capturar(DOC, False, exc)["r"], (301, "/novo", b""))
         self.assertEqual(fechado, [True])
 
@@ -1249,7 +1267,7 @@ class Rodada6Test(Base):
 
         class Op:
             def open(self, req, timeout):
-                raise Err(DOC, 301, "Moved", {"Location": "/x"}, None)
+                raise Err(DOC, 301, "Moved", cabecalhos(("Location", "/x")), None)
 
         with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
             with self.assertRaises(P.PublicarError) as cm:
@@ -1257,7 +1275,7 @@ class Rodada6Test(Base):
         self.assertIn("não fechou (OSError)", str(cm.exception))
 
         class Cab:
-            def get(self, *a):
+            def get_all(self, *a):
                 raise ValueError("cabeçalho")
 
             def __bool__(self):
@@ -1271,6 +1289,186 @@ class Rodada6Test(Base):
             with self.assertRaises(P.PublicarError) as cm:
                 P.Rede().get(DOC)
         self.assertIn("ilegível (ValueError)", str(cm.exception))
+
+
+class Rodada7Test(Base):
+    """Rodada 7 do #269."""
+
+    def test_endereco_nao_publico_barra(self):
+        for ips in (["127.0.0.1"], ["10.0.0.5"], ["192.168.1.1"], ["169.254.169.254"], ["100.64.0.1"], ["::1"],
+                    ["fe80::1%eth0"], ["fd00::1"], ["8.8.8.8", "127.0.0.1"], ["224.0.0.1"], ["0.0.0.0"]):
+            infos = [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ips]
+            with mock.patch.object(P.socket, "getaddrinfo", return_value=infos):
+                with self.assertRaises(P.PublicarError) as cm:
+                    P._resolver("publico-mas-interno.exemplo.com", 443)
+            self.assertIn("não público", str(cm.exception), ips)
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.3", 443))]
+        with mock.patch.object(P.socket, "getaddrinfo", return_value=infos):
+            self.assertEqual(P._resolver("github.com", 443), "140.82.112.3")
+        for exc in (socket.gaierror("x"), UnicodeError("x")):
+            with mock.patch.object(P.socket, "getaddrinfo", side_effect=exc):
+                with self.assertRaises(P.PublicarError) as cm:
+                    P._resolver("x.exemplo.com", 443)
+            self.assertIn("não resolveu", str(cm.exception))
+        with mock.patch.object(P.socket, "getaddrinfo", return_value=[]):
+            with self.assertRaises(P.PublicarError):
+                P._resolver("x.exemplo.com", 443)
+
+    def test_conexao_usa_o_endereco_validado_com_sni_do_host(self):
+        visto = {}
+
+        class Ctx:
+            def wrap_socket(self, sock, server_hostname):
+                visto["sni"] = server_hostname
+                return sock
+
+        def criar(endereco, timeout):
+            visto["endereco"] = endereco
+            return "sock"
+
+        c = P._ConexaoPublica("docs.exemplo.com", 443, timeout=5, context=Ctx())
+        with mock.patch.object(P, "_resolver", return_value="203.0.113.10") as res, \
+                mock.patch.object(P.socket, "create_connection", criar):
+            c.connect()
+        res.assert_called_once_with("docs.exemplo.com", 443)
+        self.assertEqual(visto, {"endereco": ("203.0.113.10", 443), "sni": "docs.exemplo.com"})
+        with mock.patch.object(P, "_resolver", side_effect=P.PublicarError("interno")), \
+                mock.patch.object(P.socket, "create_connection", criar) as cc:
+            visto.clear()
+            with self.assertRaises(P.PublicarError):
+                P._ConexaoPublica("docs.exemplo.com", 443, context=Ctx()).connect()
+        self.assertEqual(visto, {})
+
+    def test_hostname_que_resolve_para_loopback_pela_rede_de_verdade(self):
+        """Ponta a ponta com o urllib real: nenhum socket é aberto para o endereço interno."""
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        with mock.patch.object(P.socket, "getaddrinfo", return_value=infos), \
+                mock.patch.object(P.socket, "create_connection", side_effect=AssertionError("conectou")) as cc:
+            with self.assertRaises(P.PublicarError) as cm:
+                P.Rede().get("https://interno.exemplo.com/x")
+        self.assertIn("não público", str(cm.exception))
+        cc.assert_not_called()
+
+    def test_location_com_esquema_e_query_ou_fragmento_sem_host(self):
+        for local in ("https://?", "https://#", "https://?evil.com", "https://#evil.com", "https:?x"):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.conferir_url(Rede({DOC: (302, local, b"")}), DOC)
+            self.assertIn("ambíguo", str(cm.exception), local)
+
+    def test_varios_location_barram(self):
+        class Op:
+            def open(self, req, timeout):
+                raise urllib.error.HTTPError(DOC, 302, "Found", cabecalhos(("Location", "/multi/"),
+                                                                           ("Location", "https://evil.example/x")), None)
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op()):
+            with self.assertRaises(P.PublicarError) as cm:
+                P.Rede().get(DOC)
+        self.assertIn("2 cabeçalhos Location", str(cm.exception))
+
+        class Op1:
+            def open(self, req, timeout):
+                raise urllib.error.HTTPError(DOC, 404, "Not Found", cabecalhos(), None)
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op1()):
+            self.assertEqual(P.Rede().get(DOC), (404, "", b""))
+
+        class Op2:
+            def open(self, req, timeout):
+                raise urllib.error.HTTPError(DOC, 404, "Not Found", None, None)
+
+        with mock.patch.object(P.urllib.request, "build_opener", lambda *h: Op2()):
+            self.assertEqual(P.Rede().get(DOC), (404, "", b""))
+
+    def test_fonte_http_barra_em_conferir_url(self):
+        r = Rede()
+        with self.assertRaises(P.PublicarError) as cm:
+            P.conferir_url(r, "http://docs.exemplo.com/a")
+        self.assertIn("precisa usar https", str(cm.exception))
+        self.assertEqual(r.chamadas, [])
+
+    def test_json_aninhado_demais(self):
+        with self.assertRaises(P.PublicarError) as cm:
+            P.sem_segredo("[" * 5000 + "]" * 5000, "tok", "x.json")
+        self.assertIn("aninhado demais", str(cm.exception))
+        with mock.patch.object(P, "_textos", side_effect=RecursionError()):
+            with self.assertRaises(P.PublicarError):
+                P.sem_segredo("[[1]]", "tok", "x.json")
+
+    def test_redigir_maior_primeiro(self):
+        self.assertEqual(P.redigir("erro pre-tok-pos e tok", "tok", "pre-tok-pos"), "erro *** e ***")
+
+    def test_fifo_barra_sem_travar(self):
+        arq = self.root / "dados" / "radar" / f"{D}.json"
+        arq.unlink()
+        os.mkfifo(arq)
+        run, res = Run(), {}
+
+        def alvo():
+            try:
+                P.conferir(D, self.root, Rede(), run, AGORA)
+            except P.PublicarError as e:
+                res["erro"] = str(e)
+
+        th = threading.Thread(target=alvo, daemon=True)
+        th.start()
+        th.join(5)
+        if th.is_alive():  # travou lendo o FIFO: destrava com um escritor e reprova
+            with open(arq, "w") as f:
+                f.write("{}")
+            th.join(5)
+            self.fail("conferir travou lendo o FIFO")
+        self.assertIn("não é arquivo comum", res.get("erro", ""))
+        self.assertEqual(run.cmds, [])
+
+    def test_arquivo_trocado_depois_da_conferencia_ou_na_montagem_nao_sobe(self):
+        arq = self.root / "dados" / "radar" / f"{D}.json"
+        trocado = json.dumps(edicao(resumo=edicao()["resumo"] + " Trocado depois."), ensure_ascii=False)
+
+        class TrocaNaMontagem(Run):
+            def __call__(self, args, entrada=None):
+                if args[0] == sys.executable and Path(args[1]).name == "check_site.py":
+                    arq.write_text(trocado, encoding="utf-8")
+                return super().__call__(args, entrada)
+
+        for quando, msg in (("antes", "mudou depois da conferência"), ("montagem", "mudou durante a montagem"),
+                            ("indice", "no índice do git não é o conteúdo conferido")):
+            self.escrever(edicao())
+            run = TrocaNaMontagem() if quando == "montagem" else Run()
+            ed = self.conferir(run=run)
+            if quando == "antes":
+                arq.write_text(trocado, encoding="utf-8")
+            if quando == "indice":
+                run.blob_indice = "0" * 40
+            with self.assertRaises(P.PublicarError) as cm:
+                P.publicar(ed, self.root, run)
+            self.assertIn(msg, str(cm.exception), quando)
+            self.assertEqual(run.git("-c"), [], quando)
+            self.assertEqual(run.git("push"), [], quando)
+
+    def test_blob_igual_ao_do_git_e_blob_vazio_barra(self):
+        self.assertEqual(P.blob_git(b"abc\n"), "8baef1b4abc478178b004d62031cf7fe6db6f903")  # git hash-object
+        arq = self.root / "dados" / "radar" / f"{D}.json"
+        blob = P.blob_git(arq.read_bytes())
+        P.mesmo_arquivo(self.root, D, blob, "x")
+        with self.assertRaises(P.PublicarError):
+            P.mesmo_arquivo(self.root, D, "", "x")
+        arq.unlink()
+        with self.assertRaises(P.PublicarError):  # ausente e sem blob conferido: não pode passar por "" == ""
+            P.mesmo_arquivo(self.root, D, "", "x")
+
+    def test_arquivo_trocado_durante_a_conferencia(self):
+        arq = self.root / "dados" / "radar" / f"{D}.json"
+        e = edicao(resumo=edicao()["resumo"] + " Trocado no meio.")
+        real = P.B.carregar
+
+        def carregar(pasta):
+            eds = real(pasta)
+            arq.write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            return eds
+
+        with mock.patch.object(P.B, "carregar", carregar):
+            self.erro("mudou durante a conferência")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ qualquer texto com forma de token do GitHub trocados por ***.
    host em minúsculas, porta 443 igual a nenhuma, escapes de caracteres não reservados desfeitos e sem barras vazias
    ou finais, segmentos "." e ".." resolvidos, escapes não reservados desfeitos também na query e no fragmento. O
    fragmento conta (como na chave do gerador): seções diferentes de um changelog de página única são fontes diferentes.
-4. Toda fonte responde 200 a um GET, seguindo no máximo 5 redirecionamentos, todos https e no mesmo host (hostname em
+4. Toda fonte responde 200 a um GET em https, sem proxy do ambiente e só para host cujos endereços resolvidos são
+   todos públicos (a conexão usa o endereço validado; loopback, rede privada e link-local barram), seguindo no máximo 5 redirecionamentos, todos https e no mesmo host (hostname em
    minúsculas e porta efetiva, 443 quando omitida). A fonte publicada é a URL final: um redirecionamento só passa se
    a URL final tiver a mesma chave da publicada (caixa, barra final, :443, escapes); senão barra, pedindo a URL final.
    Assim as edições guardam só URLs finais, e uma URL nova não repete por alias uma fonte antiga. URL com credencial,
@@ -38,6 +39,9 @@ qualquer texto com forma de token do GitHub trocados por ***.
 Fonte em forma de API (`api.github.com`, `huggingface.co/api/...`) barra antes da rede: a fonte publicada é a página
 pública, que é a que o passo 5 sabe datar.
 
+O blob git do JSON conferido fica guardado: antes e depois da montagem o arquivo tem de ser o mesmo, e o índice do
+git, depois do `git add`, tem de ter esse blob. Arquivo que não é comum (link simbólico, FIFO) barra.
+
 Com --publicar: confere que o ramo radar/AAAA-MM-DD não existe no origin, roda build_radar.py e --check, monta o site
 como o pages.yml (build do blog, assemble_site.py, build_llm_ranking.py com o snapshot local, build_sitemaps.py,
 build_llms_txt.py) e roda check_site.py no _site; só então cria o ramo, commita como roger-guifav, confere que o
@@ -47,10 +51,14 @@ número do PR, a URL e o SHA do head, para quem orquestra a rodada de revisão. 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import urllib.error
@@ -90,8 +98,43 @@ class PublicarError(Exception):
 # ---------------------------------------------------------------- rede
 
 
+def _resolver(host: str, porta: int) -> str:
+    """Um endereço do host, desde que TODOS os endereços resolvidos sejam públicos (global unicast). Loopback, rede
+    privada, link-local, CGNAT, multicast e reservado barram: a edição não pode fazer a KVM acessar serviço interno."""
+    try:
+        infos = socket.getaddrinfo(host, porta, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as e:
+        raise PublicarError(f"{host}: não resolveu ({type(e).__name__})") from e
+    ips = []
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast:
+            raise PublicarError(f"{host}: resolve para endereço não público ({ip})")
+        ips.append(str(ip))
+    if not ips:
+        raise PublicarError(f"{host}: não resolveu")
+    return ips[0]
+
+
+class _ConexaoPublica(http.client.HTTPSConnection):
+    """HTTPS que conecta no endereço já validado por _resolver (sem nova resolução entre conferir e conectar), com
+    SNI e conferência do certificado pelo nome do host."""
+
+    def connect(self):
+        ip = _resolver(self.host, self.port)
+        sock = socket.create_connection((ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _HttpsPublico(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_ConexaoPublica, req, context=self._context)
+
+
 class Rede:
-    """GET sem seguir redirecionamento sozinho; devolve (status, Location, corpo). Os testes trocam por um falso."""
+    """GET sem seguir redirecionamento sozinho; devolve (status, Location, corpo). Os testes trocam por um falso.
+
+    Só https, sem proxy do ambiente e só para endereço público (_HttpsPublico)."""
 
     def __init__(self, token: str = ""):
         self.token = token
@@ -107,13 +150,19 @@ class Rede:
             def redirect_request(self, *a, **k):
                 return None
 
-        op = urllib.request.build_opener(_Sem)
+        if p.scheme != "https":
+            raise PublicarError(f"{url}: só https")
+        op = urllib.request.build_opener(_Sem, urllib.request.ProxyHandler({}),
+                                         _HttpsPublico(context=ssl.create_default_context()))
         try:
             with op.open(urllib.request.Request(url, headers=h), timeout=TIMEOUT) as r:
-                return r.status, r.headers.get("Location", ""), r.read(2_000_000)
+                return r.status, "", r.read(2_000_000)
         except urllib.error.HTTPError as e:
             try:
-                return e.code, e.headers.get("Location", "") if e.headers else "", b""
+                todos = e.headers.get_all("Location") or [] if e.headers is not None else []
+                if len(todos) > 1:
+                    raise PublicarError(f"{url}: resposta {e.code} com {len(todos)} cabeçalhos Location")
+                return e.code, todos[0] if todos else "", b""
             except (AttributeError, ValueError, OSError) as x:
                 raise PublicarError(f"{url}: resposta {e.code} ilegível ({type(x).__name__})") from x
             finally:
@@ -127,7 +176,7 @@ class Rede:
 
 URL_PROIBIDO_RE = re.compile(r"[\x00-\x20\x7f\\]")
 ESQUEMA_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
-ABSOLUTA_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]")
+ABSOLUTA_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/?#]")
 
 
 def _origem(url: str, onde: str) -> tuple[str, str, int]:
@@ -147,6 +196,8 @@ def _origem(url: str, onde: str) -> tuple[str, str, int]:
 def conferir_url(rede, url: str) -> str:
     """URL final, com 200, ao fim de no máximo MAX_REDIRECTS redirecionamentos, todos https e no host da original."""
     origem = _origem(url, f"fonte {url}")
+    if origem[0] != "https":
+        raise PublicarError(f"fonte {url}: precisa usar https")
     atual = url
     for _ in range(MAX_REDIRECTS + 1):
         status, local, _corpo = rede.get(atual)
@@ -367,8 +418,8 @@ def sem_segredo(texto: str, token: str, onde: str) -> None:
 
     try:
         textos = [texto] + _textos(json.loads(texto, object_pairs_hook=sem_repetidas))
-    except ValueError as e:
-        raise PublicarError(f"{onde}: JSON inválido") from e
+    except (ValueError, RecursionError) as e:
+        raise PublicarError(f"{onde}: JSON inválido ou aninhado demais") from e
     for v in textos:
         for f in _formas(v):
             if (token and token in f) or SEGREDO_RE.search(f):
@@ -383,10 +434,25 @@ def encurtar(msg: str, lado: int = 600) -> str:
 
 def redigir(msg: str, *tokens: str) -> str:
     """Mensagem sem os tokens dados nem texto com forma de token do GitHub."""
-    for t in tokens:
+    for t in sorted(tokens, key=len, reverse=True):  # o maior antes: um token contido noutro não o quebra ao meio
         if t:
             msg = msg.replace(t, "***")
     return REDIGIR_RE.sub("***", msg)
+
+
+def blob_git(cru: bytes) -> str:
+    """Id do blob que o git (SHA-1) dá a esses bytes: liga o conteúdo conferido ao que entra no commit."""
+    return hashlib.sha1(b"blob %d\0" % len(cru) + cru).hexdigest()
+
+
+def mesmo_arquivo(root: Path, d: str, blob: str, quando: str) -> None:
+    arq = root / "dados" / "radar" / f"{d}.json"
+    try:
+        atual = blob_git(arq.read_bytes()) if arq.is_file() and not arq.is_symlink() else ""
+    except OSError:
+        atual = ""
+    if not blob or atual != blob:
+        raise PublicarError(f"dados/radar/{d}.json mudou {quando}; confira de novo")
 
 
 def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") -> dict:
@@ -403,12 +469,17 @@ def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") ->
     arq = root / "dados" / "radar" / f"{d}.json"
     if arq.is_symlink():
         raise PublicarError(f"dados/radar/{d}.json é um link simbólico; precisa ser arquivo comum")
+    blob = ""
     if arq.exists():  # ausente: conferir_repo diz que a edição não está no worktree
+        if not arq.is_file():
+            raise PublicarError(f"dados/radar/{d}.json não é arquivo comum")
         try:
-            bruto = arq.read_text(encoding="utf-8")
+            cru = arq.read_bytes()
+            bruto = cru.decode("utf-8")
         except (OSError, UnicodeDecodeError) as e:
             raise PublicarError(f"dados/radar/{d}.json: leitura falhou ({type(e).__name__})") from e
         sem_segredo(bruto, token, f"dados/radar/{d}.json")
+        blob = blob_git(cru)
     conferir_repo(run, root, d)
     try:
         eds = B.carregar(root / "dados" / "radar")
@@ -448,6 +519,8 @@ def conferir(d: str, root: Path, rede, run, agora: datetime, token: str = "") ->
         if datadas and max(datadas) < limite - timedelta(days=JANELA_DIAS):
             raise PublicarError(f"sinal {i}: a fonte datada mais nova tem mais de {JANELA_DIAS} dias; não é novidade")
     ed["_datas"] = datas
+    ed["_blob"] = blob
+    mesmo_arquivo(root, d, blob, "durante a conferência")
     return ed
 
 
@@ -508,12 +581,16 @@ def publicar(ed: dict, root: Path, run) -> dict:
     ramo = f"radar/{d}"
     if git(run, root, "ls-remote", "--heads", "origin", f"refs/heads/{ramo}").strip():
         raise PublicarError(f"o ramo {ramo} já existe no origin")
+    mesmo_arquivo(root, d, ed["_blob"], "depois da conferência")
     for nome, args in montagem(root):
         r = run(args)
         if r.returncode != 0:
             raise PublicarError(f"{nome}: {(r.stderr or r.stdout).strip()}")
+    mesmo_arquivo(root, d, ed["_blob"], "durante a montagem")
     git(run, root, "checkout", "-q", "-b", ramo)
     git(run, root, "add", esperado, "radar")
+    if git(run, root, "rev-parse", f":{esperado}").strip() != ed["_blob"]:
+        raise PublicarError(f"{esperado} no índice do git não é o conteúdo conferido")
     git(run, root, "-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}", "commit", "-q", "-m",
         f"feat(radar #261): edição de {B.data_extenso(d)} ({ed['nome']})")
     nomes = [n for n in git(run, root, "diff", "--name-only", "--no-renames", "-z", "origin/main", "HEAD").split("\0") if n]
