@@ -77,7 +77,7 @@ ANCORA_CHARS = (3, 60)
 IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "fontes-e-metodo", "correcoes", "assinar",
                             "erro-verificacao", "edicoes", "edicao-mais-recente", "radar-email", "theme-toggle",
                             "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
-                            "coverflow", "guifav-auth-style", "aula-assistida", "aula-login", "aula-player",
+                            "coverflow", "guifav-auth-style", "guifav-auth-menu", "aula-assistida", "aula-login", "aula-player",
                             "aula-status", "curso-capa", "curso-progresso"})
 
 # Textos aprovados pelo Gui ("ok nos 4 pontos", 04/12; arquivo textos-para-ok.md da #261).
@@ -213,13 +213,13 @@ TLDS_RESERVADOS = frozenset({"localhost", "local", "internal", "invalid", "test"
 # Só palavras que não existem sem acento em português ("publica", "analise" e "evidencia" são verbos e ficam fora).
 # Data por extenso sem o ano ("3 de dezembro"): fora do cabeçalho da edição, o trecho citado perde a referência no
 # tempo. Toda data no texto leva o ano ("3 de dezembro de 2026"); intervalo vale ("de 3 a 5 de dezembro de 2026").
-# Dia com ou sem zero, "1º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano tem exatamente 4 dígitos. Um
+# Dia com ou sem zero, "1º", "1.º" ou "1°", mês em qualquer caixa, espaço comum ou duro; o ano tem exatamente 4 dígitos. Um
 # número decimal ou de versão antes ("1,5 de maio a julho", "2.5 de abril") não é dia.
-DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1[º°]|0?[1-9]|[12]\d|3[01])\s+de\s+(?:" + "|".join(MESES)
+DATA_SEM_ANO_RE = re.compile(r"(?<![\w.,])(?:1\.?[º°]|0?[1-9]|[12]\d|3[01])\s+de\s+(?:" + "|".join(MESES)
                              + r")\b(?!\s+de\s+\d{4}(?!\d))", re.I)
 # A edição é diária: "semana" não aparece nas quatro primeiras palavras da abertura ("A semana", "Nessa semana", "Na
 # última semana", "Semana passada", "Uma semana forte"), auditoria de 05/12.
-ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}semana\b", re.I)
+ABERTURA_SEMANA_RE = re.compile(r"(?:\S+\s+){0,3}[^\w\s]*semana\b", re.I)  # aspas ou parênteses antes também
 SEM_ACENTO_RE = re.compile(r"\b(?:nao|voce|voces|tambem|entao|sao|ate|alem|porem|apos|codigo|versao|licenca|"
                            r"inferencia|decisao|ja|ha|so|area|unico|unica)\b", re.I)
 

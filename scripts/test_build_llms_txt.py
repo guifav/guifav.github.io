@@ -295,7 +295,7 @@ class BuildLlmsTxtTest(Fixture):
         self.assertNotIn("404.html", text)
 
     def test_radar_section(self):
-        """Auditoria de 05/12 (texto aprovado pelo Gui): o que é o radar, a diferença para o MIR, o arquivo, as edições
+        """Auditoria de 05/12 (texto aprovado pelo Gui): o que é o radar, a inspiração no MIR, o arquivo, as edições
         indexáveis da mais nova para a mais antiga (a sem sinal, noindex, fica fora), com a data, e a Como funciona."""
         self.radar_edicao("2026-12-04", "Edição de quatro de dezembro aqui", "Resumo de 4/12.")
         text, count = L.build(self.site, self.posts)
@@ -322,6 +322,10 @@ class BuildLlmsTxtTest(Fixture):
 
     def test_radar_edition_with_empty_title_or_bad_date_fails(self):
         self.w("radar/2026-12-07/index.html", page("", "Resumo.",
+                                                   extra_head='<link rel="canonical" href="https://guifav.dev/radar/2026-12-07/">'))
+        with self.assertRaisesRegex(L.LlmsTxtError, r"^/radar/2026-12-07/: título vazio$"):
+            L.build(self.site, self.posts)
+        self.w("radar/2026-12-07/index.html", page(" | Guilherme Favaron", "Resumo.",
                                                    extra_head='<link rel="canonical" href="https://guifav.dev/radar/2026-12-07/">'))
         with self.assertRaisesRegex(L.LlmsTxtError, r"^/radar/2026-12-07/: título vazio$"):
             L.build(self.site, self.posts)

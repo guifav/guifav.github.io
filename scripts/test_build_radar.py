@@ -190,9 +190,12 @@ class ValidateTest(unittest.TestCase):
         emitidos = {x for k, v in pages.items() if k.endswith(".html") for x in B.ids(v)} - ancoras
         self.assertTrue({"theme-toggle", "radar-email", "assinar"} <= emitidos)
         self.assertEqual(emitidos - B.IDS_RESERVADOS, set())
-        js = {m for f in sorted((ROOT / "assets").glob("*.js"))
-              for m in re.findall(r"getElementById\(['\"]([^'\"]+)['\"]\)", f.read_text(encoding="utf-8"))}
-        self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle"} <= js)
+        # ids procurados (getElementById) e ids criados pelos scripts com valor fixo (id: '...'; um prefixo
+        # concatenado, como 'aula-' + n, fica fora)
+        padroes = (r"getElementById\(['\"]([^'\"]+)['\"]\)", r"\bid:\s*['\"]([^'\"]+)['\"](?!\s*\+)")
+        js = {m for f in sorted((ROOT / "assets").glob("*.js")) for pat in padroes
+              for m in re.findall(pat, f.read_text(encoding="utf-8"))}
+        self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle", "guifav-auth-menu"} <= js)
         self.assertEqual(js - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):
@@ -212,7 +215,9 @@ class ValidateTest(unittest.TestCase):
         for a in ("A semana marcou tudo.", "Nesta semana, nada.", "esta semana foi forte.", "Na semana passada, x.",
                   "NESTA SEMANA, nada.", "Nessa semana, três sinais.", "Essa semana trouxe novidades.",
                   "Na última semana, modelos abertos avançaram.", "Semana passada, nada mudou.", "Semana de lançamentos.",
-                  "Uma semana forte para modelos abertos.", "A\xa0semana começou bem.", "Foi uma boa semana, enfim."):
+                  "Uma semana forte para modelos abertos.", "A\xa0semana começou bem.", "Foi uma boa semana, enfim.",
+                  "\u201cSemana decisiva\u201d para agentes.", "(Semana decisiva) para agentes.", "A \u201csemana\u201d foi decisiva.",
+                  '"Semana forte" para modelos.', "Na `semana` passada, x."):
             with self.subTest(a=a):
                 self.bad(ed(abertura=a), "abertura começa pela semana")
         for a in ("O dia teve três sinais, e a semana segue.", "Três sinais hoje, nenhum da semana passada.",
@@ -224,7 +229,7 @@ class ValidateTest(unittest.TestCase):
                      ("Saiu em 12 de outubro, com 2026 depois.", "12 de outubro"), ("Saiu em 03 de dezembro.", "03 de dezembro"),
                      ("Saiu em 3 de Dezembro.", "3 de Dezembro"), ("Saiu em 1° de dezembro.", "1° de dezembro"),
                      ("Saiu em 3 de dezembro de 20260.", "3 de dezembro"), ("Saiu em 3\xa0de dezembro.", "3\xa0de dezembro"),
-                     ("Saiu em 3 de dezembro de 26.", "3 de dezembro")):
+                     ("Saiu em 3 de dezembro de 26.", "3 de dezembro"), ("Saiu em 1.º de dezembro.", "1.º de dezembro")):
             with self.subTest(t=t):
                 self.bad(ed(abertura=t), f"data {d!r} sem o ano")
                 e = ed()
@@ -234,7 +239,8 @@ class ValidateTest(unittest.TestCase):
                   "Saiu em 1º de março de 2027.", "A versão `3 de dezembro` é um nome.", "Os 13 de dezembro de 2026.",
                   "Venceu por 3 de maioria simples.",  # "de maio" dentro de outra palavra não é data
                   "Queda de 1,5 de maio a julho de 2026.", "Da versão 2.5 de abril até a 3.0 de dezembro de 2026.",
-                  "Saiu em 3 de dezembro de\xa02026.", "Saiu em 03 de Dezembro de 2026.", "Saiu em 1° de março de 2027."):
+                  "Saiu em 3 de dezembro de\xa02026.", "Saiu em 03 de Dezembro de 2026.", "Saiu em 1° de março de 2027.",
+                  "Saiu em 1.º de dezembro de 2026.", "O dia teve três sinais, e a (semana) segue."):
             with self.subTest(t=t):
                 B.validate(ed(abertura=t), "2026-12-05.json")
 

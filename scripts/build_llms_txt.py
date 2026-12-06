@@ -243,6 +243,8 @@ def _clean_line(text: str) -> str:
 
 def _clean_title(title: str) -> str:
     t = _clean_line(title)
+    if t == TITLE_SUFFIX.strip():  # título só com o sufixo: vazio
+        return ""
     if t.endswith(TITLE_SUFFIX):
         t = t[: -len(TITLE_SUFFIX)].strip()
     return t
