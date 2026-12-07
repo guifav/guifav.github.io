@@ -395,12 +395,20 @@ class RedeLocalTest(Base):
                 elif self.path == "/curta":
                     self._manda(200, b"<html>metade", tamanho=100)
                     self.close_connection = True
+                elif self.path == "/d1-curto":
+                    self._manda(200, b'{"success": true, "result": [{"success": true, "results": []}]}', tamanho=200)
+                    self.close_connection = True
                 else:
                     self._manda(200, b'{"id": "b1"}')
 
             def do_POST(self):
                 vistos.append(("POST", self.path))
                 self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path.endswith("/query"):
+                    corpo = b'{"success": true, "result": [{"success": true, "results": []}]}'
+                    self._manda(200, corpo, tamanho=len(corpo) + 50)
+                    self.close_connection = True
+                    return
                 self._manda(302, b"", extra=[("Location", "/confirmacao")])
 
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -428,6 +436,17 @@ class RedeLocalTest(Base):
             api.request("POST", "/broadcasts/b1/send", {})
         self.assertIn("respondeu 302", str(cm.exception))
         self.assertNotIn(("GET", "/confirmacao"), self.vistos)
+
+    def test_resposta_curta_falha_fechado(self):
+        with self.assertRaises(ValueError) as cm:
+            R._transporte("GET", self.base + "/d1-curto", {}, None)
+        self.assertIn("mais curta que o Content-Length", str(cm.exception))
+        local = lambda m, u, h, b: R._transporte(m, self.base + "/" + u.split("/", 3)[3], h, b)  # noqa: E731
+        api = R.Api(cfg(), local)
+        with self.assertRaises((R.EmailError, ND.DraftError)) as cm:
+            api.bloqueados()
+        self.assertIn("não lida", str(cm.exception))
+        self.assertTrue(any(p.endswith("/query") for m, p in self.vistos))
 
     def test_abrir_sem_redirecionar_e_com_timeout(self):
         visto = {}
@@ -527,7 +546,13 @@ class ApiTest(Base):
             self.assertEqual(R._transporte("POST", R.RESEND + "/emails", {"Idempotency-Key": "k"}, '{"a": 1}'),
                              (201, {"id": "x"}))
         self.assertEqual(visto, {"m": "POST", "url": R.RESEND + "/emails", "corpo": b'{"a": 1}', "h": "k"})
-        self.assertEqual(resp.lido, [2_000_000])
+        self.assertEqual(resp.lido, [R.RESPOSTA_MAX + 1])
+        with mock.patch.object(R, "RESPOSTA_MAX", 4), mock.patch.object(R, "_abrir", lambda req: Resp(b'"abcd"')):
+            with self.assertRaises(ValueError) as cm:
+                R._transporte("GET", R.RESEND + "/x", {}, None)
+            self.assertIn("maior que o limite", str(cm.exception))
+        with mock.patch.object(R, "RESPOSTA_MAX", 6), mock.patch.object(R, "_abrir", lambda req: Resp(b'"abcd"')):
+            self.assertEqual(R._transporte("GET", R.RESEND + "/x", {}, None), (201, "abcd"))
         with mock.patch.object(R, "_abrir", lambda req: Resp(b"[[]]")), \
                 mock.patch.object(R.json, "loads", side_effect=RecursionError):
             with self.assertRaises(ValueError) as cm:
@@ -640,7 +665,7 @@ class ApiTest(Base):
         self.assertEqual(f.calls[0][1], "/contacts/a~b@exemplo.com/topics")
         ok = {"id": TOPIC, "subscription": "opt_in"}
         for resp in ((500, {}), (500, {"has_more": False, "data": [ok]}), (200, []),
-                     (200, {"data": "x"}), (200, {"data": ["x"]}), (200, {"data": [], "has_more": None}),
+                     (200, {"data": "x"}), (200, {"data": ["x"]}), (200, {"has_more": False, "data": ["x"]}), (200, {"data": [], "has_more": None}),
                      (200, {"has_more": True, "data": []}), (200, {"data": [ok]}), (200, {"has_more": 0, "data": [ok]}),
                      (404, {}), (404, ["x"]), (404, {"name": "invalid_route"}), (404, {"name": "not_found"}),
                      (200, {"has_more": False, "data": [ok, ok]}),
@@ -885,6 +910,10 @@ class EnviarTest(Base):
             self.assertEqual(f.escritas(), [])
         f = Fake(contatos=SO_ANA)
         self.assertEqual(self.enviar(f, enviar=False)["copia"], "sairia_a_parte")
+        self.assertEqual(f.escritas(), [])
+        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "sent"}], contatos=SO_ANA)
+        out = self.enviar(f, enviar=False)
+        self.assertEqual((out["status"], out["copia"]), ("ja_enviado", "sairia_a_parte"))
         self.assertEqual(f.escritas(), [])
 
     def test_trava_por_edicao(self):

@@ -76,6 +76,7 @@ JA_ENVIADO = {"sent", "queued", "scheduled"}
 INSCRICAO = ("opt_in", "opt_out")
 BROADCASTS_MAX_PAGES = 50
 PAGINA_MAX = 4_000_000
+RESPOSTA_MAX = 2_000_000
 DEFAULT_LOCK_DIR = os.path.expanduser("~/.cache/guifav-radar-email")
 AGENTE = "guifav-radar-email"
 
@@ -291,7 +292,9 @@ def _transporte(method, url, headers, body):
     req = urllib.request.Request(url, data=body.encode("utf-8") if body else None, method=method, headers=headers)
     try:
         with _abrir(req) as r:
-            corpo = r.read(2_000_000)
+            corpo = r.read(RESPOSTA_MAX + 1)
+            if len(corpo) > RESPOSTA_MAX or getattr(r, "length", None):
+                raise ValueError("resposta maior que o limite ou mais curta que o Content-Length")
             try:
                 return r.status, json.loads(corpo or b"{}")
             except RecursionError:
