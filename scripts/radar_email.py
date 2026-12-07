@@ -182,12 +182,14 @@ def janela(d: str, agora: datetime) -> None:
 def baixar_pagina(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE, "Cache-Control": "no-cache"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with _abrir(req) as r:
             if r.status != 200 or r.geturl() != url:
                 raise EmailError(f"{url} respondeu {r.status} em {r.geturl()}")
             corpo = r.read(PAGINA_MAX + 1)
             if len(corpo) > PAGINA_MAX:
                 raise EmailError(f"{url} passa de {PAGINA_MAX} bytes: a página não foi conferida inteira")
+            if getattr(r, "length", None):
+                raise EmailError(f"{url} veio incompleta ({r.length} bytes faltando)")
             return corpo.decode("utf-8")
     except urllib.error.HTTPError as e:
         e.close()
@@ -224,6 +226,9 @@ def _conferir_arvore(ed: dict, url: str, raiz) -> None:
     canon = ND.find(raiz, lambda el: el.tag == "link" and el.attrs.get("rel") == "canonical")
     if not canon or canon.attrs.get("href") != url:
         raise EmailError(f"{url}: a página no ar não é a edição (canonical {canon.attrs.get('href') if canon else None})")
+    descr = _todos(raiz, lambda el: el.tag == "meta" and el.attrs.get("name") == "description")
+    if len(descr) != 1 or descr[0].attrs.get("content") != ed["resumo"]:
+        raise EmailError(f"{url}: o resumo no ar não é o do JSON; espere o deploy")
     leads = _todos(raiz, lambda el: el.tag == "p" and el.attrs.get("class") == "lead")
     if len(leads) != 1 or not _igual(leads[0].text(), _sem_crase(ed["abertura"])):
         raise EmailError(f"{url}: a abertura no ar não é a do JSON; espere o deploy")
@@ -271,11 +276,26 @@ class Config:
         return cls(env["RESEND_API_KEY"].strip(), seg, topic, sender, copia, reply, bloqueio)
 
 
+class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    """Um 3xx não é seguido: chega como HTTPError e vira erro (um POST redirecionado viraria GET e confirmaria nada)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _abrir(req):
+    return urllib.request.build_opener(_SemRedirecionar).open(req, timeout=60)
+
+
 def _transporte(method, url, headers, body):
     req = urllib.request.Request(url, data=body.encode("utf-8") if body else None, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, json.loads(r.read(2_000_000) or b"{}")
+        with _abrir(req) as r:
+            corpo = r.read(2_000_000)
+            try:
+                return r.status, json.loads(corpo or b"{}")
+            except RecursionError:
+                raise ValueError("JSON aninhado demais") from None
     except urllib.error.HTTPError as e:
         try:
             return e.code, json.loads(e.read(200_000) or b"{}")
@@ -345,17 +365,18 @@ class Api(ND.Api):
         raise EmailError("paginação sem fim nos broadcasts: nada foi enviado")
 
     def inscrito(self, email: str, topic_id: str) -> bool:
+        """Se o contato `email`, que a listagem do segmento acabou de dar como ativo, está em opt_in no tópico."""
         path = f"/contacts/{urllib.parse.quote(email, safe='@')}/topics"
         status, data = self._chamar("GET", path, None, "")
-        if status == 404 and isinstance(data, dict) and data.get("name") == "not_found":
-            return False  # não é contato: não recebe o broadcast
-        if status != 200 or not isinstance(data, dict):
+        if status != 200 or not isinstance(data, dict):  # 404 também: a cópia acabou de aparecer ativa no segmento
             raise EmailError(f"Resend respondeu {status} em GET {path}: nada foi enviado")
         topicos = data.get("data")
         if (not isinstance(topicos, list) or data.get("has_more") is not False
                 or not all(isinstance(t, dict) and isinstance(t.get("id"), str) and t.get("subscription") in INSCRICAO
                            for t in topicos)):
             raise EmailError("tópicos do contato da cópia em formato inválido: nada foi enviado")
+        if len({t["id"] for t in topicos}) != len(topicos):
+            raise EmailError("tópico repetido na resposta do contato da cópia: nada foi enviado")
         return any(t["id"] == topic_id and t["subscription"] == "opt_in" for t in topicos)
 
 
@@ -394,7 +415,7 @@ def trava_edicao(lock_dir: str, d: str):
 def _conferir_detalhe(api: Api, cfg: Config, bid: str, nome: str, estados: set[str]) -> str:
     """O broadcast `bid` é o desta edição, no tópico e no segmento do Radar, num dos `estados`. Devolve o status."""
     d = api.request("GET", f"/broadcasts/{bid}")
-    if (d.get("name") != nome or not isinstance(d.get("status"), str) or d["status"] not in estados or d.get("topic_id") != cfg.topic_id
+    if (d.get("id") != bid or d.get("name") != nome or not isinstance(d.get("status"), str) or d["status"] not in estados or d.get("topic_id") != cfg.topic_id
             or d.get("segment_id") != cfg.segment_id):
         raise EmailError(f"{nome} ({bid}) não está no tópico e no segmento do Radar com status esperado "
                          f"({d.get('status')!r}): nada foi enviado")

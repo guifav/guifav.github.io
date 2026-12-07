@@ -34,6 +34,7 @@ ENVV = {"RESEND_API_KEY": "re_teste", "NEWSLETTER_SEGMENT_ID": SEG, "RADAR_TOPIC
         "FORGET_HMAC_KEY": CHAVE}
 PAGINA = (AQUI.parent / "radar" / D / "index.html").read_text(encoding="utf-8")
 BID = "11111111-2222-3333-4444-555555555555"
+SO_ANA = [{"id": "c2", "email": "ana@exemplo.com", "unsubscribed": False}]  # a cópia não é contato do segmento
 
 
 def cfg(**kw):
@@ -78,7 +79,7 @@ class Fake:
         if method == "GET" and path.startswith("/broadcasts/"):
             bid = path.split("/")[2]
             if self.detalhe is not None:
-                return 200, self.detalhe
+                return 200, dict({"id": bid}, **self.detalhe)
             b = next((x for x in self.bs if x["id"] == bid), None)
             return 200, dict(b or {}, segment_id=SEG, topic_id=TOPIC)
         if method == "POST" and path == "/broadcasts":
@@ -209,6 +210,13 @@ class EdicaoJanelaTest(Base):
             R.edicao(D, pasta)
         self.assertIn("travas do gerador", str(cm.exception))
 
+    def test_edicao_erro_de_leitura(self):
+        for exc in (OSError("disco"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x"), RecursionError()):
+            with mock.patch.object(R.B, "carregar", side_effect=exc):
+                with self.assertRaises(R.EmailError, msg=type(exc).__name__) as cm:
+                    R.edicao(D, B.DADOS)
+                self.assertIn("travas do gerador", str(cm.exception))
+
     def test_janela(self):
         R.janela(D, datetime(2026, 12, 6, 7, 0, tzinfo=R.FUSO))
         R.janela(D, datetime(2026, 12, 7, 2, 59, tzinfo=timezone.utc))  # 23:59 de 06/12 em Brasília
@@ -260,6 +268,13 @@ class PaginaTest(Base):
         trocados = PAGINA.replace('id="unsloth-lora-gguf"', 'id="TMP"').replace('id="ray-2-61-0-token"', 'id="unsloth-lora-gguf"')
         with self.assertRaises(R.EmailError):
             R.conferir_pagina(ed, trocados.replace('id="TMP"', 'id="ray-2-61-0-token"'))
+        for nome, pag in (("resumo", PAGINA.replace('content="Unsloth treina', 'content="Antigo: Unsloth treina', 1)),
+                          ("sem_descricao", PAGINA.replace('<meta name="description"', '<meta name="x"', 1)),
+                          ("duas", PAGINA.replace('</head>', '<meta name="description" content="outra"></head>', 1))):
+            self.assertNotEqual(pag, PAGINA, nome)
+            with self.assertRaises(R.EmailError, msg=nome) as cm:
+                R.conferir_pagina(ed, pag)
+            self.assertIn("o resumo no ar não é o do JSON", str(cm.exception))
         ed_menos = ed06()
         ed_menos["sinais"] = ed_menos["sinais"][:1]
         with self.assertRaises(R.EmailError) as cm:
@@ -308,16 +323,16 @@ class PaginaTest(Base):
 
         visto, lidos = {}, []
 
-        def abrir(req, timeout):
-            visto.update(ua=req.get_header("User-agent"), cache=req.get_header("Cache-control"), timeout=timeout)
+        def abrir(req):
+            visto.update(ua=req.get_header("User-agent"), cache=req.get_header("Cache-control"))
             return Resp()
 
-        with mock.patch.object(R.urllib.request, "urlopen", abrir):
+        with mock.patch.object(R, "_abrir", abrir):
             self.assertEqual(R.baixar_pagina(url), "página")
-        self.assertEqual(visto, {"ua": R.AGENTE, "cache": "no-cache", "timeout": 60})
+        self.assertEqual(visto, {"ua": R.AGENTE, "cache": "no-cache"})
         self.assertEqual(lidos, [R.PAGINA_MAX + 1])
         grande = Resp()
-        with mock.patch.object(R, "PAGINA_MAX", 5), mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: grande):
+        with mock.patch.object(R, "PAGINA_MAX", 5), mock.patch.object(R, "_abrir", lambda req: grande):
             with self.assertRaises(R.EmailError) as cm:
                 R.baixar_pagina(url)
             self.assertIn("passa de 5 bytes", str(cm.exception))
@@ -326,27 +341,109 @@ class PaginaTest(Base):
         erro = urllib.error.HTTPError(url, 500, "x", {}, io.BytesIO(b""))
         fechou, fechar = [], erro.close
         erro.close = lambda: (fechou.append(1), fechar())
-        with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro):
+        with mock.patch.object(R, "_abrir", side_effect=erro):
             with self.assertRaises(R.EmailError):
                 R.baixar_pagina(url)
         self.assertEqual(fechou, [1])
         for resp, msg in ((Resp(final=url + "x"), "respondeu 200 em"), (Resp(status=203), "respondeu 203")):
-            with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout, r=resp: r):
+            with mock.patch.object(R, "_abrir", lambda req, r=resp: r):
                 with self.assertRaises(R.EmailError) as cm:
                     R.baixar_pagina(url)
                 self.assertIn(msg, str(cm.exception))
         invalido = Resp()
         invalido.corpo = b"\xff\xfe"
-        with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: invalido):
+        with mock.patch.object(R, "_abrir", lambda req: invalido):
             with self.assertRaises(R.EmailError) as cm:
                 R.baixar_pagina(url)
             self.assertIn("sem resposta (UnicodeDecodeError)", str(cm.exception))
         for exc, msg in ((urllib.error.HTTPError(url, 404, "nf", {}, io.BytesIO(b"")), "respondeu 404"),
-                         (urllib.error.URLError("x"), "sem resposta"), (OSError("x"), "sem resposta")):
-            with mock.patch.object(R.urllib.request, "urlopen", side_effect=exc):
+                         (urllib.error.URLError("x"), "sem resposta"), (OSError("x"), "sem resposta"),
+                         (R.http.client.IncompleteRead(b"x"), "sem resposta (IncompleteRead)")):
+            with mock.patch.object(R, "_abrir", side_effect=exc):
                 with self.assertRaises(R.EmailError) as cm:
                     R.baixar_pagina(url)
                 self.assertIn(msg, str(cm.exception))
+
+
+class RedeLocalTest(Base):
+    """Servidor HTTP local (sem internet): redirecionamento e corpo mais curto que o Content-Length."""
+
+    def setUp(self):
+        super().setUp()
+        import http.server
+        import threading
+        vistos = self.vistos = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _manda(self, code, corpo=b"", extra=(), tamanho=None):
+                self.send_response(code)
+                for k, v in extra:
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(corpo) if tamanho is None else tamanho))
+                self.end_headers()
+                self.wfile.write(corpo)
+
+            def do_GET(self):
+                vistos.append(("GET", self.path))
+                if self.path == "/ok":
+                    self._manda(200, "página".encode("utf-8"))
+                elif self.path == "/redir":
+                    self._manda(301, extra=[("Location", "/ok")])
+                elif self.path == "/curta":
+                    self._manda(200, b"<html>metade", tamanho=100)
+                    self.close_connection = True
+                else:
+                    self._manda(200, b'{"id": "b1"}')
+
+            def do_POST(self):
+                vistos.append(("POST", self.path))
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self._manda(302, b"", extra=[("Location", "/confirmacao")])
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def test_pagina(self):
+        self.assertEqual(R.baixar_pagina(self.base + "/ok"), "página")
+        with self.assertRaises(R.EmailError) as cm:
+            R.baixar_pagina(self.base + "/redir")
+        self.assertIn("respondeu 301", str(cm.exception))
+        with self.assertRaises(R.EmailError) as cm:
+            R.baixar_pagina(self.base + "/curta")
+        self.assertIn("veio incompleta (88 bytes faltando)", str(cm.exception))
+        self.assertEqual(self.vistos, [("GET", "/ok"), ("GET", "/redir"), ("GET", "/curta")])
+
+    def test_post_redirecionado_nao_vira_get(self):
+        status, _ = R._transporte("POST", self.base + "/broadcasts/b1/send", {}, "{}")
+        self.assertEqual(status, 302)
+        self.assertEqual(self.vistos, [("POST", "/broadcasts/b1/send")])
+        api = R.Api(cfg(), lambda m, u, h, b: R._transporte(m, self.base + u[len(R.RESEND):], h, b))
+        with self.assertRaises(R.EmailError) as cm:
+            api.request("POST", "/broadcasts/b1/send", {})
+        self.assertIn("respondeu 302", str(cm.exception))
+        self.assertNotIn(("GET", "/confirmacao"), self.vistos)
+
+    def test_abrir_sem_redirecionar_e_com_timeout(self):
+        visto = {}
+
+        class Opener:
+            def open(self, req, timeout):
+                visto["timeout"] = timeout
+                return "resp"
+
+        def build(*handlers):
+            visto["handlers"] = handlers
+            return Opener()
+
+        with mock.patch.object(R.urllib.request, "build_opener", build):
+            self.assertEqual(R._abrir("req"), "resp")
+        self.assertEqual(visto, {"handlers": (R._SemRedirecionar,), "timeout": 60})
 
 
 class ConfigTest(Base):
@@ -422,18 +519,22 @@ class ApiTest(Base):
         visto = {}
         resp = Resp(b'{"id": "x"}')
 
-        def abrir(req, timeout):
-            visto.update(m=req.get_method(), url=req.full_url, corpo=req.data, h=req.get_header("Idempotency-key"),
-                         timeout=timeout)
+        def abrir(req):
+            visto.update(m=req.get_method(), url=req.full_url, corpo=req.data, h=req.get_header("Idempotency-key"))
             return resp
 
-        with mock.patch.object(R.urllib.request, "urlopen", abrir):
+        with mock.patch.object(R, "_abrir", abrir):
             self.assertEqual(R._transporte("POST", R.RESEND + "/emails", {"Idempotency-Key": "k"}, '{"a": 1}'),
                              (201, {"id": "x"}))
-        self.assertEqual(visto, {"m": "POST", "url": R.RESEND + "/emails", "corpo": b'{"a": 1}', "h": "k", "timeout": 60})
+        self.assertEqual(visto, {"m": "POST", "url": R.RESEND + "/emails", "corpo": b'{"a": 1}', "h": "k"})
         self.assertEqual(resp.lido, [2_000_000])
+        with mock.patch.object(R, "_abrir", lambda req: Resp(b"[[]]")), \
+                mock.patch.object(R.json, "loads", side_effect=RecursionError):
+            with self.assertRaises(ValueError) as cm:
+                R._transporte("GET", R.RESEND + "/x", {}, None)
+            self.assertIn("aninhado demais", str(cm.exception))
         vazio = Resp(b"")
-        with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: vazio):
+        with mock.patch.object(R, "_abrir", lambda req: vazio):
             self.assertEqual(R._transporte("GET", R.RESEND + "/x", {}, None), (201, {}))
         for corpo, esperado, profundo in ((b'{"name": "not_found"}', {"name": "not_found"}, False),
                                           (b"<html>404</html>", {}, False), (b"[[]]", {}, True)):
@@ -442,13 +543,13 @@ class ApiTest(Base):
             erro.close = lambda f=fechou, c=fechar: (f.append(1), c())
             # JSON aninhado demais: o RecursionError é simulado, porque o limite real depende do interpretador
             loads = mock.patch.object(R.json, "loads", side_effect=RecursionError) if profundo else contextlib.nullcontext()
-            with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro), loads:
+            with mock.patch.object(R, "_abrir", side_effect=erro), loads:
                 self.assertEqual(R._transporte("GET", R.RESEND + "/x", {}, None), (404, esperado))
             self.assertEqual(fechou, [1])
         lido = []
         erro = urllib.error.HTTPError(R.RESEND + "/x", 500, "x", {}, io.BytesIO(b"{}"))
         erro.read = lambda n: lido.append(n) or b"{}"
-        with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro):
+        with mock.patch.object(R, "_abrir", side_effect=erro):
             R._transporte("GET", R.RESEND + "/x", {}, None)
         self.assertEqual(lido, [200_000])
 
@@ -467,6 +568,7 @@ class ApiTest(Base):
     def test_erros(self):
         for resp, msg in (((500, {"message": "falhou"}), "respondeu 500"), ((200, ["x"]), "fora do formato"),
                           ((404, {}), "respondeu 404"), (urllib.error.URLError("x"), "sem resposta"),
+                          (R.http.client.IncompleteRead(b"x"), "sem resposta"), (OSError("x"), "sem resposta"),
                           (RecursionError(), "sem resposta"), (ValueError(), "sem resposta")):
             f = Fake(falha={("POST", "/broadcasts"): resp})
             with self.assertRaises(R.EmailError) as cm:
@@ -527,7 +629,6 @@ class ApiTest(Base):
         api = R.Api(cfg(), Fake())
         self.assertTrue(api.inscrito(GUI, TOPIC))
         self.assertFalse(api.inscrito(GUI, "00000000-0000-0000-0000-000000000000"))
-        self.assertFalse(api.inscrito("ninguem@exemplo.com", TOPIC))  # 404: não é contato
         f = Fake(topicos={GUI: (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_out"}]})})
         self.assertFalse(R.Api(cfg(), f).inscrito(GUI, TOPIC))
         self.assertEqual(f.calls[0][1], "/contacts/gui@exemplo.com/topics")
@@ -541,7 +642,10 @@ class ApiTest(Base):
         for resp in ((500, {}), (500, {"has_more": False, "data": [ok]}), (200, []),
                      (200, {"data": "x"}), (200, {"data": ["x"]}), (200, {"data": [], "has_more": None}),
                      (200, {"has_more": True, "data": []}), (200, {"data": [ok]}), (200, {"has_more": 0, "data": [ok]}),
-                     (404, {}), (404, ["x"]), (404, {"name": "invalid_route"}),
+                     (404, {}), (404, ["x"]), (404, {"name": "invalid_route"}), (404, {"name": "not_found"}),
+                     (200, {"has_more": False, "data": [ok, ok]}),
+                     (200, {"has_more": False, "data": [ok, {"id": TOPIC, "subscription": "opt_out"}]}),
+                     (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_out"}, ok]}),
                      (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "subscribed"}]}),
                      (200, {"has_more": False, "data": [{"id": TOPIC}]}),
                      (200, {"has_more": False, "data": [{"subscription": "opt_in"}]}),
@@ -569,6 +673,14 @@ class BloqueadosTest(Base):
             self.assertEqual(f.escritas(), [], msg)
             self.assertFalse([c for c in f.calls if c[1].startswith("/broadcasts")], msg)
 
+    def test_chave_recusada_pelo_hmac(self):
+        f = Fake()
+        with mock.patch.object(R.BS, "bloqueado_hmac", side_effect=R.BS.SyncError("chave ruim")):
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+        self.assertIn("trava dos emails bloqueados: chave ruim", str(cm.exception))
+        self.assertEqual(f.escritas(), [])
+
     def test_bloqueado_descadastrado_nao_barra(self):
         f = Fake(contatos=[{"id": "c1", "email": GUI, "unsubscribed": False},
                            {"id": "c2", "email": "ana@exemplo.com", "unsubscribed": True}], bloqueados=["ana@exemplo.com"])
@@ -594,7 +706,7 @@ class EnviarTest(Base):
 
     def test_copia_a_parte_quando_o_gui_nao_recebe(self):
         casos = {"fora_do_topico": Fake(topicos={GUI: (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_out"}]})}),
-                 "nao_e_contato": Fake(topicos={}),
+                 "nao_e_contato": Fake(contatos=SO_ANA),
                  "descadastrado": Fake(contatos=[{"id": "c1", "email": GUI, "unsubscribed": True}])}
         for nome, f in casos.items():
             out = self.enviar(f)
@@ -630,7 +742,7 @@ class EnviarTest(Base):
             self.assertEqual(out, {"data": D, "broadcast": "b1", "status": "ja_enviado", "broadcast_status": st,
                                    "copia": "no_broadcast"})
             self.assertEqual(f.escritas(), [])
-        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "sent"}], topicos={})
+        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "sent"}], contatos=SO_ANA)
         out = self.enviar(f)
         self.assertEqual((out["status"], out["copia"]), ("ja_enviado", "enviada"))
         self.assertEqual(f.escritas(), [("POST", "/emails")])
@@ -641,7 +753,7 @@ class EnviarTest(Base):
             for k, v in (("topic_id", OUTRO_TOPIC), ("topic_id", None), ("segment_id", "outro"), ("name", "radar/x"),
                          ("status", "draft"), ("status", "canceled")):
                 f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": st}], detalhe=dict(base, **{k: v}),
-                         topicos={})
+                         contatos=SO_ANA)
                 with self.assertRaises(R.EmailError, msg=(st, k, v)) as cm:
                     self.enviar(f)
                 self.assertIn("nada foi enviado", str(cm.exception))
@@ -650,7 +762,7 @@ class EnviarTest(Base):
             self.assertEqual(self.enviar(f)["broadcast_status"], "sent")
 
     def test_leituras_antes_de_qualquer_escrita(self):
-        for resp in ((500, {"message": "x"}), (200, {"data": []}), (404, {})):
+        for resp in ((500, {"message": "x"}), (200, {"data": []}), (404, {}), (404, {"name": "not_found"})):
             f = Fake(topicos={GUI: resp})
             with self.assertRaises(R.EmailError):
                 self.enviar(f)
@@ -666,7 +778,7 @@ class EnviarTest(Base):
         for n_ok, escritas in ((0, []), (1, [("POST", "/broadcasts")]),
                                (2, [("POST", "/broadcasts"), ("POST", f"/broadcasts/{BID}/send")])):
             horas = iter([AGORA] * n_ok + [meia_noite] * 5)
-            f = Fake(topicos={})
+            f = Fake(contatos=SO_ANA)
             with self.assertRaises(R.EmailError, msg=n_ok) as cm:
                 self.enviar(f, relogio=lambda h=horas: next(h))
             self.assertIn("não é de hoje", str(cm.exception))
@@ -710,6 +822,21 @@ class EnviarTest(Base):
             self.assertNotIn(("POST", f"/broadcasts/{BID}/send"), f.escritas(), k)
             self.assertFalse([c for c in f.calls if c[1] == "/emails"], k)
 
+    def test_detalhe_de_outro_id(self):
+        base = {"name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
+        for corpo in (dict(base), dict(base, id="outro"), dict(base, id=None)):
+            for bs, caminho, escritas in (([{"id": "b1", "name": f"radar/{D}", "status": "draft"}], "/broadcasts/b1", []),
+                                          ([], f"/broadcasts/{BID}", [("POST", "/broadcasts")])):
+                f = Fake(broadcasts=bs, falha={("GET", caminho): (200, corpo)})
+                with self.assertRaises(R.EmailError, msg=(corpo, caminho)) as cm:
+                    self.enviar(f)
+                self.assertIn("nada foi enviado", str(cm.exception))
+                self.assertEqual(f.escritas(), escritas, (corpo, caminho))
+        sent = dict(base, status="sent", id="outro")
+        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "sent"}], falha={("GET", "/broadcasts/b1"): (200, sent)})
+        with self.assertRaises(R.EmailError):
+            self.enviar(f)
+
     def test_id_criado_ilegivel(self):
         for resp in ((201, {}), (201, {"id": "a/b"}), (201, {"id": 5})):
             f = Fake(falha={("POST", "/broadcasts"): resp})
@@ -719,13 +846,13 @@ class EnviarTest(Base):
 
     def test_envio_sem_id_confirmado(self):
         for resp in ((200, {}), (200, {"id": "outro"}), (202, {"id": None})):
-            f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): resp}, topicos={})
+            f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): resp}, contatos=SO_ANA)
             with self.assertRaises(R.EmailError) as cm:
                 self.enviar(f)
             self.assertIn("sem confirmar o id", str(cm.exception))
             self.assertFalse([c for c in f.calls if c[1] == "/emails"], resp)
         for resp in ((200, {}), (200, {"id": 5}), (200, {"id": "a/b"})):
-            f = Fake(falha={("POST", "/emails"): resp}, topicos={})
+            f = Fake(falha={("POST", "/emails"): resp}, contatos=SO_ANA)
             with self.assertRaises(R.EmailError) as cm:
                 self.enviar(f)
             self.assertIn("cópia sem devolver o id", str(cm.exception))
@@ -743,7 +870,7 @@ class EnviarTest(Base):
             self.assertEqual(f.escritas(), [])
 
     def test_falha_no_send_para_antes_da_copia(self):
-        f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): (422, {"message": "x"})}, topicos={})
+        f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): (422, {"message": "x"})}, contatos=SO_ANA)
         with self.assertRaises(R.EmailError) as cm:
             self.enviar(f)
         self.assertIn("confira no painel", str(cm.exception))
@@ -756,7 +883,7 @@ class EnviarTest(Base):
             out = self.enviar(f, enviar=False)
             self.assertEqual((out["status"], out["faria"], out["copia"]), ("conferido", faria, "no_broadcast"))
             self.assertEqual(f.escritas(), [])
-        f = Fake(topicos={})
+        f = Fake(contatos=SO_ANA)
         self.assertEqual(self.enviar(f, enviar=False)["copia"], "sairia_a_parte")
         self.assertEqual(f.escritas(), [])
 
