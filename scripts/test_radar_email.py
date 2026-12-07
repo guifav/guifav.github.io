@@ -248,6 +248,15 @@ class PaginaTest(Base):
             with self.assertRaises(R.EmailError, msg=nome) as cm:
                 R.conferir_pagina(ed, pag)
             self.assertIn(msg, str(cm.exception), nome)
+        fora = PAGINA.replace('<div class="sinal" id="unsloth-lora-gguf">', '<div class="sinal" id="unsloth-errado">', 1)
+        fora = fora.replace("</body>", '<section id="unsloth-lora-gguf"><h3>1. ' + ed["sinais"][0]["titulo"] + "</h3></section></body>", 1)
+        self.assertNotEqual(fora, PAGINA)
+        with self.assertRaises(R.EmailError) as cm:
+            R.conferir_pagina(ed, fora)
+        self.assertIn("o sinal 1 (unsloth-lora-gguf) no ar não é o do JSON", str(cm.exception))
+        trocados = PAGINA.replace('id="unsloth-lora-gguf"', 'id="TMP"').replace('id="ray-2-61-0-token"', 'id="unsloth-lora-gguf"')
+        with self.assertRaises(R.EmailError):
+            R.conferir_pagina(ed, trocados.replace('id="TMP"', 'id="ray-2-61-0-token"'))
         ed_menos = ed06()
         ed_menos["sinais"] = ed_menos["sinais"][:1]
         with self.assertRaises(R.EmailError) as cm:
@@ -278,7 +287,10 @@ class PaginaTest(Base):
                 return self.final
 
             def read(self, n):
-                return "página".encode("utf-8")
+                lidos.append(n)
+                return self.corpo[:n]
+
+            corpo = "página".encode("utf-8")
 
             def __enter__(self):
                 return self
@@ -286,21 +298,36 @@ class PaginaTest(Base):
             def __exit__(self, *a):
                 return False
 
-        visto = {}
+        visto, lidos = {}, []
 
         def abrir(req, timeout):
-            visto["ua"] = req.get_header("User-agent")
+            visto.update(ua=req.get_header("User-agent"), cache=req.get_header("Cache-control"), timeout=timeout)
             return Resp()
 
         with mock.patch.object(R.urllib.request, "urlopen", abrir):
             self.assertEqual(R.baixar_pagina(url), "página")
-        self.assertEqual(visto["ua"], R.AGENTE)
+        self.assertEqual(visto, {"ua": R.AGENTE, "cache": "no-cache", "timeout": 60})
+        self.assertEqual(lidos, [R.PAGINA_MAX + 1])
+        grande = Resp()
+        with mock.patch.object(R, "PAGINA_MAX", 5), mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: grande):
+            with self.assertRaises(R.EmailError) as cm:
+                R.baixar_pagina(url)
+            self.assertIn("passa de 5 bytes", str(cm.exception))
+            grande.corpo = b"abcde"
+            self.assertEqual(R.baixar_pagina(url), "abcde")
+        erro = urllib.error.HTTPError(url, 500, "x", {}, io.BytesIO(b""))
+        fechou, fechar = [], erro.close
+        erro.close = lambda: (fechou.append(1), fechar())
+        with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro):
+            with self.assertRaises(R.EmailError):
+                R.baixar_pagina(url)
+        self.assertEqual(fechou, [1])
         for resp, msg in ((Resp(final=url + "x"), "respondeu 200 em"), (Resp(status=203), "respondeu 203")):
             with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout, r=resp: r):
                 with self.assertRaises(R.EmailError) as cm:
                     R.baixar_pagina(url)
                 self.assertIn(msg, str(cm.exception))
-        for exc, msg in ((urllib.error.HTTPError(url, 404, "nf", None, None), "respondeu 404"),
+        for exc, msg in ((urllib.error.HTTPError(url, 404, "nf", {}, io.BytesIO(b"")), "respondeu 404"),
                          (urllib.error.URLError("x"), "sem resposta"), (OSError("x"), "sem resposta")):
             with mock.patch.object(R.urllib.request, "urlopen", side_effect=exc):
                 with self.assertRaises(R.EmailError) as cm:
@@ -314,6 +341,8 @@ class ConfigTest(Base):
         self.assertEqual((c.segment_id, c.topic_id, c.sender, c.copia, c.reply_to), (SEG, TOPIC, FROM, GUI, "contact@guifav.dev"))
         self.assertEqual(cfg(RADAR_REPLY_TO="outro@exemplo.com").reply_to, "outro@exemplo.com")
         self.assertEqual(cfg(RADAR_REPLY_TO="\ufeffOutro@Exemplo.com ").reply_to, "outro@exemplo.com")
+        self.assertEqual(cfg(FORGET_HMAC_KEY=" " + CHAVE).bloqueio["FORGET_HMAC_KEY"], " " + CHAVE)
+        self.assertEqual(cfg(D1_DATABASE_ID=" db ").bloqueio["D1_DATABASE_ID"], "db")
 
     def test_recusa(self):
         casos = {"RESEND_API_KEY": "", "RADAR_TOPIC_ID": " ", "RADAR_COPIA": "", "D1_DATABASE_ID": "",
@@ -351,6 +380,8 @@ class ApiTest(Base):
                 api.request("POST", "/broadcasts", corpo)
         with self.assertRaises(R.EmailError):
             api.request("POST", f"/broadcasts/{BID}/send", {"scheduled_at": "2026-12-06T10:00:00Z"})
+        with self.assertRaises(R.EmailError):
+            api.request("POST", "/emails", {"to": ["x@y.com"], "scheduled_at": "in 1 hour"})
         self.assertEqual(api.transport.calls, [])
 
     def test_transporte(self):
@@ -386,12 +417,14 @@ class ApiTest(Base):
         vazio = Resp(b"")
         with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: vazio):
             self.assertEqual(R._transporte("GET", R.RESEND + "/x", {}, None), (201, {}))
-        for corpo, esperado in ((b'{"name": "not_found"}', {"name": "not_found"}), (b"<html>404</html>", {}),
-                                (b"[" * 100_000 + b"]" * 100_000, {})):
+        for corpo, esperado, profundo in ((b'{"name": "not_found"}', {"name": "not_found"}, False),
+                                          (b"<html>404</html>", {}, False), (b"[[]]", {}, True)):
             erro = urllib.error.HTTPError(R.RESEND + "/x", 404, "nf", {}, io.BytesIO(corpo))
-            fechou = []
-            erro.close = lambda f=fechou: f.append(1)
-            with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro):
+            fechou, fechar = [], erro.close
+            erro.close = lambda f=fechou, c=fechar: (f.append(1), c())
+            # JSON aninhado demais: o RecursionError é simulado, porque o limite real depende do interpretador
+            loads = mock.patch.object(R.json, "loads", side_effect=RecursionError) if profundo else contextlib.nullcontext()
+            with mock.patch.object(R.urllib.request, "urlopen", side_effect=erro), loads:
                 self.assertEqual(R._transporte("GET", R.RESEND + "/x", {}, None), (404, esperado))
             self.assertEqual(fechou, [1])
         lido = []
@@ -411,6 +444,7 @@ class ApiTest(Base):
         self.assertNotIn("Idempotency-Key", h2)
         self.assertEqual(h2["Authorization"], "Bearer re_teste")
         self.assertEqual(h2["User-Agent"], R.AGENTE)
+        self.assertEqual((h1["Content-Type"], h2["Content-Type"]), ("application/json", "application/json"))
 
     def test_erros(self):
         for resp, msg in (((500, {"message": "falhou"}), "respondeu 500"), ((200, ["x"]), "fora do formato"),
@@ -657,6 +691,31 @@ class EnviarTest(Base):
             with self.assertRaises(R.EmailError) as cm:
                 self.enviar(f)
             self.assertIn("sem id legível", str(cm.exception))
+
+    def test_envio_sem_id_confirmado(self):
+        for resp in ((200, {}), (200, {"id": "outro"}), (202, {"id": None})):
+            f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): resp}, topicos={})
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn("sem confirmar o id", str(cm.exception))
+            self.assertFalse([c for c in f.calls if c[1] == "/emails"], resp)
+        for resp in ((200, {}), (200, {"id": 5}), (200, {"id": "a/b"})):
+            f = Fake(falha={("POST", "/emails"): resp}, topicos={})
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn("cópia sem devolver o id", str(cm.exception))
+
+    def test_status_que_nao_e_texto(self):
+        for st in (["draft"], {"s": "sent"}, 1):
+            f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": st}])
+            with self.assertRaises(R.EmailError, msg=st):
+                self.enviar(f)
+            self.assertEqual(f.escritas(), [])
+            base = {"name": f"radar/{D}", "status": st, "topic_id": TOPIC, "segment_id": SEG}
+            f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "draft"}], detalhe=base)
+            with self.assertRaises(R.EmailError, msg=st):
+                self.enviar(f)
+            self.assertEqual(f.escritas(), [])
 
     def test_falha_no_send_para_antes_da_copia(self):
         f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): (422, {"message": "x"})}, topicos={})
