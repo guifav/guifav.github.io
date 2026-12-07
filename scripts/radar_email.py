@@ -224,9 +224,10 @@ def conferir_pagina(ed: dict, pagina: str) -> None:
 
 
 def _conferir_arvore(ed: dict, url: str, raiz) -> None:
-    canon = ND.find(raiz, lambda el: el.tag == "link" and el.attrs.get("rel") == "canonical")
-    if not canon or canon.attrs.get("href") != url:
-        raise EmailError(f"{url}: a página no ar não é a edição (canonical {canon.attrs.get('href') if canon else None})")
+    canons = _todos(raiz, lambda el: el.tag == "link" and el.attrs.get("rel") == "canonical")
+    hrefs = [c.attrs.get("href") for c in canons]
+    if hrefs != [url]:
+        raise EmailError(f"{url}: a página no ar não é a edição (canonical {hrefs or None})")
     descr = _todos(raiz, lambda el: el.tag == "meta" and el.attrs.get("name") == "description")
     if len(descr) != 1 or descr[0].attrs.get("content") != ed["resumo"]:
         raise EmailError(f"{url}: o resumo no ar não é o do JSON; espere o deploy")
@@ -366,6 +367,33 @@ class Api(ND.Api):
                 raise EmailError("paginação dos broadcasts sem progresso: nada foi enviado")
             after = page[-1]["id"]
         raise EmailError("paginação sem fim nos broadcasts: nada foi enviado")
+
+    def segment_active(self) -> list[str]:
+        """Emails dos contatos ativos do segmento, com paginação completa: id repetido (na página ou entre páginas)
+        ou email repetido barra, para uma resposta inconsistente não esconder um contato bloqueado."""
+        out, after, vistos, emails = [], "", set(), set()
+        for _ in range(ND.CONTACTS_MAX_PAGES):
+            q = f"/contacts?segment_id={self.cfg.segment_id}&limit=100" + (f"&after={after}" if after else "")
+            data = self.request("GET", q)
+            page = data.get("data")
+            if not isinstance(page, list) or not isinstance(data.get("has_more"), bool):
+                raise EmailError("contatos do segmento em formato inválido: nada foi enviado")
+            for c in page:
+                if (not isinstance(c, dict) or not isinstance(c.get("id"), str) or not re.fullmatch(ID_RE, c["id"])
+                        or not isinstance(c.get("email"), str) or not isinstance(c.get("unsubscribed"), bool)):
+                    raise EmailError("contato do segmento em formato inválido: nada foi enviado")
+                if c["id"] in vistos or c["email"].lower() in emails:
+                    raise EmailError("contato repetido na paginação do segmento: nada foi enviado")
+                vistos.add(c["id"])
+                emails.add(c["email"].lower())
+                if not c["unsubscribed"]:
+                    out.append(c["email"])
+            if not data["has_more"]:
+                return out
+            if not page:
+                raise EmailError("paginação dos contatos do segmento sem progresso: nada foi enviado")
+            after = page[-1]["id"]
+        raise EmailError("paginação sem fim nos contatos do segmento: nada foi enviado")
 
     def inscrito(self, email: str, topic_id: str) -> bool:
         """Se o contato `email`, que a listagem do segmento acabou de dar como ativo, está em opt_in no tópico."""

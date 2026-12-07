@@ -49,7 +49,9 @@ def ed06():
 class Fake:
     """Resend e D1 falsos. Guarda as chamadas (método, caminho, corpo, cabeçalhos)."""
 
-    def __init__(self, broadcasts=None, contatos=None, bloqueados=(), topicos=None, d1=None, falha=None, detalhe=None):
+    def __init__(self, broadcasts=None, contatos=None, bloqueados=(), topicos=None, d1=None, falha=None, detalhe=None,
+                 paginas=None):
+        self.paginas = paginas  # {after: corpo} da listagem de contatos do segmento
         self.bs = broadcasts if broadcasts is not None else []
         self.contatos = contatos if contatos is not None else [{"id": "c1", "email": GUI, "unsubscribed": False},
                                                               {"id": "c2", "email": "ana@exemplo.com", "unsubscribed": False}]
@@ -90,6 +92,8 @@ class Fake:
             return 200, {"id": path.split("/")[2]}
         if method == "POST" and path.endswith("/send"):
             return 200, {"id": path.split("/")[2]}
+        if method == "GET" and path.startswith("/contacts?") and self.paginas is not None:
+            return 200, self.paginas[path.partition("&after=")[2]]
         if method == "GET" and path.startswith("/contacts?"):
             return 200, {"object": "list", "has_more": False, "data": self.contatos}
         if method == "GET" and path.startswith("/contacts/"):
@@ -285,6 +289,13 @@ class PaginaTest(Base):
         with self.assertRaises(R.EmailError) as cm:
             R.conferir_pagina(ed, sem_canon)
         self.assertIn("canonical None", str(cm.exception))
+        outra = '<link rel="canonical" href="https://guifav.dev/radar/2026-12-05/">'
+        for pag in (PAGINA.replace("</head>", outra + "</head>", 1),
+                    PAGINA.replace("</head>", '<link rel="canonical" href="https://guifav.dev/radar/2026-12-06/"></head>', 1)):
+            self.assertNotEqual(pag, PAGINA)
+            with self.assertRaises(R.EmailError) as cm:
+                R.conferir_pagina(ed, pag)
+            self.assertIn("a página no ar não é a edição", str(cm.exception))
 
     def test_html_aninhado_demais(self):
         with self.assertRaises(R.EmailError) as cm:
@@ -503,19 +514,20 @@ class ApiTest(Base):
             self.assertIn("chamada recusada", str(cm.exception))
         for p in ("/contacts/../topics", "/contacts/..%2Fbroadcasts@x.com/topics", "/contacts/a%2fb@x.com/topics",
                   "/contacts/semarroba/topics", "/contacts/a@b@c.com/topics", "/contacts/a@semponto/topics"):
-            with self.assertRaises(R.EmailError, msg=p):
+            with self.assertRaises(R.EmailError, msg=p) as cm:
                 api.request("GET", p)
-        with self.assertRaises(R.EmailError):
-            api.request("PATCH", f"/broadcasts/{BID}", {"send": True})
-        with self.assertRaises(R.EmailError):
-            api.request("POST", f"/broadcasts/{BID}/send", {"send": True})
-        for corpo in ({"name": "x", "send": True}, {"scheduled_at": "in 1 min"}):
-            with self.assertRaises(R.EmailError):
-                api.request("POST", "/broadcasts", corpo)
-        with self.assertRaises(R.EmailError):
-            api.request("POST", f"/broadcasts/{BID}/send", {"scheduled_at": "2026-12-06T10:00:00Z"})
-        with self.assertRaises(R.EmailError):
-            api.request("POST", "/emails", {"to": ["x@y.com"], "scheduled_at": "in 1 hour"})
+            self.assertIn("chamada recusada", str(cm.exception))
+        for m, p, corpo, msg in (("PATCH", f"/broadcasts/{BID}", {"send": True}, "nasce rascunho"),
+                                 ("POST", f"/broadcasts/{BID}/send", {"send": True}, "nasce rascunho"),
+                                 ("POST", "/broadcasts", {"name": "x", "send": True}, "nasce rascunho"),
+                                 ("POST", "/broadcasts", {"scheduled_at": "in 1 min"}, "chamada recusada: agendamento"),
+                                 ("POST", f"/broadcasts/{BID}/send", {"scheduled_at": "2026-12-06T10:00:00Z"},
+                                  "chamada recusada: agendamento"),
+                                 ("POST", "/emails", {"to": ["x@y.com"], "scheduled_at": "in 1 hour"},
+                                  "chamada recusada: agendamento")):
+            with self.assertRaises(R.EmailError, msg=(m, p, corpo)) as cm:
+                api.request(m, p, corpo)
+            self.assertIn(msg, str(cm.exception))
         self.assertEqual(api.transport.calls, [])
 
     def test_transporte(self):
@@ -675,8 +687,16 @@ class ApiTest(Base):
                      (200, {"has_more": False, "data": [{"id": TOPIC}]}),
                      (200, {"has_more": False, "data": [{"subscription": "opt_in"}]}),
                      (200, {"has_more": False, "data": [ok, {"id": OUTRO_TOPIC, "subscription": None}]})):
-            with self.assertRaises(R.EmailError, msg=str(resp)):
+            if resp[0] != 200 or not isinstance(resp[1], dict):
+                msg = f"Resend respondeu {resp[0]} em GET /contacts/"
+            elif len(resp[1].get("data") or []) == 2 and all(isinstance(t, dict) and t.get("subscription") in R.INSCRICAO
+                                                             and t.get("id") == TOPIC for t in resp[1]["data"]):
+                msg = "tópico repetido na resposta do contato da cópia"
+            else:
+                msg = "tópicos do contato da cópia em formato inválido"
+            with self.assertRaises(R.EmailError, msg=str(resp)) as cm:
                 R.Api(cfg(), Fake(topicos={GUI: resp})).inscrito(GUI, TOPIC)
+            self.assertIn(msg, str(cm.exception), resp)
 
 
 class BloqueadosTest(Base):
@@ -697,6 +717,54 @@ class BloqueadosTest(Base):
             self.assertIn(msg, str(cm.exception))
             self.assertEqual(f.escritas(), [], msg)
             self.assertFalse([c for c in f.calls if c[1].startswith("/broadcasts")], msg)
+
+    def test_paginacao_dos_contatos(self):
+        def c(i, email, unsub=False):
+            return {"id": i, "email": email, "unsubscribed": unsub}
+
+        def pag(itens, mais):
+            return {"object": "list", "has_more": mais, "data": itens}
+
+        ana, bloq = c("c2", "ana@exemplo.com"), c("c3", "bloqueado@exemplo.com")
+        ok = {"": pag([c("c1", GUI)], True), "c1": pag([ana], True), "c2": pag([bloq], False)}
+        self.assertEqual(R.Api(cfg(), Fake(paginas=ok)).segment_active(), [GUI, "ana@exemplo.com", "bloqueado@exemplo.com"])
+        casos = [
+            ({"": pag([c("c1", GUI)], True), "c1": pag([ana], True), "c2": pag([c("c1", GUI)], False)}, "contato repetido"),
+            ({"": pag([c("c1", GUI), ana], True), "c2": pag([ana], False)}, "contato repetido"),
+            ({"": pag([c("c1", GUI), c("c1", "outro@exemplo.com", True)], False)}, "contato repetido"),
+            ({"": pag([c("c1", GUI), c("c9", GUI.upper(), True)], False)}, "contato repetido"),
+            ({"": pag([c("c1", GUI.upper()), c("c9", GUI, True)], False)}, "contato repetido"),
+            ({"": pag([], True)}, "sem progresso"),
+            ({"": pag([c("c/1", GUI)], False)}, "contato do segmento em formato inválido"),
+            ({"": pag([c("", GUI)], False)}, "contato do segmento em formato inválido"),
+            ({"": pag([{"id": "c1", "email": GUI}], False)}, "contato do segmento em formato inválido"),
+            ({"": pag([{"id": "c1", "email": 1, "unsubscribed": False}], False)}, "contato do segmento em formato inválido"),
+            ({"": pag(["x"], False)}, "contato do segmento em formato inválido"),
+            ({"": {"data": [], "has_more": None}}, "contatos do segmento em formato inválido"),
+            ({"": {"has_more": False, "data": "x"}}, "contatos do segmento em formato inválido"),
+        ]
+        for paginas, msg in casos:
+            f = Fake(paginas=paginas, bloqueados=["bloqueado@exemplo.com"])
+            with self.assertRaises(R.EmailError, msg=msg) as cm:
+                self.enviar(f)
+            self.assertIn(msg, str(cm.exception))
+            self.assertIn("nada foi enviado", str(cm.exception))
+            self.assertEqual(f.escritas(), [], msg)
+        f = Fake(paginas={"": pag([c("c1", GUI)], True), "c1": pag([ana], True), "c2": pag([bloq], False)},
+                 bloqueados=["bloqueado@exemplo.com"])
+        with self.assertRaises(R.EmailError) as cm:
+            self.enviar(f)
+        self.assertIn("lista de emails bloqueados", str(cm.exception))
+        self.assertEqual(f.escritas(), [])
+        sem_fim = {"": pag([c("c0", "x0@exemplo.com")], True)}
+        sem_fim.update({f"c{i}": pag([c(f"c{i + 1}", f"x{i + 1}@exemplo.com")], True) for i in range(300)})
+        with self.assertRaises(R.EmailError) as cm:
+            R.Api(cfg(), Fake(paginas=sem_fim)).segment_active()
+        self.assertIn("paginação sem fim", str(cm.exception))
+        f = Fake(paginas=sem_fim)
+        with mock.patch.object(R.ND, "CONTACTS_MAX_PAGES", 3), self.assertRaises(R.EmailError):
+            R.Api(cfg(), f).segment_active()
+        self.assertEqual(len(f.calls), 3)
 
     def test_chave_recusada_pelo_hmac(self):
         f = Fake()
