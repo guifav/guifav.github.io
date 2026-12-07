@@ -164,13 +164,23 @@ class RenderTest(Base):
             self.assertIn("Cópia da edição para o autor. Os inscritos recebem o broadcast radar/2026-12-06.", t)
 
     def test_limite_do_gmail(self):
+        limite = ND.GMAIL_CLIP_BYTES - ND.SIZE_MARGIN
         ed = ed06()
-        ed["abertura"] = "x" * (ND.GMAIL_CLIP_BYTES)
+        ed["abertura"] = ""
+        base = len(R.render(ed)[0].encode("utf-8"))
+        ed["abertura"] = "x" * (limite - base)  # exatamente no limite: barra
         with self.assertRaises(R.EmailError) as cm:
             R.render(ed)
         self.assertIn("Gmail", str(cm.exception))
-        ed["abertura"] = "x" * (ND.GMAIL_CLIP_BYTES - ND.SIZE_MARGIN - 4000)
-        R.render(ed)
+        ed["abertura"] = "x" * (limite - base - 1)  # um byte abaixo: passa
+        self.assertEqual(len(R.render(ed)[0].encode("utf-8")), limite - 1)
+
+    def test_nome_escapado(self):
+        with mock.patch.object(R.B, "NOME", "Radar <b>&"):
+            html, texto = R.render(ed06())
+        self.assertIn("Radar &lt;b&gt;&amp;, 6 de dezembro de 2026</h1>", html)
+        self.assertIn("<title>Radar &lt;b&gt;&amp;, 6", html)
+        self.assertTrue(texto.startswith("Radar <b>&, 6 de dezembro de 2026\n"))
 
 
 class EdicaoJanelaTest(Base):
@@ -188,9 +198,10 @@ class EdicaoJanelaTest(Base):
         with self.assertRaises(R.EmailError) as cm:
             R.edicao(D, pasta)
         self.assertIn("travas do gerador", str(cm.exception))
-        (pasta / f"{D}.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
-        with self.assertRaises(R.EmailError):
+        (pasta / f"{D}.json").write_text("[" * 200_000 + "]" * 200_000, encoding="utf-8")
+        with self.assertRaises(R.EmailError) as cm:
             R.edicao(D, pasta)
+        self.assertIn("travas do gerador", str(cm.exception))
 
     def test_janela(self):
         R.janela(D, datetime(2026, 12, 6, 7, 0, tzinfo=R.FUSO))
@@ -339,6 +350,10 @@ class ApiTest(Base):
         with self.assertRaises(R.EmailError) as cm:
             R.Api(cfg(), f).request("GET", "/broadcasts?limit=100")
         self.assertNotIn("confira no painel", str(cm.exception))
+        f = Fake(falha={("PATCH", "/broadcasts/"): (500, {"message": "x"})})
+        with self.assertRaises(R.EmailError) as cm:
+            R.Api(cfg(), f).request("PATCH", f"/broadcasts/{BID}", {"subject": "x"})
+        self.assertIn("confira no painel", str(cm.exception))
 
     def test_broadcasts_paginados(self):
         paginas = [(200, {"has_more": True, "data": [{"id": "a1", "name": "x"}]}),
@@ -351,6 +366,10 @@ class ApiTest(Base):
 
         self.assertEqual([b["id"] for b in R.Api(cfg(), t).broadcasts()], ["a1", "a2"])
         self.assertEqual(visto, [R.RESEND + "/broadcasts?limit=100", R.RESEND + "/broadcasts?limit=100&after=a1"])
+        repete = R.Api(cfg(), lambda *a: (200, {"has_more": True, "data": [{"id": "a1"}]}))
+        with self.assertRaises(R.EmailError) as cm:
+            repete.broadcasts()
+        self.assertIn("sem progresso", str(cm.exception))
         for resp, msg in (((200, {"has_more": True, "data": []}), "sem progresso"),
                           ((200, {"has_more": "no", "data": []}), "formato inválido"),
                           ((200, {"has_more": False, "data": [{"id": "a/b"}]}), "formato inválido"),
@@ -375,7 +394,7 @@ class ApiTest(Base):
         f = Fake(topicos={"a+b@exemplo.com": (200, {"has_more": False, "data": []})})
         self.assertFalse(R.Api(cfg(), f).inscrito("a+b@exemplo.com", TOPIC))
         self.assertEqual(f.calls[0][1], "/contacts/a%2Bb@exemplo.com/topics")
-        for resp in ((500, {}), (200, []), (200, {"data": "x"}), (200, {"data": ["x"]}),
+        for resp in ((500, {}), (500, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_in"}]}), (200, []), (200, {"data": "x"}), (200, {"data": ["x"]}),
                      (200, {"has_more": True, "data": []})):
             with self.assertRaises(R.EmailError, msg=str(resp)):
                 R.Api(cfg(), Fake(topicos={GUI: resp})).inscrito(GUI, TOPIC)
@@ -386,6 +405,8 @@ class BloqueadosTest(Base):
         self.assertEqual(R.trava_bloqueados(R.Api(cfg(), Fake()), cfg()), {GUI, "ana@exemplo.com"})
         casos = [(Fake(bloqueados=["ana@exemplo.com"]), "bloqueados"),
                  (Fake(bloqueados=[GUI]), "bloqueados"),
+                 (Fake(bloqueados=[GUI], contatos=[{"id": "c2", "email": "ana@exemplo.com", "unsubscribed": False}]),
+                  "bloqueados"),
                  (Fake(bloqueados=["ANA@exemplo.com"]), "bloqueados"),
                  (Fake(d1=(500, {})), "não lida"),
                  (Fake(falha={("POST", "https://api.cloudflare.com"): OSError("x")}), "não lida"),
