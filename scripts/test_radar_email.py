@@ -240,7 +240,7 @@ class PaginaTest(Base):
         extra = '<div class="sinal" id="extra"><h3>3. Outro</h3></div>'
         casos2 = {"abertura": (PAGINA.replace(ab[:40], "Outra abertura " + ab[:25], 1), "abertura no ar"),
                   "sem_lead": (PAGINA.replace('<p class="lead">', '<p class="x">', 1), "abertura no ar"),
-                  "dois_leads": (PAGINA.replace('<p class="lead">', '<p class="lead">x</p><p class="lead">', 1), "abertura no ar"),
+                  "dois_leads": (PAGINA.replace('</body>', '<p class="lead">outra</p></body>', 1), "abertura no ar"),
                   "sinal_a_mais": (PAGINA.replace('<div class="sinal" id="unsloth', extra + '<div class="sinal" id="unsloth', 1),
                                    "3 sinais no ar, 2 no JSON")}
         for nome, (pag, msg) in casos2.items():
@@ -457,7 +457,7 @@ class ApiTest(Base):
         self.assertIn("repetido", str(cm.exception))
         for resp, msg in (((200, {"has_more": True, "data": []}), "sem progresso"),
                           ((200, {"has_more": "no", "data": []}), "formato inválido"),
-                          ((200, {"has_more": False, "data": [{"id": "a/b"}]}), "formato inválido"),
+                          ((200, {"has_more": False, "data": [{"id": "a/b", "name": "x"}]}), "formato inválido"),
                           ((200, {"has_more": False, "data": ["x"]}), "formato inválido"),
                           ((200, {"has_more": False, "data": [{"id": "a1"}]}), "formato inválido"),
                           ((200, {"has_more": False, "data": [{"id": "a1", "title": "radar/2026-12-06"}]}), "formato inválido"),
@@ -631,6 +631,15 @@ class EnviarTest(Base):
             self.assertIn(msg, str(cm.exception))
             self.assertEqual(f.escritas(), [])
 
+    def test_status_da_lista_barra_mesmo_com_detalhe_de_rascunho(self):
+        rascunho = {"name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
+        for st in ("canceled", "estranho", None):
+            f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": st}], detalhe=rascunho)
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn(f"existe com status {st!r}", str(cm.exception))
+            self.assertEqual(f.escritas(), [])
+
     def test_detalhe_fora_do_esperado_nao_envia(self):
         base = {"name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
         for k, v in (("topic_id", OUTRO_TOPIC), ("segment_id", "outro"), ("status", "sent"), ("name", "radar/x"),
@@ -780,6 +789,17 @@ class MainTest(Base):
         html, texto = R.render(ed06())
         self.assertEqual((destino / "email.html").read_text(encoding="utf-8"), html)
         self.assertEqual((destino / "email.txt").read_text(encoding="utf-8"), texto)
+
+    def test_relogio_real(self):
+        class Relogio(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 12, 8, 9, 0, tzinfo=tz)
+
+        with mock.patch.object(R, "datetime", Relogio):
+            rc, _, err = self.rodar([D, "--enviar"], env=ENVV, pagina=self.proibido, api_factory=self.proibido)
+        self.assertEqual(rc, 1)
+        self.assertIn("(2026-12-08 em Brasília)", err)
 
     def test_previa_vazia_nao_vira_conferencia(self):
         for vazio in ("", "  "):
