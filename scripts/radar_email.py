@@ -19,14 +19,17 @@ EmailError (ou DraftError, da trava de bloqueados) e nada é enviado depois dele
    ativos do segmento no Resend; se a lista não puder ser lida, ou se algum contato ativo do segmento (um conjunto que
    contém os inscritos do Radar) ou o endereço da cópia estiver bloqueado, nada é enviado.
 5. Um broadcast por edição, chamado `radar/AAAA-MM-DD`, preso ao tópico do Radar (`RADAR_TOPIC_ID`, padrão opt_out: só
-   recebe quem se inscreveu). Já enviado, em fila ou agendado: nada muda (`ja_enviado`). Rascunho: é reescrito com o
-   conteúdo de agora e enviado. Cancelado, status desconhecido ou dois com o mesmo nome: erro. O envio é em dois passos
-   (cria o rascunho, depois envia), para uma queda no meio deixar um rascunho que a próxima execução envia.
+   recebe quem se inscreveu). Já enviado, em fila ou agendado, com o detalhe confirmando tópico e segmento: nada muda
+   (`ja_enviado`). Rascunho: é reescrito com o conteúdo de agora e enviado. Cancelado, status desconhecido ou dois com
+   o mesmo nome: erro. O envio é em dois passos (cria o rascunho, depois envia), para uma queda no meio deixar um
+   rascunho que a próxima execução envia.
 6. Cópia ao Gui (`RADAR_COPIA`): se o endereço é contato ativo do segmento e inscrito no tópico, o próprio broadcast
    é a cópia. Senão, sai um email só para ele, marcado como cópia, com chave de idempotência por edição (o Resend
    descarta a repetição por 24 h).
 
-Exclusão mútua por edição (flock) do primeiro GET de broadcasts ao envio. A saída final é uma linha JSON com o status
+Exclusão mútua por edição (flock) da primeira leitura ao envio. Todas as leituras (bloqueados, broadcasts, detalhe do
+broadcast existente, tópicos da cópia) vêm antes da primeira escrita, e a janela do passo 2 é conferida de novo dentro
+da trava e logo antes de cada envio (o broadcast e a cópia). A saída final é uma linha JSON com o status
 (`enviado`, `ja_enviado`, `dia_fraco` ou, sem --enviar, `conferido`), o id do broadcast e o desfecho da cópia.
 """
 from __future__ import annotations
@@ -70,6 +73,7 @@ UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 ID_RE = r"[A-Za-z0-9-]+"
 ENV = ("RESEND_API_KEY", "NEWSLETTER_SEGMENT_ID", "RADAR_TOPIC_ID", "RADAR_FROM", "RADAR_COPIA")
 JA_ENVIADO = {"sent", "queued", "scheduled"}
+INSCRICAO = ("opt_in", "opt_out")
 BROADCASTS_MAX_PAGES = 50
 DEFAULT_LOCK_DIR = os.path.expanduser("~/.cache/guifav-radar-email")
 AGENTE = "guifav-radar-email"
@@ -188,18 +192,39 @@ def baixar_pagina(url: str) -> str:
         raise EmailError(f"{url} sem resposta ({type(e).__name__})") from None
 
 
+def _todos(el, pred) -> list:
+    out = []
+    for c in el.children:
+        if not isinstance(c, str):
+            if pred(c):
+                out.append(c)
+            out += _todos(c, pred)
+    return out
+
+
+def _igual(a: str, b: str) -> bool:
+    return " ".join(a.split()) == " ".join(b.split())
+
+
 def conferir_pagina(ed: dict, pagina: str) -> None:
-    """A página no ar é a desta edição: canonical, e cada sinal com a âncora e o título do JSON."""
+    """A página no ar é a desta edição: canonical, a abertura, e os sinais (quantos e, cada um, com a âncora e o título
+    do JSON). O email copia a abertura e os títulos: o que ele diz já tem de estar no ar."""
     url = B.SITE + B.url_edicao(ed)
     raiz = ND.parse_html(pagina)
     canon = ND.find(raiz, lambda el: el.tag == "link" and el.attrs.get("rel") == "canonical")
     if not canon or canon.attrs.get("href") != url:
         raise EmailError(f"{url}: a página no ar não é a edição (canonical {canon.attrs.get('href') if canon else None})")
+    leads = _todos(raiz, lambda el: el.tag == "p" and el.attrs.get("class") == "lead")
+    if len(leads) != 1 or not _igual(leads[0].text(), _sem_crase(ed["abertura"])):
+        raise EmailError(f"{url}: a abertura no ar não é a do JSON; espere o deploy")
+    blocos = _todos(raiz, lambda el: el.tag == "div" and el.attrs.get("class") == "sinal")
+    if len(blocos) != len(ed["sinais"]):
+        raise EmailError(f"{url}: {len(blocos)} sinais no ar, {len(ed['sinais'])} no JSON; espere o deploy")
     for i, s in enumerate(ed["sinais"], 1):
         bloco = ND.find(raiz, lambda el, a=s["ancora"]: el.attrs.get("id") == a)
         h3 = bloco and ND.find(bloco, lambda el: el.tag == "h3")
         esperado = f"{i}. {_sem_crase(s['titulo'])}"
-        if not h3 or " ".join(h3.text().split()) != " ".join(esperado.split()):
+        if not h3 or not _igual(h3.text(), esperado):
             raise EmailError(f"{url}: o sinal {i} ({s['ancora']}) no ar não é o do JSON; espere o deploy")
 
 
@@ -228,8 +253,8 @@ class Config:
         if not ND.SENDER_RE.fullmatch(sender):
             raise EmailError(f"o remetente precisa ser um único endereço de {ND.SENDER_DOMAIN}: {sender!r}")
         copia = BS.normalize(env["RADAR_COPIA"])
-        reply = env.get("RADAR_REPLY_TO", DEFAULT_REPLY_TO).strip()
-        if copia is None or BS.normalize(reply) is None:
+        reply = BS.normalize(env.get("RADAR_REPLY_TO", DEFAULT_REPLY_TO))
+        if copia is None or reply is None:
             raise EmailError("RADAR_COPIA e RADAR_REPLY_TO precisam ser um endereço de email")
         bloqueio = {k: env[k].strip() for k in ND.BLOQUEIO_ENV}
         if len(bloqueio["FORGET_HMAC_KEY"]) < BS.MIN_KEY:
@@ -257,7 +282,8 @@ class Api(ND.Api):
     ALLOWED = {("GET", rf"/broadcasts\?limit=100(?:&after={ID_RE})?"), ("GET", rf"/broadcasts/{ID_RE}"),
                ("POST", r"/broadcasts"), ("PATCH", rf"/broadcasts/{ID_RE}"), ("POST", rf"/broadcasts/{ID_RE}/send"),
                ("GET", rf"/contacts\?segment_id={ID_RE}&limit=100(?:&after={ID_RE})?"),
-               ("GET", r"/contacts/[A-Za-z0-9._%+@-]+/topics"), ("POST", r"/emails")}
+               ("GET", r"/contacts/(?:[A-Za-z0-9._~+-]|%(?!2F)[0-9A-F]{2})+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/topics"),
+               ("POST", r"/emails")}
 
     def __init__(self, cfg: Config, transport=_transporte):
         super().__init__(cfg, transport)
@@ -288,35 +314,40 @@ class Api(ND.Api):
         return data
 
     def broadcasts(self) -> list[dict]:
-        out, after = [], ""
+        out, after, vistos = [], "", set()
         for _ in range(BROADCASTS_MAX_PAGES):
             data = self.request("GET", "/broadcasts?limit=100" + (f"&after={after}" if after else ""))
             page = data.get("data")
             if not isinstance(page, list) or not isinstance(data.get("has_more"), bool):
                 raise EmailError("lista de broadcasts em formato inválido: nada foi enviado")
             for b in page:
-                if not isinstance(b, dict) or not isinstance(b.get("id"), str) or not re.fullmatch(ID_RE, b["id"]):
+                if (not isinstance(b, dict) or not isinstance(b.get("id"), str) or not re.fullmatch(ID_RE, b["id"])
+                        or "name" not in b or not isinstance(b["name"], (str, type(None)))):
                     raise EmailError("broadcast em formato inválido na lista: nada foi enviado")
+                if b["id"] in vistos:
+                    raise EmailError("broadcast repetido na paginação: nada foi enviado")
+                vistos.add(b["id"])
             out += page
             if not data["has_more"]:
                 return out
-            last = page[-1]["id"] if page else ""
-            if not last or last == after:
+            if not page:
                 raise EmailError("paginação dos broadcasts sem progresso: nada foi enviado")
-            after = last
+            after = page[-1]["id"]
         raise EmailError("paginação sem fim nos broadcasts: nada foi enviado")
 
     def inscrito(self, email: str, topic_id: str) -> bool:
         path = f"/contacts/{urllib.parse.quote(email, safe='@')}/topics"
         status, data = self._chamar("GET", path, None, "")
-        if status == 404:  # não é contato: não recebe o broadcast
-            return False
+        if status == 404 and isinstance(data, dict) and data.get("name") == "not_found":
+            return False  # não é contato: não recebe o broadcast
         if status != 200 or not isinstance(data, dict):
-            raise EmailError(f"Resend respondeu {status} em GET {path}: a cópia não saiu")
+            raise EmailError(f"Resend respondeu {status} em GET {path}: nada foi enviado")
         topicos = data.get("data")
-        if not isinstance(topicos, list) or not all(isinstance(t, dict) for t in topicos) or data.get("has_more"):
-            raise EmailError("tópicos do contato da cópia em formato inválido: a cópia não saiu")
-        return any(t.get("id") == topic_id and t.get("subscription") == "opt_in" for t in topicos)
+        if (not isinstance(topicos, list) or data.get("has_more") is not False
+                or not all(isinstance(t, dict) and isinstance(t.get("id"), str) and t.get("subscription") in INSCRICAO
+                           for t in topicos)):
+            raise EmailError("tópicos do contato da cópia em formato inválido: nada foi enviado")
+        return any(t["id"] == topic_id and t["subscription"] == "opt_in" for t in topicos)
 
 
 def _desfecho(method: str) -> str:
@@ -327,23 +358,17 @@ def _desfecho(method: str) -> str:
 def trava_bloqueados(api: Api, cfg: Config) -> set[str]:
     """Os contatos ativos do segmento (normalizados), depois de conferir que nenhum deles nem a cópia está bloqueado."""
     bloqueados = api.bloqueados()
-    ativos = api.segment_active()
-    chave = cfg.bloqueio["FORGET_HMAC_KEY"]
-    norm, hits = set(), 0
-    for e in ativos + [cfg.copia]:
-        n = BS.normalize(e)
-        if n is None:
-            raise EmailError("contato do segmento com email fora do formato: nada foi enviado")
-        try:
-            if BS.bloqueado_hmac(n, chave) in bloqueados:
-                hits += 1
-        except BS.SyncError as err:
-            raise EmailError(f"trava dos emails bloqueados: {err}") from None
-        norm.add(n)
+    norm = {BS.normalize(e) for e in api.segment_active()}
+    if None in norm:
+        raise EmailError("contato do segmento com email fora do formato: nada foi enviado")
+    try:
+        hits = sum(BS.bloqueado_hmac(n, cfg.bloqueio["FORGET_HMAC_KEY"]) in bloqueados for n in norm | {cfg.copia})
+    except BS.SyncError as err:
+        raise EmailError(f"trava dos emails bloqueados: {err}") from None
     if hits:
         raise EmailError(f"{hits} endereço(s) do segmento ou da cópia na lista de emails bloqueados: nada foi enviado. "
                          "Rode o bloqueados_sync.py --apply (descadastra no Resend) e tente de novo")
-    return {BS.normalize(e) for e in ativos}
+    return norm
 
 
 @contextlib.contextmanager
@@ -357,23 +382,39 @@ def trava_edicao(lock_dir: str, d: str):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def enviar(ed: dict, cfg: Config, api: Api, *, enviar_de_fato: bool, lock_dir: str | None = None) -> dict:
-    """Broadcast e cópia de uma edição já conferida (passos 4 a 6 do topo do arquivo)."""
+def _conferir_detalhe(api: Api, cfg: Config, bid: str, nome: str, estados: set[str]) -> str:
+    """O broadcast `bid` é o desta edição, no tópico e no segmento do Radar, num dos `estados`. Devolve o status."""
+    d = api.request("GET", f"/broadcasts/{bid}")
+    if (d.get("name") != nome or d.get("status") not in estados or d.get("topic_id") != cfg.topic_id
+            or d.get("segment_id") != cfg.segment_id):
+        raise EmailError(f"{nome} ({bid}) não está no tópico e no segmento do Radar com status esperado "
+                         f"({d.get('status')!r}): nada foi enviado")
+    return d["status"]
+
+
+def enviar(ed: dict, cfg: Config, api: Api, *, enviar_de_fato: bool, relogio, lock_dir: str | None = None) -> dict:
+    """Broadcast e cópia de uma edição já conferida (passos 4 a 6 do topo do arquivo). Todas as leituras vêm antes da
+    primeira escrita, e a janela do dia é conferida de novo com `relogio()` logo antes de cada envio."""
     html, texto = render(ed)
     nome = f"radar/{ed['data']}"
     with trava_edicao(lock_dir or DEFAULT_LOCK_DIR, ed["data"]):
+        janela(ed["data"], relogio())
         ativos = trava_bloqueados(api, cfg)
-        mesmos = [b for b in api.broadcasts() if b.get("name") == nome]
+        mesmos = [b for b in api.broadcasts() if b["name"] == nome]
         if len(mesmos) > 1:
             raise EmailError(f"{len(mesmos)} broadcasts chamados {nome}: resolva no painel do Resend")
-        out = {"data": ed["data"], "broadcast": mesmos[0]["id"] if mesmos else None}
-        if mesmos and mesmos[0].get("status") in JA_ENVIADO:
-            out.update(status="ja_enviado", broadcast_status=mesmos[0]["status"])
-        elif mesmos and mesmos[0].get("status") != "draft":
+        if mesmos and mesmos[0].get("status") not in JA_ENVIADO | {"draft"}:
             raise EmailError(f"{nome} existe com status {mesmos[0].get('status')!r} ({mesmos[0]['id']}): nada foi enviado")
+        copia_no_broadcast = cfg.copia in ativos and api.inscrito(cfg.copia, cfg.topic_id)
+        out = {"data": ed["data"], "broadcast": mesmos[0]["id"] if mesmos else None}
+        conteudo = {"topic_id": cfg.topic_id, "from": cfg.sender, "reply_to": cfg.reply_to,
+                    "subject": assunto(ed), "html": html, "text": texto}
+        if mesmos and mesmos[0]["status"] in JA_ENVIADO:
+            st = _conferir_detalhe(api, cfg, mesmos[0]["id"], nome, JA_ENVIADO)
+            out.update(status="ja_enviado", broadcast_status=st)
         else:
-            conteudo = {"topic_id": cfg.topic_id, "from": cfg.sender, "reply_to": cfg.reply_to,
-                        "subject": assunto(ed), "html": html, "text": texto}
+            if mesmos:
+                _conferir_detalhe(api, cfg, mesmos[0]["id"], nome, {"draft"})
             if not enviar_de_fato:
                 out["status"] = "conferido"
                 out["faria"] = "reescrever o rascunho e enviar" if mesmos else "criar o broadcast e enviar"
@@ -386,18 +427,17 @@ def enviar(ed: dict, cfg: Config, api: Api, *, enviar_de_fato: bool, lock_dir: s
                     bid = r.get("id")
                     if not isinstance(bid, str) or not re.fullmatch(ID_RE, bid):
                         raise EmailError(f"Resend criou {nome} sem id legível: confira no painel antes de rodar de novo")
-                detalhe = api.request("GET", f"/broadcasts/{bid}")
-                if (detalhe.get("name") != nome or detalhe.get("status") != "draft" or detalhe.get("topic_id") != cfg.topic_id
-                        or detalhe.get("segment_id") != cfg.segment_id):
-                    raise EmailError(f"{nome} ({bid}) não está como rascunho do tópico e do segmento do Radar: nada foi enviado")
+                _conferir_detalhe(api, cfg, bid, nome, {"draft"})
+                janela(ed["data"], relogio())
                 api.request("POST", f"/broadcasts/{bid}/send", {})
                 out.update(status="enviado", broadcast=bid)
-        if cfg.copia in ativos and api.inscrito(cfg.copia, cfg.topic_id):
+        if copia_no_broadcast:
             out["copia"] = "no_broadcast"
         elif not enviar_de_fato:
             out["copia"] = "sairia_a_parte"
         else:
             c_html, c_texto = render(ed, copia=True)
+            janela(ed["data"], relogio())
             r = api.request("POST", "/emails", {"from": cfg.sender, "to": [cfg.copia], "reply_to": cfg.reply_to,
                                                 "subject": COPIA_ASSUNTO + assunto(ed), "html": c_html, "text": c_texto,
                                                 "tags": [{"name": "tipo", "value": "copia_radar"}]},
@@ -420,7 +460,9 @@ def main(argv=None, *, dados: Path | None = None, agora: datetime | None = None,
     a = ap.parse_args(argv)
     try:
         ed = edicao(a.data, dados or B.DADOS)
-        if a.previa:
+        if a.previa is not None:
+            if not a.previa.strip():
+                raise EmailError("--previa precisa de um diretório")
             if not ed["sinais"]:
                 raise EmailError(f"a edição de {a.data} não tem sinais (dia fraco): não sai email")
             html, texto = render(ed)
@@ -432,11 +474,12 @@ def main(argv=None, *, dados: Path | None = None, agora: datetime | None = None,
         if not ed["sinais"]:
             print(json.dumps({"data": a.data, "status": "dia_fraco"}, ensure_ascii=False))
             return 0
-        janela(a.data, agora or datetime.now(FUSO))
+        relogio = (lambda: agora) if agora is not None else (lambda: datetime.now(FUSO))
+        janela(a.data, relogio())
         render(ed)  # tamanho e formato antes da rede
         conferir_pagina(ed, pagina(B.SITE + B.url_edicao(ed)))
         cfg = Config.from_env(os.environ if env is None else env)
-        print(json.dumps(enviar(ed, cfg, api_factory(cfg), enviar_de_fato=a.enviar), ensure_ascii=False))
+        print(json.dumps(enviar(ed, cfg, api_factory(cfg), enviar_de_fato=a.enviar, relogio=relogio), ensure_ascii=False))
         return 0
     except (EmailError, ND.DraftError) as e:
         print(f"radar_email: {e}", file=sys.stderr)
