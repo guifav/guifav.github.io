@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+"""Testes do email do AI Intelligence Radar (scripts/radar_email.py, issue #261, corte 3b). Sem rede: Resend, D1 e a
+página do site são falsos."""
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.error
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI))
+import radar_email as R  # noqa: E402
+
+BS, B, ND = R.BS, R.B, R.ND
+D = "2026-12-06"
+AGORA = datetime(2026, 12, 6, 8, 0, tzinfo=R.FUSO)
+SEG = "34c37605-670a-4c09-9dff-5e5a05c9e0fa"
+TOPIC = "d52baf21-dc0f-4535-855b-a5a88b8d5b3e"
+OUTRO_TOPIC = "77f2a0b8-16aa-4ac6-9840-c352559edb51"
+CHAVE = "k" * 40
+GUI = "gui@exemplo.com"
+FROM = "Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>"
+ENVV = {"RESEND_API_KEY": "re_teste", "NEWSLETTER_SEGMENT_ID": SEG, "RADAR_TOPIC_ID": TOPIC, "RADAR_FROM": FROM,
+        "RADAR_COPIA": GUI, "CLOUDFLARE_API_TOKEN": "cf", "CLOUDFLARE_ACCOUNT_ID": "acc", "D1_DATABASE_ID": "db",
+        "FORGET_HMAC_KEY": CHAVE}
+PAGINA = (AQUI.parent / "radar" / D / "index.html").read_text(encoding="utf-8")
+BID = "11111111-2222-3333-4444-555555555555"
+
+
+def cfg(**kw):
+    env = dict(ENVV, **kw)
+    return R.Config.from_env(env)
+
+
+def ed06():
+    return copy.deepcopy(R.edicao(D, B.DADOS))
+
+
+class Fake:
+    """Resend e D1 falsos. Guarda as chamadas (método, caminho, corpo, cabeçalhos)."""
+
+    def __init__(self, broadcasts=None, contatos=None, bloqueados=(), topicos=None, d1=None, falha=None, detalhe=None):
+        self.bs = broadcasts if broadcasts is not None else []
+        self.contatos = contatos if contatos is not None else [{"id": "c1", "email": GUI, "unsubscribed": False},
+                                                              {"id": "c2", "email": "ana@exemplo.com", "unsubscribed": False}]
+        self.bloq = [BS.bloqueado_hmac(e, CHAVE) for e in bloqueados]
+        self.topicos = topicos if topicos is not None else {GUI: (200, {"object": "list", "has_more": False, "data": [
+            {"id": TOPIC, "subscription": "opt_in"}, {"id": OUTRO_TOPIC, "subscription": "opt_in"}]})}
+        self.d1 = d1
+        self.falha = falha or {}
+        self.detalhe = detalhe
+        self.calls = []
+
+    def __call__(self, method, url, headers, body):
+        corpo = json.loads(body) if body else None
+        path = url.replace(R.RESEND, "") if url.startswith(R.RESEND) else url
+        self.calls.append((method, path, corpo, headers))
+        for (m, prefixo), resp in self.falha.items():
+            if m == method and path.startswith(prefixo):
+                if isinstance(resp, Exception):
+                    raise resp
+                return resp
+        if "api.cloudflare.com" in url:
+            if self.d1 is not None:
+                return self.d1
+            return 200, {"success": True, "result": [{"success": True, "results": [{"email_hmac": h} for h in self.bloq]}]}
+        if method == "GET" and path.startswith("/broadcasts?"):
+            return 200, {"object": "list", "has_more": False, "data": self.bs}
+        if method == "GET" and path.startswith("/broadcasts/"):
+            bid = path.split("/")[2]
+            if self.detalhe is not None:
+                return 200, self.detalhe
+            b = next((x for x in self.bs if x["id"] == bid), None)
+            return 200, dict(b or {}, segment_id=SEG, topic_id=TOPIC)
+        if method == "POST" and path == "/broadcasts":
+            b = {"id": BID, "name": corpo["name"], "status": "draft"}
+            self.bs.append(b)
+            return 201, {"id": BID}
+        if method == "PATCH" and path.startswith("/broadcasts/"):
+            return 200, {"id": path.split("/")[2]}
+        if method == "POST" and path.endswith("/send"):
+            return 200, {"id": path.split("/")[2]}
+        if method == "GET" and path.startswith("/contacts?"):
+            return 200, {"object": "list", "has_more": False, "data": self.contatos}
+        if method == "GET" and path.startswith("/contacts/"):
+            email = R.urllib.parse.unquote(path.split("/")[2])
+            return self.topicos.get(email, (404, {"name": "not_found"}))
+        if method == "POST" and path == "/emails":
+            return 200, {"id": "email-1"}
+        raise AssertionError(f"chamada inesperada {method} {path}")
+
+    def escritas(self):
+        return [(m, p) for m, p, _c, _h in self.calls if m in ("POST", "PATCH") and "cloudflare" not in p]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def enviar(self, fake, ed=None, enviar=True, c=None):
+        c = c or cfg()
+        return R.enviar(ed or ed06(), c, R.Api(c, fake), enviar_de_fato=enviar, lock_dir=self.tmp)
+
+
+class RenderTest(Base):
+    def test_formato_aprovado_no_texto(self):
+        ed = ed06()
+        html, texto = R.render(ed)
+        url = "https://guifav.dev/radar/2026-12-06/"
+        esperado = ["AI Intelligence Radar, 6 de dezembro de 2026", "", ed["abertura"], "", "Top sinais",
+                    "- " + ed["sinais"][0]["titulo"], f"  {url}#unsloth-lora-gguf",
+                    "- " + ed["sinais"][1]["titulo"], f"  {url}#ray-2-61-0-token", "",
+                    f"Ler a edição completa: {url}", "(cada título acima também leva à sua seção na página)", "",
+                    "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder.",
+                    "Sair da lista: {{{RESEND_UNSUBSCRIBE_URL}}}", "Privacidade: https://guifav.dev/privacidade/#radar"]
+        self.assertEqual(texto, "\n".join(esperado) + "\n")
+        self.assertEqual(R.assunto(ed), "AI Intelligence Radar, 6 de dezembro de 2026")
+
+    def test_formato_aprovado_no_html(self):
+        ed = ed06()
+        html, _ = R.render(ed)
+        partes = ["<h1", "AI Intelligence Radar, 6 de dezembro de 2026</h1>", "Top sinais</h2>",
+                  'href="https://guifav.dev/radar/2026-12-06/#unsloth-lora-gguf"',
+                  'href="https://guifav.dev/radar/2026-12-06/#ray-2-61-0-token"',
+                  "Ler a edição completa: <a href=\"https://guifav.dev/radar/2026-12-06/\"",
+                  "(cada título acima também leva à sua seção na página)",
+                  "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder.",
+                  '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#777;">Sair da lista</a> &middot; ',
+                  '<a href="https://guifav.dev/privacidade/#radar" style="color:#777;">Privacidade</a>']
+        pos = [html.index(p) for p in partes]
+        self.assertEqual(pos, sorted(pos))
+        self.assertIn(R.H.escape(ed["resumo"]), html)  # pré-cabeçalho
+        self.assertIn(R.H.escape(ed["abertura"]), html)
+        self.assertEqual(html.count("<li "), 2)
+
+    def test_escape_e_codigo(self):
+        ed = ed06()
+        ed["sinais"][0]["titulo"] = "A & B <x> com `cli --flag`"
+        ed["abertura"] = "Usa `pip install x` e \"aspas\" & <tag>."
+        html, texto = R.render(ed)
+        self.assertIn("A &amp; B &lt;x&gt; com <code style=", html)
+        self.assertIn(">cli --flag</code>", html)
+        self.assertNotIn("<x>", html)
+        self.assertNotIn("<tag>", html)
+        self.assertIn("- A & B <x> com cli --flag\n", texto)
+        self.assertIn("Usa pip install x e \"aspas\" & <tag>.", texto)
+        self.assertNotIn("`", texto)
+
+    def test_copia_sem_descadastro(self):
+        html, texto = R.render(ed06(), copia=True)
+        for t in (html, texto):
+            self.assertNotIn("RESEND_UNSUBSCRIBE_URL", t)
+            self.assertNotIn("Você recebe este email", t)
+            self.assertIn("Cópia da edição para o autor. Os inscritos recebem o broadcast radar/2026-12-06.", t)
+
+    def test_limite_do_gmail(self):
+        ed = ed06()
+        ed["abertura"] = "x" * (ND.GMAIL_CLIP_BYTES)
+        with self.assertRaises(R.EmailError) as cm:
+            R.render(ed)
+        self.assertIn("Gmail", str(cm.exception))
+        ed["abertura"] = "x" * (ND.GMAIL_CLIP_BYTES - ND.SIZE_MARGIN - 4000)
+        R.render(ed)
+
+
+class EdicaoJanelaTest(Base):
+    def test_edicao(self):
+        self.assertEqual(R.edicao(D, B.DADOS)["data"], D)
+        for d in ("2026-12-6", "x", "2026-13-01x"):
+            with self.assertRaises(R.EmailError):
+                R.edicao(d, B.DADOS)
+        with self.assertRaises(R.EmailError) as cm:
+            R.edicao("2030-01-01", B.DADOS)
+        self.assertIn("não existe", str(cm.exception))
+        pasta = Path(self.tmp) / "dados"
+        pasta.mkdir()
+        (pasta / f"{D}.json").write_text("{", encoding="utf-8")
+        with self.assertRaises(R.EmailError) as cm:
+            R.edicao(D, pasta)
+        self.assertIn("travas do gerador", str(cm.exception))
+        (pasta / f"{D}.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+        with self.assertRaises(R.EmailError):
+            R.edicao(D, pasta)
+
+    def test_janela(self):
+        R.janela(D, datetime(2026, 12, 6, 7, 0, tzinfo=R.FUSO))
+        R.janela(D, datetime(2026, 12, 7, 2, 59, tzinfo=timezone.utc))  # 23:59 de 06/12 em Brasília
+        R.janela(D, datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc))  # 07:00 em Brasília
+        casos = [(datetime(2026, 12, 6, 6, 59, 59, tzinfo=R.FUSO), "antes das 07:00"),
+                 (datetime(2026, 12, 6, 9, 59, tzinfo=timezone.utc), "antes das 07:00"),
+                 (datetime(2026, 12, 7, 3, 0, tzinfo=timezone.utc), "não é de hoje"),
+                 (datetime(2026, 12, 5, 23, 0, tzinfo=R.FUSO), "não é de hoje")]
+        for agora, msg in casos:
+            with self.assertRaises(R.EmailError) as cm:
+                R.janela(D, agora)
+            self.assertIn(msg, str(cm.exception), agora)
+
+
+class PaginaTest(Base):
+    def test_pagina_publicada_confere(self):
+        R.conferir_pagina(ed06(), PAGINA)
+
+    def test_pagina_errada_barra(self):
+        ed = ed06()
+        casos = {
+            "canonical": PAGINA.replace('href="https://guifav.dev/radar/2026-12-06/"', 'href="https://guifav.dev/radar/"', 1),
+            "ancora": PAGINA.replace('id="ray-2-61-0-token"', 'id="ray-outro"'),
+            "titulo": PAGINA.replace("<h3>2. Ray 2.61.0", "<h3>2. Ray 2.60.0"),
+            "ordem": PAGINA.replace("<h3>1. Unsloth", "<h3>2. Unsloth"),
+        }
+        for nome, pag in casos.items():
+            self.assertNotEqual(pag, PAGINA, nome)
+            with self.assertRaises(R.EmailError, msg=nome):
+                R.conferir_pagina(ed, pag)
+        sem_canon = PAGINA.replace('<link rel="canonical"', '<link rel="x"', 1)
+        with self.assertRaises(R.EmailError) as cm:
+            R.conferir_pagina(ed, sem_canon)
+        self.assertIn("canonical None", str(cm.exception))
+
+    def test_codigo_no_titulo_confere_pelo_texto(self):
+        ed = ed06()
+        ed["sinais"][0]["titulo"] = "Usa `cli` agora"
+        pag = PAGINA.replace("<h3>1. Unsloth treina LoRA direto sobre GGUF: o arquivo que serve o modelo vira base de treino</h3>",
+                             "<h3>1. Usa <code>cli</code> agora</h3>")
+        R.conferir_pagina(ed, pag)
+
+    def test_baixar_pagina(self):
+        url = "https://guifav.dev/radar/2026-12-06/"
+
+        class Resp:
+            def __init__(self, status=200, final=url):
+                self.status, self.final = status, final
+
+            def geturl(self):
+                return self.final
+
+            def read(self, n):
+                return "página".encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        visto = {}
+
+        def abrir(req, timeout):
+            visto["ua"] = req.get_header("User-agent")
+            return Resp()
+
+        with mock.patch.object(R.urllib.request, "urlopen", abrir):
+            self.assertEqual(R.baixar_pagina(url), "página")
+        self.assertEqual(visto["ua"], R.AGENTE)
+        for resp, msg in ((Resp(final=url + "x"), "respondeu 200 em"), (Resp(status=203), "respondeu 203")):
+            with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout, r=resp: r):
+                with self.assertRaises(R.EmailError) as cm:
+                    R.baixar_pagina(url)
+                self.assertIn(msg, str(cm.exception))
+        for exc, msg in ((urllib.error.HTTPError(url, 404, "nf", None, None), "respondeu 404"),
+                         (urllib.error.URLError("x"), "sem resposta"), (OSError("x"), "sem resposta")):
+            with mock.patch.object(R.urllib.request, "urlopen", side_effect=exc):
+                with self.assertRaises(R.EmailError) as cm:
+                    R.baixar_pagina(url)
+                self.assertIn(msg, str(cm.exception))
+
+
+class ConfigTest(Base):
+    def test_ok(self):
+        c = cfg(RADAR_COPIA=" Gui@Exemplo.com ")
+        self.assertEqual((c.segment_id, c.topic_id, c.sender, c.copia, c.reply_to), (SEG, TOPIC, FROM, GUI, "contact@guifav.dev"))
+        self.assertEqual(cfg(RADAR_REPLY_TO="outro@exemplo.com").reply_to, "outro@exemplo.com")
+
+    def test_recusa(self):
+        casos = {"RESEND_API_KEY": "", "RADAR_TOPIC_ID": " ", "RADAR_COPIA": "", "D1_DATABASE_ID": "",
+                 "FORGET_HMAC_KEY": ""}
+        for k, v in casos.items():
+            with self.assertRaises(R.EmailError, msg=k) as cm:
+                cfg(**{k: v})
+            self.assertIn(k, str(cm.exception))
+        for kw, msg in (({"RADAR_TOPIC_ID": "abc"}, "UUIDs"), ({"NEWSLETTER_SEGMENT_ID": SEG.upper()}, "UUIDs"),
+                        ({"RADAR_FROM": "radar@guifav.dev"}, "remetente"),
+                        ({"RADAR_FROM": "radar@expert.guifav.dev, outro@expert.guifav.dev"}, "remetente"),
+                        ({"RADAR_FROM": "A <radar@expert.guifav.dev>\nBcc: x@y.com"}, "remetente"),
+                        ({"RADAR_COPIA": "nao-e-email"}, "RADAR_COPIA"), ({"RADAR_REPLY_TO": "x"}, "RADAR_REPLY_TO"),
+                        ({"FORGET_HMAC_KEY": "curta"}, "curta demais")):
+            with self.assertRaises(R.EmailError, msg=str(kw)) as cm:
+                cfg(**kw)
+            self.assertIn(msg, str(cm.exception))
+
+
+class ApiTest(Base):
+    def test_lista_fechada(self):
+        api = R.Api(cfg(), Fake())
+        for m, p in (("DELETE", f"/broadcasts/{BID}"), ("POST", f"/broadcasts/{BID}/cancel"), ("GET", "/broadcasts"),
+                     ("PATCH", "/contacts/c1"), ("POST", "/contacts"), ("PATCH", f"/contacts/{GUI}/topics"),
+                     ("GET", "/broadcasts?limit=10"), ("POST", "/emails/batch"), ("GET", "/contacts?limit=100")):
+            with self.assertRaises(R.EmailError, msg=(m, p)) as cm:
+                api.request(m, p)
+            self.assertIn("chamada recusada", str(cm.exception))
+        for corpo in ({"name": "x", "send": True}, {"scheduled_at": "in 1 min"}):
+            with self.assertRaises(R.EmailError):
+                api.request("POST", "/broadcasts", corpo)
+        with self.assertRaises(R.EmailError):
+            api.request("POST", f"/broadcasts/{BID}/send", {"scheduled_at": "2026-12-06T10:00:00Z"})
+        self.assertEqual(api.transport.calls, [])
+
+    def test_cabecalhos_e_chave(self):
+        f = Fake()
+        api = R.Api(cfg(), f)
+        api.request("POST", "/emails", {"x": 1}, chave="radar-copia-x")
+        api.request("GET", "/broadcasts?limit=100")
+        h1, h2 = f.calls[0][3], f.calls[1][3]
+        self.assertEqual(h1["Idempotency-Key"], "radar-copia-x")
+        self.assertNotIn("Idempotency-Key", h2)
+        self.assertEqual(h2["Authorization"], "Bearer re_teste")
+        self.assertEqual(h2["User-Agent"], R.AGENTE)
+
+    def test_erros(self):
+        for resp, msg in (((500, {"message": "falhou"}), "respondeu 500"), ((200, ["x"]), "fora do formato"),
+                          ((404, {}), "respondeu 404"), (urllib.error.URLError("x"), "sem resposta"),
+                          (RecursionError(), "sem resposta"), (ValueError(), "sem resposta")):
+            f = Fake(falha={("POST", "/broadcasts"): resp})
+            with self.assertRaises(R.EmailError) as cm:
+                R.Api(cfg(), f).request("POST", "/broadcasts", {"name": "x"})
+            self.assertIn(msg, str(cm.exception))
+            self.assertIn("confira no painel", str(cm.exception))
+        f = Fake(falha={("GET", "/broadcasts?"): (500, {"message": "x"})})
+        with self.assertRaises(R.EmailError) as cm:
+            R.Api(cfg(), f).request("GET", "/broadcasts?limit=100")
+        self.assertNotIn("confira no painel", str(cm.exception))
+
+    def test_broadcasts_paginados(self):
+        paginas = [(200, {"has_more": True, "data": [{"id": "a1", "name": "x"}]}),
+                   (200, {"has_more": False, "data": [{"id": "a2", "name": "y"}]})]
+        visto = []
+
+        def t(method, url, headers, body):
+            visto.append(url)
+            return paginas[len(visto) - 1]
+
+        self.assertEqual([b["id"] for b in R.Api(cfg(), t).broadcasts()], ["a1", "a2"])
+        self.assertEqual(visto, [R.RESEND + "/broadcasts?limit=100", R.RESEND + "/broadcasts?limit=100&after=a1"])
+        for resp, msg in (((200, {"has_more": True, "data": []}), "sem progresso"),
+                          ((200, {"has_more": "no", "data": []}), "formato inválido"),
+                          ((200, {"has_more": False, "data": [{"id": "a/b"}]}), "formato inválido"),
+                          ((200, {"has_more": False, "data": ["x"]}), "formato inválido")):
+            with self.assertRaises(R.EmailError) as cm:
+                R.Api(cfg(), lambda *a, r=resp: r).broadcasts()
+            self.assertIn(msg, str(cm.exception))
+        with mock.patch.object(R, "BROADCASTS_MAX_PAGES", 2):
+            n = iter(range(10))
+            with self.assertRaises(R.EmailError) as cm:
+                R.Api(cfg(), lambda *a: (200, {"has_more": True, "data": [{"id": f"p{next(n)}"}]})).broadcasts()
+            self.assertIn("sem fim", str(cm.exception))
+
+    def test_inscrito(self):
+        api = R.Api(cfg(), Fake())
+        self.assertTrue(api.inscrito(GUI, TOPIC))
+        self.assertFalse(api.inscrito(GUI, "00000000-0000-0000-0000-000000000000"))
+        self.assertFalse(api.inscrito("ninguem@exemplo.com", TOPIC))  # 404: não é contato
+        f = Fake(topicos={GUI: (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_out"}]})})
+        self.assertFalse(R.Api(cfg(), f).inscrito(GUI, TOPIC))
+        self.assertEqual(f.calls[0][1], "/contacts/gui@exemplo.com/topics")
+        f = Fake(topicos={"a+b@exemplo.com": (200, {"has_more": False, "data": []})})
+        self.assertFalse(R.Api(cfg(), f).inscrito("a+b@exemplo.com", TOPIC))
+        self.assertEqual(f.calls[0][1], "/contacts/a%2Bb@exemplo.com/topics")
+        for resp in ((500, {}), (200, []), (200, {"data": "x"}), (200, {"data": ["x"]}),
+                     (200, {"has_more": True, "data": []})):
+            with self.assertRaises(R.EmailError, msg=str(resp)):
+                R.Api(cfg(), Fake(topicos={GUI: resp})).inscrito(GUI, TOPIC)
+
+
+class BloqueadosTest(Base):
+    def test_trava(self):
+        self.assertEqual(R.trava_bloqueados(R.Api(cfg(), Fake()), cfg()), {GUI, "ana@exemplo.com"})
+        casos = [(Fake(bloqueados=["ana@exemplo.com"]), "bloqueados"),
+                 (Fake(bloqueados=[GUI]), "bloqueados"),
+                 (Fake(bloqueados=["ANA@exemplo.com"]), "bloqueados"),
+                 (Fake(d1=(500, {})), "não lida"),
+                 (Fake(falha={("POST", "https://api.cloudflare.com"): OSError("x")}), "não lida"),
+                 (Fake(falha={("GET", "/contacts?"): (500, {"message": "x"})}), "respondeu 500"),
+                 (Fake(contatos=[{"id": "c1", "email": "x", "unsubscribed": False}]), "fora do formato")]
+        for f, msg in casos:
+            with self.assertRaises((R.EmailError, ND.DraftError)) as cm:
+                self.enviar(f)
+            self.assertIn(msg, str(cm.exception))
+            self.assertEqual(f.escritas(), [], msg)
+            self.assertFalse([c for c in f.calls if c[1].startswith("/broadcasts")], msg)
+
+    def test_bloqueado_descadastrado_nao_barra(self):
+        f = Fake(contatos=[{"id": "c1", "email": GUI, "unsubscribed": False},
+                           {"id": "c2", "email": "ana@exemplo.com", "unsubscribed": True}], bloqueados=["ana@exemplo.com"])
+        self.assertEqual(self.enviar(f)["status"], "enviado")
+
+
+class EnviarTest(Base):
+    def test_cria_confere_e_envia_e_copia_no_broadcast(self):
+        f = Fake()
+        out = self.enviar(f)
+        self.assertEqual(out, {"data": D, "broadcast": BID, "status": "enviado", "copia": "no_broadcast"})
+        seq = [(m, p) for m, p, _c, _h in f.calls if "cloudflare" not in p]
+        self.assertEqual(seq, [("GET", f"/contacts?segment_id={SEG}&limit=100"), ("GET", "/broadcasts?limit=100"),
+                               ("POST", "/broadcasts"), ("GET", f"/broadcasts/{BID}"), ("POST", f"/broadcasts/{BID}/send"),
+                               ("GET", f"/contacts/{GUI}/topics")])
+        criado = f.calls[[c[1] for c in f.calls].index("/broadcasts")][2]
+        html, texto = R.render(ed06())
+        self.assertEqual(criado, {"segment_id": SEG, "name": f"radar/{D}", "topic_id": TOPIC, "from": FROM,
+                                  "reply_to": "contact@guifav.dev", "subject": "AI Intelligence Radar, 6 de dezembro de 2026",
+                                  "html": html, "text": texto})
+        self.assertEqual(f.calls[-2][2], {})
+        self.assertIn("cloudflare", f.calls[0][1])  # a trava lê o D1 antes de tudo
+
+    def test_copia_a_parte_quando_o_gui_nao_recebe(self):
+        casos = {"fora_do_topico": Fake(topicos={GUI: (200, {"has_more": False, "data": [{"id": TOPIC, "subscription": "opt_out"}]})}),
+                 "nao_e_contato": Fake(topicos={}),
+                 "descadastrado": Fake(contatos=[{"id": "c1", "email": GUI, "unsubscribed": True}])}
+        for nome, f in casos.items():
+            out = self.enviar(f)
+            self.assertEqual((out["status"], out["copia"], out["copia_id"]), ("enviado", "enviada", "email-1"), nome)
+            m, p, corpo, h = f.calls[-1]
+            self.assertEqual((m, p, h["Idempotency-Key"]), ("POST", "/emails", f"radar-copia-{D}"), nome)
+            c_html, c_texto = R.render(ed06(), copia=True)
+            self.assertEqual(corpo, {"from": FROM, "to": [GUI], "reply_to": "contact@guifav.dev",
+                                     "subject": "Cópia: AI Intelligence Radar, 6 de dezembro de 2026", "html": c_html,
+                                     "text": c_texto, "tags": [{"name": "tipo", "value": "copia_radar"}]}, nome)
+            self.assertLess([c[1] for c in f.calls].index(f"/broadcasts/{BID}/send"), len(f.calls) - 1)
+
+    def test_rascunho_existente_e_reescrito_e_enviado(self):
+        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "draft"}, {"id": "b2", "name": "radar/2026-12-05", "status": "sent"}])
+        out = self.enviar(f)
+        self.assertEqual((out["status"], out["broadcast"]), ("enviado", "b1"))
+        self.assertEqual(f.escritas(), [("PATCH", "/broadcasts/b1"), ("POST", "/broadcasts/b1/send")])
+        patch = next(c[2] for c in f.calls if c[0] == "PATCH")
+        self.assertNotIn("segment_id", patch)
+        self.assertEqual(patch["topic_id"], TOPIC)
+
+    def test_ja_enviado_nao_reenvia(self):
+        for st in ("sent", "queued", "scheduled"):
+            f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": st}])
+            out = self.enviar(f)
+            self.assertEqual(out, {"data": D, "broadcast": "b1", "status": "ja_enviado", "broadcast_status": st,
+                                   "copia": "no_broadcast"})
+            self.assertEqual(f.escritas(), [])
+        f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "sent"}], topicos={})
+        out = self.enviar(f)
+        self.assertEqual((out["status"], out["copia"]), ("ja_enviado", "enviada"))
+        self.assertEqual(f.escritas(), [("POST", "/emails")])
+
+    def test_estados_que_barram(self):
+        casos = [([{"id": "b1", "name": f"radar/{D}", "status": "canceled"}], "canceled"),
+                 ([{"id": "b1", "name": f"radar/{D}", "status": "estranho"}], "estranho"),
+                 ([{"id": "b1", "name": f"radar/{D}"}], "None"),
+                 ([{"id": "b1", "name": f"radar/{D}", "status": "draft"}, {"id": "b2", "name": f"radar/{D}", "status": "sent"}],
+                  "2 broadcasts")]
+        for bs, msg in casos:
+            f = Fake(broadcasts=bs)
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn(msg, str(cm.exception))
+            self.assertEqual(f.escritas(), [])
+
+    def test_detalhe_fora_do_esperado_nao_envia(self):
+        base = {"name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
+        for k, v in (("topic_id", OUTRO_TOPIC), ("segment_id", "outro"), ("status", "sent"), ("name", "radar/x"),
+                     ("topic_id", None)):
+            f = Fake(detalhe=dict(base, **{k: v}))
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn("nada foi enviado", str(cm.exception))
+            self.assertNotIn(("POST", f"/broadcasts/{BID}/send"), f.escritas(), k)
+            self.assertFalse([c for c in f.calls if c[1] == "/emails"], k)
+
+    def test_id_criado_ilegivel(self):
+        for resp in ((201, {}), (201, {"id": "a/b"}), (201, {"id": 5})):
+            f = Fake(falha={("POST", "/broadcasts"): resp})
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn("sem id legível", str(cm.exception))
+
+    def test_falha_no_send_para_antes_da_copia(self):
+        f = Fake(falha={("POST", f"/broadcasts/{BID}/send"): (422, {"message": "x"})}, topicos={})
+        with self.assertRaises(R.EmailError) as cm:
+            self.enviar(f)
+        self.assertIn("confira no painel", str(cm.exception))
+        self.assertFalse([c for c in f.calls if c[1] == "/emails"])
+
+    def test_conferir_so_le(self):
+        for bs, faria in (([], "criar o broadcast e enviar"),
+                          ([{"id": "b1", "name": f"radar/{D}", "status": "draft"}], "reescrever o rascunho e enviar")):
+            f = Fake(broadcasts=bs)
+            out = self.enviar(f, enviar=False)
+            self.assertEqual((out["status"], out["faria"], out["copia"]), ("conferido", faria, "no_broadcast"))
+            self.assertEqual(f.escritas(), [])
+        f = Fake(topicos={})
+        self.assertEqual(self.enviar(f, enviar=False)["copia"], "sairia_a_parte")
+        self.assertEqual(f.escritas(), [])
+
+    def test_trava_por_edicao(self):
+        f = Fake()
+        entrou = []
+        real = R.trava_edicao
+
+        @contextlib.contextmanager
+        def espia(lock_dir, d):
+            with real(lock_dir, d):
+                entrou.append((lock_dir, d))
+                self.assertEqual(f.calls, [])
+                yield
+            entrou.append("saiu")
+
+        with mock.patch.object(R, "trava_edicao", espia):
+            self.enviar(f)
+        self.assertEqual(entrou, [(self.tmp, D), "saiu"])
+        self.assertTrue((Path(self.tmp) / f"{D}.lock").exists())
+
+
+class MainTest(Base):
+    def rodar(self, argv, **kw):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = R.main(argv, **kw)
+        return rc, out.getvalue(), err.getvalue()
+
+    def pasta(self, ed):
+        p = Path(self.tmp) / "dados"
+        shutil.copytree(B.DADOS, p)
+        (p / f"{ed['data']}.json").write_text(json.dumps(ed, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def proibido(self, *a, **k):
+        raise AssertionError("não devia chegar aqui")
+
+    def test_envio_completo(self):
+        f = Fake()
+        rc, out, err = self.rodar([D, "--enviar"], agora=AGORA, env=ENVV, pagina=lambda u: PAGINA,
+                                  api_factory=lambda c: R.Api(c, f))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(json.loads(out), {"data": D, "broadcast": BID, "status": "enviado", "copia": "no_broadcast"})
+
+    def test_sem_enviar_so_confere(self):
+        f = Fake()
+        rc, out, _ = self.rodar([D], agora=AGORA, env=ENVV, pagina=lambda u: PAGINA, api_factory=lambda c: R.Api(c, f))
+        self.assertEqual((rc, json.loads(out)["status"]), (0, "conferido"))
+        self.assertEqual(f.escritas(), [])
+
+    def test_dia_fraco_sem_rede(self):
+        ed = ed06()
+        ed["sinais"] = []
+        ed["metodo"]["contagem"]["publicados"] = 0
+        dados = self.pasta(ed)
+        rc, out, _ = self.rodar([D, "--enviar"], dados=dados, agora=datetime(2026, 12, 9, tzinfo=R.FUSO), env={},
+                                pagina=self.proibido, api_factory=self.proibido)
+        self.assertEqual((rc, json.loads(out)), (0, {"data": D, "status": "dia_fraco"}))
+        rc, _, err = self.rodar([D, "--previa", str(Path(self.tmp) / "p")], dados=dados)
+        self.assertEqual(rc, 1)
+        self.assertIn("dia fraco", err)
+
+    def test_ordem_das_travas(self):
+        pegou = []
+
+        def pagina(u):
+            pegou.append(u)
+            return PAGINA
+
+        rc, _, err = self.rodar([D, "--enviar"], agora=datetime(2026, 12, 6, 6, 0, tzinfo=R.FUSO), env=ENVV,
+                                pagina=self.proibido, api_factory=self.proibido)
+        self.assertEqual(rc, 1)
+        self.assertIn("antes das 07:00", err)
+        rc, _, err = self.rodar([D, "--enviar"], agora=AGORA, env=ENVV, pagina=lambda u: PAGINA.replace("canonical", "x"),
+                                api_factory=self.proibido)
+        self.assertEqual(rc, 1)
+        self.assertIn("não é a edição", err)
+        rc, _, err = self.rodar([D, "--enviar"], agora=AGORA, env=dict(ENVV, RESEND_API_KEY=""), pagina=pagina,
+                                api_factory=self.proibido)
+        self.assertEqual(rc, 1)
+        self.assertIn("RESEND_API_KEY", err)
+        self.assertEqual(pegou, ["https://guifav.dev/radar/2026-12-06/"])
+        ed = ed06()
+        ed["abertura"] = "x" * ND.GMAIL_CLIP_BYTES
+        rc, _, err = self.rodar([D, "--enviar"], dados=self.pasta(ed), agora=AGORA, env=ENVV, pagina=self.proibido,
+                                api_factory=self.proibido)
+        self.assertEqual(rc, 1)
+        self.assertIn("Gmail", err)
+
+    def test_erro_do_resend_e_da_trava(self):
+        for f, msg in ((Fake(falha={("POST", "/broadcasts"): (500, {"message": "falhou"})}), "respondeu 500"),
+                       (Fake(d1=(200, {"success": False})), "não lida")):
+            rc, out, err = self.rodar([D, "--enviar"], agora=AGORA, env=ENVV, pagina=lambda u: PAGINA,
+                                      api_factory=lambda c, f=f: R.Api(c, f))
+            self.assertEqual((rc, out), (1, ""))
+            self.assertIn(msg, err)
+            self.assertTrue(err.startswith("radar_email: "))
+
+    def test_previa(self):
+        destino = Path(self.tmp) / "previa"
+        rc, out, _ = self.rodar([D, "--previa", str(destino)], env={}, pagina=self.proibido, api_factory=self.proibido)
+        self.assertEqual(rc, 0)
+        html, texto = R.render(ed06())
+        self.assertEqual((destino / "email.html").read_text(encoding="utf-8"), html)
+        self.assertEqual((destino / "email.txt").read_text(encoding="utf-8"), texto)
+
+    def test_modos_exclusivos_e_data(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                R.main([D, "--enviar", "--previa", self.tmp])
+        rc, _, err = self.rodar(["06/12/2026"])
+        self.assertEqual(rc, 1)
+        self.assertIn("data inválida", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
