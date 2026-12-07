@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="O LocalAI 5.2.0 ajusta o rascunho do llama.cpp à carga, e o huggingface_hub 2.6.0 tira 13 provedores e leva o chat ao roteador."/>
+  <title>LocalAI acelera e Hugging Face corta provedores | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="LocalAI acelera e Hugging Face corta provedores | Guilherme Favaron">
+  <meta property="og:description" content="O LocalAI 5.2.0 ajusta o rascunho do llama.cpp à carga, e o huggingface_hub 2.6.0 tira 13 provedores e leva o chat ao roteador.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-07/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-07T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-07T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="LocalAI acelera e Hugging Face corta provedores | Guilherme Favaron"/>
+  <meta name="twitter:description" content="O LocalAI 5.2.0 ajusta o rascunho do llama.cpp à carga, e o huggingface_hub 2.6.0 tira 13 provedores e leva o chat ao roteador."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-07/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-07T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202611302000">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-07/#edicao","headline":"LocalAI acelera e Hugging Face corta provedores: AI Intelligence Radar, 7 de dezembro de 2026","description":"O LocalAI 5.2.0 ajusta o rascunho do llama.cpp à carga, e o huggingface_hub 2.6.0 tira 13 provedores e leva o chat ao roteador.","url":"https://guifav.dev/radar/2026-12-07/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-07/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-07/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-07T07:00:00-03:00","dateModified":"2026-12-07T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/mudler/LocalAI/releases/tag/v5.2.0","https://github.com/huggingface/huggingface_hub/releases/tag/v2.6.0"],"about":[{"@type":"Thing","name":"LocalAI"},{"@type":"Thing","name":"llama.cpp"},{"@type":"Thing","name":"decodificação especulativa"},{"@type":"Thing","name":"MoE"},{"@type":"Thing","name":"Hugging Face"},{"@type":"Thing","name":"huggingface_hub"},{"@type":"Thing","name":"Inference Providers"},{"@type":"Thing","name":"Inference Endpoints"}],"keywords":"LocalAI, llama.cpp, decodificação especulativa, MoE, Hugging Face, huggingface_hub, Inference Providers, Inference Endpoints"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-07/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"LocalAI acelera e Hugging Face corta provedores","item":"https://guifav.dev/radar/2026-12-07/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / LocalAI acelera e Hugging Face corta provedores</div>
+      <article>
+        <h1>LocalAI acelera e Hugging Face corta provedores</h1>
+        <p class="meta"><time datetime="2026-12-07">7 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">A inferência local ficou mais esperta sob carga, e o acesso a provedores pela Hugging Face ficou mais centralizado. O LocalAI 5.2.0 passa a ajustar o quanto o llama.cpp rascunha à frente conforme os pedidos se acumulam e pode transmitir os especialistas de um modelo MoE que não cabem na GPU; o huggingface_hub 2.6.0 remove os atalhos de 13 provedores de inferência e manda todo chat pelo roteador da Hugging Face. Para quem decide, servir modelo aberto no próprio hardware fica mais fácil de ajustar, e quem consome provedores pela biblioteca da Hugging Face precisa revisar as integrações antes de atualizar.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="localai-5-2-0">
+            <h3>1. LocalAI 5.2.0 adapta a decodificação especulativa à carga e transmite especialistas de MoE</h3>
+            <p><strong>O que aconteceu.</strong> O LocalAI publicou a versão 5.2.0 na manhã de 5 de dezembro de 2026, no horário de Brasília. Com um modelo de rascunho, o backend llama.cpp do LocalAI passa a medir quantos tokens propostos o modelo principal aceita e quanto dura cada passo, e ajusta o quanto rascunha à frente; no modo automático, pode pausar o rascunho quando chegam mais fluxos. O modo <code>fit_stream</code> considera a memória do host além da GPU e, em modelos de mistura de especialistas (MoE), pode transmitir os especialistas que não cabem e começar a ler os da camada seguinte enquanto a atual processa o prompt. Com o serviço paginado, um prompt longo que chega enquanto outros chats geram resposta é lido em pedaços menores, para que esses chats continuem respondendo. Fora da inferência, a versão traz automações de agentes em vários passos, disparadas por eventos, webhooks, agendas ou arquivos que chegam.</p>
+            <p><strong>O que isso significa.</strong> A decodificação especulativa rende mais quando a GPU tem folga; com vários fluxos simultâneos, rascunhar longe demais gasta GPU com tokens que serão descartados. Ajustar a profundidade pela taxa de aceitação medida torna a técnica utilizável num servidor compartilhado, e transmitir especialistas sob demanda, usando também a memória do host, pode deixar um MoE maior que a memória da GPU rodar sem troca de placa. As duas mudanças são patches do LocalAI sobre o llama.cpp, com chaves por modelo e um preset para comparar com o llama.cpp original.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> servir um modelo aberto para vários usuários num único servidor fica mais viável, e um MoE que não cabe inteiro na GPU pode ser testado antes de comprar hardware.</li><li><strong>Empresa média e B2B com dado sensível:</strong> inferência e automações dentro do próprio perímetro avançam, mas dois padrões da versão pedem revisão antes de liberar o uso: as aprovações das automações vêm desligadas, e o Sandbox, numa instalação nova, libera acesso a sites públicos.</li><li><strong>Empresa grande e B2B2C:</strong> o ganho medido muda muito com o tipo de texto e o número de fluxos, de 63,6% em prosa a 9,7% em código com quatro fluxos e a uma perda de 0,8% em código com oito, o que reforça medir no tráfego real antes de dimensionar uma frota.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Pequena e média empresa e B2B com restrição de dado que servem modelos abertos no próprio hardware, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: a versão, o código e o inventário de patches são públicos, mas os números são do próprio projeto e comparam o patch ligado com o desligado, não com o LocalAI 5.1.1. Com o Qwen3-8B e o rascunho Qwen3-0.6B numa NVIDIA GB10, o rascunho adaptativo rendeu 63,6% mais vazão em prosa com quatro fluxos; em edição de código, 9,7% a mais com quatro fluxos e 0,8% a menos com oito.</p>
+            <p><strong>O que fazer.</strong> Antes de adotar a versão, revisar três padrões. Nas automações, as aprovações vêm desligadas e precisam ser ligadas em cada passo que envia ou apaga algo. Numa instalação nova do Sandbox, comandos podem enviar dados do espaço de trabalho a sites públicos sem perguntar, até que a rede seja desligada no chat ou o administrador reduza o limite para todos os chats; atualizações mantêm as políticas existentes. O P2P segue desligado por padrão, mas, quando ligado e sem conexão direta, os nós podem usar o relay público e gratuito do projeto, e <code>--p2p-relay none</code> restringe a conexões diretas. Para o desempenho, comparar o patch ligado e desligado no próprio tráfego, com o preset Upstream llama.cpp do editor de modelos.</p>
+            <p><strong>O que monitorar.</strong> Medições independentes do rascunho adaptativo em código e com mais de oito fluxos, se o llama.cpp original incorpora o rascunho adaptativo e o streaming de especialistas, e se vLLM e SGLang seguem o mesmo caminho.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/mudler/LocalAI/releases/tag/v5.2.0" target="_blank" rel="noopener">LocalAI v5.2.0</a></p>
+          </div>
+          <div class="sinal" id="huggingface-hub-2-6-0">
+            <h3>2. huggingface_hub 2.6.0 tira 13 provedores de inferência e passa todo chat pelo roteador</h3>
+            <p><strong>O que aconteceu.</strong> A Hugging Face publicou a versão 2.6.0 da biblioteca huggingface_hub em 4 de dezembro de 2026. Os atalhos de 13 provedores, entre eles Groq, Together, Fireworks AI e Cerebras, saem da biblioteca: segundo as notas, esses provedores não estão mais disponíveis no Inference Providers, e chamar um deles direto com a própria chave de API deixou de ser suportado. Ficam os atalhos <code>hf-inference</code>, <code>fal-ai</code>, <code>replicate</code>, <code>wavespeed</code> e <code>openai</code>; o DeepInfra fica só para tarefas que não são chat, e todo chat passa pelo roteador da Hugging Face, com o modelo fixado como <code>modelo:provedor</code>. A mesma versão leva os grupos de recursos, com limites de gasto por tipo, à linha de comando e à API Python, um recurso pago dos planos Team e Enterprise, e passa a recusar hash de commit e ETag com caracteres fora de letras, números, hífen e sublinhado, que um endpoint quebrado ou malicioso poderia usar para gravar fora da pasta de cache; para quem usa o huggingface.co, nada muda.</p>
+            <p><strong>O que isso significa.</strong> No chat, a biblioteca deixa de falar direto com APIs de terceiros e passa a mandar tudo por um intermediário, o roteador da Hugging Face. Isso simplifica trocar de provedor, mas põe um ponto a mais no caminho de cada chamada, e quem usava a biblioteca para falar com um provedor retirado, com a própria chave, perde esse caminho.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem chama Groq, Together ou outro provedor retirado pela biblioteca precisa migrar o código antes de atualizar para a 2.6.0.</li><li><strong>Empresa média e B2B com dado sensível:</strong> passar o chat pelo roteador acrescenta um intermediário no caminho do dado, o que entra na revisão de contrato e de transferência de dados.</li><li><strong>Empresa grande e B2B2C:</strong> grupos de recursos com limite de gasto por tipo, agora configuráveis por script, permitem controlar acesso e custo do Hub por equipe a partir do pipeline, nos planos Team e Enterprise.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Empresas de qualquer porte que consomem modelos pela biblioteca da Hugging Face, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto à biblioteca: a versão, as notas com a seção de mudanças incompatíveis e os pull requests citados são públicos. A retirada dos provedores do Inference Providers é afirmada nas notas da biblioteca, sem data nem números de uso.</p>
+            <p><strong>O que fazer.</strong> Procurar no código chamadas com <code>provider=</code> que apontam para um dos 13 provedores retirados e migrar antes de subir para a 2.6.0, para um provedor que continua ou para o SDK do próprio provedor. Em Inference Endpoints, <code>vendor</code> passa a gerar aviso de descontinuação e, sem região de nuvem, erro; <code>region</code> sem <code>vendor</code> agora quer dizer <code>us</code> ou <code>eu</code>, então scripts que criam endpoints precisam ser revistos. A versão também exige o <code>hf-xet</code> 1.8.0 ou posterior.</p>
+            <p><strong>O que monitorar.</strong> Se outros provedores saem do Inference Providers, como o roteador se comporta quando um provedor falha ou fica lento, e se as demais bibliotecas da Hugging Face fazem o mesmo corte.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/huggingface/huggingface_hub/releases/tag/v2.6.0" target="_blank" rel="noopener">huggingface_hub v2.6.0</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Decodificação especulativa</h2>
+          <p class="sub">Como gerar vários tokens por passo sem mudar a resposta.</p>
+          <p>Gerar texto token a token é limitado pela memória, não pelo cálculo: a cada token, a GPU relê os pesos do modelo. Entre 2022 e 2023, pesquisadores do Google e da DeepMind formalizaram a decodificação especulativa: um modelo pequeno e barato, o rascunho, propõe alguns tokens, e o modelo grande verifica todos numa única passada paralela, aceitando os tokens que ele mesmo geraria e corrigindo o primeiro que diverge. Como verificar vários tokens de uma vez custa pouco mais que gerar um, a vazão sobe e a saída segue a mesma distribuição do modelo grande.</p><p>Depois vieram variantes sem modelo de rascunho separado: o Medusa acrescenta cabeças extras ao próprio modelo, o EAGLE rascunha a partir das representações internas, e a predição de vários tokens (MTP) treina o modelo para prever os próximos tokens junto com o atual.</p><p>O limite a conhecer: o ganho depende da taxa de aceitação. Texto previsível aceita muitos tokens; código novo e raciocínio ramificado aceitam poucos. Com muitos fluxos simultâneos a GPU já está ocupada, e rascunhar longe demais desperdiça trabalho, por isso os números do LocalAI 5.2.0 mostram ganho bem maior em prosa do que em código, e perda em código com oito fluxos. E a técnica acelera só a geração da resposta, não a leitura de um prompt longo.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Mais oito pré-lançamentos do Codex CLI, da alpha.23 à alpha.30, todos com notas de versão vazias.</li><li>Builds noturnos do Gemini CLI e builds contínuos do llama.cpp, sem mudança material para quem usa.</li><li>Derivados do Qwen4-35B-A3B no Hugging Face, entre versões sem censura e quantizações de terceiros, sem nenhuma avaliação publicada.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coleta automática no GitHub (168 itens), arXiv (123) e Hugging Face (85), mais uma varredura das até oito releases mais recentes de 70 repositórios de infraestrutura e ferramentas de IA, que trouxe 46 releases fora da coleta. A coleta de blogs oficiais, YouTube e X rodou e voltou sem nenhum item.</li><li>422 itens brutos, 318 novos depois de remover repetidos, 10 candidatos avaliados, 2 publicados.</li><li>Limitação: Blogs oficiais, YouTube e X voltaram vazios na coleta, então a cobertura desta edição se limita a GitHub, arXiv e Hugging Face.</li><li>Limitação: Os números de desempenho do LocalAI são do próprio projeto e comparam o patch ligado com o desligado; não há medição independente publicada.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-06/"><small>&#8592; Edição anterior, 6 de dezembro de 2026</small>LoRA sobre GGUF e Ray com token</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202611300300"></script>
+  <script src="/assets/consent.js?v=202611271230"></script>
+</body>
+</html>
