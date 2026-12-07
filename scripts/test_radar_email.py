@@ -847,6 +847,21 @@ class EnviarTest(Base):
             self.assertNotIn(("POST", f"/broadcasts/{BID}/send"), f.escritas(), k)
             self.assertFalse([c for c in f.calls if c[1] == "/emails"], k)
 
+    def test_leitura_que_nao_e_200(self):
+        so_gui = {"object": "list", "has_more": False, "data": [{"id": "c1", "email": GUI, "unsubscribed": False}]}
+        enviado = {"object": "list", "has_more": False, "data": [{"id": "b1", "name": f"radar/{D}", "status": "sent"}]}
+        detalhe = {"id": "b1", "name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
+        for status in (201, 202, 204, 206):
+            for rota, corpo, bs in (("/contacts?", so_gui, None), ("/broadcasts?", enviado, None),
+                                    ("/broadcasts/b1", detalhe, [{"id": "b1", "name": f"radar/{D}", "status": "draft"}])):
+                f = Fake(broadcasts=bs, falha={("GET", rota): (status, corpo)})
+                with self.assertRaises(R.EmailError, msg=(status, rota)) as cm:
+                    self.enviar(f)
+                self.assertIn(f"respondeu {status} em GET", str(cm.exception))
+                self.assertEqual(f.escritas(), [], (status, rota))
+        f = Fake(falha={("GET", "/contacts?"): (200, so_gui)})
+        self.assertEqual(self.enviar(f)["status"], "enviado")
+
     def test_detalhe_de_outro_id(self):
         base = {"name": f"radar/{D}", "status": "draft", "topic_id": TOPIC, "segment_id": SEG}
         for corpo in (dict(base), dict(base, id="outro"), dict(base, id=None)):

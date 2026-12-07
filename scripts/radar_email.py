@@ -340,7 +340,7 @@ class Api(ND.Api):
         status, data = self._chamar(method, path, body, chave)
         if not isinstance(data, dict):
             raise EmailError(f"Resend respondeu {status} fora do formato em {method} {path}{_desfecho(method)}")
-        if not 200 <= status < 300:
+        if not (status == 200 if method == "GET" else 200 <= status < 300):  # leitura parcial (206) ou adiada (202) não serve
             msg = data.get("message") or data.get("name")
             raise EmailError(f"Resend respondeu {status} em {method} {path}: {msg}{_desfecho(method)}")
         return data
