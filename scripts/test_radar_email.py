@@ -150,7 +150,10 @@ class RenderTest(Base):
         ed = ed06()
         ed["sinais"][0]["titulo"] = "A & B <x> com `cli --flag`"
         ed["abertura"] = "Usa `pip install x` e \"aspas\" & <tag>."
+        ed["resumo"] = 'Resumo <b>com</b> & "aspas"'
         html, texto = R.render(ed)
+        self.assertIn("opacity:0;\">Resumo &lt;b&gt;com&lt;/b&gt; &amp; &quot;aspas&quot;</div>", html)
+        self.assertNotIn("<b>", html)
         self.assertIn("A &amp; B &lt;x&gt; com <code style=", html)
         self.assertIn(">cli --flag</code>", html)
         self.assertNotIn("<x>", html)
@@ -268,6 +271,11 @@ class PaginaTest(Base):
             R.conferir_pagina(ed, sem_canon)
         self.assertIn("canonical None", str(cm.exception))
 
+    def test_html_aninhado_demais(self):
+        with self.assertRaises(R.EmailError) as cm:
+            R.conferir_pagina(ed06(), "<div>" * 5000 + "</div>" * 5000)
+        self.assertIn("aninhado demais", str(cm.exception))
+
     def test_codigo_no_titulo_confere_pelo_texto(self):
         ed = ed06()
         ed["sinais"][0]["titulo"] = "Usa `cli` agora"
@@ -327,6 +335,12 @@ class PaginaTest(Base):
                 with self.assertRaises(R.EmailError) as cm:
                     R.baixar_pagina(url)
                 self.assertIn(msg, str(cm.exception))
+        invalido = Resp()
+        invalido.corpo = b"\xff\xfe"
+        with mock.patch.object(R.urllib.request, "urlopen", lambda req, timeout: invalido):
+            with self.assertRaises(R.EmailError) as cm:
+                R.baixar_pagina(url)
+            self.assertIn("sem resposta (UnicodeDecodeError)", str(cm.exception))
         for exc, msg in ((urllib.error.HTTPError(url, 404, "nf", {}, io.BytesIO(b"")), "respondeu 404"),
                          (urllib.error.URLError("x"), "sem resposta"), (OSError("x"), "sem resposta")):
             with mock.patch.object(R.urllib.request, "urlopen", side_effect=exc):
@@ -375,6 +389,10 @@ class ApiTest(Base):
                   "/contacts/semarroba/topics", "/contacts/a@b@c.com/topics", "/contacts/a@semponto/topics"):
             with self.assertRaises(R.EmailError, msg=p):
                 api.request("GET", p)
+        with self.assertRaises(R.EmailError):
+            api.request("PATCH", f"/broadcasts/{BID}", {"send": True})
+        with self.assertRaises(R.EmailError):
+            api.request("POST", f"/broadcasts/{BID}/send", {"send": True})
         for corpo in ({"name": "x", "send": True}, {"scheduled_at": "in 1 min"}):
             with self.assertRaises(R.EmailError):
                 api.request("POST", "/broadcasts", corpo)
@@ -595,8 +613,15 @@ class EnviarTest(Base):
         self.assertEqual((out["status"], out["broadcast"]), ("enviado", "b1"))
         self.assertEqual(f.escritas(), [("PATCH", "/broadcasts/b1"), ("POST", "/broadcasts/b1/send")])
         patch = next(c[2] for c in f.calls if c[0] == "PATCH")
-        self.assertNotIn("segment_id", patch)
-        self.assertEqual(patch["topic_id"], TOPIC)
+        html, texto = R.render(ed06())
+        self.assertEqual(patch, {"topic_id": TOPIC, "from": FROM, "reply_to": "contact@guifav.dev",
+                                 "subject": "AI Intelligence Radar, 6 de dezembro de 2026", "html": html, "text": texto})
+        for resp in ((200, {}), (200, {"id": "outro"})):
+            f = Fake(broadcasts=[{"id": "b1", "name": f"radar/{D}", "status": "draft"}], falha={("PATCH", "/broadcasts/b1"): resp})
+            with self.assertRaises(R.EmailError) as cm:
+                self.enviar(f)
+            self.assertIn("não confirmou a reescrita", str(cm.exception))
+            self.assertEqual(f.escritas(), [("PATCH", "/broadcasts/b1")])
 
     def test_ja_enviado_nao_reenvia(self):
         for st in ("sent", "queued", "scheduled"):

@@ -214,7 +214,13 @@ def conferir_pagina(ed: dict, pagina: str) -> None:
     """A página no ar é a desta edição: canonical, a abertura, e os sinais (quantos e, cada bloco `sinal`, na ordem, com
     a âncora e o título do JSON). O email copia a abertura e os títulos: o que ele diz já tem de estar no ar."""
     url = B.SITE + B.url_edicao(ed)
-    raiz = ND.parse_html(pagina)
+    try:
+        _conferir_arvore(ed, url, ND.parse_html(pagina))
+    except RecursionError:
+        raise EmailError(f"{url}: HTML aninhado demais para conferir") from None
+
+
+def _conferir_arvore(ed: dict, url: str, raiz) -> None:
     canon = ND.find(raiz, lambda el: el.tag == "link" and el.attrs.get("rel") == "canonical")
     if not canon or canon.attrs.get("href") != url:
         raise EmailError(f"{url}: a página no ar não é a edição (canonical {canon.attrs.get('href') if canon else None})")
@@ -296,7 +302,7 @@ class Api(ND.Api):
             raise EmailError(f"chamada recusada: {method} {path}")
         if body is not None and "scheduled_at" in body:
             raise EmailError("chamada recusada: agendamento")
-        if method == "POST" and path == "/broadcasts" and "send" in (body or {}):
+        if body is not None and "send" in body:
             raise EmailError("chamada recusada: o broadcast nasce rascunho e só é enviado pela rota /send")
         headers = {"Authorization": f"Bearer {self.cfg.api_key}", "Content-Type": "application/json",
                    "User-Agent": AGENTE}
@@ -424,7 +430,8 @@ def enviar(ed: dict, cfg: Config, api: Api, *, enviar_de_fato: bool, relogio, lo
             else:
                 if mesmos:
                     bid = mesmos[0]["id"]
-                    api.request("PATCH", f"/broadcasts/{bid}", conteudo)
+                    if api.request("PATCH", f"/broadcasts/{bid}", conteudo).get("id") != bid:
+                        raise EmailError(f"Resend não confirmou a reescrita de {nome} ({bid}): nada foi enviado")
                 else:
                     r = api.request("POST", "/broadcasts", {"segment_id": cfg.segment_id, "name": nome, **conteudo})
                     bid = r.get("id")
