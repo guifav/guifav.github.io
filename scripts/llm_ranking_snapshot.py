@@ -105,7 +105,7 @@ class Fonte:
             if status == 200:
                 try:
                     data = json.loads(body)
-                except json.JSONDecodeError as e:
+                except ValueError as e:  # JSONDecodeError e UnicodeDecodeError
                     raise SnapshotError(f"datasets-server devolveu JSON inválido: {e}") from e
                 if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
                     raise SnapshotError("datasets-server devolveu um envelope sem rows")
@@ -305,7 +305,7 @@ def gravar(dados: Path, texto: str, pub: str, git=_git, verificado_em: str | Non
     if not (dados / ".git").exists():
         raise SnapshotError(f"{dados} não é um clone do guifav/llm-ranking-data")
     alvo = dados / ARQUIVO
-    if alvo.is_file() and alvo.read_text(encoding="utf-8") == texto:
+    if alvo.is_file() and alvo.read_bytes() == texto.encode("utf-8"):
         return False
     alvo.write_text(texto, encoding="utf-8")
     msg = f"Arena, 20 rankings: publicação mais recente de {pub}" + (f", conferida em {verificado_em}" if verificado_em else "")

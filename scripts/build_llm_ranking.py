@@ -374,7 +374,7 @@ def resposta(rk: Ranking, r: dict) -> Texto:
     if rk.escala == "ordem":
         if emp:
             t("há ")("empate técnico", True)(f" entre {_quem(emp)}: ")
-            t(_lista([f"{m['modelo']}{de_org(m)}" for m in emp]))(f" ({total}).")
+            t(_lista([f"{m['modelo']}{de_org(m)}, com {_amostra(rk, m)}" for m in emp]))(f" ({total}).")
         else:
             outros = " e ".join(m["modelo"] for m in top[1:])
             t(nome, True)(f"{aposto} lidera sem empate, com {_amostra(rk, lider)}, à frente de {outros}, {total}.")
@@ -418,10 +418,10 @@ def faq(snap: dict) -> list[tuple[str, Texto]]:
     abertos = [(m, r) for r in RANKINGS for m in rk[r.slug]["top"] if aberto(m)]
     lista = "; ".join(f"{m['modelo']} ({m['licenca']}), {m['posicao']}º em {r.tarefa.lower()}" for m, r in abertos)
     if len(abertos) == 1:
-        pesos = Texto()(f"Só um. Nos {len(RANKINGS)} rankings, o único modelo do pódio com licença que não é "
-                        f"proprietária é {lista}. Nem toda licença aberta permite uso comercial.")
+        pesos = Texto()(f"Só um. Nos {len(RANKINGS)} rankings, o único modelo do pódio com licença aberta "
+                        f"informada pela fonte é {lista}. Nem toda licença aberta permite uso comercial.")
     elif abertos:
-        pesos = Texto()(f"Poucos. Nos {len(RANKINGS)} rankings, os modelos do pódio com licença que não é proprietária "
+        pesos = Texto()(f"Poucos. Nos {len(RANKINGS)} rankings, os modelos do pódio com licença aberta informada pela fonte "
                         f"são: {lista}. Nem toda licença aberta permite uso comercial.")
     else:
         pesos = Texto()(f"Não. Nos {len(RANKINGS)} rankings, todos os modelos do pódio têm licença proprietária ou não "

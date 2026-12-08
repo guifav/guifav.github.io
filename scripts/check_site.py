@@ -3202,6 +3202,8 @@ class _LlmRanking(HTMLParser):
             self._card_depth -= 1
             if not self._card_depth:
                 self._card = None
+                if self._table == "card":  # tabela do card sem </table>: não vaza para fora do card
+                    self._table, self._table_depth, self._tbody, self._cell = None, 0, False, None
         elif tag == "table" and self._table:
             self._table_depth -= 1
             if not self._table_depth:

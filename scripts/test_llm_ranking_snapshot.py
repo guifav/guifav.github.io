@@ -375,6 +375,13 @@ class TransporteTest(unittest.TestCase):
         self.assertEqual(f.dormiu, [7.0, S.PAUSA, 20.0, S.PAUSA])
         self.assertEqual(len(srv.urls), 3)
 
+    def test_body_outside_utf8_is_a_snapshot_error(self):
+        # r3 do #273 (agy P4): 200 com bytes que não são JSON em UTF-8 vira SnapshotError, não UnicodeDecodeError.
+        f = fonte(FakeServer({}, [(200, b"\xff\xfe{invalid}", {})]))
+        with self.assertRaises(S.SnapshotError) as cm:
+            f.filtrar("webdev", "x", "y", 0, 1)
+        self.assertIn("JSON inválido", str(cm.exception))
+
     def test_retry_after_is_capped(self):
         f = fonte(FakeServer({}, [(429, b"", {"retry-after": "100000"}), self.ok()]))
         f.filtrar("webdev", "x", "y", 0, 1)
@@ -486,6 +493,13 @@ class GitTest(unittest.TestCase):
         self.assertTrue(self.publicar("c\n", "2026-12-05"))
         self.assertEqual(self.origin_log()[:2], ["Arena, 20 rankings: publicação mais recente de 2026-12-05",
                                                  "de outro clone"])
+
+    def test_previous_file_outside_utf8_is_overwritten(self):
+        # r3 do #273 (agy P4): o arquivo do clone fora de UTF-8 é substituído, sem UnicodeDecodeError.
+        S.sincronizar(self.dados, S._git)
+        (self.dados / S.ARQUIVO).write_bytes(b"\xff\xfe{}")
+        self.assertTrue(S.gravar(self.dados, "a\n", "2026-12-04", S._git))
+        self.assertEqual(self.origin_file(), "a\n")
 
     def test_git_has_a_timeout_and_never_raises(self):
         vistos = {}

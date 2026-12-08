@@ -3853,6 +3853,13 @@ class LlmRankingTest(unittest.TestCase):
         cards[1] = cards[1].replace("<td>M0</td>", "<td><table><tbody><tr><td>x</td></tr><tr><td></td></tr></tbody></table>M0</td>")
         self.assertEqual(self.page(cards=cards), [])
 
+    def test_unclosed_card_table_does_not_leak(self):
+        # r3 do #273 (agy P4): <table> do card sem </table> não estoura TypeError com <tr> depois do card.
+        p = C._LlmRanking()
+        p.feed('<article class="lc" id="r1"><table class="lc-top"><tbody><tr><td>1º</td></tr></article>'
+               '<tr><td>x</td></tr>')
+        self.assertEqual(p.cards[0]["rows"], [["1º"]])
+
     def test_summary_table(self):
         self.has(self.page(resumo_rows=19), "a tabela resumo tem 19 linhas, esperado 20")
         html = (self.site / "ferramentas/llm-ranking/index.html")

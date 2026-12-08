@@ -244,16 +244,20 @@ class RespostaTest(unittest.TestCase):
         s = self.resp("agent-steerability", ranking(notas=(0.23, 0.18, 0.17), margem=0.01))
         self.assertEqual(s, "No Steering Index (Arena, dados de 04/12/2026), M1 (Max), da Anthropic, lidera sem empate, "
                             "com 3.000 sessões, à frente de M2 (Max) e M3 (Max), entre 50 modelos.")
-        s = self.resp("agent-steerability", ranking(notas=(0.23, 0.225, 0.1), margem=0.01))
-        self.assertIn("há empate técnico entre os 2 primeiros: M1 (Max), da Anthropic; e M2 (Max), da Anthropic "
-                      "(entre 50 modelos).", s)
+        r = ranking(notas=(0.23, 0.225, 0.1), margem=0.01)
+        r["top"][1]["amostra"] = 2000
+        s = self.resp("agent-steerability", r)
+        # r3 do #273 (Kimi P1): a frase do empate é autocontida, com a amostra de cada um.
+        self.assertIn("há empate técnico entre os 2 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; e M2 (Max), "
+                      "da Anthropic, com 2.000 sessões (entre 50 modelos).", s)
         self.assertNotIn("0,2", s)
         # r1 do #273 (agy P3): três empatados na escala de ordem, com organização diferente, sem "e ... e".
         r = ranking(notas=(0.23, 0.225, 0.22), margem=0.01)
         r["top"][2]["organizacao"] = "google"
+        r["top"][1]["amostra"], r["top"][2]["amostra"] = 2000, 1000
         s = self.resp("agent-steerability", r)
-        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic; M2 (Max), da Anthropic; e M3 (Max), do Google "
-                      "(entre 50 modelos).", s)
+        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; M2 (Max), da Anthropic, com "
+                      "2.000 sessões; e M3 (Max), do Google, com 1.000 sessões (entre 50 modelos).", s)
 
     def test_missing_or_unknown_organization(self):
         r = ranking()
@@ -452,11 +456,11 @@ class PaginaTest(unittest.TestCase):
         s = snap()
         s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "MiniMax-H3-Community-License-Agreement"
         html = self.build(s)
-        self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença que não é proprietária é M3 (Max) "
+        self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença aberta informada pela fonte é M3 (Max) "
                       "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
         s["rankings"]["chat-text"]["top"][1]["licenca"] = "MIT"
         html = self.build(s)
-        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença que não é proprietária são: M2 (Max) "
+        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença aberta informada pela fonte são: M2 (Max) "
                       "(MIT), 2º em conversa do dia a dia; M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em "
                       "vídeo.", html)
 
