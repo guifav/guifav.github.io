@@ -916,8 +916,9 @@ class RunTest(Base):
 
 class DocTest(unittest.TestCase):
     def test_converts_google_doc(self):
-        assunto, blocos = D.Doc(DOC).convert()
+        assunto, blocos, pre = D.Doc(DOC).convert()
         self.assertEqual(assunto, "Juntei tudo")
+        self.assertIsNone(pre)  # #275: sem linha de pre-header, o automático
         html = "".join(b[0] for b in blocos)
         texto = "\n\n".join(b[1] for b in blocos)
         self.assertIn('<a href="https://guifav.dev/?utm_source=x">guifav.dev</a>', html)  # #229: sem estilo, azul do leitor
@@ -935,7 +936,7 @@ class DocTest(unittest.TestCase):
                '<ol class="lst-kix_m-0"><li><span>Primeiro</span></li></ol>'
                '<ul class="lst-kix_n-1"><li><span>Subitem</span></li></ul>'
                '<ol class="lst-kix_m-0"><li><span>Segundo</span></li></ol></body></html>')
-        _, blocos = D.Doc(doc).convert()
+        _, blocos, _ = D.Doc(doc).convert()
         self.assertEqual(len(blocos), 1)
         self.assertRegex(blocos[0][0], r"^<ol [^>]*><li [^>]*>Primeiro<ul [^>]*><li [^>]*>Subitem</li></ul></li><li [^>]*>Segundo</li></ol>$")
         self.assertEqual(blocos[0][1], "1. Primeiro\n  - Subitem\n2. Segundo")
@@ -944,7 +945,7 @@ class DocTest(unittest.TestCase):
         doc = ('<html><body><p><span>Assunto: a</span></p>'
                '<ul class="lst-kix_m-0"><li><span>Marcador</span></li></ul>'
                '<ol class="lst-kix_n-0"><li><span>Numerado</span></li></ol></body></html>')
-        _, blocos = D.Doc(doc).convert()
+        _, blocos, _ = D.Doc(doc).convert()
         self.assertRegex(blocos[0][0], r"^<ul [^>]*><li [^>]*>Marcador</li></ul><ol [^>]*><li [^>]*>Numerado</li></ol>$")
         self.assertEqual(blocos[0][1], "- Marcador\n1. Numerado")
 
@@ -954,7 +955,7 @@ class DocTest(unittest.TestCase):
 
     def test_list_level_never_jumps(self):
         doc = ('<html><body><p><span>Assunto: a</span></p><ul class="lst-kix_z-2"><li><span>fundo</span></li></ul></body></html>')
-        _, blocos = D.Doc(doc).convert()
+        _, blocos, _ = D.Doc(doc).convert()
         self.assertEqual(blocos[0][0].count("<ul "), 1)
         self.assertEqual(blocos[0][1], "- fundo")
 
@@ -966,7 +967,7 @@ class DocTest(unittest.TestCase):
                '<p><span style="text-decoration:underline">sublinhado</span><span> e </span>'
                '<span style="font-weight:700;font-style:italic;text-decoration:underline">tudo</span></p><hr>'
                '<ul class="lst-kix_a-0"><li><span>item</span></li></ul></body></html>')
-        _, blocos = D.Doc(doc).convert()
+        _, blocos, _ = D.Doc(doc).convert()
         corpo = "".join(b[0] for b in blocos)
         self.assertIn('<p style="margin:32px 0 16px;"><strong>Título</strong></p>', corpo)
         self.assertIn('<p style="margin:32px 0 16px;"><strong>Sub</strong></p>', corpo)
@@ -989,6 +990,318 @@ class DocTest(unittest.TestCase):
         self.assertIn("https://guifav.dev/privacidade/", texto)
         with self.assertRaises(D.SyncError):
             D.render("a", [("<p>" + "x" * 120000 + "</p>", "x")])
+
+
+OCULTO = re.compile(r'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">(.*?)</div>', re.S)
+CORPO_PRE = ('<p><span>Duas coisas boas que preparei para voce:</span></p>'  # 40 caracteres: o automático pula
+             '<p><span>Primeiro item, com texto suficiente para ser escolhido como previa automatica.</span></p>'
+             '<ul class="lst-kix_p-0"><li><span>um item</span></li></ul>'
+             '<p><span>Abraço</span></p>')
+
+
+def doc_pre(*linhas: str, corpo: str = CORPO_PRE) -> str:
+    """Doc com o Assunto, as linhas dadas (HTML de parágrafos) logo abaixo dele e o corpo."""
+    return '<html><body><p><span>Assunto: Coisas boas</span></p>' + "".join(linhas) + corpo + "</body></html>"
+
+
+def oculto(html: str) -> str:
+    (m,) = OCULTO.findall(html)
+    return m
+
+
+def corpo_visivel(html: str) -> str:
+    """O HTML do email sem o pre-header oculto."""
+    return OCULTO.sub("", html, count=1)
+
+
+class PreheaderTest(unittest.TestCase):
+    """#275: linha opcional "Pre-header: ..." logo abaixo do Assunto vira a prévia oculta do email."""
+
+    def convert_render(self, doc):
+        assunto, blocos, pre = D.Doc(doc).convert()
+        html, texto = D.render(assunto, blocos, pre)
+        return assunto, blocos, pre, html, texto
+
+    def test_explicit_preheader_is_hidden_and_absent_from_body_and_text(self):
+        doc = doc_pre('<p><span style="font-weight:700">Pre-header:</span><span>&nbsp;Pra fechar bem esse ano</span></p>')
+        assunto, blocos, pre, html, texto = self.convert_render(doc)
+        self.assertEqual(assunto, "Coisas boas")
+        self.assertEqual(pre, "Pra fechar bem esse ano")
+        self.assertEqual(oculto(html), "Pra fechar bem esse ano")
+        self.assertEqual(html.count("Pra fechar bem esse ano"), 1)  # só no oculto
+        self.assertNotIn("Pra fechar", corpo_visivel(html))
+        self.assertNotRegex(html, r"(?i)pr[eé][ -]?header")
+        self.assertNotIn("Pra fechar", texto)
+        self.assertNotRegex(texto, r"(?i)pr[eé][ -]?header")
+        # o corpo é o mesmo de um Doc sem a linha
+        _, blocos_sem, pre_sem = D.Doc(doc_pre()).convert()
+        self.assertEqual(blocos, blocos_sem)
+        self.assertIsNone(pre_sem)
+        self.assertEqual(blocos[0][1], "Duas coisas boas que preparei para voce:")
+
+    def test_without_preheader_the_automatic_choice_is_unchanged(self):
+        assunto, blocos, pre, html, texto = self.convert_render(doc_pre())
+        self.assertIsNone(pre)
+        # primeiro bloco com mais de 40 caracteres; a abertura de exatamente 40 é pulada, como antes
+        self.assertEqual(oculto(html), "Primeiro item, com texto suficiente para ser escolhido como previa automatica.")
+        self.assertEqual(D.render(assunto, blocos), (html, texto))  # sem o argumento, o mesmo email
+        # nenhum bloco acima de 40: o primeiro bloco
+        b = [("<p>a</p>", "curto"), ("<p>b</p>", "x" * 40)]
+        self.assertEqual(oculto(D.render("a", b)[0]), "curto")
+        # acima de 200: corta em 197, tira o espaço do fim e põe reticências
+        self.assertEqual(oculto(D.render("a", [("<p>x</p>", "y" * 300)])[0]), "y" * 197 + "...")
+        self.assertEqual(oculto(D.render("a", [("<p>x</p>", "a" * 196 + " " + "b" * 50)])[0]), "a" * 196 + "...")
+        self.assertEqual(oculto(D.render("a", [("<p>x</p>", "z" * 200)])[0]), "z" * 200)
+        # quebra de linha do bloco automático vira espaço
+        self.assertEqual(oculto(D.render("a", [("<p>x</p>", "linha um bem comprida aqui\nlinha dois bem comprida")])[0]),
+                         "linha um bem comprida aqui linha dois bem comprida")
+
+    def test_label_variants(self):
+        rotulos = ["Pre-header:", "pre-header:", "PRE-HEADER:", "Pre-header :", "Preheader:", "preheader :",
+                   "Pré-header:", "pré-header:", "PRÉ-HEADER:", "Pre header:", "Pré header :", "Préheader:",
+                   "Pre-header&nbsp;:", "Pre-header:&nbsp;&nbsp;", "Pre - header:"]
+        for r in rotulos:
+            with self.subTest(r):
+                _, blocos, pre, html, texto = self.convert_render(doc_pre(f"<p><span>{r} Prévia certa</span></p>"))
+                self.assertEqual(pre, "Prévia certa")
+                self.assertEqual(oculto(html), "Prévia certa")
+                self.assertNotIn("Prévia certa", corpo_visivel(html))
+                self.assertNotIn("Prévia certa", texto)
+                self.assertEqual(len(blocos), 4)
+
+    def test_label_split_across_spans_and_blank_paragraph_between(self):
+        doc = doc_pre('<p><span></span></p>',
+                      '<p><span style="font-weight:700">Pré</span><span style="font-weight:700">-header</span>'
+                      '<span>: Pra </span><span style="font-style:italic">fechar</span></p>')
+        _, _, pre, html, _ = self.convert_render(doc)
+        self.assertEqual(pre, "Pra fechar")
+        self.assertEqual(oculto(html), "Pra fechar")
+
+    def test_not_a_label_stays_in_the_body(self):
+        # parecido, mas não é o rótulo: fica no corpo e o automático segue valendo
+        for linha in ("Preheaders: x", "Pre-headers: x", "O pre-header: x", "Pre-header sem dois pontos",
+                      "Prefácio: x", "Pre_header: x"):
+            with self.subTest(linha):
+                _, blocos, pre, html, _ = self.convert_render(doc_pre(f"<p><span>{linha}</span></p>"))
+                self.assertIsNone(pre)
+                self.assertEqual(blocos[0][1], linha)
+
+    def test_empty_preheader_refuses(self):
+        for linha in ("Pre-header:", "Pre-header:&nbsp;", "Pre-header:   ", "Pré-header :"):
+            with self.subTest(linha):
+                with self.assertRaisesRegex(D.SyncError, r'"Pre-header:" sem texto'):
+                    D.Doc(doc_pre(f"<p><span>{linha}</span></p>")).convert()
+
+    def test_preheader_with_line_break_refuses(self):
+        casos = {
+            "br": '<p><span>Pre-header: Pra fechar</span><br><span>bem esse ano</span></p>',
+            "br_logo_depois_do_rotulo": '<p><span>Pre-header:</span><br><span>Pra fechar</span></p>',
+            "retorno": '<p><span>Pre-header: Pra fechar&#13;bem esse ano</span></p>',
+            "nova_linha": '<p><span>Pre-header: Pra fechar&#10;bem</span></p>',
+        }
+        for nome, linha in casos.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "pre-header precisa ficar numa linha só"):
+                    D.Doc(doc_pre(linha)).convert()
+
+    def test_preheader_over_the_limit_refuses_without_truncating(self):
+        no_limite = "a" * 199 + "b"
+        _, _, pre, html, _ = self.convert_render(doc_pre(f"<p><span>Pre-header: {no_limite}</span></p>"))
+        self.assertEqual(pre, no_limite)
+        self.assertEqual(len(oculto(html)), 200)
+        self.assertEqual(oculto(html), no_limite)
+        with self.assertRaisesRegex(D.SyncError, r"pre-header com 201 caracteres: o máximo é 200"):
+            D.Doc(doc_pre(f"<p><span>Pre-header: {no_limite}c</span></p>")).convert()
+        # entidade conta como um caractere (o texto do Doc, não o HTML do export)
+        _, _, pre, _, _ = self.convert_render(doc_pre(f"<p><span>Pre-header: {'&amp;' * 200}</span></p>"))
+        self.assertEqual(pre, "&" * 200)
+
+    def test_preheader_out_of_position_refuses(self):
+        linha = "<p><span>Pre-header: Pra fechar</span></p>"
+        casos = {
+            "depois_do_primeiro_paragrafo": doc_pre(corpo='<p><span>Oi,</span></p>' + linha + CORPO_PRE),
+            "no_fim": doc_pre(corpo=CORPO_PRE + linha),
+            "repetido": doc_pre(linha, linha),
+            "depois_de_lista": doc_pre(corpo='<ul class="lst-kix_p-0"><li><span>item</span></li></ul>' + linha + CORPO_PRE),
+            "depois_de_linha_horizontal": doc_pre(corpo="<hr>" + linha + CORPO_PRE),
+            "em_item_de_lista": doc_pre(corpo='<ul class="lst-kix_p-0"><li><span>Pre-header: x</span></li></ul>' + CORPO_PRE),
+            "lista_logo_abaixo_do_assunto": doc_pre('<ol class="lst-kix_p-0"><li><span>Preheader: x</span></li></ol>'),
+            "titulo_no_meio": doc_pre(corpo=CORPO_PRE + "<h2><span>Pré-header: x</span></h2>"),
+        }
+        for nome, doc in casos.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc).convert()
+
+    def test_preheader_as_heading_right_below_the_subject(self):
+        for tag in ("p", "h1", "h2", "h3"):
+            with self.subTest(tag):
+                _, blocos, pre, html, _ = self.convert_render(doc_pre(f"<{tag}><span>Pre-header: Titulado</span></{tag}>"))
+                self.assertEqual(pre, "Titulado")
+                self.assertNotIn("Titulado", corpo_visivel(html))
+                self.assertEqual(len(blocos), 4)
+
+    def test_line_breaks_at_the_ends_of_the_preheader_line_refuse(self):
+        # r1 (Astra P2, Kimi P1): o strip do bloco apagava a quebra das pontas e a linha passava
+        casos = {
+            "br_no_fim": "<p><span>Pre-header: texto</span><br></p>",
+            "br_no_comeco": "<p><br><span>Pre-header: texto</span></p>",
+            "nova_linha_no_comeco": "<p><span>&#10;Pre-header: texto</span></p>",
+            "retorno_no_fim": "<p><span>Pre-header: texto&#13;</span></p>",
+            "br_no_fim_em_titulo": "<h2><span>Pre-header: texto</span><br></h2>",
+        }
+        for nome, linha in casos.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "pre-header precisa ficar numa linha só"):
+                    D.Doc(doc_pre(linha)).convert()
+
+    def test_label_after_a_break_or_broken_inside_never_reaches_the_body(self):
+        # r1 (Astra P2): rótulo no começo de uma linha depois de <br>; (Kimi P1): quebra dentro do rótulo
+        rotulos = {
+            "depois_de_br": "<span>Oi,</span><br><span>Pre-header: previa</span>",
+            "depois_de_retorno": "<span>Oi,&#13;Preheader : previa</span>",
+            "quebra_antes_dos_dois_pontos": "<span>Pre-header</span><br><span>: previa</span>",
+            "quebra_no_meio_do_rotulo": "<span>Pré</span><br><span>-header: previa</span>",
+            "retorno_antes_dos_dois_pontos": "<span>Pre-header&#13;: previa</span>",
+        }
+        for nome, inline in rotulos.items():
+            for tag in ("p", "h1", "h2", "h3"):
+                with self.subTest(nome, tag=tag, posicao="logo abaixo do Assunto"):
+                    with self.assertRaisesRegex(D.SyncError, "pre-header precisa ficar numa linha só"):
+                        D.Doc(doc_pre(f"<{tag}>{inline}</{tag}>")).convert()
+                with self.subTest(nome, tag=tag, posicao="no corpo"):
+                    with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                        D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{inline}</{tag}>")).convert()
+            for lst in ("ul", "ol"):
+                with self.subTest(nome, tag=lst):
+                    with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                        D.Doc(doc_pre(corpo=f'<{lst} class="lst-kix_p-0"><li>{inline}</li></{lst}>' + CORPO_PRE)).convert()
+
+    def test_label_with_whitespace_after_the_break_is_found(self):
+        # r2 (Kimi, cobertura): espaço depois da quebra não esconde o rótulo
+        inline = "<span>Oi,</span><br><span>&nbsp; Pre-header: previa</span>"
+        for tag in ("p", "h3"):
+            with self.subTest(tag):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{inline}</{tag}>")).convert()
+        with self.subTest("li"):
+            with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                D.Doc(doc_pre(corpo=f'<ul class="lst-kix_p-0"><li>{inline}</li></ul>' + CORPO_PRE)).convert()
+
+    def test_every_non_empty_block_closes_the_position(self):
+        # r2 (Kimi, cobertura): qualquer bloco com texto entre o Assunto e a linha fecha a posição; vazios não
+        linha = "<p><span>Pre-header: previa</span></p>"
+        cheios = {"p": "<p><span>Oi</span></p>", "h1": "<h1><span>T</span></h1>", "h2": "<h2><span>T</span></h2>",
+                  "h3": "<h3><span>T</span></h3>", "ul": '<ul class="lst-kix_p-0"><li><span>i</span></li></ul>',
+                  "ol": '<ol class="lst-kix_p-0"><li><span>i</span></li></ol>', "hr": "<hr>"}
+        for nome, bloco in cheios.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(bloco, linha)).convert()
+        vazios = {"p": "<p><span></span></p>", "p_nbsp": "<p><span>&nbsp; </span></p>", "h2": "<h2><span></span></h2>",
+                  "ul": '<ul class="lst-kix_p-0"><li><span></span></li></ul>', "ol_sem_item": '<ol class="lst-kix_p-0"></ol>'}
+        for nome, bloco in vazios.items():
+            with self.subTest(nome):
+                _, _, pre, _, _ = self.convert_render(doc_pre(bloco, linha))
+                self.assertEqual(pre, "previa")
+
+    def test_label_inside_a_link_is_found_and_link_text_is_the_preview(self):
+        # r2 (Astra P2): o texto do email acrescenta "(url)" depois do link, e o rótulo deixava de casar
+        a = '<a href="https://www.google.com/url?q=https://example.com/&amp;sa=D">'
+        rotulo_link = f"<span>{a}Pre-header</a></span><span>: Minha previa</span>"
+        _, blocos, pre, html, texto = self.convert_render(doc_pre(f"<p>{rotulo_link}</p>"))
+        self.assertEqual(pre, "Minha previa")
+        self.assertNotIn("Minha previa", corpo_visivel(html))
+        self.assertNotIn("example.com", html + texto)
+        self.assertEqual(len(blocos), 4)
+        # r2 (Kimi P1): rótulo com os dois pontos dentro do link; a URL não entra na prévia
+        _, _, pre, html, _ = self.convert_render(doc_pre(f"<p><span>{a}Pre-header:</a></span><span> Minha previa</span></p>"))
+        self.assertEqual(pre, "Minha previa")
+        self.assertNotIn("example.com", html)
+        for tag in ("p", "h1", "h2", "h3"):
+            with self.subTest(tag):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{rotulo_link}</{tag}>")).convert()
+        for lst in ("ul", "ol"):
+            with self.subTest(lst):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=f'<{lst} class="lst-kix_p-0"><li>{rotulo_link}</li></{lst}>' + CORPO_PRE)).convert()
+        # link no texto da prévia: fica só o texto do link, sem a URL
+        _, _, pre, html, _ = self.convert_render(
+            doc_pre(f'<p><span>Pre-header: Veja </span><span>{a}o blog</a></span><span> hoje</span></p>'))
+        self.assertEqual(pre, "Veja o blog hoje")
+        self.assertEqual(oculto(html), "Veja o blog hoje")
+        # espaços seguidos dentro da prévia viram um, como no resto do texto do email
+        _, _, pre, _, _ = self.convert_render(doc_pre("<p><span>Pre-header: Pra&nbsp;&nbsp; \tfechar</span></p>"))
+        self.assertEqual(pre, "Pra fechar")
+        # o limite conta o texto visível
+        _, _, pre, _, _ = self.convert_render(doc_pre(f'<p><span>Pre-header: </span><span>{a}{"x" * 200}</a></span></p>'))
+        self.assertEqual(pre, "x" * 200)
+
+    def test_break_in_the_middle_of_a_body_line_without_label_is_untouched(self):
+        # quebra comum no corpo continua como antes, inclusive com "header" no meio da frase
+        _, blocos, pre, _, _ = self.convert_render(
+            doc_pre(corpo='<p><span>Oi,</span><br><span>o header: da página</span></p>' + CORPO_PRE))
+        self.assertIsNone(pre)
+        self.assertEqual(blocos[0][1], "Oi,\no header: da página")
+
+    def test_preheader_text_is_html_escaped(self):
+        doc = doc_pre('<p><span>Pre-header: &lt;b&gt;Oi&lt;/b&gt; &amp; "aspas" &lt;/div&gt;&lt;script&gt;x&lt;/script&gt;</span></p>')
+        _, _, pre, html, _ = self.convert_render(doc)
+        self.assertEqual(pre, '<b>Oi</b> & "aspas" </div><script>x</script>')
+        self.assertEqual(oculto(html), "&lt;b&gt;Oi&lt;/b&gt; &amp; &quot;aspas&quot; &lt;/div&gt;&lt;script&gt;x&lt;/script&gt;")
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("<b>Oi", html)
+
+    def test_only_subject_and_preheader_refuses(self):
+        with self.assertRaisesRegex(D.SyncError, "sem texto depois do assunto"):
+            D.Doc(doc_pre("<p><span>Pre-header: x</span></p>", corpo="")).convert()
+
+
+class PreheaderRunTest(Base):
+    """#275 pelo ponto de entrada: o rascunho e a prévia em arquivo levam o pre-header; recusas antes de gravar."""
+
+    def test_apply_draft_and_preview_carry_the_explicit_preheader(self):
+        doc = doc_pre('<p><span style="font-weight:700">Pre-header:</span><span>&nbsp;Pra fechar bem esse ano</span></p>')
+        f = Fake([pessoa("p1", "a@x.com")], doc_html=doc)
+        out = io.StringIO()
+        prev = os.path.join(self.tmp, "prev")
+        D.run(TS.Clients(self.env, f, sleep=lambda s: None), D.Resend("re_x", f, sleep=lambda s: None), self.env, DID,
+              apply=True, out=out, preview_dir=prev, transport=f, agora=lambda: "08/12/2026 18:00")
+        (b,) = f.broadcasts
+        self.assertEqual(b["subject"], "Coisas boas")
+        self.assertEqual(oculto(b["html"]), "Pra fechar bem esse ano")
+        self.assertNotIn("Pra fechar", corpo_visivel(b["html"]))
+        self.assertNotIn("Pra fechar", b["text"])
+        self.assertNotRegex(b["html"] + b["text"], r"(?i)pr[eé][ -]?header")
+        with open(os.path.join(prev, "email.html"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), b["html"])
+        with open(os.path.join(prev, "email.txt"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), b["text"])
+
+    def test_apply_without_preheader_keeps_the_automatic_one(self):
+        f = Fake([pessoa("p1", "a@x.com")], doc_html=doc_pre())
+        self.run_fake(f, apply=True)
+        (b,) = f.broadcasts
+        self.assertEqual(oculto(b["html"]), "Primeiro item, com texto suficiente para ser escolhido como previa automatica.")
+
+    def test_preheader_problems_refuse_before_any_write(self):
+        casos = {
+            "vazio": (doc_pre("<p><span>Pre-header:</span></p>"), '"Pre-header:" sem texto'),
+            "quebra": (doc_pre("<p><span>Pre-header: a</span><br><span>b</span></p>"), "numa linha só"),
+            "longo": (doc_pre(f"<p><span>Pre-header: {'x' * 201}</span></p>"), "201 caracteres"),
+            "fora_de_posicao": (doc_pre(corpo=CORPO_PRE + "<p><span>Pre-header: x</span></p>"), "logo abaixo da linha do Assunto"),
+            "br_no_fim": (doc_pre("<p><span>Pre-header: x</span><br></p>"), "numa linha só"),
+            "rotulo_depois_de_br_no_corpo": (doc_pre(corpo=CORPO_PRE + "<p><span>Oi</span><br><span>Pre-header: x</span></p>"),
+                                             "logo abaixo da linha do Assunto"),
+            "rotulo_em_link_no_corpo": (doc_pre(corpo=CORPO_PRE + '<p><span><a href="https://www.google.com/url?q=https://example.com/'
+                                                '&amp;sa=D">Pre-header</a></span><span>: x</span></p>'), "logo abaixo da linha do Assunto"),
+        }
+        for nome, (doc, msg) in casos.items():
+            with self.subTest(nome):
+                f = Fake([pessoa("p1", "a@x.com")], doc_html=doc)
+                self.assertRefused(f, msg)
+                self.assertEqual(f.writes(), [])
 
 
 class ResendGuardTest(unittest.TestCase):
