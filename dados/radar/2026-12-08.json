@@ -1,0 +1,109 @@
+{
+ "schema": 2,
+ "data": "2026-12-08",
+ "nome": "Open WebUI pede pressa, Claude Code muda",
+ "resumo": "O Open WebUI 0.14.0 traz correções de segurança e migração sem atualização gradual; o Claude Code 2.1.339 muda o runner próprio.",
+ "abertura": "Duas ferramentas que as empresas podem rodar na própria infraestrutura mudaram de um jeito que pede planejamento antes de atualizar. O Open WebUI 0.14.0 traz correções de segurança que ainda não foram detalhadas e uma migração de banco que não aceita atualização gradual entre instâncias; o Claude Code 2.1.339 muda a configuração do runner próprio, passa a perguntar antes de ligar o Remote Control por padrão e avisa que a checagem de segurança embutida do modo automático vai acabar. Para quem decide, o Open WebUI tem motivo para ser atualizado logo, e as duas versões têm um custo operacional que precisa caber numa janela planejada.",
+ "sinais": [
+  {
+   "titulo": "Open WebUI 0.14.0 traz correções de segurança não listadas e migração sem atualização gradual",
+   "ancora": "open-webui-0-14-0",
+   "entidades": [
+    "Open WebUI",
+    "migração de banco",
+    "MCP",
+    "automações"
+   ],
+   "o_que_aconteceu": "O Open WebUI publicou a versão 0.14.0 na noite de 7 de dezembro de 2026, no horário de Brasília. Segundo as notas, a versão contém correções de segurança que não estão no changelog, com recomendação forte de atualizar todas as instalações o quanto antes; os avisos de segurança saem depois da atribuição dos CVEs. A versão também muda o esquema do banco de dados: o projeto recomenda backup antes de atualizar e avisa que, em instalações com vários workers, vários servidores ou balanceamento de carga, todas as instâncias precisam ser atualizadas ao mesmo tempo, porque a atualização gradual não é suportada e causa falhas. Entre as novidades, um modelo pode chamar várias ferramentas num pequeno programa em Python, recurso que o administrador liga para modelos com chamada de função nativa, e com as permissões de ferramenta em Perguntar, aprovar o programa aprova também as ferramentas que ele chama. A versão também acrescenta um sandbox opcional que roda as ferramentas do espaço de trabalho em workers Python separados, um servidor MCP em `/api/v1/mcp` e automações programáveis, cuja ação em Python lê um valor com uma ferramenta aprovada, compara com a execução anterior e só chama o modelo quando algo muda; disparadas por um serviço externo via webhook, elas também usam o acesso do dono.",
+   "o_que_significa": "A versão junta dois motivos que puxam em direções opostas: correções de segurança pedem atualizar logo, e a migração de banco sem atualização gradual pede uma janela em que todas as instâncias param juntas. Ao mesmo tempo, o Open WebUI amplia o que executa por conta própria, com programas em Python que chamam ferramentas e automações com ação em Python, que usam o acesso do dono quando disparadas por webhook, o que aumenta o que precisa ser governado numa instalação compartilhada.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "com uma instância só, a falta de atualização gradual pesa pouco, mas o backup do banco antes de atualizar continua sendo o caminho de volta se algo der errado."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "correções de segurança ainda sem detalhe público pedem atualizar logo, e a nova chamada de ferramentas em Python e as automações programáveis, que usam o acesso do dono quando disparadas por webhook, entram na revisão de permissões antes de serem usadas."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "uma instalação com várias réplicas atrás de um balanceador precisa de uma janela de parada, porque todas as instâncias sobem juntas, e as integrações que chamam a API ou ouvem os webhooks do Open WebUI precisam ser revistas antes."
+    }
+   ],
+   "segmento": "Empresas de qualquer porte que hospedam o Open WebUI para os próprios times, B2B e B2B2C, global.",
+   "evidencia": "Evidência parcial: a versão e as notas são públicas, mas as correções de segurança não estão descritas nelas, e os avisos de segurança só saem depois da atribuição dos CVEs. Os ganhos de desempenho citados nas notas são testes do próprio projeto.",
+   "o_que_fazer": "Planejar a atualização para logo, com backup do banco e uma janela em que todas as instâncias sobem juntas. Antes, revisar as integrações: os pedidos de geração de títulos, sugestões de continuação, tags e consultas de busca mudam o prefixo de `/api/v1/tasks` para `/api/v1/system_model`; a listagem de respostas ativas pelo administrador sai de `/api/tasks` para `/api/v1/runs`; nomes de eventos de webhook mudam, como `auth.login` para `auth.logged_in` e `chat.finished` para `chat.response_completed`, embora as assinaturas existentes sejam mantidas; e várias ferramentas embutidas foram unificadas sob novos nomes, como `manage_automation`. Métodos de ferramentas e hooks de funções precisam ser `async def`, e o Open WebUI converte sozinho os compatíveis. O resultado de uma ferramenta passa a ter limite padrão de 100 mil caracteres, e `TOOL_OUTPUT_MAX_CHARS` igual a 0 tira o limite. Depois de atualizar, decidir em quais modelos ligar a chamada de ferramentas em Python e como governar as automações programáveis.",
+   "o_que_monitorar": "Os avisos de segurança que o projeto vai publicar com os CVEs, para saber o que foi corrigido e se as versões anteriores ficam expostas, e relatos de falha na migração do banco.",
+   "fontes": [
+    {
+     "nome": "Open WebUI v0.14.0",
+     "url": "https://github.com/open-webui/open-webui/releases/tag/v0.14.0"
+    }
+   ]
+  },
+  {
+   "titulo": "Claude Code 2.1.339 muda o runner próprio e avisa o fim da checagem embutida do modo automático",
+   "ancora": "claude-code-2-1-339",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "Remote Control",
+    "runner próprio"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.1.339 do Claude Code no fim da tarde de 7 de dezembro de 2026, no horário de Brasília. No runner próprio (self-hosted runner), duas mudanças quebram a configuração atual: com `--trust-workspace false`, as regras de permissão (`allow`), as pastas com caminho completo, os hosts do sandbox e o modelo de que as sessões precisam vão para o `settings.json` do host antes da atualização, e a configuração montada só para leitura a partir de um ConfigMap ou Secret do Kubernetes passa a ser lida de outro jeito, o que pede revisar configurações, regras, hooks e variáveis de ambiente antes de atualizar. Os scripts de hook montados pelo Kubernetes precisam de `defaultMode: 0755`. O Remote Control passa a perguntar no terminal antes de ligar por padrão, e os administradores ainda podem ligá-lo com `remoteControlAtStartup` nas configurações gerenciadas. A versão também passa a avisar que a checagem de segurança embutida do modo automático vai acabar, nas sessões que se conectam à Anthropic direto ou por um gateway e não recebem a checagem no servidor que a substitui, e o que vai mudar, nessas conexões, para os hooks que editam a entrada das ferramentas. No Linux, o Claude Code pode deixar de iniciar com `vm.overcommit_memory=2`, com alguns valores de `ulimit -d` abaixo de 7 GB ou como x64 sob o Rosetta com o cache ligado, e os binários agora compilados antecipadamente pedem limite de pilha de pelo menos 540 KB no Linux e no macOS.",
+   "o_que_significa": "Para quem roda runner próprio com `--trust-workspace false`, o que as sessões precisam passa a ter de estar no `settings.json` do host, e, em qualquer runner próprio, a configuração montada pelo Kubernetes passa a ser lida de outro jeito. Para quem usa o modo automático conectado à Anthropic direto ou por um gateway, a checagem embutida ainda existe, mas vai acabar: nas sessões que não recebem a checagem no servidor que a substitui, o modo automático ficará sem essa camada de proteção.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem usa o Claude Code só no terminal dos desenvolvedores sente pouco, mas máquinas Linux com `vm.overcommit_memory=2` ou com alguns limites de `ulimit -d` podem deixar de iniciar a ferramenta depois da atualização."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "o Remote Control passar a perguntar antes de ligar por padrão ajuda a controlar o acesso às sessões de fora do terminal, e a leitura da opção `disableRemoteControl` mudou."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "runners próprios em Kubernetes precisam ter configuração, regras e hooks revistos antes da atualização, porque as notas marcam essas mudanças como incompatíveis."
+    }
+   ],
+   "segmento": "Empresas que usam o Claude Code com configuração gerenciada ou runner próprio, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas e marcam como incompatíveis as mudanças do runner próprio. As notas não dizem quando a checagem embutida do modo automático acaba.",
+   "o_que_fazer": "Antes de atualizar runners próprios com `--trust-workspace false`, levar para o `settings.json` do host as regras de permissão (`allow`), as pastas com caminho completo, os hosts do sandbox e o modelo; em qualquer runner próprio, revisar a configuração montada pelo Kubernetes, dar `defaultMode: 0755` aos scripts de hook e conferir se os scripts que envolvem o runner repassam `SESSION_INGRESS_URL`, `CLAUDE_RUNNER_API_BASE_URL` e `CLAUDE_CODE_RUNNER_FORWARDER_ORIGIN`. Onde o Remote Control ficou desligado e deve voltar, as notas mandam remover `disableRemoteControl: true` dos arquivos de configuração; onde ele deve ligar sozinho, usar `remoteControlAtStartup` nas configurações gerenciadas. Antes de distribuir a versão, conferir `vm.overcommit_memory` e `ulimit -d` nas máquinas Linux e o limite de pilha no Linux e no macOS.",
+   "o_que_monitorar": "A data em que a checagem embutida do modo automático acaba, quais conexões recebem a checagem no servidor que a substitui e o que muda, nas conexões diretas ou por gateway, para os hooks que editam a entrada das ferramentas.",
+   "fontes": [
+    {
+     "nome": "Claude Code v2.1.339",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.339"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Migração de banco e atualização gradual",
+  "subtitulo": "Por que algumas versões exigem que todas as instâncias parem juntas.",
+  "paragrafos": [
+   "Numa atualização gradual (rolling update), as instâncias de um serviço são trocadas uma de cada vez, e durante a troca a versão antiga e a nova atendem ao mesmo tempo, lendo e gravando no mesmo banco de dados. Isso só funciona se as duas versões entendem o esquema do banco que está em uso naquele momento.",
+   "Quando uma versão nova muda o esquema de um jeito que a antiga não entende, como renomear ou remover uma coluna ou mudar o formato de um dado, a instância antiga que continua rodando passa a falhar ao ler ou gravar. Para manter a atualização gradual, equipes costumam dividir a mudança em etapas, no padrão conhecido como expandir e contrair (expand and contract): primeiro acrescentam as estruturas novas sem tirar as antigas, depois migram os dados e o código, e só numa versão seguinte removem o que ficou sem uso.",
+   "Quando o projeto não faz essa divisão, o caminho seguro é o que o Open WebUI pede na 0.14.0: parar todas as instâncias, fazer backup, migrar e subir todas na versão nova. Em geral, voltar o código para a versão anterior não desfaz sozinho a mudança já aplicada ao banco, por isso o backup feito antes é o caminho de volta."
+  ]
+ },
+ "ruido": [
+  "Mais nove pré-lançamentos do Codex CLI, da alpha.31 à alpha.39, todos com notas de versão vazias.",
+  "Builds contínuos do llama.cpp e builds noturnos do Gemini CLI, sem mudança material para quem usa.",
+  "A versão v0.1.930-beta do Unsloth continua o treino de LoRA sobre GGUF da edição de 6 de dezembro de 2026, com números de desempenho medidos só pelo próprio projeto."
+ ],
+ "metodo": {
+  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 7 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 54 repositórios de infraestrutura e ferramentas de IA, que trouxe 16 releases fora da coleta. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
+  "contagem": {
+   "brutos": 1297,
+   "novos": 226,
+   "candidatos": 9,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 7 de dezembro de 2026, blogs oficiais, YouTube e X voltaram vazios, então a cobertura desse período se limita a GitHub, arXiv e Hugging Face; na coleta da manhã, essas fontes trouxeram itens, mas nenhum artefato datado do período.",
+   "As correções de segurança do Open WebUI 0.14.0 não estão descritas nas notas, e os avisos de segurança ainda não tinham sido publicados quando esta edição foi fechada."
+  ]
+ },
+ "correcoes": []
+}
