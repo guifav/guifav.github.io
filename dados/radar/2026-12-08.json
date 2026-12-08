@@ -93,7 +93,7 @@
   "A versão 0.1.930 do Unsloth continua o treino de LoRA sobre GGUF da edição de 6 de dezembro de 2026, com números de desempenho medidos só pelo próprio projeto."
  ],
  "metodo": {
-  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 7 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 57 repositórios de infraestrutura e ferramentas de IA, que trouxe 16 releases fora da coleta. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
+  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 7 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 54 repositórios de infraestrutura e ferramentas de IA, que trouxe 16 releases fora da coleta. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
   "contagem": {
    "brutos": 1297,
    "novos": 226,
