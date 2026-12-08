@@ -225,6 +225,16 @@ class RespostaTest(unittest.TestCase):
         self.assertIn("há empate técnico entre os 3 primeiros: M1 (Max)", s)
         self.assertIn("; e M3 (Max), da Anthropic, com 1.292 pontos", s)
 
+    def test_tie_of_first_and_third_names_the_positions(self):
+        # r1 do #273 (Kimi P1): só o 3º cruza o 1º; a frase não pode dizer "os 2 primeiros".
+        r = ranking(notas=(1500, 1480, 1479))
+        r["top"][2]["superior"] = 1499
+        s = self.resp("chat-text", r)
+        self.assertIn("há empate técnico entre o 1º e o 3º: M1 (Max)", s)
+        self.assertIn("; e M3 (Max), da Anthropic, com 1.479 pontos", s)
+        self.assertNotIn("M2", s)
+        self.assertNotIn("primeiros", s)
+
     def test_index_scale_has_one_decimal(self):
         s = self.resp(B.ALINHAMENTO, ranking("2026-12-03", 68, (86.51, 78.1, 70.04), 2.0))
         self.assertIn("lidera sem empate com 86,5 no índice de 0 a 100 (intervalo de 95%: 84,5 a 88,5; 3.000 sessões), "
@@ -235,13 +245,22 @@ class RespostaTest(unittest.TestCase):
         self.assertEqual(s, "No Steering Index (Arena, dados de 04/12/2026), M1 (Max), da Anthropic, lidera sem empate, "
                             "com 3.000 sessões, à frente de M2 (Max) e M3 (Max), entre 50 modelos.")
         s = self.resp("agent-steerability", ranking(notas=(0.23, 0.225, 0.1), margem=0.01))
-        self.assertIn("há empate técnico na liderança entre M1 (Max), da Anthropic e M2 (Max), da Anthropic", s)
+        self.assertIn("há empate técnico entre os 2 primeiros: M1 (Max), da Anthropic; e M2 (Max), da Anthropic "
+                      "(entre 50 modelos).", s)
         self.assertNotIn("0,2", s)
+        # r1 do #273 (agy P3): três empatados na escala de ordem, com organização diferente, sem "e ... e".
+        r = ranking(notas=(0.23, 0.225, 0.22), margem=0.01)
+        r["top"][2]["organizacao"] = "google"
+        s = self.resp("agent-steerability", r)
+        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic; M2 (Max), da Anthropic; e M3 (Max), do Google "
+                      "(entre 50 modelos).", s)
 
     def test_missing_or_unknown_organization(self):
         r = ranking()
         r["top"][0]["organizacao"] = ""
-        self.assertIn("M1 (Max), lidera sem empate", self.resp("agent", r))
+        # r1 do #273 (agy P3): sem organização, sem vírgula entre sujeito e verbo.
+        self.assertIn("2026), M1 (Max) lidera sem empate com", self.resp("agent", r))
+        self.assertIn("2026), M1 (Max) lidera sem empate, com", self.resp("agent-steerability", r))
         r["top"][0]["organizacao"] = "Nova Lab"
         self.assertIn("M1 (Max), da Nova Lab, lidera", self.resp("agent", r))
 
@@ -269,6 +288,12 @@ class FormatoTest(unittest.TestCase):
         self.assertEqual(B.de_org({"organizacao": "openai"}), ", da OpenAI")
         self.assertEqual(B.de_org({"organizacao": "alibaba"}), ", do Alibaba")
         self.assertEqual(B.de_org({"organizacao": " "}), "")
+        self.assertEqual(B.de_org({"organizacao": "kling"}), ", da Kling")  # r1 do #273 (agy P3)
+
+    def test_open_license_is_case_insensitive(self):
+        for lic, aberta in (("Proprietary", False), ("proprietary", False), (" OTHER ", False), ("", False),
+                            ("MIT", True), ("minimax-h3-community-license-agreement", True)):
+            self.assertEqual(B.aberto({"licenca": lic}), aberta, lic)
 
 
 class PaginaTest(unittest.TestCase):
@@ -401,8 +426,13 @@ class PaginaTest(unittest.TestCase):
         s = snap()
         s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "minimax-community"
         html = self.build(s)
-        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença que não é proprietária são: M3 (Max) "
+        self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença que não é proprietária é M3 (Max) "
                       "(minimax-community), 3º em transformar imagem em vídeo.", html)
+        s["rankings"]["chat-text"]["top"][1]["licenca"] = "MIT"
+        html = self.build(s)
+        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença que não é proprietária são: M2 (Max) "
+                      "(MIT), 2º em conversa do dia a dia; M3 (Max) (minimax-community), 3º em transformar imagem em "
+                      "vídeo.", html)
 
     def test_price_faq_links_the_spreadsheet(self):
         html = self.build()
@@ -419,6 +449,7 @@ class PaginaTest(unittest.TestCase):
         self.assertIsNotNone(h1)
         self.assertIn("LMArena", h1.group(1) if h1 else "")
         self.assertNotIn("ordenar.js", html)
+        self.assertEqual(html.count('<nav aria-label="Principal">'), 1)
         self.assertNotIn("—", html)
 
 

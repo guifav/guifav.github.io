@@ -144,11 +144,11 @@ POR_SLUG = {r.slug: r for r in RANKINGS}
 ORGS = {"anthropic": "Anthropic", "google": "Google", "openai": "OpenAI", "amazon": "Amazon", "alibaba": "Alibaba",
         "meta": "Meta", "moonshot": "Moonshot", "xai": "xAI", "deepseek": "DeepSeek", "minimax": "MiniMax",
         "bytedance": "ByteDance", "mistral": "Mistral", "nvidia": "NVIDIA", "tencent": "Tencent", "zai": "Z.ai",
-        "xiaomi": "Xiaomi"}
+        "xiaomi": "Xiaomi", "kling": "Kling"}
 DO = {"Google", "Alibaba"}  # "do Google"; o resto, "da Anthropic", "da OpenAI"
 # Sufixos de nível de esforço: viram etiqueta. Outro parêntese ("720p", "High, 20260813") fica no nome.
 ESFORCOS = {"Max", "xHigh", "High", "Medium", "Low", "Minimal", "Thinking"}
-FECHADAS = {"Proprietary", "", "Other"}  # não contam como licença aberta (vazio: a fonte não informa)
+FECHADAS = {"proprietary", "", "other"}  # não contam como licença aberta (vazio: a fonte não informa); sem caixa
 
 
 class RankingError(Exception):
@@ -215,16 +215,22 @@ def validar(snap, hoje: date | None = None) -> dict:
         sobram = sorted(set(rk) - set(POR_SLUG)) if isinstance(rk, dict) else []
         raise RankingError(f"rankings: faltam {faltam}, sobram {sobram}")
     for slug, r in rk.items():
-        if not isinstance(r, dict) or set(r) != {"publicacao", "total", "top"}:
-            raise RankingError(f"rankings.{slug}: esperado {{publicacao, total, top}}")
-        pub = _dia(r["publicacao"], f"rankings.{slug}.publicacao")
-        # Folga de 1 dia: a data da fonte não é a de Brasília (uma publicação com a data de amanhã é normal).
-        if pub > ver + timedelta(days=1):
-            raise RankingError(f"rankings.{slug}.publicacao {pub} mais de 1 dia depois da conferência {ver}")
-        if type(r["total"]) is not int or r["total"] < TOP:
-            raise RankingError(f"rankings.{slug}.total inválido: {r['total']!r}")
-        validar_top(r["top"], f"rankings.{slug}.top")
+        validar_ranking(slug, r, ver)
     return snap
+
+
+def validar_ranking(slug: str, r, ver: date) -> None:
+    """Um ranking do snapshot, conferido contra o dia da conferência (o snapshot também usa isto antes de aceitar um
+    Alignment Index novo, para que um dado ruim caia no reaproveitamento do anterior, e não na falha da rodada)."""
+    if not isinstance(r, dict) or set(r) != {"publicacao", "total", "top"}:
+        raise RankingError(f"rankings.{slug}: esperado {{publicacao, total, top}}")
+    pub = _dia(r["publicacao"], f"rankings.{slug}.publicacao")
+    # Folga de 1 dia: a data da fonte não é a de Brasília (uma publicação com a data de amanhã é normal).
+    if pub > ver + timedelta(days=1):
+        raise RankingError(f"rankings.{slug}.publicacao {pub} mais de 1 dia depois da conferência {ver}")
+    if type(r["total"]) is not int or r["total"] < TOP:
+        raise RankingError(f"rankings.{slug}.total inválido: {r['total']!r}")
+    validar_top(r["top"], f"rankings.{slug}.top")
 
 
 # ---------------------------------------------------------------- cálculos
@@ -245,7 +251,7 @@ def publicacao_mais_recente(snap: dict) -> date:
 
 
 def aberto(m: dict) -> bool:
-    return m["licenca"].strip() not in FECHADAS
+    return m["licenca"].strip().lower() not in FECHADAS
 
 
 # ---------------------------------------------------------------- formatação
@@ -285,6 +291,17 @@ def de_org(m: dict) -> str:
     """", da Anthropic" / ", do Google" / "" quando a fonte não informa."""
     o = org(m)
     return f", {'do' if o in DO else 'da'} {o}" if o else ""
+
+
+def sujeito(m: dict) -> tuple[str, str]:
+    """O modelo e o que vem antes do verbo: ", da Anthropic," quando há organização; nada quando não há (sem vírgula
+    entre sujeito e verbo)."""
+    return m["modelo"], (de_org(m) + ",") if org(m) else ""
+
+
+def _lista(itens: list[str]) -> str:
+    """"a; e b" / "a; b; e c": itens que já têm vírgula por dentro."""
+    return "; ".join(itens[:-1]) + "; e " + itens[-1]
 
 
 def data_br(d: date) -> str:
@@ -330,24 +347,29 @@ def resposta(rk: Ranking, r: dict) -> Texto:
     t = Texto()(f"No {rk.nome} ({rk.marca}, dados de {data_br(date.fromisoformat(r['publicacao']))}), ")
     total = f"entre {r['total']} modelos"
     lider = top[0]
+    nome, aposto = sujeito(lider)
     if rk.escala == "ordem":
         if emp:
-            t("há ")("empate técnico", True)(" na liderança entre ")
-            t(" e ".join(f"{m['modelo']}{de_org(m)}" for m in emp))(f", {total}.")
+            t("há ")("empate técnico", True)(f" entre {_quem(emp)}: ")
+            t(_lista([f"{m['modelo']}{de_org(m)}" for m in emp]))(f" ({total}).")
         else:
             outros = " e ".join(m["modelo"] for m in top[1:])
-            t(lider["modelo"], True)(f"{de_org(lider)}, lidera sem empate, com {_amostra(rk, lider)}, à frente de "
-                                     f"{outros}, {total}.")
+            t(nome, True)(f"{aposto} lidera sem empate, com {_amostra(rk, lider)}, à frente de {outros}, {total}.")
         return t
     if not emp:
         dif = nota(rk, lider["nota"] - top[1]["nota"])
-        return t(lider["modelo"], True)(f"{de_org(lider)}, lidera sem empate com {_com_nota(rk, lider)}, {dif} à frente "
-                                        f"do 2º, {total}.")
-    quem = "os 3 primeiros" if len(emp) == 3 else "os 2 primeiros"
-    t("há ")("empate técnico", True)(f" entre {quem}: ")
-    itens = [f"{m['modelo']}{de_org(m)}, com {_com_nota(rk, m)}" for m in emp]
-    t("; ".join(itens[:-1]) + "; e " + itens[-1])
+        return t(nome, True)(f"{aposto} lidera sem empate com {_com_nota(rk, lider)}, {dif} à frente do 2º, {total}.")
+    t("há ")("empate técnico", True)(f" entre {_quem(emp)}: ")
+    t(_lista([f"{m['modelo']}{de_org(m)}, com {_com_nota(rk, m)}" for m in emp]))
     return t(f". As margens de erro se cruzam, então a ordem entre eles não é conclusiva ({total}).")
+
+
+def _quem(emp: list[dict]) -> str:
+    """"os 2 primeiros", "os 3 primeiros" ou "o 1º e o 3º" (o 3º cruza o 1º e o 2º não): pelas posições empatadas."""
+    pos = [m["posicao"] for m in emp]
+    if pos == list(range(1, len(pos) + 1)):
+        return f"os {len(pos)} primeiros"
+    return ", ".join(f"o {p}º" for p in pos[:-1]) + f" e o {pos[-1]}º"
 
 
 def _lider_curto(r: dict) -> str:
@@ -371,8 +393,11 @@ def faq(snap: dict) -> list[tuple[str, Texto]]:
     programar = Texto()(resposta(POR_SLUG["agent-code"], rk["agent-code"]).puro() + " " +
                         resposta(POR_SLUG["code-webdev"], rk["code-webdev"]).puro())
     abertos = [(m, r) for r in RANKINGS for m in rk[r.slug]["top"] if aberto(m)]
-    if abertos:
-        lista = "; ".join(f"{m['modelo']} ({m['licenca']}), {m['posicao']}º em {r.tarefa.lower()}" for m, r in abertos)
+    lista = "; ".join(f"{m['modelo']} ({m['licenca']}), {m['posicao']}º em {r.tarefa.lower()}" for m, r in abertos)
+    if len(abertos) == 1:
+        pesos = Texto()(f"Só um. Nos {len(RANKINGS)} rankings, o único modelo do pódio com licença que não é "
+                        f"proprietária é {lista}. Nem toda licença aberta permite uso comercial.")
+    elif abertos:
         pesos = Texto()(f"Poucos. Nos {len(RANKINGS)} rankings, os modelos do pódio com licença que não é proprietária "
                         f"são: {lista}. Nem toda licença aberta permite uso comercial.")
     else:

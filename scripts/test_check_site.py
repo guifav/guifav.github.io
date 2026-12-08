@@ -3855,6 +3855,13 @@ class LlmRankingTest(unittest.TestCase):
 
     def test_summary_table(self):
         self.has(self.page(resumo_rows=19), "a tabela resumo tem 19 linhas, esperado 20")
+        html = (self.site / "ferramentas/llm-ranking/index.html")
+        self.page()
+        html.write_text(html.read_text(encoding="utf-8").replace("<td>M</td>", "<td></td>", 1), encoding="utf-8")
+        self.has(C.check_llm_ranking(self.site), "linha 1 da tabela resumo com 5 células ou célula vazia")
+        self.page()
+        html.write_text(html.read_text(encoding="utf-8").replace("<td>d</td>", "", 1), encoding="utf-8")
+        self.has(C.check_llm_ranking(self.site), "linha 1 da tabela resumo com 4 células")
         self.has(self.page(resumos=0), "esperava uma tabela resumo (table.rs), achou 0")
         self.has(self.page(resumos=2), "achou 2")
 
@@ -3881,6 +3888,12 @@ class LlmRankingTest(unittest.TestCase):
         self.has(self.page(jsonld='{"@graph": null}'), "esperava um WebPage ou CollectionPage")
         self.has(self.page(itens=19), "esperava um ItemList com 20 itens")
         self.has(self.page(faq=False), "esperava um FAQPage")
+        # r1 do #273 (agy P4): JSON-LD corrompido não derruba a regra com TypeError.
+        g = [{"@type": "CollectionPage", "dateModified": "2026-12-04"}, {"@type": "ItemList", "itemListElement": 123},
+             {"@type": "FAQPage", "mainEntity": "x"}]
+        probs = self.page(jsonld=json.dumps({"@graph": g}))
+        self.has(probs, "esperava um ItemList com 20 itens")
+        self.has(probs, "esperava um FAQPage")
 
     def test_attribution(self):
         self.has(self.page(attribution=False), "link da fonte")

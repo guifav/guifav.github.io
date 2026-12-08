@@ -3120,6 +3120,7 @@ def check_contrast(site: Path) -> list[str]:
 # do template sobrando.
 LLM_RANKING_CARDS = 20
 LLM_RANKING_TOP = 3
+LLM_RANKING_RESUMO_COLS = 5
 LLM_DATA_META = "dados-publicados-em"
 LLM_VERSAO_META = "dados-versao"  # sha256 do snapshot; o snapshot da KVM o compara para saber se a página está atrás
 LLM_DATASET_URL = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset"
@@ -3260,6 +3261,11 @@ def check_llm_ranking(site: Path) -> list[str]:
         problems.append(f'{rel}: esperava uma tabela resumo (table.rs), achou {p.resumos}')
     elif len(p.resumo) != LLM_RANKING_CARDS:
         problems.append(f"{rel}: a tabela resumo tem {len(p.resumo)} linhas, esperado {LLM_RANKING_CARDS}")
+    else:
+        for i, row in enumerate(p.resumo, 1):
+            if len(row) != LLM_RANKING_RESUMO_COLS or not all(row):
+                problems.append(f"{rel}: linha {i} da tabela resumo com {len(row)} células ou célula vazia")
+                break
     data = None
     if len(p.data_dates) != 1:
         problems.append(f"{rel}: esperava uma meta {LLM_DATA_META}, achou {len(p.data_dates)}")
@@ -3291,10 +3297,11 @@ def check_llm_ranking(site: Path) -> list[str]:
         problems.append(f"{rel}: dateModified do JSON-LD ({pages[0].get('dateModified')!r}) diferente da data dos "
                         f"dados ({data!r})")
     listas = [n for n in nodes if n.get("@type") == "ItemList"]
-    if len(listas) != 1 or len(listas[0].get("itemListElement") or []) != LLM_RANKING_CARDS:
+    elementos = listas[0].get("itemListElement") if len(listas) == 1 else None
+    if not isinstance(elementos, list) or len(elementos) != LLM_RANKING_CARDS:
         problems.append(f"{rel}: esperava um ItemList com {LLM_RANKING_CARDS} itens no JSON-LD")
     faqs = [n for n in nodes if n.get("@type") == "FAQPage"]
-    if len(faqs) != 1 or not faqs[0].get("mainEntity"):
+    if len(faqs) != 1 or not isinstance(faqs[0].get("mainEntity"), list) or not faqs[0]["mainEntity"]:
         problems.append(f"{rel}: esperava um FAQPage com perguntas no JSON-LD")
     hrefs = [h for h, _ in p.links]
     if LLM_DATASET_URL not in hrefs:

@@ -155,6 +155,13 @@ def _dia(s, onde: str) -> str:
     return s
 
 
+def _posicoes(ranks: list, onde: str) -> None:
+    """As posições da fonte têm de ser exatamente 1..TOP: o snapshot numera o pódio, e uma lacuna, um empate de posição
+    ou um tipo estranho publicariam como 1º um modelo que a fonte não pôs em 1º."""
+    if [type(r) for r in ranks] != [int] * B.TOP or ranks != list(range(1, B.TOP + 1)):
+        raise SnapshotError(f"{onde}: posições da fonte {ranks}, esperado {list(range(1, B.TOP + 1))}")
+
+
 def coletar_hf(fonte: Fonte, rk: B.Ranking) -> dict:
     data = fonte.filtrar(rk.config, f'"category"={_q(rk.categoria)}', '"rank"', 0, B.TOP)
     rows = [r.get("row") if isinstance(r, dict) else None for r in data["rows"]]
@@ -164,9 +171,7 @@ def coletar_hf(fonte: Fonte, rk: B.Ranking) -> dict:
     datas = {_dia(r.get("leaderboard_publish_date") if isinstance(r, dict) else None, f"{rk.slug}: data") for r in rows}
     if len(datas) != 1:
         raise SnapshotError(f"{rk.slug}: mais de uma data de publicação: {sorted(datas)}")
-    ranks = [r.get("rank") for r in rows]
-    if ranks != sorted(ranks):
-        raise SnapshotError(f"{rk.slug}: posições fora de ordem: {ranks}")
+    _posicoes([r.get("rank") for r in rows], rk.slug)
     return {"publicacao": datas.pop(), "total": total,
             "top": [linha(r, i, f"{rk.slug}[{i}]") for i, r in enumerate(rows, 1)]}
 
@@ -196,6 +201,7 @@ def alinhamento(tabela: dict) -> dict:
     """Tabela da página -> ranking do snapshot (por modelo, decisão do Gui de 08/12/2026)."""
     try:
         rows = sorted(tabela["rows"], key=lambda r: r["rank"])
+        _posicoes([r["rank"] for r in rows[:B.TOP]], "Alignment Index")
         top = [{"posicao": i, "modelo": r["modelName"], "organizacao": r["lab"] or "", "licenca": "",
                 "nota": r["index"]["value"], "inferior": r["index"]["low"], "superior": r["index"]["high"],
                 "amostra": _inteiro(r["sampleSize"], f"Alignment Index {r.get('modelName')!r}")}
@@ -220,7 +226,8 @@ def pagina_firecrawl(url: str, chave: str | None = None, urlopen=urllib.request.
         raise SnapshotError(f"Alignment Index: Firecrawl respondeu HTTP {e.code}") from e
     except (OSError, http.client.HTTPException, ValueError) as e:
         raise SnapshotError(f"Alignment Index: Firecrawl falhou: {e}") from e
-    html = corpo.get("data", {}).get("rawHtml") if isinstance(corpo, dict) else None
+    dados = corpo.get("data") if isinstance(corpo, dict) else None
+    html = dados.get("rawHtml") if isinstance(dados, dict) else None
     if not isinstance(html, str) or not html:
         raise SnapshotError("Alignment Index: Firecrawl não devolveu o HTML")
     return html
@@ -243,21 +250,24 @@ def anterior(dados: Path) -> dict | None:
 def coletar(fonte: Fonte, verificado_em: str | None = None, pagina=pagina_firecrawl,
             antes: dict | None = None) -> tuple[dict, list[str]]:
     """O snapshot e os avisos (hoje, só o do Alignment Index reaproveitado)."""
+    verificado_em = verificado_em or hoje_brt().isoformat()
     rankings, avisos = {}, []
     for rk in B.RANKINGS:
         if rk.config is not None:
             rankings[rk.slug] = coletar_hf(fonte, rk)
             continue
         try:
-            rankings[rk.slug] = alinhamento(tabela_alinhamento(pagina(rk.url)))
-            B.validar_top(rankings[rk.slug]["top"], rk.slug)
+            novo = alinhamento(tabela_alinhamento(pagina(rk.url)))
+            B.validar_ranking(rk.slug, novo, date.fromisoformat(verificado_em))
+            rankings[rk.slug] = novo
         except (SnapshotError, B.RankingError) as e:
-            velho = ((antes or {}).get("rankings") or {}).get(rk.slug) if isinstance(antes, dict) else None
+            velhos = antes.get("rankings") if isinstance(antes, dict) else None
+            velho = velhos.get(rk.slug) if isinstance(velhos, dict) else None
             if not isinstance(velho, dict):
                 raise SnapshotError(f"{e}; sem snapshot anterior para reaproveitar") from e
             rankings[rk.slug] = velho
             avisos.append(f"aviso: {rk.nome} reaproveitado da publicação de {velho.get('publicacao')} ({e})")
-    snap = {"schema": B.SCHEMA, "verificado_em": verificado_em or hoje_brt().isoformat(), "rankings": rankings}
+    snap = {"schema": B.SCHEMA, "verificado_em": verificado_em, "rankings": rankings}
     return snap, avisos
 
 
@@ -344,13 +354,16 @@ def main(argv: list[str] | None = None, fonte: Fonte | None = None, git=_git, no
                     help="HTML da página do Alignment Index já baixado (uso manual, no lugar do Firecrawl)")
     args = ap.parse_args(argv)
     fonte = fonte or Fonte()
-    if args.alinhamento_html:
-        def pagina(url, _arq=args.alinhamento_html):
-            try:
-                return _arq.read_text(encoding="utf-8")
-            except OSError as e:
-                raise SnapshotError(f"Alignment Index: {e}") from e
     try:
+        if args.alinhamento_html:
+            # HTML passado à mão: falha fechada se não der para ler, sem reaproveitar o anterior em silêncio.
+            try:
+                html_manual = args.alinhamento_html.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as e:
+                raise SnapshotError(f"--alinhamento-html: {e}") from e
+
+            def pagina(url):
+                return html_manual
         dia = hoje()
         if args.apply:
             sincronizar(args.dados, git)

@@ -139,7 +139,7 @@ class ColetarTest(unittest.TestCase):
         B.validar(snap, date(2026, 12, 8))
 
     def test_alignment_failure_without_previous_snapshot_fails(self):
-        for antes in (None, {}, {"rankings": {}}, {"rankings": None}, []):
+        for antes in (None, {}, {"rankings": {}}, {"rankings": None}, [], {"rankings": [1]}):
             with self.subTest(antes=antes):
                 with self.assertRaises(S.SnapshotError) as cm:
                     S.coletar(fonte(FakeServer(dataset())), "2026-12-08", pagina_falha, antes)
@@ -176,6 +176,32 @@ class ColetarTest(unittest.TestCase):
             S.coletar(fonte(FakeServer(d)), "2026-12-08", pagina_ok)
         self.assertIn("video-video-edit: a fonte devolveu 2 linhas de 2", str(cm.exception))
 
+    def test_ranks_must_be_exactly_one_to_three(self):
+        # r1 do #273 (Kimi P1): o snapshot numera o pódio; posições da fonte com lacuna, repetidas ou de outro tipo
+        # publicariam como 1º um modelo que a fonte não pôs em 1º.
+        for ranks in ([2, 3, 4], [1, 1, 2], [1, 2, 4], [1, 2, True], [1.0, 2, 3]):
+            d = dataset()
+            for r, k in zip(d[("search", "overall")], ranks):
+                r["rank"] = k
+            with self.subTest(ranks=ranks):
+                with self.assertRaises(S.SnapshotError) as cm:
+                    S.coletar_hf(fonte(FakeServer(d)), B.POR_SLUG["chat-search"])
+                self.assertIn("chat-search: posições da fonte", str(cm.exception))
+
+    def test_alignment_with_bad_ranks_or_future_date_reuses_the_previous(self):
+        # r1 do #273 (Kimi P1 e P2): o Alignment novo passa pela validação completa (posições 1..3 e data) antes de
+        # entrar; o que falha cai no reaproveitamento do anterior, com aviso, em vez de derrubar a rodada.
+        antes, _ = S.coletar(fonte(FakeServer(dataset())), "2026-12-07", pagina_ok)
+        lacuna = tabela()
+        next(r for r in lacuna["rows"] if r["rank"] == 3)["rank"] = 9
+        for t, trecho in ((lacuna, "posições da fonte"), (tabela(as_of="2026-12-10"), "depois da conferência")):
+            with self.subTest(trecho=trecho):
+                snap, avisos = S.coletar(fonte(FakeServer(dataset())), "2026-12-08", lambda u, t=t: pagina_html(t), antes)
+                self.assertEqual(snap["rankings"][B.ALINHAMENTO], antes["rankings"][B.ALINHAMENTO])
+                self.assertEqual(len(avisos), 1)
+                self.assertIn(trecho, avisos[0])
+                B.validar(snap, date(2026, 12, 8))
+
     def test_ranks_out_of_order_fail(self):
         srv = FakeServer(dataset())
         orig = srv.__call__
@@ -188,7 +214,7 @@ class ColetarTest(unittest.TestCase):
             return st, json.dumps(data).encode(), h
         with self.assertRaises(S.SnapshotError) as cm:
             S.coletar(fonte(troca), "2026-12-08", pagina_ok)
-        self.assertIn("chat-search: posições fora de ordem", str(cm.exception))
+        self.assertIn("chat-search: posições da fonte [2, 1, 3]", str(cm.exception))
 
     def test_missing_organization_or_license_become_empty(self):
         d = dataset()
@@ -286,6 +312,16 @@ class FirecrawlTest(unittest.TestCase):
         def __exit__(self, *a):
             return False
 
+    def test_null_data_falls_back_to_the_previous(self):
+        # r1 do #273 (Kimi P2): "data": null do Firecrawl vira SnapshotError e cai no reaproveitamento.
+        antes, _ = S.coletar(fonte(FakeServer(dataset())), "2026-12-07", pagina_ok)
+
+        def pagina(url):
+            return S.pagina_firecrawl(url, "k", lambda req, timeout: self.Resp(b'{"data": null}'))
+        snap, avisos = S.coletar(fonte(FakeServer(dataset())), "2026-12-08", pagina, antes)
+        self.assertEqual(snap["rankings"][B.ALINHAMENTO], antes["rankings"][B.ALINHAMENTO])
+        self.assertIn("Firecrawl não devolveu o HTML", avisos[0])
+
     def test_without_key(self):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(S.SnapshotError) as cm:
             S.pagina_firecrawl("https://x/")
@@ -318,7 +354,9 @@ class FirecrawlTest(unittest.TestCase):
             raise TimeoutError("lento")
         casos = ((http(402), "HTTP 402"), (rede, "Firecrawl falhou"), (corpo(b"{"), "Firecrawl falhou"),
                  (corpo(b"[]"), "não devolveu o HTML"), (corpo(b'{"data": {}}'), "não devolveu o HTML"),
-                 (corpo(b'{"data": {"rawHtml": ""}}'), "não devolveu o HTML"))
+                 (corpo(b'{"data": {"rawHtml": ""}}'), "não devolveu o HTML"),
+                 (corpo(b'{"success": false, "data": null}'), "não devolveu o HTML"),
+                 (corpo(b'{"data": []}'), "não devolveu o HTML"))
         for urlopen, msg in casos:
             with self.subTest(msg=msg):
                 with self.assertRaises(S.SnapshotError) as cm:
@@ -669,6 +707,21 @@ class MainTest(GitTest):
             code = S.main(["--dados", str(self.dados), "--alinhamento-html", str(arq) + ".nao"],
                           fonte=fonte(FakeServer(dataset())), hoje=lambda: self.HOJE)
         self.assertEqual(code, 1)
+
+    def test_alignment_html_option_fails_closed(self):
+        # r1 do #273 (agy P3): com --alinhamento-html, arquivo ausente ou fora de UTF-8 falha a rodada, mesmo havendo
+        # snapshot anterior para reaproveitar (o operador pediu aquele HTML).
+        self.main("--apply")
+        ruim = Path(self.tmp.name) / "ruim.html"
+        ruim.write_bytes(b"\xff\xfe<html>")
+        for arq in (Path(self.tmp.name) / "nao-existe.html", ruim):
+            with self.subTest(arq=arq.name):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = S.main(["--dados", str(self.dados), "--apply", "--alinhamento-html", str(arq)],
+                                  fonte=fonte(FakeServer(dataset())), no_ar=lambda: None, hoje=lambda: self.HOJE)
+                self.assertEqual(code, 1)
+                self.assertIn("--alinhamento-html:", err.getvalue())
 
     def test_deploy_when_written(self):
         code, out, _ = self.main("--apply", no_ar="b" * 64)
