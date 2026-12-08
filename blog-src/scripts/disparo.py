@@ -71,8 +71,11 @@ def _rid(v) -> bool:
 DOC_RE = re.compile(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,})(?:/[^?#\s]*)?(?:[?#]\S*)?")
 ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\r\n]*)")
 # #275: rótulo da linha opcional de pre-header (Pre-header, Preheader, Pré-header, Pre header; sem diferença de
-# maiúsculas, com ou sem espaço antes dos dois pontos), no começo de uma linha do Doc.
-PREHEADER_RE = re.compile(r"pr[eé][ -]?header[ \t\u00a0]*:", re.I)
+# maiúsculas, com ou sem espaço antes dos dois pontos). PREHEADER_LINHA acha o rótulo no começo de QUALQUER linha de
+# um bloco (depois de <br> também, e com quebra dentro do rótulo), para que ele nunca saia visível no email.
+_ROTULO = r"pr[eé][\s-]*header\s*:"
+PREHEADER_RE = re.compile(_ROTULO, re.I)
+PREHEADER_LINHA = re.compile(r"(?:^|[\r\n])\s*" + _ROTULO, re.I)
 PREHEADER_FORA = ('a linha "Pre-header: ..." precisa vir logo abaixo da linha do Assunto, uma vez só, antes do texto '
                   'do email; apague ou mova a linha no documento')
 DEFAULT_FROM = N.DEFAULT_FROM
@@ -385,7 +388,7 @@ class Doc:
                         raise SyncError(f"elemento fora da lista no documento: <{li.tag}> em lista")
                     h, txt = self._inline_children(li)
                     if txt:
-                        if PREHEADER_RE.match(txt):
+                        if PREHEADER_LINHA.search(txt):
                             raise SyncError(PREHEADER_FORA)
                         logo_abaixo_do_assunto = False
                         lista.append((t, nivel, h, txt))
@@ -404,11 +407,11 @@ class Doc:
                     assunto = m.group(1).strip()
                     logo_abaixo_do_assunto = True
                     continue
-                rotulo = PREHEADER_RE.match(txt)
-                if rotulo:
+                if PREHEADER_LINHA.search(txt):
                     if not logo_abaixo_do_assunto:
                         raise SyncError(PREHEADER_FORA)
-                    preheader = _preheader(txt[rotulo.end():])
+                    bruto = "".join(self.inline(x)[1] for x in c.children)  # txt perde as quebras das pontas
+                    preheader = _preheader(txt, bruto)
                     logo_abaixo_do_assunto = False
                     continue
                 logo_abaixo_do_assunto = False
@@ -430,11 +433,12 @@ class Doc:
         return assunto, blocos, preheader
 
 
-def _preheader(resto: str) -> str:
-    """Texto da linha "Pre-header: ...": uma linha só, não vazio, até PREHEADER_MAX caracteres (nunca truncado)."""
-    if "\n" in resto or "\r" in resto:
+def _preheader(txt: str, bruto: str) -> str:
+    """Texto da linha "Pre-header: ...": uma linha só (sem quebra em lugar nenhum do bloco, pontas incluídas), não
+    vazio, até PREHEADER_MAX caracteres (nunca truncado). txt é o bloco normalizado; bruto, o mesmo texto sem strip."""
+    if "\n" in bruto or "\r" in bruto:
         raise SyncError("o pre-header precisa ficar numa linha só, logo abaixo do Assunto (sem quebra de linha)")
-    texto = resto.strip()
+    texto = txt[PREHEADER_RE.match(txt).end():].strip()
     if not texto:
         raise SyncError('linha "Pre-header:" sem texto: escreva a prévia depois dos dois pontos ou apague a linha')
     if len(texto) > N.PREHEADER_MAX:

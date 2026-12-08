@@ -1059,7 +1059,7 @@ class PreheaderTest(unittest.TestCase):
     def test_label_variants(self):
         rotulos = ["Pre-header:", "pre-header:", "PRE-HEADER:", "Pre-header :", "Preheader:", "preheader :",
                    "Pré-header:", "pré-header:", "PRÉ-HEADER:", "Pre header:", "Pré header :", "Préheader:",
-                   "Pre-header&nbsp;:", "Pre-header:&nbsp;&nbsp;"]
+                   "Pre-header&nbsp;:", "Pre-header:&nbsp;&nbsp;", "Pre - header:"]
         for r in rotulos:
             with self.subTest(r):
                 _, blocos, pre, html, texto = self.convert_render(doc_pre(f"<p><span>{r} Prévia certa</span></p>"))
@@ -1134,9 +1134,55 @@ class PreheaderTest(unittest.TestCase):
                     D.Doc(doc).convert()
 
     def test_preheader_as_heading_right_below_the_subject(self):
-        _, blocos, pre, html, _ = self.convert_render(doc_pre("<h1><span>Pre-header: Titulado</span></h1>"))
-        self.assertEqual(pre, "Titulado")
-        self.assertNotIn("Titulado", corpo_visivel(html))
+        for tag in ("p", "h1", "h2", "h3"):
+            with self.subTest(tag):
+                _, blocos, pre, html, _ = self.convert_render(doc_pre(f"<{tag}><span>Pre-header: Titulado</span></{tag}>"))
+                self.assertEqual(pre, "Titulado")
+                self.assertNotIn("Titulado", corpo_visivel(html))
+                self.assertEqual(len(blocos), 4)
+
+    def test_line_breaks_at_the_ends_of_the_preheader_line_refuse(self):
+        # r1 (Astra P2, Kimi P1): o strip do bloco apagava a quebra das pontas e a linha passava
+        casos = {
+            "br_no_fim": "<p><span>Pre-header: texto</span><br></p>",
+            "br_no_comeco": "<p><br><span>Pre-header: texto</span></p>",
+            "nova_linha_no_comeco": "<p><span>&#10;Pre-header: texto</span></p>",
+            "retorno_no_fim": "<p><span>Pre-header: texto&#13;</span></p>",
+            "br_no_fim_em_titulo": "<h2><span>Pre-header: texto</span><br></h2>",
+        }
+        for nome, linha in casos.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "pre-header precisa ficar numa linha só"):
+                    D.Doc(doc_pre(linha)).convert()
+
+    def test_label_after_a_break_or_broken_inside_never_reaches_the_body(self):
+        # r1 (Astra P2): rótulo no começo de uma linha depois de <br>; (Kimi P1): quebra dentro do rótulo
+        rotulos = {
+            "depois_de_br": "<span>Oi,</span><br><span>Pre-header: previa</span>",
+            "depois_de_retorno": "<span>Oi,&#13;Preheader : previa</span>",
+            "quebra_antes_dos_dois_pontos": "<span>Pre-header</span><br><span>: previa</span>",
+            "quebra_no_meio_do_rotulo": "<span>Pré</span><br><span>-header: previa</span>",
+            "retorno_antes_dos_dois_pontos": "<span>Pre-header&#13;: previa</span>",
+        }
+        for nome, inline in rotulos.items():
+            for tag in ("p", "h1", "h2", "h3"):
+                with self.subTest(nome, tag=tag, posicao="logo abaixo do Assunto"):
+                    with self.assertRaisesRegex(D.SyncError, "pre-header precisa ficar numa linha só"):
+                        D.Doc(doc_pre(f"<{tag}>{inline}</{tag}>")).convert()
+                with self.subTest(nome, tag=tag, posicao="no corpo"):
+                    with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                        D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{inline}</{tag}>")).convert()
+            for lst in ("ul", "ol"):
+                with self.subTest(nome, tag=lst):
+                    with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                        D.Doc(doc_pre(corpo=f'<{lst} class="lst-kix_p-0"><li>{inline}</li></{lst}>' + CORPO_PRE)).convert()
+
+    def test_break_in_the_middle_of_a_body_line_without_label_is_untouched(self):
+        # quebra comum no corpo continua como antes, inclusive com "header" no meio da frase
+        _, blocos, pre, _, _ = self.convert_render(
+            doc_pre(corpo='<p><span>Oi,</span><br><span>o header: da página</span></p>' + CORPO_PRE))
+        self.assertIsNone(pre)
+        self.assertEqual(blocos[0][1], "Oi,\no header: da página")
 
     def test_preheader_text_is_html_escaped(self):
         doc = doc_pre('<p><span>Pre-header: &lt;b&gt;Oi&lt;/b&gt; &amp; "aspas" &lt;/div&gt;&lt;script&gt;x&lt;/script&gt;</span></p>')
@@ -1184,6 +1230,9 @@ class PreheaderRunTest(Base):
             "quebra": (doc_pre("<p><span>Pre-header: a</span><br><span>b</span></p>"), "numa linha só"),
             "longo": (doc_pre(f"<p><span>Pre-header: {'x' * 201}</span></p>"), "201 caracteres"),
             "fora_de_posicao": (doc_pre(corpo=CORPO_PRE + "<p><span>Pre-header: x</span></p>"), "logo abaixo da linha do Assunto"),
+            "br_no_fim": (doc_pre("<p><span>Pre-header: x</span><br></p>"), "numa linha só"),
+            "rotulo_depois_de_br_no_corpo": (doc_pre(corpo=CORPO_PRE + "<p><span>Oi</span><br><span>Pre-header: x</span></p>"),
+                                             "logo abaixo da linha do Assunto"),
         }
         for nome, (doc, msg) in casos.items():
             with self.subTest(nome):
