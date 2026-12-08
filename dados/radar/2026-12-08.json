@@ -15,7 +15,7 @@
     "automações"
    ],
    "o_que_aconteceu": "O Open WebUI publicou a versão 0.14.0 na noite de 7 de dezembro de 2026, no horário de Brasília. Segundo as notas, a versão contém correções de segurança que não estão no changelog, com recomendação forte de atualizar todas as instalações o quanto antes; os avisos de segurança saem depois da atribuição dos CVEs. A versão também muda o esquema do banco de dados: o projeto recomenda backup antes de atualizar e avisa que, em instalações com vários workers, vários servidores ou balanceamento de carga, todas as instâncias precisam ser atualizadas ao mesmo tempo, porque a atualização gradual não é suportada e causa falhas. Entre as novidades, um modelo pode chamar várias ferramentas num pequeno programa em Python, recurso que o administrador liga para modelos com chamada de função nativa, e com as permissões de ferramenta em Perguntar, aprovar o programa aprova também as ferramentas que ele chama. A versão também acrescenta um sandbox opcional que roda as ferramentas do espaço de trabalho em workers Python separados, um servidor MCP em `/api/v1/mcp` e automações programáveis, cuja ação em Python lê um valor com uma ferramenta aprovada, compara com a execução anterior e só chama o modelo quando algo muda; disparadas por um serviço externo via webhook, elas também usam o acesso do dono.",
-   "o_que_significa": "A versão junta dois motivos que puxam em direções opostas: correções de segurança pedem atualizar logo, e a migração de banco sem atualização gradual pede uma janela em que todas as instâncias param juntas. Ao mesmo tempo, o Open WebUI amplia o que executa por conta própria, com programas em Python que chamam ferramentas e automações com ação em Python que rodam com o acesso do dono, o que aumenta o que precisa ser governado numa instalação compartilhada.",
+   "o_que_significa": "A versão junta dois motivos que puxam em direções opostas: correções de segurança pedem atualizar logo, e a migração de banco sem atualização gradual pede uma janela em que todas as instâncias param juntas. Ao mesmo tempo, o Open WebUI amplia o que executa por conta própria, com programas em Python que chamam ferramentas e automações com ação em Python, que usam o acesso do dono quando disparadas por webhook, o que aumenta o que precisa ser governado numa instalação compartilhada.",
    "por_que_importa": [
     {
      "perfil": "Empresa pequena",
@@ -23,7 +23,7 @@
     },
     {
      "perfil": "Empresa média e B2B com dado sensível",
-     "texto": "correções de segurança ainda sem detalhe público pedem atualizar logo, e a nova chamada de ferramentas em Python e as automações programáveis, que rodam com o acesso do dono, entram na revisão de permissões antes de serem usadas."
+     "texto": "correções de segurança ainda sem detalhe público pedem atualizar logo, e a nova chamada de ferramentas em Python e as automações programáveis, que usam o acesso do dono quando disparadas por webhook, entram na revisão de permissões antes de serem usadas."
     },
     {
      "perfil": "Empresa grande e B2B2C",
