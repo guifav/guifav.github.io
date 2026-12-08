@@ -292,8 +292,30 @@ class FormatoTest(unittest.TestCase):
 
     def test_open_license_is_case_insensitive(self):
         for lic, aberta in (("Proprietary", False), ("proprietary", False), (" OTHER ", False), ("", False),
-                            ("MIT", True), ("minimax-h3-community-license-agreement", True)):
+                            ("MIT", True), ("mit", True), ("minimax-h3-community-license-agreement", True)):
             self.assertEqual(B.aberto({"licenca": lic}), aberta, lic)
+
+    def test_unknown_license_fails_closed(self):
+        # r2 do #273 (Kimi P1): licença fora da lista não vira "aberta" na FAQ; falha para alguém classificar.
+        s = snap()
+        s["rankings"]["chat-text"]["top"][1]["licenca"] = "ClosedAI Restricted"
+        with self.assertRaises(B.RankingError) as cm:
+            B.validar(s, date(2026, 12, 8))
+        self.assertIn("licença desconhecida 'ClosedAI Restricted'", str(cm.exception))
+        self.assertFalse(B.aberto({"licenca": "ClosedAI Restricted"}))
+
+    def test_index_scale_must_stay_within_0_and_100(self):
+        # r2 do #273 (Kimi P2): o Alignment Index fora de 0..100 é dado ruim, não frase publicada.
+        for campo, valor in (("superior", 100.5), ("inferior", -0.1)):
+            s = snap()
+            s["rankings"][B.ALINHAMENTO]["top"][0][campo] = valor
+            with self.subTest(campo=campo):
+                with self.assertRaises(B.RankingError) as cm:
+                    B.validar(s, date(2026, 12, 8))
+                self.assertIn("fora de 0 a 100", str(cm.exception))
+        s = snap()
+        s["rankings"]["agent"]["top"][0]["superior"] = 1600  # a escala de pontos não tem teto
+        B.validar(s, date(2026, 12, 8))
 
 
 class PaginaTest(unittest.TestCase):
@@ -419,19 +441,23 @@ class PaginaTest(unittest.TestCase):
         s["rankings"]["chat-search"]["top"][0]["modelo"] = "M1 (High)"
         html = self.build(s)
         self.assertIn("Chat</a>: M1 em 1º em 2 de 4 (os outros: Mais um, Quarto); 1 de 4 com empate técnico.", html)
+        # r2 do #273 (agy P3): um só outro líder, no singular.
+        s["rankings"]["chat-vision"]["top"][0]["modelo"] = "M1"
+        html = self.build(s)
+        self.assertIn("Chat</a>: M1 em 1º em 3 de 4 (o outro: Quarto); 1 de 4 com empate técnico.", html)
 
     def test_open_weights_faq(self):
         html = self.build()
         self.assertIn("todos os modelos do pódio têm licença proprietária ou não informada", html)
         s = snap()
-        s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "minimax-community"
+        s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "MiniMax-H3-Community-License-Agreement"
         html = self.build(s)
         self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença que não é proprietária é M3 (Max) "
-                      "(minimax-community), 3º em transformar imagem em vídeo.", html)
+                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
         s["rankings"]["chat-text"]["top"][1]["licenca"] = "MIT"
         html = self.build(s)
         self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença que não é proprietária são: M2 (Max) "
-                      "(MIT), 2º em conversa do dia a dia; M3 (Max) (minimax-community), 3º em transformar imagem em "
+                      "(MIT), 2º em conversa do dia a dia; M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em "
                       "vídeo.", html)
 
     def test_price_faq_links_the_spreadsheet(self):

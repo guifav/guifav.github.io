@@ -243,7 +243,7 @@ def anterior(dados: Path) -> dict | None:
     """O snapshot que está no clone de dados (o último publicado, depois de sincronizar), ou None."""
     try:
         return json.loads((dados / ARQUIVO).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
 
 
@@ -367,7 +367,10 @@ def main(argv: list[str] | None = None, fonte: Fonte | None = None, git=_git, no
         dia = hoje()
         if args.apply:
             sincronizar(args.dados, git)
-        snap, avisos = coletar(fonte, dia.isoformat(), pagina, anterior(args.dados))
+        # Com --alinhamento-html o operador escolheu aquele HTML: sem reaproveitar o anterior, qualquer falha de leitura,
+        # parse ou validação derruba a rodada (r2 do #273).
+        antes = None if args.alinhamento_html else anterior(args.dados)
+        snap, avisos = coletar(fonte, dia.isoformat(), pagina, antes)
         B.validar(snap, dia)
         texto = serializar(snap)
         pub = B.publicacao_mais_recente(snap).isoformat()

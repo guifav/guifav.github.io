@@ -708,12 +708,29 @@ class MainTest(GitTest):
                           fonte=fonte(FakeServer(dataset())), hoje=lambda: self.HOJE)
         self.assertEqual(code, 1)
 
+    def test_previous_snapshot_outside_utf8_is_ignored(self):
+        # r2 do #273 (agy P4): arquivo do clone corrompido não estoura UnicodeDecodeError.
+        self.dados.mkdir(parents=True, exist_ok=True)
+        (self.dados / S.ARQUIVO).write_bytes(b"\xff\xfe{}")
+        self.assertIsNone(S.anterior(self.dados))
+
     def test_alignment_html_option_fails_closed(self):
         # r1 do #273 (agy P3): com --alinhamento-html, arquivo ausente ou fora de UTF-8 falha a rodada, mesmo havendo
         # snapshot anterior para reaproveitar (o operador pediu aquele HTML).
         self.main("--apply")
         ruim = Path(self.tmp.name) / "ruim.html"
         ruim.write_bytes(b"\xff\xfe<html>")
+        # r2 do #273 (agy P3): HTML legível mas sem a tabela (desafio da Cloudflare) também falha, sem reaproveitar.
+        bloqueio = Path(self.tmp.name) / "bloqueio.html"
+        bloqueio.write_text("<html><title>Just a moment...</title></html>", encoding="utf-8")
+        antes = (self.dados / S.ARQUIVO).read_bytes()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+            code = S.main(["--dados", str(self.dados), "--apply", "--alinhamento-html", str(bloqueio)],
+                          fonte=fonte(FakeServer(dataset())), no_ar=lambda: None, hoje=lambda: self.HOJE)
+        self.assertEqual(code, 1)
+        self.assertNotIn("reaproveitado", out.getvalue() + err.getvalue())
+        self.assertEqual((self.dados / S.ARQUIVO).read_bytes(), antes)
         for arq in (Path(self.tmp.name) / "nao-existe.html", ruim):
             with self.subTest(arq=arq.name):
                 err = io.StringIO()

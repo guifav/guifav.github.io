@@ -3796,7 +3796,7 @@ class LlmRankingTest(unittest.TestCase):
 
     def page(self, cards: list[str] | None = None, resumo_rows: int = 20, resumos: int = 1,
              meta: str = '<meta name="dados-publicados-em" content="2026-12-04">', modified: str = "2026-12-04",
-             page_type: str = "CollectionPage", itens: int = 20, faq: bool = True, extra: str = "",
+             page_type: str | list = "CollectionPage", itens: int = 20, faq: bool = True, extra: str = "",
              attribution: bool = True, license_rel: str = "license", jsonld: str | None = None,
              versao: str = '<meta name="dados-versao" content="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">') -> list[str]:
         cards = [self.card(i) for i in range(20)] if cards is None else cards
@@ -3883,6 +3883,9 @@ class LlmRankingTest(unittest.TestCase):
     def test_jsonld(self):
         self.has(self.page(modified="2026-11-30"), "diferente da data dos dados")
         self.assertEqual(self.page(page_type="WebPage"), [])
+        # r2 do #273 (agy P4): @type em lista é JSON-LD válido e não derruba a regra.
+        self.assertEqual(self.page(page_type=["CollectionPage", "WebPage"]), [])
+        self.has(self.page(page_type=["Dataset", 3]), "esperava um WebPage ou CollectionPage")
         self.has(self.page(page_type="Dataset"), "esperava um WebPage ou CollectionPage")
         self.has(self.page(jsonld="{"), "JSON-LD inválido")
         self.has(self.page(jsonld='{"@graph": null}'), "esperava um WebPage ou CollectionPage")

@@ -3128,6 +3128,14 @@ LLM_LICENSE_PREFIX = "https://creativecommons.org/licenses/by/4.0/"
 LLM_PAGE_TYPES = {"WebPage", "CollectionPage"}
 
 
+def _tipos(n: dict) -> set:
+    """O @type de um nó JSON-LD como conjunto (string ou lista de strings, ambos válidos em JSON-LD)."""
+    t = n.get("@type")
+    if isinstance(t, str):
+        return {t}
+    return {x for x in t if isinstance(x, str)} if isinstance(t, list) else set()
+
+
 class _LlmRanking(HTMLParser):
     """Os cards (<article class="lc">) com a data e as linhas da tabela de cada um, as linhas da tabela resumo
     (table.rs), as metas DATA_META e VERSAO_META, os JSON-LD e os links da página."""
@@ -3290,17 +3298,17 @@ def check_llm_ranking(site: Path) -> list[str]:
             continue
         g = doc.get("@graph", [doc]) if isinstance(doc, dict) else []
         nodes += [n for n in (g if isinstance(g, list) else []) if isinstance(n, dict)]
-    pages = [n for n in nodes if n.get("@type") in LLM_PAGE_TYPES]
+    pages = [n for n in nodes if _tipos(n) & LLM_PAGE_TYPES]
     if len(pages) != 1:
         problems.append(f"{rel}: esperava um WebPage ou CollectionPage no JSON-LD, achou {len(pages)}")
     elif data and pages[0].get("dateModified") != data:
         problems.append(f"{rel}: dateModified do JSON-LD ({pages[0].get('dateModified')!r}) diferente da data dos "
                         f"dados ({data!r})")
-    listas = [n for n in nodes if n.get("@type") == "ItemList"]
+    listas = [n for n in nodes if "ItemList" in _tipos(n)]
     elementos = listas[0].get("itemListElement") if len(listas) == 1 else None
     if not isinstance(elementos, list) or len(elementos) != LLM_RANKING_CARDS:
         problems.append(f"{rel}: esperava um ItemList com {LLM_RANKING_CARDS} itens no JSON-LD")
-    faqs = [n for n in nodes if n.get("@type") == "FAQPage"]
+    faqs = [n for n in nodes if "FAQPage" in _tipos(n)]
     if len(faqs) != 1 or not isinstance(faqs[0].get("mainEntity"), list) or not faqs[0]["mainEntity"]:
         problems.append(f"{rel}: esperava um FAQPage com perguntas no JSON-LD")
     hrefs = [h for h, _ in p.links]

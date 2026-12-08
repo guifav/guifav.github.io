@@ -148,7 +148,21 @@ ORGS = {"anthropic": "Anthropic", "google": "Google", "openai": "OpenAI", "amazo
 DO = {"Google", "Alibaba"}  # "do Google"; o resto, "da Anthropic", "da OpenAI"
 # Sufixos de nível de esforço: viram etiqueta. Outro parêntese ("720p", "High, 20260813") fica no nome.
 ESFORCOS = {"Max", "xHigh", "High", "Medium", "Low", "Minimal", "Thinking"}
-FECHADAS = {"proprietary", "", "other"}  # não contam como licença aberta (vazio: a fonte não informa); sem caixa
+# Licenças que a fonte usa, comparadas sem caixa (lista fechada, como no main: valor novo falha no snapshot e no build,
+# para alguém decidir se é de pesos abertos; o último dado bom fica no ar e o wrapper da KVM manda o alerta).
+# Só ABERTAS conta como pesos abertos na FAQ; FECHADAS e SEM_INFORMACAO, não.
+FECHADAS = {"proprietary"}
+SEM_INFORMACAO = {"", "other"}  # vazio: a fonte não informa (o Alignment Index não traz licença)
+ABERTAS = {s.lower() for s in (
+    "AI2 ImpACT Low-risk", "Apache 2.0", "Apache-2.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0", "DBRX LICENSE", "DeepSeek",
+    "DeepSeek License", "Falcon-180B TII License", "Gemma", "Gemma license", "Jamba Open", "Kimi K3 license",
+    "Kimi K3.1 Pro License", "Llama", "Llama 2 Community", "Llama 3 Community", "Llama 3.1", "Llama 3.1 Community",
+    "Llama 3.2", "Llama 4", "Llama-3.3", "MiniMax Community License", "minimax-h3-community-license-agreement",
+    "Mistral Research", "MIT", "Modified MIT", "MRL", "NexusFlow", "Non-commercial", "Nvidia", "Nvidia Open",
+    "Nvidia Open Model", "NVIDIA Open Model", "OpenMDW-1.1", "Qianwen LICENSE", "Qwen", "tencent-hunyuan-community",
+    "Yi License",
+)}
+LICENCAS = FECHADAS | SEM_INFORMACAO | ABERTAS
 
 
 class RankingError(Exception):
@@ -188,6 +202,8 @@ def validar_top(top, onde: str) -> None:
         nomes.add(m["modelo"])
         if not isinstance(m["organizacao"], str) or not isinstance(m["licenca"], str):
             raise RankingError(f"{onde}[{i}]: organização ou licença inválida")
+        if _licenca(m) not in LICENCAS:
+            raise RankingError(f"{onde}[{i}]: licença desconhecida {m['licenca']!r} (classifique em build_llm_ranking.py)")
         if not all(_num(m[k]) for k in ("nota", "inferior", "superior")):
             raise RankingError(f"{onde}[{i}]: nota ou intervalo não numérico")
         if not m["inferior"] <= m["nota"] <= m["superior"]:
@@ -231,6 +247,9 @@ def validar_ranking(slug: str, r, ver: date) -> None:
     if type(r["total"]) is not int or r["total"] < TOP:
         raise RankingError(f"rankings.{slug}.total inválido: {r['total']!r}")
     validar_top(r["top"], f"rankings.{slug}.top")
+    rk = POR_SLUG.get(slug)
+    if rk and rk.escala == "indice" and not all(0 <= m["inferior"] and m["superior"] <= 100 for m in r["top"]):
+        raise RankingError(f"rankings.{slug}.top: índice ou intervalo fora de 0 a 100")
 
 
 # ---------------------------------------------------------------- cálculos
@@ -250,8 +269,12 @@ def publicacao_mais_recente(snap: dict) -> date:
     return max(date.fromisoformat(r["publicacao"]) for r in snap["rankings"].values())
 
 
+def _licenca(m: dict) -> str:
+    return m["licenca"].strip().lower()
+
+
 def aberto(m: dict) -> bool:
-    return m["licenca"].strip().lower() not in FECHADAS
+    return _licenca(m) in ABERTAS
 
 
 # ---------------------------------------------------------------- formatação
@@ -515,7 +538,7 @@ def _resumo_grupo(rks: list[Ranking], snap: dict) -> str:
         frase = f"{dom} em 1º nos {n}" if n > 1 else f"{dom} em 1º"
     elif k > 1:
         outros = [x for i, x in enumerate(lideres) if x != dom and x not in lideres[:i]]
-        frase = f"{dom} em 1º em {k} de {n} (os outros: {', '.join(outros)})"
+        frase = f"{dom} em 1º em {k} de {n} ({'o outro' if len(outros) == 1 else 'os outros'}: {', '.join(outros)})"
     else:
         frase = "; ".join(f"{x} em {r.tarefa.lower()}" for x, r in zip(lideres, rks))
     if n_emp:
