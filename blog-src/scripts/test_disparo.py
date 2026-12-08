@@ -1177,6 +1177,63 @@ class PreheaderTest(unittest.TestCase):
                     with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
                         D.Doc(doc_pre(corpo=f'<{lst} class="lst-kix_p-0"><li>{inline}</li></{lst}>' + CORPO_PRE)).convert()
 
+    def test_label_with_whitespace_after_the_break_is_found(self):
+        # r2 (Kimi, cobertura): espaço depois da quebra não esconde o rótulo
+        inline = "<span>Oi,</span><br><span>&nbsp; Pre-header: previa</span>"
+        for tag in ("p", "h3"):
+            with self.subTest(tag):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{inline}</{tag}>")).convert()
+        with self.subTest("li"):
+            with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                D.Doc(doc_pre(corpo=f'<ul class="lst-kix_p-0"><li>{inline}</li></ul>' + CORPO_PRE)).convert()
+
+    def test_every_non_empty_block_closes_the_position(self):
+        # r2 (Kimi, cobertura): qualquer bloco com texto entre o Assunto e a linha fecha a posição; vazios não
+        linha = "<p><span>Pre-header: previa</span></p>"
+        cheios = {"p": "<p><span>Oi</span></p>", "h1": "<h1><span>T</span></h1>", "h2": "<h2><span>T</span></h2>",
+                  "h3": "<h3><span>T</span></h3>", "ul": '<ul class="lst-kix_p-0"><li><span>i</span></li></ul>',
+                  "ol": '<ol class="lst-kix_p-0"><li><span>i</span></li></ol>', "hr": "<hr>"}
+        for nome, bloco in cheios.items():
+            with self.subTest(nome):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(bloco, linha)).convert()
+        vazios = {"p": "<p><span></span></p>", "p_nbsp": "<p><span>&nbsp; </span></p>", "h2": "<h2><span></span></h2>",
+                  "ul": '<ul class="lst-kix_p-0"><li><span></span></li></ul>', "ol_sem_item": '<ol class="lst-kix_p-0"></ol>'}
+        for nome, bloco in vazios.items():
+            with self.subTest(nome):
+                _, _, pre, _, _ = self.convert_render(doc_pre(bloco, linha))
+                self.assertEqual(pre, "previa")
+
+    def test_label_inside_a_link_is_found_and_link_text_is_the_preview(self):
+        # r2 (Astra P2): o texto do email acrescenta "(url)" depois do link, e o rótulo deixava de casar
+        a = '<a href="https://www.google.com/url?q=https://example.com/&amp;sa=D">'
+        rotulo_link = f"<span>{a}Pre-header</a></span><span>: Minha previa</span>"
+        _, blocos, pre, html, texto = self.convert_render(doc_pre(f"<p>{rotulo_link}</p>"))
+        self.assertEqual(pre, "Minha previa")
+        self.assertNotIn("Minha previa", corpo_visivel(html))
+        self.assertNotIn("example.com", html + texto)
+        self.assertEqual(len(blocos), 4)
+        for tag in ("p", "h1", "h2", "h3"):
+            with self.subTest(tag):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=CORPO_PRE + f"<{tag}>{rotulo_link}</{tag}>")).convert()
+        for lst in ("ul", "ol"):
+            with self.subTest(lst):
+                with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
+                    D.Doc(doc_pre(corpo=f'<{lst} class="lst-kix_p-0"><li>{rotulo_link}</li></{lst}>' + CORPO_PRE)).convert()
+        # link no texto da prévia: fica só o texto do link, sem a URL
+        _, _, pre, html, _ = self.convert_render(
+            doc_pre(f'<p><span>Pre-header: Veja </span><span>{a}o blog</a></span><span> hoje</span></p>'))
+        self.assertEqual(pre, "Veja o blog hoje")
+        self.assertEqual(oculto(html), "Veja o blog hoje")
+        # espaços seguidos dentro da prévia viram um, como no resto do texto do email
+        _, _, pre, _, _ = self.convert_render(doc_pre("<p><span>Pre-header: Pra&nbsp;&nbsp; \tfechar</span></p>"))
+        self.assertEqual(pre, "Pra fechar")
+        # o limite conta o texto visível
+        _, _, pre, _, _ = self.convert_render(doc_pre(f'<p><span>Pre-header: </span><span>{a}{"x" * 200}</a></span></p>'))
+        self.assertEqual(pre, "x" * 200)
+
     def test_break_in_the_middle_of_a_body_line_without_label_is_untouched(self):
         # quebra comum no corpo continua como antes, inclusive com "header" no meio da frase
         _, blocos, pre, _, _ = self.convert_render(
@@ -1233,6 +1290,8 @@ class PreheaderRunTest(Base):
             "br_no_fim": (doc_pre("<p><span>Pre-header: x</span><br></p>"), "numa linha só"),
             "rotulo_depois_de_br_no_corpo": (doc_pre(corpo=CORPO_PRE + "<p><span>Oi</span><br><span>Pre-header: x</span></p>"),
                                              "logo abaixo da linha do Assunto"),
+            "rotulo_em_link_no_corpo": (doc_pre(corpo=CORPO_PRE + '<p><span><a href="https://www.google.com/url?q=https://example.com/'
+                                                '&amp;sa=D">Pre-header</a></span><span>: x</span></p>'), "logo abaixo da linha do Assunto"),
         }
         for nome, (doc, msg) in casos.items():
             with self.subTest(nome):

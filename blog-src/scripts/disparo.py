@@ -357,6 +357,12 @@ class Doc:
         parts = [self.inline(c) for c in el.children]
         return "".join(p[0] for p in parts).strip(), re.sub(r"[ \t\u00a0]+", " ", "".join(p[1] for p in parts)).strip()
 
+    def _visivel(self, el: N.El) -> str:
+        """O texto que o leitor vê no bloco, sem strip: links só com o texto (sem a URL que o texto do email acrescenta),
+        <br> como quebra. O rótulo e as quebras do pre-header são procurados aqui (#275)."""
+        h = "".join(self.inline(c)[0] for c in el.children)
+        return H.unescape(re.sub(r"<[^>]*>", "", h.replace("<br>", "\n")))
+
     def convert(self) -> tuple[str, list[tuple[str, str]], str | None]:
         """(assunto, blocos [(html, texto)], pre-header da linha "Pre-header: ..." ou None)."""
         assunto = None
@@ -388,7 +394,7 @@ class Doc:
                         raise SyncError(f"elemento fora da lista no documento: <{li.tag}> em lista")
                     h, txt = self._inline_children(li)
                     if txt:
-                        if PREHEADER_LINHA.search(txt):
+                        if PREHEADER_LINHA.search(self._visivel(li)):
                             raise SyncError(PREHEADER_FORA)
                         logo_abaixo_do_assunto = False
                         lista.append((t, nivel, h, txt))
@@ -407,11 +413,11 @@ class Doc:
                     assunto = m.group(1).strip()
                     logo_abaixo_do_assunto = True
                     continue
-                if PREHEADER_LINHA.search(txt):
+                visivel = self._visivel(c)
+                if PREHEADER_LINHA.search(visivel):
                     if not logo_abaixo_do_assunto:
                         raise SyncError(PREHEADER_FORA)
-                    bruto = "".join(self.inline(x)[1] for x in c.children)  # txt perde as quebras das pontas
-                    preheader = _preheader(txt, bruto)
+                    preheader = _preheader(visivel)
                     logo_abaixo_do_assunto = False
                     continue
                 logo_abaixo_do_assunto = False
@@ -433,12 +439,13 @@ class Doc:
         return assunto, blocos, preheader
 
 
-def _preheader(txt: str, bruto: str) -> str:
-    """Texto da linha "Pre-header: ...": uma linha só (sem quebra em lugar nenhum do bloco, pontas incluídas), não
-    vazio, até PREHEADER_MAX caracteres (nunca truncado). txt é o bloco normalizado; bruto, o mesmo texto sem strip."""
-    if "\n" in bruto or "\r" in bruto:
+def _preheader(visivel: str) -> str:
+    """Texto da linha "Pre-header: ...", a partir do texto visível do bloco (sem strip): uma linha só (sem quebra em
+    lugar nenhum do bloco, pontas incluídas), não vazio, até PREHEADER_MAX caracteres (nunca truncado)."""
+    if "\n" in visivel or "\r" in visivel:
         raise SyncError("o pre-header precisa ficar numa linha só, logo abaixo do Assunto (sem quebra de linha)")
-    texto = txt[PREHEADER_RE.match(txt).end():].strip()
+    linha = re.sub(r"[ \t\u00a0]+", " ", visivel).strip()
+    texto = linha[PREHEADER_RE.match(linha).end():].strip()
     if not texto:
         raise SyncError('linha "Pre-header:" sem texto: escreva a prévia depois dos dois pontos ou apague a linha')
     if len(texto) > N.PREHEADER_MAX:
