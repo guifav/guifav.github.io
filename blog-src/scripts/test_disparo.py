@@ -1214,6 +1214,10 @@ class PreheaderTest(unittest.TestCase):
         self.assertNotIn("Minha previa", corpo_visivel(html))
         self.assertNotIn("example.com", html + texto)
         self.assertEqual(len(blocos), 4)
+        # r2 (Kimi P1): rótulo com os dois pontos dentro do link; a URL não entra na prévia
+        _, _, pre, html, _ = self.convert_render(doc_pre(f"<p><span>{a}Pre-header:</a></span><span> Minha previa</span></p>"))
+        self.assertEqual(pre, "Minha previa")
+        self.assertNotIn("example.com", html)
         for tag in ("p", "h1", "h2", "h3"):
             with self.subTest(tag):
                 with self.assertRaisesRegex(D.SyncError, "logo abaixo da linha do Assunto"):
