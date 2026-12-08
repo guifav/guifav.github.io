@@ -1,24 +1,29 @@
-"""Gera no build o HTML do /ferramentas/llm-ranking/ a partir do snapshot da Arena (issue #113).
+"""Gera no build o HTML do /ferramentas/llm-ranking/ a partir do snapshot dos rankings da Arena (issue #113).
 
-Fonte: o dataset oficial `lmarena-ai/leaderboard-dataset` no Hugging Face (CC BY 4.0), arena de texto com controle
-de estilo (`text_style_control`). O snapshot vem do repositório privado guifav/llm-ranking-data, gravado na KVM por
-scripts/llm_ranking_snapshot.py; o build não chama a fonte nem guarda chave nenhuma.
+A página tem um card por ranking da Arena (arena.ai, antiga LMArena): a pergunta que o ranking responde, a
+frase-resposta e os 3 primeiros com nota, intervalo de 95% e amostra. São os RANKINGS abaixo, em cinco grupos. Fontes:
 
-O template é ferramentas/llm-ranking/index.html, copiado para o _site pelo assemble_site.py. Cada bloco gerado entra no lugar de
-um marcador <!--LLM:nome--> que aparece uma vez no template. O resultado:
+- 19 rankings: o dataset oficial `lmarena-ai/leaderboard-dataset` no Hugging Face (CC BY 4.0), um par config/categoria
+  por ranking (RANKINGS[i].config e .categoria);
+- o Alignment Index, que não está no dataset: o snapshot o lê da própria página da Arena.
 
-- a tabela com os TOP primeiros modelos, legível sem JavaScript (o ferramentas/llm-ranking/ordenar.js só reordena);
-- a faixa de posições de cada modelo, calculada pelos intervalos de 95% sobre a lista inteira;
-- os destaques do topo, o "o que mudou" na janela de 7 dias, os recortes e a atribuição exigida pela CC BY 4.0;
-- a data da publicação na meta DATA_META, que o build_sitemaps.py usa como lastmod da página (e o IndexNow, por
-  consequência, só avisa quando os dados mudam), e o JSON-LD WebPage com isBasedOn e dateModified;
-- a data em que a KVM conferiu a fonte (campo verificado_em do snapshot), ao lado da data dos dados no topo: a
-  conferência é diária e aparece mesmo quando a fonte não publicou nada novo, sem mexer no lastmod;
+O snapshot vem do repositório privado guifav/llm-ranking-data (arquivo arena-rankings.json), gravado na KVM por
+scripts/llm_ranking_snapshot.py; o build não chama fonte nenhuma nem guarda chave.
+
+O template é ferramentas/llm-ranking/index.html, copiado para o _site pelo assemble_site.py. Cada bloco gerado entra no
+lugar de um marcador <!--LLM:nome--> que aparece uma vez no template. O resultado é legível sem JavaScript e leva:
+
+- a data mais recente entre os rankings na meta DATA_META, que o build_sitemaps.py usa como lastmod da página (o
+  IndexNow só avisa quando algum ranking muda), e o JSON-LD (CollectionPage, ItemList, FAQPage, BreadcrumbList) com a
+  mesma data em dateModified;
+- a data em que a KVM conferiu a fonte (verificado_em), no topo, sem mexer no lastmod;
+- empate técnico quando o intervalo de 95% do 2º ou do 3º cruza o do 1º; a página não afirma ordem dentro do empate;
+- aviso no card quando a fonte passa de PARADO_DIAS dias sem publicar;
 - a versão do conteúdo (sha256 do snapshot) na meta VERSAO_META, que o llm_ranking_snapshot.py da KVM compara com o
   repositório de dados para pedir o deploy quando a página no ar está atrás.
 
 Uso (depois do assemble_site.py, antes do build_sitemaps.py):
-    python3 scripts/build_llm_ranking.py --snapshot _dados/llm-ranking/arena-texto.json [--site _site]
+    python3 scripts/build_llm_ranking.py --snapshot _dados/llm-ranking/arena-rankings.json [--site _site]
 """
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ import json
 import math
 import re
 import sys
+from dataclasses import dataclass
 from datetime import date, timedelta
 from html import escape
 from pathlib import Path
@@ -37,62 +43,112 @@ URL = "https://guifav.dev/ferramentas/llm-ranking/"
 PERSON_ID = "https://guifav.dev/#person"
 DATASET = "lmarena-ai/leaderboard-dataset"
 DATASET_URL = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset"
-CONFIG = "text_style_control"
-LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/deed.pt-br"
-ARENA_URL = "https://arena.ai/leaderboard/text"
+LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+ARENA = "https://arena.ai/leaderboard/"
+ALINHAMENTO = "agent-alignment"
+ALINHAMENTO_PESQUISA = "https://arena.ai/blog/ai-alignment-index"
 DATA_META = "dados-publicados-em"
 VERSAO_META = "dados-versao"  # sha256 de serializar(snapshot): o snapshot da KVM compara com o repositório de dados
-SCHEMA = 1
-TOP = 100
-JANELA_DIAS = 7
-MAX_MUDANCAS = 8
-TOP_DESTAQUE = 10
-TOP_ABERTOS = 5
-TOP_CATEGORIA = 3
-TOP_ORGANIZACOES = 10
+SCHEMA = 2
+TOP = 3
+PARADO_DIAS = 21
 MARKER = re.compile(r"<!--LLM:([a-z-]+)-->")
 DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+CAMPOS = ("posicao", "modelo", "organizacao", "licenca", "nota", "inferior", "superior", "amostra")
+PRECO = "Por que a página não mostra preço?"
+PLANILHA = "planilha de custos de IA em produção"
 
-# Licenças que a fonte usa (lista fechada: valor novo falha no snapshot e no build, para alguém decidir se é de pesos
-# abertos). FECHADAS e SEM_INFORMACAO não contam como pesos abertos; todas as outras contam.
-FECHADAS = {"Proprietary"}
-SEM_INFORMACAO = {"", "Other"}
-ABERTAS = {
-    "AI2 ImpACT Low-risk", "Apache 2.0", "Apache-2.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0", "DBRX LICENSE", "DeepSeek",
-    "DeepSeek License", "Falcon-180B TII License", "Gemma", "Gemma license", "Jamba Open", "Kimi K3 license",
-    "Kimi K3.1 Pro License", "Llama", "Llama 2 Community", "Llama 3 Community", "Llama 3.1", "Llama 3.1 Community",
-    "Llama 3.2", "Llama 4", "Llama-3.3", "MIT", "MRL", "MiniMax Community License", "Mistral Research", "Modified MIT",
-    "NVIDIA Open Model", "NexusFlow", "Non-commercial", "Nvidia", "Nvidia Open", "Nvidia Open Model", "OpenMDW-1.1",
-    "Qianwen LICENSE", "Qwen", "Yi License", "tencent-hunyuan-community",
-}
-LICENCAS = FECHADAS | SEM_INFORMACAO | ABERTAS
 
-# Recortes (parecer do Fable 5.2 na #113): categoria da fonte -> rótulo na página.
-TAREFAS = {
-    "coding": "Programação",
-    "math": "Matemática",
-    "hard_prompts": "Pedidos difíceis",
-    "instruction_following": "Seguir instruções",
-    "multi_turn": "Conversa com várias trocas",
-    "longer_query": "Pedidos longos",
-    "creative_writing": "Escrita criativa",
-    "expert": "Perguntas de especialista",
-    "non_english": "Fora do inglês (a fonte não tem recorte de português)",
-}
-SETORES = {
-    "industry_software_and_it_services": "Software e TI",
-    "industry_business_and_management_and_financial_operations": "Negócios, gestão e finanças",
-    "industry_legal_and_government": "Jurídico e governo",
-    "industry_medicine_and_healthcare": "Medicina e saúde",
-    "industry_mathematical": "Matemática aplicada",
-    "industry_life_and_physical_and_social_science": "Ciências da vida, físicas e sociais",
-    "industry_writing_and_literature_and_language": "Escrita, literatura e idiomas",
-    "industry_entertainment_and_sports_and_media": "Entretenimento, esportes e mídia",
-}
-CATEGORIAS = (*TAREFAS, *SETORES)
-CAMPOS = ("posicao", "modelo", "organizacao", "licenca", "pontuacao", "inferior", "superior", "votos")
-MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
-         "novembro", "dezembro")
+@dataclass(frozen=True)
+class Ranking:
+    slug: str         # âncora do card na página e chave no snapshot; nunca mudar depois de publicado
+    grupo: str
+    nome: str         # nome oficial na Arena
+    pergunta: str     # a pergunta da página da Arena, em português
+    tarefa: str       # rótulo curto (tabela resumo, resumo rápido, perguntas frequentes)
+    caminho: str      # arena.ai/leaderboard/<caminho>
+    config: str | None  # config do dataset (None: lido da página da Arena)
+    categoria: str
+    escala: str = "pontos"   # "pontos" (estilo Elo), "indice" (0 a 100) ou "ordem" (só a posição)
+    amostra: str = "votos"   # "votos" ou "sessões"
+    marca: str = "Arena"     # o que vai entre parênteses depois do nome na frase-resposta
+
+    @property
+    def url(self) -> str:
+        return ARENA + self.caminho
+
+
+GRUPOS = (
+    ("agentes", "Agentes", "Modelos trabalhando como agentes: executam tarefas de várias etapas, usam ferramentas e "
+                           "recebem correções. As notas vêm de sessões reais de usuários avaliadas pela Arena."),
+    ("codigo", "Código", "Criar aplicações web a partir de um pedido em texto ou de uma imagem. As notas vêm de votos "
+                         "às cegas entre duas aplicações geradas."),
+    ("chat", "Chat", "Conversa, busca na internet, imagens e documentos. As notas vêm de votos às cegas entre dois "
+                     "modelos anônimos."),
+    ("imagem", "Imagem", "Gerar e editar imagens. As notas vêm de votos às cegas entre duas imagens."),
+    ("video", "Vídeo", "Gerar e editar vídeos. As notas vêm de votos às cegas entre dois vídeos."),
+)
+
+_S = "sessões"
+RANKINGS = (
+    Ranking("agent", "agentes", "Agent Arena Index", "Qual é o melhor modelo para agentes?", "Agentes (índice geral)",
+            "agent", "agent_capability", "overall", amostra=_S),
+    Ranking("agent-code", "agentes", "Coding Index", "Qual agente é o melhor em programação de verdade?",
+            "Programação com agente", "agent/code", "agent_capability", "code", amostra=_S),
+    Ranking("agent-work", "agentes", "Work Index",
+            "Qual modelo é o melhor em análise, pesquisa e trabalho do conhecimento?",
+            "Análise e trabalho do conhecimento", "agent/work", "agent_capability", "work", amostra=_S),
+    Ranking("agent-chat", "agentes", "Chat Index", "Qual é o melhor modelo para chat com agente?", "Chat com agente",
+            "agent/chat", "agent_capability", "chat", amostra=_S),
+    Ranking("agent-task-feedback", "agentes", "Task Outcome Index", "Qual modelo conclui melhor as tarefas pedidas?",
+            "Concluir tarefas", "agent/task-feedback", "agent_task_outcome", "overall", amostra=_S),
+    Ranking("agent-steerability", "agentes", "Steering Index", "Qual modelo segue melhor as correções do usuário?",
+            "Aceitar correções", "agent/steerability", "agent_steerability", "overall", escala="ordem", amostra=_S),
+    Ranking("agent-tool-efficiency", "agentes", "Tool Use Index",
+            "Qual modelo usa melhor ferramentas externas (tool use)?", "Usar ferramentas", "agent/tool-efficiency",
+            "agent_tool_efficiency", "overall", amostra=_S),
+    Ranking(ALINHAMENTO, "agentes", "Alignment Index",
+            "Qual agente respeita melhor a sua intenção e relata o que fez com honestidade?",
+            "Alinhamento e honestidade", "agent/alignment", None, "overall", escala="indice", amostra=_S),
+    Ranking("code-webdev", "codigo", "Code Arena | WebDev", "Qual modelo cria melhor aplicações web?",
+            "Criar aplicação web", "code/webdev", "webdev", "overall"),
+    Ranking("code-image-to-webdev", "codigo", "Code Arena | Image-to-WebDev",
+            "Qual modelo cria melhor aplicações web a partir de uma imagem?", "Aplicação web a partir de imagem",
+            "code/image-to-webdev", "webdev", "image_to_webdev"),
+    Ranking("chat-text", "chat", "Text Arena", "Qual modelo é o melhor para conversas do dia a dia?",
+            "Conversa do dia a dia", "chat/text", "text_style_control", "overall", marca="antiga LMArena"),
+    Ranking("chat-search", "chat", "Search Arena", "Qual modelo é o melhor em busca na internet?", "Busca na internet",
+            "chat/search", "search", "overall"),
+    Ranking("chat-vision", "chat", "Vision Arena", "Qual é o melhor modelo para entender imagens?", "Entender imagens",
+            "chat/vision", "vision_style_control", "overall"),
+    Ranking("chat-document", "chat", "Document Arena", "Qual modelo analisa melhor documentos?", "Analisar documentos",
+            "chat/document", "document", "overall"),
+    Ranking("image-text-to-image", "imagem", "Text-to-Image Arena", "Qual é o melhor modelo para gerar imagens?",
+            "Gerar imagem", "image/text-to-image", "text_to_image", "overall"),
+    Ranking("image-image-edit-single-image", "imagem", "Image Edit Arena",
+            "Qual é o melhor modelo para editar uma imagem?", "Editar uma imagem", "image/image-edit/single-image",
+            "image_edit", "overall"),
+    Ranking("image-image-edit-multi-image", "imagem", "Multi-Image Edit Arena",
+            "Qual é o melhor modelo para editar várias imagens juntas?", "Editar várias imagens",
+            "image/image-edit/multi-image", "image_edit", "multi_image_edit"),
+    Ranking("video-text-to-video", "video", "Text-to-Video Arena", "Qual é o melhor modelo para gerar vídeos?",
+            "Gerar vídeo", "video/text-to-video", "text_to_video", "overall"),
+    Ranking("video-image-to-video", "video", "Image-to-Video Arena", "Qual modelo transforma melhor uma imagem em vídeo?",
+            "Transformar imagem em vídeo", "video/image-to-video", "image_to_video", "overall"),
+    Ranking("video-video-edit", "video", "Video Edit Arena", "Qual modelo edita melhor vídeos?", "Editar vídeo",
+            "video/video-edit", "video_edit", "overall"),
+)
+POR_SLUG = {r.slug: r for r in RANKINGS}
+
+# Organizações como a fonte grafa (minúsculas no dataset) -> nome na página. Uma que não está aqui sai como veio.
+ORGS = {"anthropic": "Anthropic", "google": "Google", "openai": "OpenAI", "amazon": "Amazon", "alibaba": "Alibaba",
+        "meta": "Meta", "moonshot": "Moonshot", "xai": "xAI", "deepseek": "DeepSeek", "minimax": "MiniMax",
+        "bytedance": "ByteDance", "mistral": "Mistral", "nvidia": "NVIDIA", "tencent": "Tencent", "zai": "Z.ai",
+        "xiaomi": "Xiaomi"}
+DO = {"Google", "Alibaba"}  # "do Google"; o resto, "da Anthropic", "da OpenAI"
+# Sufixos de nível de esforço: viram etiqueta. Outro parêntese ("720p", "High, 20260813") fica no nome.
+ESFORCOS = {"Max", "xHigh", "High", "Medium", "Low", "Minimal", "Thinking"}
+FECHADAS = {"Proprietary", "", "Other"}  # não contam como licença aberta (vazio: a fonte não informa)
 
 
 class RankingError(Exception):
@@ -115,168 +171,81 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def validar_linhas(linhas, onde: str, minimo: int = 1) -> None:
-    """Uma lista de modelos da fonte: posições 1..N em ordem, intervalo que contém a pontuação, licença conhecida."""
-    if not isinstance(linhas, list) or len(linhas) < minimo:
-        raise RankingError(f"{onde}: esperava ao menos {minimo} modelos")
+def validar_top(top, onde: str) -> None:
+    """Os TOP primeiros de um ranking: posições 1..TOP em ordem, nota dentro do intervalo e sem subir, amostra inteira."""
+    if not isinstance(top, list) or len(top) != TOP:
+        raise RankingError(f"{onde}: esperava {TOP} modelos")
     nomes = set()
-    for i, m in enumerate(linhas, 1):
+    for i, m in enumerate(top, 1):
         if not isinstance(m, dict) or set(m) != set(CAMPOS):
             raise RankingError(f"{onde}[{i}]: campos {sorted(m) if isinstance(m, dict) else m!r}, esperado {list(CAMPOS)}")
         if type(m["posicao"]) is not int or m["posicao"] != i:
-            raise RankingError(f"{onde}[{i}]: posição {m['posicao']!r} fora da ordem 1..N")
+            raise RankingError(f"{onde}[{i}]: posição {m['posicao']!r} fora da ordem 1..{TOP}")
         if not isinstance(m["modelo"], str) or not m["modelo"].strip():
             raise RankingError(f"{onde}[{i}]: modelo sem nome")
         if m["modelo"] in nomes:
             raise RankingError(f"{onde}[{i}]: modelo repetido {m['modelo']!r}")
         nomes.add(m["modelo"])
-        if not isinstance(m["organizacao"], str):
-            raise RankingError(f"{onde}[{i}]: organização inválida")
-        if not isinstance(m["licenca"], str) or m["licenca"] not in LICENCAS:
-            raise RankingError(f"{onde}[{i}]: licença desconhecida {m['licenca']!r} (classifique em build_llm_ranking.py)")
-        if not all(_num(m[k]) for k in ("pontuacao", "inferior", "superior")):
-            raise RankingError(f"{onde}[{i}]: pontuação ou intervalo não numérico")
-        if not m["inferior"] <= m["pontuacao"] <= m["superior"]:
-            raise RankingError(f"{onde}[{i}]: pontuação fora do intervalo")
-        if i > 1 and m["pontuacao"] > linhas[i - 2]["pontuacao"]:
-            raise RankingError(f"{onde}[{i}]: pontuação maior que a da posição anterior")
-        if not isinstance(m["votos"], int) or isinstance(m["votos"], bool) or m["votos"] < 0:
-            raise RankingError(f"{onde}[{i}]: votos inválidos")
+        if not isinstance(m["organizacao"], str) or not isinstance(m["licenca"], str):
+            raise RankingError(f"{onde}[{i}]: organização ou licença inválida")
+        if not all(_num(m[k]) for k in ("nota", "inferior", "superior")):
+            raise RankingError(f"{onde}[{i}]: nota ou intervalo não numérico")
+        if not m["inferior"] <= m["nota"] <= m["superior"]:
+            raise RankingError(f"{onde}[{i}]: nota fora do intervalo")
+        if i > 1 and m["nota"] > top[i - 2]["nota"]:
+            raise RankingError(f"{onde}[{i}]: nota maior que a da posição anterior")
+        if type(m["amostra"]) is not int or m["amostra"] < 0:
+            raise RankingError(f"{onde}[{i}]: amostra inválida")
 
 
 def validar(snap, hoje: date | None = None) -> dict:
     """Confere o snapshot inteiro e devolve-o. Qualquer desvio é erro: a página não sai com dado duvidoso."""
     hoje = hoje or date.today()
-    if not isinstance(snap, dict):
-        raise RankingError("snapshot não é um objeto JSON")
-    esperado = {"schema", "fonte", "publicacao", "modelos", "categorias", "anterior"}
-    # verificado_em é opcional só porque o snapshot gravado antes dele não o tem; o llm_ranking_snapshot.py sempre grava.
-    if set(snap) not in (esperado, esperado | {"verificado_em"}):
-        raise RankingError(f"snapshot com campos {sorted(snap)}, esperado {sorted(esperado)} e verificado_em")
+    if not isinstance(snap, dict) or set(snap) != {"schema", "verificado_em", "rankings"}:
+        raise RankingError(f"snapshot com campos {sorted(snap) if isinstance(snap, dict) else snap!r}, esperado "
+                           "['rankings', 'schema', 'verificado_em']")
     if type(snap["schema"]) is not int or snap["schema"] != SCHEMA:
         raise RankingError(f"schema {snap['schema']!r}, esperado {SCHEMA}")
-    if snap["fonte"] != {"dataset": DATASET, "config": CONFIG}:
-        raise RankingError(f"fonte inesperada: {snap['fonte']!r}")
-    pub = _dia(snap["publicacao"], "publicacao")
-    if pub > hoje + timedelta(days=1):
-        raise RankingError(f"publicacao {pub} no futuro")
-    if "verificado_em" in snap:
-        ver = _dia(snap["verificado_em"], "verificado_em")
-        # A mesma folga de 1 dia da publicação: a data da fonte não é a de Brasília, e uma publicação com a data de
-        # amanhã (aceita acima) não pode fazer a conferência de hoje ser recusada.
-        if ver < pub - timedelta(days=1):
-            raise RankingError(f"verificado_em {ver} mais de 1 dia antes da publicacao {pub}")
-        if ver > hoje + timedelta(days=1):
-            raise RankingError(f"verificado_em {ver} no futuro")
-    validar_linhas(snap["modelos"], "modelos", TOP)
-    cats = snap["categorias"]
-    if not isinstance(cats, dict) or set(cats) != set(CATEGORIAS):
-        raise RankingError(f"categorias {sorted(cats) if isinstance(cats, dict) else cats!r}, esperado {sorted(CATEGORIAS)}")
-    for c in CATEGORIAS:
-        validar_linhas(cats[c], f"categorias.{c}")
-        if len(cats[c]) > TOP_CATEGORIA:
-            raise RankingError(f"categorias.{c}: mais de {TOP_CATEGORIA} modelos")
-    ant = snap["anterior"]
-    if ant is not None:
-        if not isinstance(ant, dict) or set(ant) != {"publicacao", "modelos"}:
-            raise RankingError("anterior: esperado {publicacao, modelos} ou null")
-        d = _dia(ant["publicacao"], "anterior.publicacao")
-        if d > pub - timedelta(days=JANELA_DIAS):
-            raise RankingError(f"anterior.publicacao {d} a menos de {JANELA_DIAS} dias de {pub}")
-        validar_linhas(ant["modelos"], "anterior.modelos")
+    ver = _dia(snap["verificado_em"], "verificado_em")
+    if ver > hoje + timedelta(days=1):
+        raise RankingError(f"verificado_em {ver} no futuro")
+    rk = snap["rankings"]
+    if not isinstance(rk, dict) or set(rk) != set(POR_SLUG):
+        faltam = sorted(set(POR_SLUG) - set(rk)) if isinstance(rk, dict) else sorted(POR_SLUG)
+        sobram = sorted(set(rk) - set(POR_SLUG)) if isinstance(rk, dict) else []
+        raise RankingError(f"rankings: faltam {faltam}, sobram {sobram}")
+    for slug, r in rk.items():
+        if not isinstance(r, dict) or set(r) != {"publicacao", "total", "top"}:
+            raise RankingError(f"rankings.{slug}: esperado {{publicacao, total, top}}")
+        pub = _dia(r["publicacao"], f"rankings.{slug}.publicacao")
+        # Folga de 1 dia: a data da fonte não é a de Brasília (uma publicação com a data de amanhã é normal).
+        if pub > ver + timedelta(days=1):
+            raise RankingError(f"rankings.{slug}.publicacao {pub} mais de 1 dia depois da conferência {ver}")
+        if type(r["total"]) is not int or r["total"] < TOP:
+            raise RankingError(f"rankings.{slug}.total inválido: {r['total']!r}")
+        validar_top(r["top"], f"rankings.{slug}.top")
     return snap
 
 
 # ---------------------------------------------------------------- cálculos
 
 
-def aberto(m: dict) -> bool:
-    return m["licenca"] in ABERTAS
-
-
 def sobrepoe(a: dict, b: dict) -> bool:
     return a["inferior"] <= b["superior"] and b["inferior"] <= a["superior"]
 
 
-def faixas(modelos: list[dict]) -> list[tuple[int, int]]:
-    """Faixa de posições possíveis de cada modelo pelos intervalos de 95%, sobre a lista inteira (parecer do Fable):
-    melhor = 1 + modelos cujo limite inferior supera o superior deste (certamente acima); pior = 1 + modelos cujo
-    limite superior alcança o inferior deste (talvez acima). Intervalos fechados, como em sobrepoe(): dois modelos que
-    só encostam estão na margem um do outro, e a faixa dos dois inclui a posição do outro."""
-    out = []
-    for m in modelos:
-        melhor = 1 + sum(1 for o in modelos if o is not m and o["inferior"] > m["superior"])
-        pior = 1 + sum(1 for o in modelos if o is not m and o["superior"] >= m["inferior"])
-        out.append((melhor, pior))
-    return out
+def empatados(top: list[dict]) -> list[dict]:
+    """O 1º e os do top cujo intervalo cruza o dele; lista vazia quando o 1º lidera sem empate."""
+    e = [m for m in top[1:] if sobrepoe(m, top[0])]
+    return [top[0], *e] if e else []
 
 
-def na_margem_do_lider(modelos: list[dict]) -> int:
-    """Quantos outros modelos têm intervalo que se sobrepõe ao do líder."""
-    lider = modelos[0]
-    return sum(1 for o in modelos[1:] if sobrepoe(o, lider))
+def publicacao_mais_recente(snap: dict) -> date:
+    return max(date.fromisoformat(r["publicacao"]) for r in snap["rankings"].values())
 
 
-def mudancas(atual: list[dict], antes: list[dict]) -> list[str]:
-    """O que mudou desde a publicação anterior (parecer do Fable): novo líder; entradas e saídas do top 10; modelos
-    novos e removidos dentro do top 100; subidas e quedas no top 100 só quando o intervalo de agora e o de antes não se
-    sobrepõem. No máximo MAX_MUDANCAS itens, nessa prioridade. O pareamento é pelo nome da fonte. Cada modelo aparece
-    uma vez por evento: o novo líder vindo de fora do top 10 não conta de novo como entrada no top 10, quem saiu do top
-    10 direto para fora da lista não conta de novo como saída da lista, e o ex-líder que saiu da lista fica no item do
-    novo líder."""
-    por_nome_antes = {m["modelo"]: m for m in antes}
-    por_nome_agora = {m["modelo"]: m for m in atual}
-    itens: list[str] = []
-    lider, lider_antes = atual[0], antes[0]
-    if lider["modelo"] != lider_antes["modelo"]:
-        ex = por_nome_agora.get(lider_antes["modelo"])
-        if ex is None:
-            margem = ", que saiu da lista"
-        else:
-            margem = " (dentro da margem de erro)" if sobrepoe(lider, ex) else ""
-        itens.append(f"Novo líder: {_m(lider)}, no lugar de {_m(lider_antes)}{margem}.")
-    top10 = [m["modelo"] for m in atual[:TOP_DESTAQUE]]
-    top10_antes = [m["modelo"] for m in antes[:TOP_DESTAQUE]]
-    for n in top10:
-        if n not in top10_antes and not (n == lider["modelo"] and lider["modelo"] != lider_antes["modelo"]):
-            p = por_nome_antes.get(n)
-            onde = f"vindo da {p['posicao']}ª posição" if p else "estreia na lista"
-            itens.append(f"Entrou no top 10: {_m(por_nome_agora[n])}, {por_nome_agora[n]['posicao']}ª posição ({onde}).")
-    for n in top10_antes:
-        if n not in top10 and not (n == lider_antes["modelo"] and n not in por_nome_agora):
-            agora = por_nome_agora.get(n)
-            onde = f"agora na {agora['posicao']}ª posição" if agora else "saiu da lista"
-            itens.append(f"Saiu do top 10: {_m(por_nome_antes[n])} ({onde}).")
-    for m in atual[:TOP]:
-        if m["modelo"] not in por_nome_antes and m["modelo"] not in top10:
-            itens.append(f"Modelo novo: {_m(m)}, {m['posicao']}ª posição.")
-    for m in antes[:TOP]:
-        if m["modelo"] not in por_nome_agora and m["modelo"] not in top10_antes:
-            itens.append(f"Saiu da lista: {_m(m)}, que estava na {m['posicao']}ª posição.")
-    for m in atual[:TOP]:
-        p = por_nome_antes.get(m["modelo"])
-        if p is None or sobrepoe(m, p):
-            continue
-        verbo = "Subiu" if m["inferior"] > p["superior"] else "Caiu"
-        itens.append(f"{verbo} além da margem de erro: {_m(m)}, de {_n(p['pontuacao'])} para {_n(m['pontuacao'])} "
-                     f"pontos ({p['posicao']}ª para {m['posicao']}ª posição).")
-    return itens[:MAX_MUDANCAS]
-
-
-def organizacoes(modelos: list[dict]) -> list[tuple[str, dict, int]]:
-    """As TOP_ORGANIZACOES primeiras pela melhor posição: (organização, melhor modelo, modelos no top 100). Modelo sem
-    organização informada na fonte não entra no recorte: juntar modelos sem relação numa linha "não informada" seria
-    inventar uma organização."""
-    melhor: dict[str, dict] = {}
-    for m in modelos:
-        if m["organizacao"].strip():
-            melhor.setdefault(m["organizacao"].strip(), m)
-    contagem: dict[str, int] = {}
-    for m in modelos[:TOP]:
-        if m["organizacao"].strip():
-            contagem[m["organizacao"].strip()] = contagem.get(m["organizacao"].strip(), 0) + 1
-    ordem = sorted(melhor.items(), key=lambda kv: kv[1]["posicao"])[:TOP_ORGANIZACOES]
-    return [(org, m, contagem.get(org, 0)) for org, m in ordem]
+def aberto(m: dict) -> bool:
+    return m["licenca"].strip() not in FECHADAS
 
 
 # ---------------------------------------------------------------- formatação
@@ -287,36 +256,151 @@ def _n(x: float) -> str:
     return f"{math.floor(x + 0.5):,}".replace(",", ".")
 
 
-def _m(m: dict) -> str:
-    return escape(m["modelo"])
+def _d1(x: float) -> str:
+    """Uma casa decimal com vírgula (escala de 0 a 100)."""
+    return f"{math.floor(x * 10 + 0.5) / 10:.1f}".replace(".", ",")
 
 
-def _org(m: dict) -> str:
-    return escape(m["organizacao"].strip()) if m["organizacao"].strip() else "não informada"
+def nota(rk: Ranking, x: float) -> str:
+    return _d1(x) if rk.escala == "indice" else _n(x)
 
 
-def _lic(m: dict) -> str:
-    if m["licenca"] in FECHADAS:
-        return "Proprietária"
-    if m["licenca"] in SEM_INFORMACAO:
-        return "Não informada" if not m["licenca"] else "Outra"
-    return escape(m["licenca"])
+def intervalo(rk: Ranking, m: dict) -> str:
+    return f"{nota(rk, m['inferior'])} a {nota(rk, m['superior'])}"
 
 
-def _faixa(f: tuple[int, int]) -> str:
-    return str(f[0]) if f[0] == f[1] else f"{f[0]} a {f[1]}"
+def nome_e_esforco(modelo: str) -> tuple[str, str]:
+    mo = re.fullmatch(r"(.*?)\s*\(([^()]*)\)", modelo)
+    if mo and mo.group(2) in ESFORCOS:
+        return mo.group(1), mo.group(2)
+    return modelo, ""
 
 
-def _pont(m: dict) -> str:
-    return f"{_n(m['pontuacao'])} <span class=\"ic\">({_n(m['inferior'])} a {_n(m['superior'])})</span>"
+def org(m: dict) -> str:
+    o = m["organizacao"].strip()
+    return ORGS.get(o.lower(), o) if o else ""
+
+
+def de_org(m: dict) -> str:
+    """", da Anthropic" / ", do Google" / "" quando a fonte não informa."""
+    o = org(m)
+    return f", {'do' if o in DO else 'da'} {o}" if o else ""
 
 
 def data_br(d: date) -> str:
     return f"{d.day:02d}/{d.month:02d}/{d.year}"
 
 
-def data_extenso(d: date) -> str:
-    return f"{d.day} de {MESES[d.month - 1]} de {d.year}"
+def unidade(rk: Ranking) -> str:
+    return "no índice de 0 a 100" if rk.escala == "indice" else "pontos"
+
+
+# ---------------------------------------------------------------- texto (a mesma frase vai para o HTML e o JSON-LD)
+
+
+class Texto:
+    """Trechos de texto, alguns em negrito: o HTML (escapado, com <strong>) e o texto puro saem da mesma fonte."""
+
+    def __init__(self):
+        self.partes: list[tuple[str, bool]] = []
+
+    def __call__(self, s: str, negrito: bool = False) -> "Texto":
+        self.partes.append((s, negrito))
+        return self
+
+    def html(self) -> str:
+        return "".join(f"<strong>{escape(s)}</strong>" if b else escape(s) for s, b in self.partes)
+
+    def puro(self) -> str:
+        return "".join(s for s, _ in self.partes)
+
+
+def _amostra(rk: Ranking, m: dict) -> str:
+    return f"{_n(m['amostra'])} {rk.amostra}"
+
+
+def _com_nota(rk: Ranking, m: dict) -> str:
+    return f"{nota(rk, m['nota'])} {unidade(rk)} (intervalo de 95%: {intervalo(rk, m)}; {_amostra(rk, m)})"
+
+
+def resposta(rk: Ranking, r: dict) -> Texto:
+    """A frase-resposta do card: autocontida (ranking, data, modelo, organização, nota com unidade, intervalo, amostra e
+    total), para ser citada sozinha por um motor de busca ou de IA."""
+    top, emp = r["top"], empatados(r["top"])
+    t = Texto()(f"No {rk.nome} ({rk.marca}, dados de {data_br(date.fromisoformat(r['publicacao']))}), ")
+    total = f"entre {r['total']} modelos"
+    lider = top[0]
+    if rk.escala == "ordem":
+        if emp:
+            t("há ")("empate técnico", True)(" na liderança entre ")
+            t(" e ".join(f"{m['modelo']}{de_org(m)}" for m in emp))(f", {total}.")
+        else:
+            outros = " e ".join(m["modelo"] for m in top[1:])
+            t(lider["modelo"], True)(f"{de_org(lider)}, lidera sem empate, com {_amostra(rk, lider)}, à frente de "
+                                     f"{outros}, {total}.")
+        return t
+    if not emp:
+        dif = nota(rk, lider["nota"] - top[1]["nota"])
+        return t(lider["modelo"], True)(f"{de_org(lider)}, lidera sem empate com {_com_nota(rk, lider)}, {dif} à frente "
+                                        f"do 2º, {total}.")
+    quem = "os 3 primeiros" if len(emp) == 3 else "os 2 primeiros"
+    t("há ")("empate técnico", True)(f" entre {quem}: ")
+    itens = [f"{m['modelo']}{de_org(m)}, com {_com_nota(rk, m)}" for m in emp]
+    t("; ".join(itens[:-1]) + "; e " + itens[-1])
+    return t(f". As margens de erro se cruzam, então a ordem entre eles não é conclusiva ({total}).")
+
+
+def _lider_curto(r: dict) -> str:
+    """"Claude Fable 5.2 (Max) lidera sem empate" / "X e Y empatam" / "X, Y e Z empatam"."""
+    emp = empatados(r["top"])
+    if not emp:
+        return f"{r['top'][0]['modelo']} lidera sem empate"
+    nomes = [m["modelo"] for m in emp]
+    return ", ".join(nomes[:-1]) + " e " + nomes[-1] + " empatam"
+
+
+def faq(snap: dict) -> list[tuple[str, Texto]]:
+    """As perguntas frequentes: o texto visível e o do FAQPage saem daqui (o JSON-LD espelha a página)."""
+    rk = snap["rankings"]
+    rec = data_br(publicacao_mais_recente(snap))
+    n_emp = sum(1 for r in rk.values() if empatados(r["top"]))
+    partes = [f"{POR_SLUG[s].tarefa.lower()}, {_lider_curto(rk[s])}" for s in
+              ("agent", "agent-code", "code-webdev", "chat-text", "image-text-to-image", "video-text-to-video")]
+    melhor = Texto()(f"Não há um vencedor único: o líder muda com a tarefa. Nos dados da Arena publicados até {rec}: "
+                     + "; ".join(partes) + ".")
+    programar = Texto()(resposta(POR_SLUG["agent-code"], rk["agent-code"]).puro() + " " +
+                        resposta(POR_SLUG["code-webdev"], rk["code-webdev"]).puro())
+    abertos = [(m, r) for r in RANKINGS for m in rk[r.slug]["top"] if aberto(m)]
+    if abertos:
+        lista = "; ".join(f"{m['modelo']} ({m['licenca']}), {m['posicao']}º em {r.tarefa.lower()}" for m, r in abertos)
+        pesos = Texto()(f"Poucos. Nos {len(RANKINGS)} rankings, os modelos do pódio com licença que não é proprietária "
+                        f"são: {lista}. Nem toda licença aberta permite uso comercial.")
+    else:
+        pesos = Texto()(f"Não. Nos {len(RANKINGS)} rankings, todos os modelos do pódio têm licença proprietária ou não "
+                        "informada.")
+    return [
+        ("A LMArena mudou de nome?", Texto()(
+            "Sim. A Chatbot Arena passou a se chamar LMArena em 2024 e, em 28 de janeiro de 2026, virou Arena, no "
+            "endereço arena.ai. Os rankings desta página são os da Arena.")),
+        ("Qual é o melhor modelo de IA hoje?", melhor),
+        ("Qual é a melhor IA para programar?", programar),
+        ("O que significa empate técnico?", Texto()(
+            "Quando os intervalos de 95% de dois modelos se cruzam, a diferença de pontos pode ser ruído da amostra, e "
+            f"não superioridade real. Hoje, {n_emp} dos {len(RANKINGS)} rankings têm empate técnico no 1º lugar.")),
+        ("O que significam Max, xHigh e High nos nomes dos modelos?", Texto()(
+            "Indicam o nível de esforço de raciocínio usado na avaliação. Mais esforço costuma aumentar a nota, mas "
+            "também o tempo de resposta e o custo em produção.")),
+        ("Por que cada card tem uma data diferente?", Texto()(
+            "A Arena publica cada ranking na sua própria cadência. A página mostra a data de publicação de cada um e "
+            "confere a fonte todos os dias.")),
+        ("Os rankings medem o desempenho em português?", Texto()(
+            "Não. A fonte tem recortes por idioma, como espanhol, francês e alemão, mas não tem recorte de português. "
+            "Use o ranking para escolher os finalistas e teste-os com os seus próprios pedidos em português.")),
+        ("Há modelos de pesos abertos entre os 3 primeiros?", pesos),
+        (PRECO, Texto()(
+            "Porque a Arena mede preferência e desempenho, não custo, e o custo real depende do volume, do tamanho do "
+            f"contexto e da infraestrutura. Para fazer essa conta, use a {PLANILHA} do site.")),
+    ]
 
 
 # ---------------------------------------------------------------- blocos
@@ -328,39 +412,51 @@ def serializar(snap: dict) -> str:
 
 
 def versao(snap: dict) -> str:
-    """Versão do conteúdo dos dados: sha256 da forma canônica. Muda com qualquer mudança no snapshot, inclusive uma
-    republicação da fonte com a mesma data; o snapshot da KVM a compara com a da página no ar para pedir o deploy."""
+    """Versão do conteúdo dos dados: sha256 da forma canônica. Muda com qualquer mudança no snapshot, inclusive a
+    conferência do dia; o snapshot da KVM a compara com a da página no ar para pedir o deploy."""
     return hashlib.sha256(serializar(snap).encode("utf-8")).hexdigest()
 
 
-def bloco_meta(pub: date) -> str:
-    return f'<meta name="{DATA_META}" content="{pub.isoformat()}">'
+def bloco_meta(snap: dict) -> str:
+    return (f'<meta name="{DATA_META}" content="{publicacao_mais_recente(snap).isoformat()}">\n  '
+            f'<meta name="{VERSAO_META}" content="{versao(snap)}">')
 
 
-def bloco_versao(v: str) -> str:
-    return f'<meta name="{VERSAO_META}" content="{v}">'
-
-
-def bloco_jsonld(pub: date) -> str:
+def bloco_jsonld(snap: dict) -> str:
+    pub = publicacao_mais_recente(snap).isoformat()
+    rk = snap["rankings"]
+    itens = [{"@type": "ListItem", "position": i, "url": f"{URL}#{r.slug}", "name": f"{r.nome}: {r.pergunta}",
+              "description": resposta(r, rk[r.slug]).puro()} for i, r in enumerate(RANKINGS, 1)]
+    perguntas = [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a.puro()}}
+                 for q, a in faq(snap)]
     doc = {
         "@context": "https://schema.org",
         "@graph": [
             {
-                "@type": "WebPage",
+                "@type": "CollectionPage",
                 "@id": URL + "#webpage",
                 "url": URL,
-                "name": "Ranking de LLMs (LMArena): os 100 melhores modelos de IA",
+                "name": "Ranking de LLMs da Arena (LMArena): melhor IA por tarefa",
                 "inLanguage": "pt-BR",
-                "dateModified": pub.isoformat(),
+                "dateModified": pub,
                 "author": {"@id": PERSON_ID},
-                "isBasedOn": {
-                    "@type": "Dataset",
-                    "name": "Arena Leaderboard Dataset",
-                    "url": DATASET_URL,
-                    "license": "https://creativecommons.org/licenses/by/4.0/",
-                    "creator": {"@type": "Organization", "name": "Arena", "url": "https://arena.ai/"},
-                },
+                "mainEntity": {"@id": URL + "#rankings"},
+                "isBasedOn": [
+                    {
+                        "@type": "Dataset",
+                        "name": "Arena Leaderboard Dataset",
+                        "url": DATASET_URL,
+                        "license": LICENSE_URL,
+                        "creator": {"@type": "Organization", "name": "Arena",
+                                    "alternateName": ["LMArena", "LM Arena", "Chatbot Arena"], "url": "https://arena.ai/"},
+                    },
+                    {"@type": "WebPage", "name": "Arena Alignment Index", "url": POR_SLUG[ALINHAMENTO].url},
+                ],
             },
+            {"@type": "ItemList", "@id": URL + "#rankings",
+             "name": f"Os {len(RANKINGS)} rankings de LLMs e modelos de IA da Arena", "numberOfItems": len(itens),
+             "itemListElement": itens},
+            {"@type": "FAQPage", "@id": URL + "#faq", "mainEntity": perguntas},
             {
                 "@type": "BreadcrumbList",
                 "itemListElement": [
@@ -375,122 +471,140 @@ def bloco_jsonld(pub: date) -> str:
     return f'<script type="application/ld+json">{txt}</script>'
 
 
-def bloco_data(pub: date, verificado: date | None) -> str:
-    """A data dos dados no topo da página e, quando o snapshot a tem, a da última conferência da fonte."""
-    texto = data_br(pub) if verificado is None else f"{data_br(pub)}, conferidos na fonte em {data_br(verificado)}"
-    return escape(texto)
+def bloco_datas(snap: dict) -> str:
+    """O topo: a publicação mais recente da fonte e o dia em que a KVM a conferiu."""
+    pub = publicacao_mais_recente(snap)
+    ver = date.fromisoformat(snap["verificado_em"])
+    return (f'última publicação da fonte: <time datetime="{pub.isoformat()}">{data_br(pub)}</time> · conferido em '
+            f'<time datetime="{ver.isoformat()}">{data_br(ver)}</time>')
 
 
-def bloco_total(modelos: list[dict]) -> str:
-    return str(len(modelos))
+def _resumo_grupo(rks: list[Ranking], snap: dict) -> str:
+    rk = snap["rankings"]
+    lideres = [nome_e_esforco(rk[r.slug]["top"][0]["modelo"])[0] for r in rks]
+    n_emp = sum(1 for r in rks if empatados(rk[r.slug]["top"]))
+    contagem = {n: lideres.count(n) for n in lideres}
+    dom = max(contagem, key=lambda n: (contagem[n], -lideres.index(n)))
+    k, n = contagem[dom], len(rks)
+    if k == n:
+        frase = f"{dom} em 1º nos {n}" if n > 1 else f"{dom} em 1º"
+    elif k > 1:
+        outros = [x for i, x in enumerate(lideres) if x != dom and x not in lideres[:i]]
+        frase = f"{dom} em 1º em {k} de {n} (os outros: {', '.join(outros)})"
+    else:
+        frase = "; ".join(f"{x} em {r.tarefa.lower()}" for x, r in zip(lideres, rks))
+    if n_emp:
+        frase += f"; {n_emp} de {n} com empate técnico" if n > 1 else ", em empate técnico"
+    return escape(frase) + "."
 
 
-def bloco_destaques(modelos: list[dict], pub: date) -> str:
-    lider = modelos[0]
-    n = na_margem_do_lider(modelos)
-    margem = ("nenhum outro modelo está dentro da margem de erro dele" if n == 0 else
-              f"{n} {'modelo está' if n == 1 else 'modelos estão'} dentro da margem de erro dele")
-    ab = next((m for m in modelos if aberto(m)), None)
-    itens = [f"<li><strong>Líder:</strong> {_m(lider)}, da organização {_org(lider)}, com {_n(lider['pontuacao'])} "
-             f"pontos; {margem}.</li>"]
-    if ab is not None:
-        itens.append(f"<li><strong>Melhor de pesos abertos:</strong> {_m(ab)}, da organização {_org(ab)}, na "
-                     f"{ab['posicao']}ª posição (licença: {_lic(ab)}).</li>")
-    itens.append(f"<li><strong>Dados:</strong> publicação da Arena de {escape(data_extenso(pub))}.</li>")
-    return '<ul class="destaques">\n' + "\n".join(itens) + "\n</ul>"
+def bloco_resumo(snap: dict) -> str:
+    lis = []
+    for g, titulo, _ in GRUPOS:
+        rks = [r for r in RANKINGS if r.grupo == g]
+        lis.append(f'<li><a href="#{g}">{titulo}</a>: {_resumo_grupo(rks, snap)}</li>')
+    return "\n".join(lis)
 
 
-def bloco_mudancas(snap: dict) -> str:
-    ant = snap["anterior"]
-    if ant is None:
-        return ""
-    itens = mudancas(snap["modelos"], ant["modelos"])
-    if not itens:
-        return ""
-    de, ate = date.fromisoformat(ant["publicacao"]), date.fromisoformat(snap["publicacao"])
-    lis = "\n".join(f"<li>{t}</li>" for t in itens)
-    return (f'<section id="o-que-mudou" class="mudancas">\n<h2>O que mudou</h2>\n'
-            f'<p class="section-intro">Publicação de {data_br(ate)} comparada com a de {data_br(de)}.</p>\n'
-            f'<ul>\n{lis}\n</ul>\n</section>')
-
-
-def bloco_tabela(modelos: list[dict]) -> str:
-    fx = faixas(modelos)
+def card(rk: Ranking, r: dict, ver: date) -> str:
+    top = r["top"]
+    emp = {m["modelo"] for m in empatados(top)}
+    com_nota = rk.escala != "ordem"
     linhas = []
-    for m, f in list(zip(modelos, fx))[:TOP]:
-        linhas.append(
-            f'<tr><td data-valor="{m["posicao"]}">{m["posicao"]}</td>'
-            f'<td data-valor="{f[0]}">{_faixa(f)}</td>'
-            f"<td>{_m(m)}</td><td>{_org(m)}</td>"
-            f'<td data-valor="{m["pontuacao"]!r}">{_pont(m)}</td>'
-            f'<td data-valor="{m["votos"]}">{_n(m["votos"])}</td>'
-            f"<td>{_lic(m)}</td></tr>")
-    corpo = "\n".join(linhas)
-    return (f'<table id="ranking" class="ranking">\n'
-            f'<caption>Os {min(TOP, len(modelos))} primeiros de {len(modelos)} modelos da arena de texto</caption>\n'
-            f'<thead><tr><th scope="col" data-ordem="num">Posição</th><th scope="col" data-ordem="num">Faixa</th>'
-            f'<th scope="col" data-ordem="texto">Modelo</th><th scope="col" data-ordem="texto">Organização</th>'
-            f'<th scope="col" data-ordem="num">Pontuação (intervalo de 95%)</th>'
-            f'<th scope="col" data-ordem="num">Votos</th><th scope="col" data-ordem="texto">Licença</th></tr></thead>\n'
-            f"<tbody>\n{corpo}\n</tbody>\n</table>")
+    for m in top:
+        nome, esf = nome_e_esforco(m["modelo"])
+        etq = f' <span class="lc-esf">{escape(esf)}</span>' if esf else ""
+        o = f'<span class="lc-org">{escape(org(m))}</span>' if org(m) else ""
+        tag = ' <span class="lc-emp">empate</span>' if m["modelo"] in emp else ""
+        pts = (f'<td class="lc-pts">{nota(rk, m["nota"])} <span class="lc-ic">{intervalo(rk, m)}</span></td>'
+               if com_nota else "")
+        linhas.append(f'<tr><td class="lc-pos">{m["posicao"]}º{tag}</td><td class="lc-mod">{escape(nome)}{etq}{o}</td>'
+                      f'{pts}<td class="lc-n">{_n(m["amostra"])}</td></tr>')
+    th_pts = ('<th scope="col" class="lc-pts">' + ("Índice (IC 95%)" if rk.escala == "indice" else "Pontos (IC 95%)")
+              + "</th>") if com_nota else ""
+    obs = ""
+    if rk.escala == "ordem":
+        obs = ('<p class="lc-obs">A fonte aberta publica a ordem deste índice, não a nota; a nota está na página da '
+               'Arena.</p>\n')
+    if rk.slug == ALINHAMENTO:
+        obs = ('<p class="lc-obs">Índice preliminar de 0 a 100, citado da página da Arena (não faz parte do dataset '
+               f'aberto). Veja a <a href="{ALINHAMENTO_PESQUISA}" rel="noopener">pesquisa da Arena</a>.</p>\n')
+    pub = date.fromisoformat(r["publicacao"])
+    dias = (ver - pub).days
+    parado = (f'<p class="lc-parado">Sem nova publicação da Arena desde {data_br(pub)} ({dias} dias).</p>\n'
+              if dias > PARADO_DIAS else "")
+    selo = ' <span class="lc-selo">Preliminar</span>' if rk.slug == ALINHAMENTO else ""
+    return (f'<article class="lc" id="{rk.slug}">\n'
+            f'<p class="lc-head"><span class="lc-arena">{escape(rk.nome)}</span>{selo} · '
+            f'<time datetime="{pub.isoformat()}">{data_br(pub)}</time> · {r["total"]} modelos</p>\n'
+            f'<h3 class="lc-q"><a href="#{rk.slug}">{escape(rk.pergunta)}</a></h3>\n'
+            f'<p class="lc-resp">{resposta(rk, r).html()}</p>\n'
+            f'<table class="lc-top"><thead><tr><th scope="col">Posição</th><th scope="col">Modelo</th>{th_pts}'
+            f'<th scope="col" class="lc-n">{rk.amostra.capitalize()}</th></tr></thead>\n'
+            f'<tbody>{"".join(linhas)}</tbody></table>\n'
+            f"{obs}{parado}"
+            f'<p class="lc-link"><a href="{rk.url}" rel="noopener">Ver o {escape(rk.nome)} completo na Arena '
+            f'({r["total"]} modelos)</a></p>\n'
+            f"</article>")
 
 
-def bloco_abertos(modelos: list[dict]) -> str:
-    ab = [m for m in modelos if aberto(m)][:TOP_ABERTOS]
-    if not ab:
-        return '<p class="section-intro">Nenhum modelo de pesos abertos na lista desta publicação.</p>'
-    linhas = "\n".join(f"<tr><td>{m['posicao']}</td><td>{_m(m)}</td><td>{_org(m)}</td><td>{_lic(m)}</td>"
-                       f"<td>{_pont(m)}</td></tr>" for m in ab)
-    return ('<table class="recorte">\n<thead><tr><th scope="col">Posição geral</th><th scope="col">Modelo</th>'
-            '<th scope="col">Organização</th><th scope="col">Licença</th><th scope="col">Pontuação</th></tr></thead>\n'
-            f"<tbody>\n{linhas}\n</tbody>\n</table>")
+def bloco_grupos(snap: dict) -> str:
+    ver = date.fromisoformat(snap["verificado_em"])
+    secs = []
+    for g, titulo, intro in GRUPOS:
+        cards = "\n".join(card(r, snap["rankings"][r.slug], ver) for r in RANKINGS if r.grupo == g)
+        secs.append(f'<section class="lc-grupo" id="{g}">\n<h2>{titulo}</h2>\n<p class="section-intro">{escape(intro)}'
+                    f'</p>\n<div class="lc-grid">\n{cards}\n</div>\n</section>')
+    return "\n\n".join(secs)
 
 
-def bloco_categorias(cats: dict, rotulos: dict[str, str], titulo: str) -> str:
+def bloco_tabela(snap: dict) -> str:
+    rk = snap["rankings"]
     linhas = []
-    for chave, rotulo in rotulos.items():
-        nomes = [f"{_m(m)} <span class=\"ic\">({_n(m['pontuacao'])})</span>" for m in cats[chave]]
-        nomes += ["&nbsp;"] * (TOP_CATEGORIA - len(nomes))
-        linhas.append(f"<tr><th scope=\"row\">{escape(rotulo)}</th>" + "".join(f"<td>{n}</td>" for n in nomes) + "</tr>")
-    corpo = "\n".join(linhas)
-    return (f'<table class="recorte">\n<thead><tr><th scope="col">{escape(titulo)}</th><th scope="col">1º</th>'
-            f'<th scope="col">2º</th><th scope="col">3º</th></tr></thead>\n<tbody>\n{corpo}\n</tbody>\n</table>')
+    titulos = {g: t for g, t, _ in GRUPOS}
+    for r in RANKINGS:
+        d = rk[r.slug]
+        lider = d["top"][0]
+        emp = empatados(d["top"])
+        quem = escape(lider["modelo"]) + (f'<span class="rs-org">{escape(org(lider))}</span>' if org(lider) else "")
+        if emp:
+            quem += ('<span class="rs-emp">empate técnico com ' + escape(" e ".join(m["modelo"] for m in emp[1:]))
+                     + "</span>")
+        pts = (f'{nota(r, lider["nota"])} <span class="lc-ic">{intervalo(r, lider)}</span>' if r.escala != "ordem"
+               else "só a ordem")
+        pub = date.fromisoformat(d["publicacao"])
+        linhas.append(f'<tr><td class="rs-g">{titulos[r.grupo]}</td><th scope="row"><a href="#{r.slug}">'
+                      f'{escape(r.tarefa)}</a><span class="rs-org">{escape(r.nome)}</span></th><td>{quem}</td>'
+                      f'<td class="lc-pts">{pts}</td><td><time datetime="{pub.isoformat()}">{data_br(pub)}</time></td></tr>')
+    n_emp = sum(1 for d in rk.values() if empatados(d["top"]))
+    return (f'<p class="section-intro">O 1º colocado de cada ranking, num lugar só. Em {n_emp} dos {len(RANKINGS)} '
+            "rankings o 1º está em empate técnico: a diferença para o 2º (ou para o 3º) fica dentro da margem de "
+            f'erro.</p>\n<div class="tabela" role="region" aria-label="Tabela resumo dos {len(RANKINGS)} rankings" '
+            f'tabindex="0"><table class="rs"><caption>O 1º colocado de cada um dos {len(RANKINGS)} rankings da Arena, com '
+            'a nota, o intervalo de 95% e a data dos dados</caption><thead><tr><th scope="col" class="rs-g">Grupo</th>'
+            '<th scope="col">Tarefa</th><th scope="col">1º colocado</th><th scope="col">Nota (IC 95%)</th>'
+            '<th scope="col">Dados de</th></tr></thead>\n<tbody>\n' + "\n".join(linhas) + "\n</tbody></table></div>")
 
 
-def bloco_organizacoes(modelos: list[dict]) -> str:
-    linhas = "\n".join(f"<tr><td>{_org(m)}</td><td>{_m(m)}</td><td>{m['posicao']}</td><td>{n}</td></tr>"
-                       for _, m, n in organizacoes(modelos))
-    return ('<table class="recorte">\n<thead><tr><th scope="col">Organização</th><th scope="col">Melhor modelo</th>'
-            '<th scope="col">Posição</th><th scope="col">Modelos no top 100</th></tr></thead>\n'
-            f"<tbody>\n{linhas}\n</tbody>\n</table>")
-
-
-def bloco_atribuicao(pub: date) -> str:
-    return (f'<p class="atribuicao">Fonte: Arena (<a href="{ARENA_URL}">arena.ai</a>), dataset '
-            f'<a href="{DATASET_URL}">{DATASET}</a>, subconjunto <code>{CONFIG}</code>, licença '
-            f'<a href="{LICENSE_URL}" rel="license">CC BY 4.0</a>, publicação de {data_br(pub)}. Adaptação do '
-            f"guifav.dev: recorte dos {TOP} primeiros, valores arredondados, faixa de posições calculada a partir dos "
-            f"intervalos, destaques, comparação com a publicação anterior e recortes por categoria e por organização. "
-            f"A Arena não revisou nem endossa esta página.</p>")
+def bloco_faq(snap: dict) -> str:
+    out = []
+    for q, a in faq(snap):
+        html = a.html()
+        if q == PRECO:
+            html = html.replace(PLANILHA, f'<a href="/ferramentas/planilha-custos-ia/">{PLANILHA}</a>', 1)
+        out.append(f"<h3>{escape(q)}</h3>\n<p>{html}</p>")
+    return "\n".join(out)
 
 
 def blocos(snap: dict) -> dict[str, str]:
-    pub = date.fromisoformat(snap["publicacao"])
-    ver = date.fromisoformat(snap["verificado_em"]) if "verificado_em" in snap else None
-    modelos = snap["modelos"]
     return {
-        "meta": bloco_meta(pub) + "\n  " + bloco_versao(versao(snap)),
-        "jsonld": bloco_jsonld(pub),
-        "data": bloco_data(pub, ver),
-        "total": bloco_total(modelos),
-        "destaques": bloco_destaques(modelos, pub),
-        "mudancas": bloco_mudancas(snap),
-        "tabela": bloco_tabela(modelos),
-        "atribuicao": bloco_atribuicao(pub),
-        "abertos": bloco_abertos(modelos),
-        "tarefas": bloco_categorias(snap["categorias"], TAREFAS, "Tipo de tarefa"),
-        "setores": bloco_categorias(snap["categorias"], SETORES, "Setor"),
-        "organizacoes": bloco_organizacoes(modelos),
+        "meta": bloco_meta(snap),
+        "jsonld": bloco_jsonld(snap),
+        "datas": bloco_datas(snap),
+        "resumo": bloco_resumo(snap),
+        "grupos": bloco_grupos(snap),
+        "tabela": bloco_tabela(snap),
+        "faq": bloco_faq(snap),
     }
 
 
@@ -517,7 +631,7 @@ def build(snapshot: Path, site: Path, hoje: date | None = None) -> tuple[int, st
     if not page.is_file():
         raise RankingError(f"{page} não existe: rode o assemble_site.py antes")
     page.write_text(render(page.read_text(encoding="utf-8"), snap), encoding="utf-8")
-    return min(TOP, len(snap["modelos"])), snap["publicacao"]
+    return len(snap["rankings"]), publicacao_mais_recente(snap).isoformat()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -530,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     except RankingError as e:
         print(f"build_llm_ranking: ERRO: {e}", file=sys.stderr)
         return 1
-    print(f"build_llm_ranking: {n} modelos na tabela, dados de {pub}")
+    print(f"build_llm_ranking: {n} rankings, publicação mais recente de {pub}")
     return 0
 
 

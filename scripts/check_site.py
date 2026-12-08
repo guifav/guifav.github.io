@@ -13,7 +13,7 @@
 - Rodapé (#240): toda página tem o rodapé da fonte única (blog-src/src/partials/rodape.html).
 - Home (#240): cada tema mostra o número de artigos da página dele, cada curso de /cursos/ tem link e os números do
   portfólio batem com os projetos.
-- /ferramentas/llm-ranking/ (#113, #166): a página sai com a tabela gerada no build, a data dos dados, o JSON-LD e a atribuição.
+- /ferramentas/llm-ranking/ (#113, #166): a página sai com os 20 cards e a tabela resumo gerados no build, a data dos dados, o JSON-LD e a atribuição.
 - Alarme secundário de conteúdo ativo nas páginas do blog (ver blog-src/CONTRATO-DE-CONTEUDO.md:
   a barreira de segurança é a limpeza no render e a lista de extensões, não este verificador).
 
@@ -3113,47 +3113,68 @@ def check_contrast(site: Path) -> list[str]:
 
 
 # /ferramentas/llm-ranking/ (issues #113 e #166): a página é gerada no build (scripts/build_llm_ranking.py) a partir do snapshot da Arena.
-# O build já falha sem snapshot válido; esta regra é o alarme de que a página publicada saiu como deve: a tabela com
-# LLM_RANKING_ROWS linhas legíveis sem JavaScript, a data dos dados (que é o lastmod do sitemap), o JSON-LD com a mesma
-# data, a atribuição da CC BY 4.0 e nenhum marcador do template sobrando.
-LLM_RANKING_ROWS = 100
-LLM_RANKING_COLS = 7
+# O build já falha sem snapshot válido; esta regra é o alarme de que a página publicada saiu como deve: os
+# LLM_RANKING_CARDS cards (um por ranking, com id único, data e a tabela dos 3 primeiros legível sem JavaScript), a
+# tabela resumo com uma linha por ranking, a data dos dados (que é o lastmod do sitemap) igual à mais recente dos cards,
+# o JSON-LD com a mesma data, a lista dos rankings e as perguntas frequentes, a atribuição da CC BY 4.0 e nenhum marcador
+# do template sobrando.
+LLM_RANKING_CARDS = 20
+LLM_RANKING_TOP = 3
 LLM_DATA_META = "dados-publicados-em"
 LLM_VERSAO_META = "dados-versao"  # sha256 do snapshot; o snapshot da KVM o compara para saber se a página está atrás
 LLM_DATASET_URL = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset"
 LLM_LICENSE_PREFIX = "https://creativecommons.org/licenses/by/4.0/"
+LLM_PAGE_TYPES = {"WebPage", "CollectionPage"}
 
 
 class _LlmRanking(HTMLParser):
-    """Linhas e células da tabela id="ranking" (tbody), as metas DATA_META, os JSON-LD e os links da página."""
+    """Os cards (<article class="lc">) com a data e as linhas da tabela de cada um, as linhas da tabela resumo
+    (table.rs), as metas DATA_META e VERSAO_META, os JSON-LD e os links da página."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.tables = 0
-        self.rows: list[list[str]] = []
+        self.cards: list[dict] = []
+        self.resumo: list[list[str]] = []
+        self.resumos = 0
         self.data_dates: list[str] = []
         self.jsonld: list[str] = []
         self.links: list[tuple[str, str]] = []
         self.versions: list[str] = []
-        self._depth = 0  # profundidade de <table> dentro da tabela do ranking (0 = fora dela)
+        self._card: dict | None = None
+        self._card_depth = 0  # <article> abertos dentro do card (0 = fora de card)
+        self._table: str | None = None  # "card" ou "rs" enquanto dentro da tabela, só a de fora
+        self._table_depth = 0
         self._tbody = False
         self._cell: list[str] | None = None
         self._script: list[str] | None = None
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
-        if tag == "table":
-            if self._depth:
-                self._depth += 1
-            elif a.get("id") == "ranking":
-                self.tables += 1
-                self._depth = 1
-        elif self._depth == 1 and tag == "tbody":
+        classes = a.get("class", "").split()
+        if tag == "article":
+            if self._card is not None:
+                self._card_depth += 1
+            elif "lc" in classes:
+                self._card = {"id": a.get("id", ""), "times": [], "rows": [], "tables": 0}
+                self.cards.append(self._card)
+                self._card_depth = 1
+        elif tag == "table":
+            if self._table:
+                self._table_depth += 1
+            elif "rs" in classes:
+                self._table, self._table_depth = "rs", 1
+                self.resumos += 1
+            elif self._card is not None and "lc-top" in classes:
+                self._table, self._table_depth = "card", 1
+                self._card["tables"] += 1
+        elif self._table and self._table_depth == 1 and tag == "tbody":
             self._tbody = True
-        elif self._depth == 1 and self._tbody and tag == "tr":
-            self.rows.append([])
-        elif self._depth == 1 and self._tbody and tag == "td" and self.rows:
+        elif self._table and self._table_depth == 1 and self._tbody and tag == "tr":
+            (self._card["rows"] if self._table == "card" else self.resumo).append([])
+        elif self._table and self._table_depth == 1 and self._tbody and tag in ("td", "th"):
             self._cell = []
+        elif tag == "time" and self._card is not None and not self._table:
+            self._card["times"].append(a.get("datetime", ""))
         elif tag == "meta" and a.get("name", "").lower() == LLM_DATA_META:
             self.data_dates.append(a.get("content", "").strip())
         elif tag == "meta" and a.get("name", "").lower() == LLM_VERSAO_META:
@@ -3168,14 +3189,20 @@ class _LlmRanking(HTMLParser):
             self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag):
-        if tag == "table" and self._depth:
-            self._depth -= 1
-            if not self._depth:
-                self._tbody = False
-        elif tag == "tbody" and self._depth == 1:
+        if tag == "article" and self._card is not None:
+            self._card_depth -= 1
+            if not self._card_depth:
+                self._card = None
+        elif tag == "table" and self._table:
+            self._table_depth -= 1
+            if not self._table_depth:
+                self._table, self._tbody = None, False
+        elif tag == "tbody" and self._table and self._table_depth == 1:
             self._tbody = False
-        elif tag == "td" and self._depth == 1 and self._cell is not None:
-            self.rows[-1].append("".join(self._cell).strip())
+        elif tag in ("td", "th") and self._table and self._table_depth == 1 and self._cell is not None:
+            rows = self._card["rows"] if self._table == "card" else self.resumo
+            if rows:
+                rows[-1].append(" ".join("".join(self._cell).split()))
             self._cell = None
         elif tag == "script" and self._script is not None:
             self.jsonld.append("".join(self._script))
@@ -3186,6 +3213,14 @@ class _LlmRanking(HTMLParser):
             self._cell.append(data)
         if self._script is not None:
             self._script.append(data)
+
+
+def _iso(s: str) -> str | None:
+    try:
+        d = datetime.strptime(s, "%Y-%m-%d").date().isoformat()
+    except (TypeError, ValueError):
+        return None
+    return d if d == s else None
 
 
 def check_llm_ranking(site: Path) -> list[str]:
@@ -3200,49 +3235,67 @@ def check_llm_ranking(site: Path) -> list[str]:
     p = _LlmRanking()
     p.feed(html)
     p.close()
-    if p.tables != 1:
-        problems.append(f'{rel}: esperava uma <table id="ranking">, achou {p.tables}')
-    elif len(p.rows) != LLM_RANKING_ROWS:
-        problems.append(f"{rel}: a tabela tem {len(p.rows)} linhas no tbody, esperado {LLM_RANKING_ROWS}")
-    else:
-        for i, row in enumerate(p.rows, 1):
-            if len(row) != LLM_RANKING_COLS or not all(row):
-                problems.append(f"{rel}: linha {i} da tabela com {len(row)} células ou célula vazia")
-                break
-            if row[0] != str(i):
-                problems.append(f"{rel}: linha {i} da tabela com a posição {row[0]!r}")
-                break
+    if len(p.cards) != LLM_RANKING_CARDS:
+        problems.append(f"{rel}: esperava {LLM_RANKING_CARDS} cards (article.lc), achou {len(p.cards)}")
+    ids = [c["id"] for c in p.cards]
+    if any(not i for i in ids) or len(set(ids)) != len(ids):
+        problems.append(f"{rel}: card sem id ou com id repetido: {ids}")
+    datas_cards = []
+    for c in p.cards:
+        nome = c["id"] or "?"
+        if len(c["times"]) != 1 or not _iso(c["times"][0]):
+            problems.append(f"{rel}: card #{nome} sem uma data <time datetime=AAAA-MM-DD> (achou {c['times']})")
+        else:
+            datas_cards.append(c["times"][0])
+        if c["tables"] != 1:
+            problems.append(f"{rel}: card #{nome} com {c['tables']} tabelas dos primeiros, esperado 1")
+        elif len(c["rows"]) != LLM_RANKING_TOP:
+            problems.append(f"{rel}: card #{nome} com {len(c['rows'])} linhas na tabela, esperado {LLM_RANKING_TOP}")
+        else:
+            for i, row in enumerate(c["rows"], 1):
+                if len(row) < 3 or not all(row) or not row[0].startswith(f"{i}º"):
+                    problems.append(f"{rel}: card #{nome}, linha {i} da tabela vazia ou fora da ordem: {row}")
+                    break
+    if p.resumos != 1:
+        problems.append(f'{rel}: esperava uma tabela resumo (table.rs), achou {p.resumos}')
+    elif len(p.resumo) != LLM_RANKING_CARDS:
+        problems.append(f"{rel}: a tabela resumo tem {len(p.resumo)} linhas, esperado {LLM_RANKING_CARDS}")
     data = None
     if len(p.data_dates) != 1:
         problems.append(f"{rel}: esperava uma meta {LLM_DATA_META}, achou {len(p.data_dates)}")
     else:
-        try:
-            data = datetime.strptime(p.data_dates[0], "%Y-%m-%d").date().isoformat()
-        except ValueError:
-            problems.append(f"{rel}: meta {LLM_DATA_META} inválida: {p.data_dates[0]!r}")
-        if data and data != p.data_dates[0]:
-            problems.append(f"{rel}: meta {LLM_DATA_META} fora do formato AAAA-MM-DD: {p.data_dates[0]!r}")
-            data = None
+        data = _iso(p.data_dates[0])
+        if data is None:
+            problems.append(f"{rel}: meta {LLM_DATA_META} inválida (esperado AAAA-MM-DD): {p.data_dates[0]!r}")
+        elif datas_cards and data != max(datas_cards):
+            problems.append(f"{rel}: meta {LLM_DATA_META} ({data}) diferente da data mais recente dos cards "
+                            f"({max(datas_cards)})")
     if len(p.versions) != 1:
         problems.append(f"{rel}: esperava uma meta {LLM_VERSAO_META}, achou {len(p.versions)}")
     elif not re.fullmatch(r"[0-9a-f]{64}", p.versions[0]):
         problems.append(f"{rel}: meta {LLM_VERSAO_META} inválida (esperado sha256 em hexadecimal minúsculo): "
                         f"{p.versions[0]!r}")
-    modified = []
+    nodes = []
     for raw in p.jsonld:
         try:
             doc = json.loads(raw)
         except json.JSONDecodeError:
             problems.append(f"{rel}: JSON-LD inválido")
             continue
-        nodes = doc.get("@graph", [doc]) if isinstance(doc, dict) else []
-        if not isinstance(nodes, list):
-            nodes = []
-        modified += [n.get("dateModified") for n in nodes if isinstance(n, dict) and n.get("@type") == "WebPage"]
-    if len(modified) != 1:
-        problems.append(f"{rel}: esperava um WebPage no JSON-LD, achou {len(modified)}")
-    elif data and modified[0] != data:
-        problems.append(f"{rel}: dateModified do JSON-LD ({modified[0]!r}) diferente da data dos dados ({data!r})")
+        g = doc.get("@graph", [doc]) if isinstance(doc, dict) else []
+        nodes += [n for n in (g if isinstance(g, list) else []) if isinstance(n, dict)]
+    pages = [n for n in nodes if n.get("@type") in LLM_PAGE_TYPES]
+    if len(pages) != 1:
+        problems.append(f"{rel}: esperava um WebPage ou CollectionPage no JSON-LD, achou {len(pages)}")
+    elif data and pages[0].get("dateModified") != data:
+        problems.append(f"{rel}: dateModified do JSON-LD ({pages[0].get('dateModified')!r}) diferente da data dos "
+                        f"dados ({data!r})")
+    listas = [n for n in nodes if n.get("@type") == "ItemList"]
+    if len(listas) != 1 or len(listas[0].get("itemListElement") or []) != LLM_RANKING_CARDS:
+        problems.append(f"{rel}: esperava um ItemList com {LLM_RANKING_CARDS} itens no JSON-LD")
+    faqs = [n for n in nodes if n.get("@type") == "FAQPage"]
+    if len(faqs) != 1 or not faqs[0].get("mainEntity"):
+        problems.append(f"{rel}: esperava um FAQPage com perguntas no JSON-LD")
     hrefs = [h for h, _ in p.links]
     if LLM_DATASET_URL not in hrefs:
         problems.append(f"{rel}: sem o link da fonte ({LLM_DATASET_URL}), exigido pela CC BY 4.0")

@@ -3772,7 +3772,10 @@ class ContrastSiteTest(Base):
 
 
 class LlmRankingTest(unittest.TestCase):
-    """#113: a regra que falha se o /ferramentas/llm-ranking/ sair sem a tabela, a data dos dados, o JSON-LD ou a atribuição."""
+    """#113: a regra que falha se o /ferramentas/llm-ranking/ sair sem os 20 cards, a tabela resumo, a data dos dados,
+    o JSON-LD ou a atribuição."""
+
+    DATA = "2026-12-04"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -3782,106 +3785,110 @@ class LlmRankingTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def page(self, rows: int = 100, cells: int = 7, meta: str = '<meta name="dados-publicados-em" content="2026-11-22">',
-             modified: str = "2026-11-22", extra: str = "", attribution: bool = True, license_rel: str = "license",
-             first_pos: str = "1", jsonld: str | None = None,
+    def card(self, i: int, data: str | None = None, rows: int = 3, tables: int = 1, cid: str | None = None,
+             first: str = "1º") -> str:
+        data = ("2026-12-04" if i == 0 else "2026-11-30") if data is None else data
+        trs = "".join(f"<tr><td>{first if r == 0 else f'{r + 1}º'}</td><td>M{r}</td><td>1.500</td></tr>"
+                      for r in range(rows))
+        tabela = f'<table class="lc-top"><thead><tr><th>Posição</th></tr></thead><tbody>{trs}</tbody></table>' * tables
+        return (f'<article class="lc" id="{f"r{i}" if cid is None else cid}"><p><time datetime="{data}">x</time></p>'
+                f"<h3>Pergunta?</h3>{tabela}</article>")
+
+    def page(self, cards: list[str] | None = None, resumo_rows: int = 20, resumos: int = 1,
+             meta: str = '<meta name="dados-publicados-em" content="2026-12-04">', modified: str = "2026-12-04",
+             page_type: str = "CollectionPage", itens: int = 20, faq: bool = True, extra: str = "",
+             attribution: bool = True, license_rel: str = "license", jsonld: str | None = None,
              versao: str = '<meta name="dados-versao" content="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">') -> list[str]:
-        trs = []
-        for i in range(1, rows + 1):
-            pos = first_pos if i == 1 else str(i)
-            tds = [f"<td>{pos}</td>"] + [f"<td><span>c{j}</span></td>" for j in range(cells - 1)]
-            trs.append("<tr>" + "".join(tds) + "</tr>")
-        ld = jsonld if jsonld is not None else json.dumps({"@context": "https://schema.org", "@graph": [
-            {"@type": "WebPage", "dateModified": modified}, {"@type": "BreadcrumbList"}]})
+        cards = [self.card(i) for i in range(20)] if cards is None else cards
+        trs = "".join(f"<tr><td>G</td><th><a>T{i}</a></th><td>M</td><td>1</td><td>d</td></tr>" for i in range(resumo_rows))
+        rs = f'<table class="rs"><tbody>{trs}</tbody></table>' * resumos
+        graph = [{"@type": page_type, "dateModified": modified},
+                 {"@type": "ItemList", "itemListElement": [{"@type": "ListItem"}] * itens}]
+        if faq:
+            graph.append({"@type": "FAQPage", "mainEntity": [{"@type": "Question"}]})
+        ld = jsonld if jsonld is not None else json.dumps({"@context": "https://schema.org", "@graph": graph})
         att = (f'<a href="{C.LLM_DATASET_URL}">d</a> <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" '
                f'rel="{license_rel}">CC BY 4.0</a>') if attribution else ""
-        html = (f"<!DOCTYPE html><html><head>{meta}{versao}<script type=\"application/ld+json\">{ld}</script></head><body>"
-                f'<table id="ranking"><caption>x</caption><thead><tr><th>Posição</th></tr></thead><tbody>{"".join(trs)}'
-                f"</tbody></table><p>{att}</p>{extra}</body></html>")
+        html = (f'<!DOCTYPE html><html><head>{meta}{versao}<script type="application/ld+json">{ld}</script></head><body>'
+                f'{"".join(cards)}{rs}<p>{att}</p>{extra}</body></html>')
         (self.site / "ferramentas/llm-ranking/index.html").write_text(html, encoding="utf-8")
         return C.check_llm_ranking(self.site)
 
+    def has(self, probs: list[str], trecho: str):
+        self.assertTrue(any(trecho in p for p in probs), probs)
+
     def test_good_page(self):
         self.assertEqual(self.page(), [])
-
-    def test_content_version(self):
-        # Revisão automática do #144 (P1): o snapshot da KVM compara esta versão (hash do snapshot) com a do repositório
-        # de dados para saber se a página no ar está atrás, mesmo quando a fonte republica com a mesma data.
-        self.assertTrue(any("esperava uma meta dados-versao, achou 0" in p for p in self.page(versao="")))
-        dois = '<meta name="dados-versao" content="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">' * 2
-        self.assertTrue(any("esperava uma meta dados-versao, achou 2" in p for p in self.page(versao=dois)))
-        for ruim in ("A" * 64, "a" * 63, "g" * 64, ""):
-            with self.subTest(ruim=ruim):
-                self.assertTrue(any("meta dados-versao inválida" in p
-                                    for p in self.page(versao=f'<meta name="dados-versao" content="{ruim}">')))
 
     def test_missing_page(self):
         (self.site / "ferramentas/llm-ranking").rmdir()
         self.assertEqual(C.check_llm_ranking(self.site), ["ferramentas/llm-ranking/index.html: página não existe no _site"])
 
-    def test_without_the_table(self):
-        (self.site / "ferramentas/llm-ranking/index.html").write_text(
-            '<html><head><meta name="dados-publicados-em" content="2026-11-22"></head><body></body></html>', encoding="utf-8")
-        self.assertTrue(any('esperava uma <table id="ranking">, achou 0' in p for p in C.check_llm_ranking(self.site)))
+    def test_card_count_and_ids(self):
+        self.has(self.page(cards=[self.card(i) for i in range(19)]), "esperava 20 cards (article.lc), achou 19")
+        self.has(self.page(cards=[self.card(i) for i in range(21)]), "achou 21")
+        cards = [self.card(i) for i in range(20)]
+        cards[5] = self.card(5, cid="r4")
+        self.has(self.page(cards=cards), "id repetido")
+        cards[5] = self.card(5, cid="")
+        self.has(self.page(cards=cards), "card sem id")
 
-    def test_rows_and_cells(self):
-        self.assertTrue(any("99 linhas" in p for p in self.page(rows=99)))
-        self.assertTrue(any("101 linhas" in p for p in self.page(rows=101)))
-        self.assertTrue(any("linha 1 da tabela com 6 células" in p for p in self.page(cells=6)))
-        self.assertTrue(any("com a posição '2'" in p for p in self.page(first_pos="2")))
+    def test_card_table(self):
+        for kw, trecho in (({"rows": 2}, "com 2 linhas na tabela, esperado 3"), ({"tables": 0}, "com 0 tabelas"),
+                           ({"tables": 2}, "com 2 tabelas"), ({"first": "2º"}, "linha 1 da tabela vazia ou fora da ordem")):
+            cards = [self.card(i) for i in range(20)]
+            cards[3] = self.card(3, **kw)
+            with self.subTest(kw=kw):
+                self.has(self.page(cards=cards), f"card #r3 {trecho}" if "tabela vazia" not in trecho else trecho)
 
-    def test_empty_cell(self):
-        probs = self.page(extra="")
-        self.assertEqual(probs, [])
-        html = (self.site / "ferramentas/llm-ranking/index.html").read_text(encoding="utf-8").replace("<td><span>c0</span></td>", "<td></td>", 1)
-        (self.site / "ferramentas/llm-ranking/index.html").write_text(html, encoding="utf-8")
-        self.assertTrue(any("célula vazia" in p for p in C.check_llm_ranking(self.site)))
+    def test_card_date(self):
+        for data in ("", "2026-13-01", "04/12/2026"):
+            cards = [self.card(i) for i in range(20)]
+            cards[2] = self.card(2, data=data)
+            with self.subTest(data=data):
+                self.has(self.page(cards=cards), "card #r2 sem uma data")
 
     def test_nested_table_rows_do_not_count(self):
-        html = (self.site / "ferramentas/llm-ranking/index.html")
-        self.page()
-        t = html.read_text(encoding="utf-8").replace("<td><span>c0</span></td>", "<td><table><tbody><tr><td>x</td></tr></tbody></table>c</td>", 1)
-        html.write_text(t, encoding="utf-8")
-        self.assertEqual(C.check_llm_ranking(self.site), [])
+        cards = [self.card(i) for i in range(20)]
+        cards[1] = cards[1].replace("<td>M0</td>", "<td><table><tbody><tr><td>x</td></tr><tr><td></td></tr></tbody></table>M0</td>")
+        self.assertEqual(self.page(cards=cards), [])
 
-    def test_nested_empty_cell_does_not_close_the_outer_one(self):
-        # r1 (agy P3): o </td> da tabela aninhada não fecha a célula de fora; a célula de fora tem o texto "c".
-        html = (self.site / "ferramentas/llm-ranking/index.html")
-        self.page()
-        t = html.read_text(encoding="utf-8").replace("<td><span>c0</span></td>", "<td><table><tbody><tr><td></td></tr></tbody></table>c</td>", 1)
-        html.write_text(t, encoding="utf-8")
-        self.assertEqual(C.check_llm_ranking(self.site), [])
+    def test_summary_table(self):
+        self.has(self.page(resumo_rows=19), "a tabela resumo tem 19 linhas, esperado 20")
+        self.has(self.page(resumos=0), "esperava uma tabela resumo (table.rs), achou 0")
+        self.has(self.page(resumos=2), "achou 2")
 
-    def test_graph_that_is_not_a_list(self):
-        self.assertTrue(any("esperava um WebPage" in p for p in self.page(jsonld='{"@graph": null}')))
-        self.assertTrue(any("esperava um WebPage" in p for p in self.page(jsonld='{"@graph": 3}')))
+    def test_data_meta_is_the_latest_card_date(self):
+        self.has(self.page(meta="", modified="2026-12-04"), "esperava uma meta dados-publicados-em, achou 0")
+        self.has(self.page(meta='<meta name="dados-publicados-em" content="2026-12-04">' * 2), "achou 2")
+        for ruim in ("2026-13-01", "ontem", "2026-1-2"):
+            with self.subTest(ruim=ruim):
+                self.has(self.page(meta=f'<meta name="dados-publicados-em" content="{ruim}">'), "inválida")
+        self.has(self.page(meta='<meta name="dados-publicados-em" content="2026-11-30">', modified="2026-11-30"),
+                 "diferente da data mais recente dos cards (2026-12-04)")
 
-    def test_license_rel_is_case_insensitive(self):
-        self.assertEqual(self.page(license_rel="License"), [])
-
-    def test_two_ranking_tables(self):
-        self.assertTrue(any("achou 2" in p for p in self.page(extra='<table id="ranking"><tbody></tbody></table>')))
-
-    def test_data_meta(self):
-        self.assertTrue(any("achou 0" in p and "meta" in p for p in self.page(meta="")))
-        two = '<meta name="dados-publicados-em" content="2026-11-22">' * 2
-        self.assertTrue(any("achou 2" in p for p in self.page(meta=two)))
-        self.assertTrue(any("inválida" in p for p in self.page(meta='<meta name="dados-publicados-em" content="2026-13-01">')))
-        self.assertTrue(any("inválida" in p for p in self.page(meta='<meta name="dados-publicados-em" content="ontem">')))
-        self.assertTrue(any("fora do formato" in p for p in self.page(meta='<meta name="dados-publicados-em" content="2026-1-2">')))
+    def test_content_version(self):
+        self.has(self.page(versao=""), "esperava uma meta dados-versao, achou 0")
+        for ruim in ("A" * 64, "a" * 63, "g" * 64, ""):
+            with self.subTest(ruim=ruim):
+                self.has(self.page(versao=f'<meta name="dados-versao" content="{ruim}">'), "meta dados-versao inválida")
 
     def test_jsonld(self):
-        self.assertTrue(any("diferente da data dos dados" in p for p in self.page(modified="2026-11-19")))
-        self.assertTrue(any("esperava um WebPage" in p for p in self.page(jsonld='{"@type": "Dataset"}')))
-        self.assertTrue(any("JSON-LD inválido" in p for p in self.page(jsonld="{")))
-        self.assertEqual(self.page(jsonld='{"@type": "WebPage", "dateModified": "2026-11-22"}'), [])
+        self.has(self.page(modified="2026-11-30"), "diferente da data dos dados")
+        self.assertEqual(self.page(page_type="WebPage"), [])
+        self.has(self.page(page_type="Dataset"), "esperava um WebPage ou CollectionPage")
+        self.has(self.page(jsonld="{"), "JSON-LD inválido")
+        self.has(self.page(jsonld='{"@graph": null}'), "esperava um WebPage ou CollectionPage")
+        self.has(self.page(itens=19), "esperava um ItemList com 20 itens")
+        self.has(self.page(faq=False), "esperava um FAQPage")
 
     def test_attribution(self):
-        self.assertTrue(any("link da fonte" in p for p in self.page(attribution=False)))
-        self.assertTrue(any('rel="license"' in p for p in self.page(license_rel="nofollow")))
+        self.has(self.page(attribution=False), "link da fonte")
+        self.has(self.page(license_rel="nofollow"), 'rel="license"')
+        self.assertEqual(self.page(license_rel="License"), [])
 
     def test_leftover_marker(self):
-        self.assertTrue(any("marcador do template" in p for p in self.page(extra="<!--LLM:tabela-->")))
+        self.has(self.page(extra="<!--LLM:grupos-->"), "marcador do template")
 
     def test_main_runs_the_rule(self):
         consts = Path(self.tmp.name) / "consts.ts"
