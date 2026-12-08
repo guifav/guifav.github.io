@@ -1,7 +1,9 @@
 """Disparo manual de email a partir do Twenty: segmento e rascunho no Resend (issue #214, corte 2). Nunca envia.
 
 O Gui monta o disparo no CRM: cria um registro em "Disparos" com o link do Google Doc do texto (primeira linha
-"Assunto: ..."), seleciona Pessoas na tabela de People e usa o botão "Adicionar ao disparo" (cria as ligações em
+"Assunto: ..."; logo abaixo dela, opcional, uma linha "Pre-header: ..." com a prévia que o leitor de email mostra ao
+lado do assunto, numa linha só, até 200 caracteres, que não aparece no corpo; sem ela, a prévia é o primeiro trecho do
+texto com mais de 40 caracteres), seleciona Pessoas na tabela de People e usa o botão "Adicionar ao disparo" (cria as ligações em
 "Destinatários"). Este script, rodado na KVM para um disparo:
 
 1. lê o disparo, todas as ligações dele com a Pessoa de cada uma (`depth=1`) e o texto do Google Doc;
@@ -68,6 +70,11 @@ def _rid(v) -> bool:
     return isinstance(v, str) and RESEND_ID.fullmatch(v) is not None
 DOC_RE = re.compile(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,})(?:/[^?#\s]*)?(?:[?#]\S*)?")
 ASSUNTO_RE = re.compile(r"Assunto:[ \t\u00a0]*(\S[^\r\n]*)")
+# #275: rótulo da linha opcional de pre-header (Pre-header, Preheader, Pré-header, Pre header; sem diferença de
+# maiúsculas, com ou sem espaço antes dos dois pontos), no começo de uma linha do Doc.
+PREHEADER_RE = re.compile(r"pr[eé][ -]?header[ \t\u00a0]*:", re.I)
+PREHEADER_FORA = ('a linha "Pre-header: ..." precisa vir logo abaixo da linha do Assunto, uma vez só, antes do texto '
+                  'do email; apague ou mova a linha no documento')
 DEFAULT_FROM = N.DEFAULT_FROM
 FOOTER = "Você recebe este email de Guilherme Favaron. Quer comentar? É só responder."
 RESEND = "https://api.resend.com"
@@ -347,9 +354,11 @@ class Doc:
         parts = [self.inline(c) for c in el.children]
         return "".join(p[0] for p in parts).strip(), re.sub(r"[ \t\u00a0]+", " ", "".join(p[1] for p in parts)).strip()
 
-    def convert(self) -> tuple[str, list[tuple[str, str]]]:
-        """(assunto, blocos [(html, texto)])."""
+    def convert(self) -> tuple[str, list[tuple[str, str]], str | None]:
+        """(assunto, blocos [(html, texto)], pre-header da linha "Pre-header: ..." ou None)."""
         assunto = None
+        preheader = None
+        logo_abaixo_do_assunto = False  # a próxima linha com texto ainda pode ser a do pre-header
         blocos: list[tuple[str, str]] = []
         lista: list[tuple[str, int, str, str]] = []  # (tag, nível, html, texto) de uma sequência de ul/ol seguidas
 
@@ -376,6 +385,9 @@ class Doc:
                         raise SyncError(f"elemento fora da lista no documento: <{li.tag}> em lista")
                     h, txt = self._inline_children(li)
                     if txt:
+                        if PREHEADER_RE.match(txt):
+                            raise SyncError(PREHEADER_FORA)
+                        logo_abaixo_do_assunto = False
                         lista.append((t, nivel, h, txt))
                 continue
             fecha_lista()
@@ -390,13 +402,23 @@ class Doc:
                     if not m:
                         raise SyncError('a primeira linha do documento precisa ser "Assunto: ..."')
                     assunto = m.group(1).strip()
+                    logo_abaixo_do_assunto = True
                     continue
+                rotulo = PREHEADER_RE.match(txt)
+                if rotulo:
+                    if not logo_abaixo_do_assunto:
+                        raise SyncError(PREHEADER_FORA)
+                    preheader = _preheader(txt[rotulo.end():])
+                    logo_abaixo_do_assunto = False
+                    continue
+                logo_abaixo_do_assunto = False
                 if t == "p":
                     blocos.append((f'<p style="{S_P}">{h}</p>', txt))
                 else:
                     blocos.append((f'<p style="{S_TITULO}"><strong>{h}</strong></p>', txt))
                 continue
             if t == "hr":
+                logo_abaixo_do_assunto = False
                 blocos.append((f'<p style="{S_P}">* * *</p>', "* * *"))
                 continue
             raise SyncError(f"elemento fora da lista no documento: <{t}>")
@@ -405,7 +427,20 @@ class Doc:
             raise SyncError('a primeira linha do documento precisa ser "Assunto: ..."')
         if not blocos:
             raise SyncError("documento sem texto depois do assunto")
-        return assunto, blocos
+        return assunto, blocos, preheader
+
+
+def _preheader(resto: str) -> str:
+    """Texto da linha "Pre-header: ...": uma linha só, não vazio, até PREHEADER_MAX caracteres (nunca truncado)."""
+    if "\n" in resto or "\r" in resto:
+        raise SyncError("o pre-header precisa ficar numa linha só, logo abaixo do Assunto (sem quebra de linha)")
+    texto = resto.strip()
+    if not texto:
+        raise SyncError('linha "Pre-header:" sem texto: escreva a prévia depois dos dois pontos ou apague a linha')
+    if len(texto) > N.PREHEADER_MAX:
+        raise SyncError(f"pre-header com {len(texto)} caracteres: o máximo é {N.PREHEADER_MAX}; "
+                        "encurte a linha no documento")
+    return texto
 
 
 def _render_lista(itens: list[tuple[str, int, str, str]]) -> tuple[str, str]:
@@ -437,12 +472,17 @@ def _render_lista(itens: list[tuple[str, int, str, str]]) -> tuple[str, str]:
     return "".join(out), "\n".join(texto)
 
 
-def render(assunto: str, blocos: list[tuple[str, str]]) -> tuple[str, str]:
+def render(assunto: str, blocos: list[tuple[str, str]], preheader: str | None = None) -> tuple[str, str]:
+    """HTML e texto do email. Pre-header: o da linha "Pre-header:" do Doc (#275), já validado em convert(); sem ela,
+    o primeiro bloco com mais de 40 caracteres, cortado em PREHEADER_MAX."""
     e = H.escape
     corpo = "".join(h for h, _ in blocos)
-    pre = next((t for _, t in blocos if len(t) > 40), blocos[0][1]).replace("\n", " ")
-    if len(pre) > N.PREHEADER_MAX:
-        pre = pre[:N.PREHEADER_MAX - 3].rstrip() + "..."
+    if preheader is not None:
+        pre = preheader
+    else:
+        pre = next((t for _, t in blocos if len(t) > 40), blocos[0][1]).replace("\n", " ")
+        if len(pre) > N.PREHEADER_MAX:
+            pre = pre[:N.PREHEADER_MAX - 3].rstrip() + "..."
     html = (
         '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -685,8 +725,8 @@ def run(c: TS.Clients, r: Resend, env: dict, ref: str, *, apply: bool = False, o
     dests = ler_destinatarios(c, disparo["id"])
     counts["destinatarios"] = len(dests)
     candidatos = classificar(dests, counts)
-    assunto, blocos = Doc(ler_doc(disparo["doc_id"], env["GOOGLE_OAUTH_FILE"], transport)).convert()
-    html, texto = render(assunto, blocos)
+    assunto, blocos, preheader = Doc(ler_doc(disparo["doc_id"], env["GOOGLE_OAUTH_FILE"], transport)).convert()
+    html, texto = render(assunto, blocos, preheader)
     if preview_dir:
         os.makedirs(preview_dir, exist_ok=True)
         for n, conteudo in (("email.html", html), ("email.txt", texto)):
