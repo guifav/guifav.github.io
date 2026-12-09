@@ -450,6 +450,13 @@ class PaginaTest(unittest.TestCase):
         html = self.build(s)
         self.assertIn("Chat</a>: M1 em 1º em 3 de 4 (o outro: Quarto); 1 de 4 com empate técnico.", html)
 
+    def test_effort_labels_text(self):
+        # ok texto do Gui (r4 do #273, agy P3): os cards de Imagem mostram Medium; o método e a FAQ citam o nível.
+        html = self.build()
+        self.assertIn("O que significam Max, xHigh, High e Medium nos nomes dos modelos?", html)
+        self.assertIn("as etiquetas como Max, xHigh, High e Medium dizem", html)
+        self.assertNotIn("Max, xHigh e High", html)
+
     def test_open_weights_faq(self):
         html = self.build()
         self.assertIn("todos os modelos do pódio têm licença proprietária ou não informada", html)

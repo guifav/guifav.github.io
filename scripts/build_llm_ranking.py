@@ -435,7 +435,7 @@ def faq(snap: dict) -> list[tuple[str, Texto]]:
         ("O que significa empate técnico?", Texto()(
             "Quando os intervalos de 95% de dois modelos se cruzam, a diferença de pontos pode ser ruído da amostra, e "
             f"não superioridade real. Hoje, {n_emp} dos {len(RANKINGS)} rankings têm empate técnico no 1º lugar.")),
-        ("O que significam Max, xHigh e High nos nomes dos modelos?", Texto()(
+        ("O que significam Max, xHigh, High e Medium nos nomes dos modelos?", Texto()(
             "Indicam o nível de esforço de raciocínio usado na avaliação. Mais esforço costuma aumentar a nota, mas "
             "também o tempo de resposta e o custo em produção.")),
         ("Por que cada card tem uma data diferente?", Texto()(
