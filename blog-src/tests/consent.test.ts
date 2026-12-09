@@ -73,7 +73,7 @@ const Blocked = {
   },
 };
 
-function setup(opts: { lang?: string; stored?: unknown; heatingUid?: unknown; heatingLink?: unknown; heatingLogin?: unknown; authIdentified?: () => boolean;
+function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heatingUid?: unknown; heatingLink?: unknown; heatingLogin?: unknown; authIdentified?: () => boolean;
   storage?: Storage | typeof Blocked; gtag?: boolean; cookies?: string; clarityLoaded?: boolean } = {}) {
   const calls: unknown[][] = [];
   const cookieWrites: string[] = [];
@@ -96,6 +96,7 @@ function setup(opts: { lang?: string; stored?: unknown; heatingUid?: unknown; he
   if (opts.heatingLink !== undefined && storage instanceof Storage) storage.setItem('heating-link-v1', typeof opts.heatingLink === 'string' ? opts.heatingLink : JSON.stringify(opts.heatingLink));
   if (opts.heatingLogin !== undefined && storage instanceof Storage) storage.setItem('heating-login-v1', typeof opts.heatingLogin === 'string' ? opts.heatingLogin : JSON.stringify(opts.heatingLogin));
   const listeners: ((e: unknown) => void)[] = [];
+  const keyListeners: ((e: unknown) => void)[] = [];
   const document = {
     documentElement: html,
     body,
@@ -113,12 +114,13 @@ function setup(opts: { lang?: string; stored?: unknown; heatingUid?: unknown; he
     },
     addEventListener: (t: string, fn: (e: unknown) => void) => {
       if (t === 'click') listeners.push(fn);
+      if (t === 'keydown') keyListeners.push(fn);
     },
   };
   const ctx: Record<string, unknown> = {
     document,
     localStorage: storage,
-    location: { hostname: 'guifav.dev', reload: () => { reloads += 1; } },
+    location: { hostname: 'guifav.dev', pathname: opts.pathname ?? '/', reload: () => { reloads += 1; } },
     JSON,
     Date: { now: () => NOW },
     guifavClarity: () => clarity.push(1),
@@ -140,7 +142,7 @@ function setup(opts: { lang?: string; stored?: unknown; heatingUid?: unknown; he
   if (opts.clarityLoaded) ctx.clarity = () => {};
   if (opts.gtag !== false) ctx.gtag = (...a: unknown[]) => calls.push(JSON.parse(JSON.stringify(a)));
   vm.runInContext(SRC, vm.createContext(ctx));
-  const banner = () => body.children.find((c) => c.attrs.class === 'consent') ?? null;
+  const banner = () => body.children.find((c) => (c.attrs.class ?? '').split(' ').includes('consent')) ?? null;
   const btn = (cls: string) => {
     const b = banner()!;
     const find = (n: Node): Node | null => (n.attrs.class === cls ? n : n.children.map(find).find(Boolean) ?? null);
@@ -154,31 +156,51 @@ function setup(opts: { lang?: string; stored?: unknown; heatingUid?: unknown; he
     for (const fn of listeners) fn(ev);
     return prevented;
   };
-  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, banner, btn, click, cookieLink, langBtn, other, storage };
+  const keydown = (key: string) => {
+    for (const fn of keyListeners) fn({ type: 'keydown', key });
+  };
+  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, banner, btn, click, keydown, cookieLink, langBtn, other, storage };
 }
 
 const updates = (calls: unknown[][]) => calls.filter((c) => c[0] === 'consent' && c[1] === 'update').map((c) => c[2]);
 
-test('sem escolha: banner em português com Sim, Não e o link da política', () => {
+test('sem escolha: card de entrada em português com Aceitar, Recusar e link da política; em /privacidade/ vira barra discreta; Escape fecha sem gravar', () => {
   const s = setup();
   const b = s.banner()!;
   assert.ok(b && !b.hidden);
+  assert.equal(b.attrs.class, 'consent');
   assert.equal(b.attrs.role, 'dialog');
-  assert.equal(b.text(), 'Aceitar os cookies? Política de privacidade e cookiesSimNão');
-  assert.equal(s.btn('consent-yes').textContent, 'Sim');
-  assert.equal(s.btn('consent-no').textContent, 'Não');
+  assert.equal(b.attrs['aria-modal'], 'true');
+  assert.equal(
+    b.text(),
+    'Usamos cookies para entender quais artigos, cursos e ferramentas realmente ajudam você. Política de privacidadeAceitarRecusar',
+  );
+  assert.equal(s.btn('consent-yes').textContent, 'Aceitar');
+  assert.equal(s.btn('consent-no').textContent, 'Recusar');
   const find = (n: Node): Node | null => (n.tag === 'a' ? n : n.children.map(find).find(Boolean) ?? null);
   assert.equal(find(b)!.attrs.href, '/privacidade/#cookies');
   assert.deepEqual(updates(s.calls), []);
+
+  // Escape esconde o card sem gravar escolha nem disparar consent update.
+  s.keydown('Escape');
+  assert.equal(b.hidden, true);
+  assert.equal((s.storage as Storage).getItem('consent-v1'), null);
+  assert.deepEqual(updates(s.calls), []);
+
+  // Em /privacidade/, não cobre a leitura da política (modo barra, sem aria-modal).
+  const leg = setup({ pathname: '/privacidade/' });
+  assert.equal(leg.banner()!.attrs.class, 'consent consent-bar');
+  assert.equal(leg.banner()!.attrs['aria-modal'], undefined);
 });
 
-test('página em inglês: Accept cookies?, Yes e No; o texto acompanha a troca de idioma', () => {
+test('página em inglês: texto aprovado, Accept e Decline; o texto acompanha a troca de idioma', () => {
+  const expectedEn = 'We use cookies to understand which articles, courses, and tools actually help you. Privacy policyAcceptDecline';
   const s = setup({ lang: 'en' });
-  assert.equal(s.banner()!.text(), 'Accept cookies? Privacy and cookie policyYesNo');
+  assert.equal(s.banner()!.text(), expectedEn);
   const p = setup();
   p.html.attrs.lang = 'en'; // o handler do seletor (site.js) troca o lang antes do ouvinte do document
   p.click(p.langBtn);
-  assert.equal(p.banner()!.text(), 'Accept cookies? Privacy and cookie policyYesNo');
+  assert.equal(p.banner()!.text(), expectedEn);
 });
 
 test('Sim: grava a escolha, concede os quatro sinais, carrega o Clarity e esconde o banner', () => {

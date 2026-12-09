@@ -6,12 +6,15 @@
 // depois do aceite (window.guifavClarity, definido no script inline do Clarity).
 //
 // Este arquivo:
-// - mostra o banner ("Aceitar os cookies?", Sim e Não, link para a política) enquanto não há escolha válida;
+// - mostra o card de consentimento (texto explicativo, link para a política e botões Aceitar e Recusar; em
+//   /privacidade/ aparece como barra discreta no rodapé para não cobrir a leitura da política) enquanto não
+//   há escolha válida;
 // - grava a escolha em localStorage "consent-v1" ({v: "granted"|"denied", t: epoch ms}), válida por 365 dias;
-// - Sim: consent update granted (se a sessão já está identificada, concede só analytics_storage e mantém
-//   ad_storage/ad_user_data/ad_personalization negados) e carrega o Clarity; Não: consent update denied e apaga os
+// - Aceitar: consent update granted (se a sessão já está identificada, concede só analytics_storage e mantém
+//   ad_storage/ad_user_data/ad_personalization negados) e carrega o Clarity; Recusar: consent update denied e apaga os
 //   cookies do GA4 e do Clarity (se o Clarity já estava gravando, recarrega a página para ele parar);
-// - qualquer link com data-consent-open (o "Cookies" do rodapé) reabre o banner;
+// - qualquer link com data-consent-open (o "Cookies" do rodapé) reabre o card;
+// - Escape fecha o card sem alterar nem gravar a escolha;
 // - texto em português ou inglês conforme o idioma da página (e muda junto com o seletor de idioma).
 // Sem localStorage, o banner aparece a cada página e nada é gravado; sem gtag, nada quebra.
 (function () {
@@ -23,8 +26,18 @@
   var UID_RE = /^[0-9A-Za-z]{1,128}$/;
   var POLICY = '/privacidade/#cookies';
   var TEXT = {
-    pt: { q: 'Aceitar os cookies?', yes: 'Sim', no: 'Não', policy: 'Política de privacidade e cookies' },
-    en: { q: 'Accept cookies?', yes: 'Yes', no: 'No', policy: 'Privacy and cookie policy' }
+    pt: {
+      q: 'Usamos cookies para entender quais artigos, cursos e ferramentas realmente ajudam você.',
+      yes: 'Aceitar',
+      no: 'Recusar',
+      policy: 'Política de privacidade'
+    },
+    en: {
+      q: 'We use cookies to understand which articles, courses, and tools actually help you.',
+      yes: 'Accept',
+      no: 'Decline',
+      policy: 'Privacy policy'
+    }
   };
   var ALL = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'];
   var banner = null;
@@ -156,14 +169,26 @@
     return e;
   }
 
+  function isPolicyPage() {
+    try {
+      var p = String((location && location.pathname) || '');
+      return p === '/privacidade' || p.indexOf('/privacidade/') === 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function show() {
     if (!banner) {
-      banner = el('div', { 'class': 'consent', role: 'dialog', 'aria-live': 'polite' });
-      var p = el('p', {}, banner);
+      var bar = isPolicyPage();
+      banner = el('div', { 'class': bar ? 'consent consent-bar' : 'consent', role: 'dialog', 'aria-live': 'polite' });
+      if (!bar) banner.setAttribute('aria-modal', 'true');
+      var card = el('div', { 'class': 'consent-card' }, banner);
+      var p = el('p', {}, card);
       parts = { q: el('span', {}, p) };
       p.appendChild(d.createTextNode(' '));
       parts.policy = el('a', { href: POLICY }, p);
-      var btns = el('div', { 'class': 'consent-btns' }, banner);
+      var btns = el('div', { 'class': 'consent-btns' }, card);
       parts.yes = el('button', { type: 'button', 'class': 'consent-yes' }, btns);
       parts.no = el('button', { type: 'button', 'class': 'consent-no' }, btns);
       parts.yes.addEventListener('click', function () { choose('granted'); });
@@ -173,6 +198,10 @@
     paint();
     banner.hidden = false;
   }
+
+  d.addEventListener('keydown', function (e) {
+    if (banner && !banner.hidden && e && e.key === 'Escape') hide();
+  });
 
   d.addEventListener('click', function (e) {
     var t = e.target;

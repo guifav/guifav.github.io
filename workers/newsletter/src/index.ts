@@ -20,7 +20,7 @@ import { confirmationEmail, materialEmail, normalizeEmail, radarConfirmationEmai
 import { material, arquivo, INTERESSES } from './materiais.ts';
 import { recordConversion, conversionId, requestId, requestInfo, motivo, type D1Like } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
-import { parseGaClientId, sendDownloadEvent } from './ga4.ts';
+import { parseGaClientId, parseGaSessionId, sendDownloadEvent } from './ga4.ts';
 import { checkForgotten } from './forget.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
@@ -321,14 +321,15 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return sent;
 
   const now = deps.now();
-  // O pedido entra no registro com o email ainda não comprovado (issue #99), e com o client_id do GA4 quando o navegador
-  // o mandou (só com os cookies aceitos). O id é o mesmo que o download recalcula a partir do link.
+  // O pedido entra no registro com o email ainda não comprovado (issue #99), e com client_id e session_id do GA4 quando
+  // o navegador os mandou (só com os cookies aceitos). O id é o mesmo que o download recalcula a partir do link.
   const gaClientId = parseGaClientId(form.get('ga_cid'));
+  const gaSessionId = gaClientId ? parseGaSessionId(form.get('ga_sid')) : null;
   // A origem da visita (issue #114) vai na linha do pedido; o download a herda dele, e a confirmação pela caixa dos
   // Expert Insights, pelo link assinado.
   const origem = parseOrigem(form);
   deps.waitUntil((async () => recordConversion(env.DB, { id: await requestId(m.id, email, materialExp(now)), acao: 'material_request',
-    email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, origem }))());
+    email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, gaSessionId, origem }))());
   const links = await Promise.all(m.arquivos.map(async (a) => ({
     rotulo: a.rotulo,
     url: `${env.WORKER_URL}/material/download?${await signMaterialLink(a.id, email, now, env.CONFIRM_SECRET)}`,
@@ -395,12 +396,12 @@ async function download(url: URL, env: Env, deps: Deps): Promise<Response> {
     const file = found.arquivo.id;
     deps.waitUntil((async () => {
       const reqId = await requestId(material.id, ok.email, Number(url.searchParams.get('x')));
-      const { clientId, origem } = await requestInfo(env.DB, reqId);
+      const { clientId, sessionId, origem } = await requestInfo(env.DB, reqId);
       await recordConversion(env.DB, { id: await conversionId('material_download', url.searchParams.get('s') ?? ''),
         acao: 'material_download', email: ok.email, material: material.id, interesses: material.interesses, nowMs, verified: true,
         requestId: reqId, file, origem });
       await sendDownloadEvent({ measurementId: env.GA4_MEASUREMENT_ID, apiSecret: env.GA4_API_SECRET }, deps.fetch,
-        { clientId, material: material.id, file, nowMs });
+        { clientId, sessionId, material: material.id, file });
     })());
   }
   const headers: Record<string, string> = {

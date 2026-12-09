@@ -11,12 +11,15 @@
 //   query/fragmento), site_language (pt ou en no momento do clique), origin_channel e origin_source.
 // - language_change e theme_change, mais as propriedades do usuário site_language e site_theme,
 //   gravadas ao abrir a página e a cada troca.
-// - sign_up (method expert-insights) na página com data-ga-event="sign_up", uma vez por sessão.
-// - generate_lead (material_id) na página de enviado de um material, com data-ga-event="generate_lead" e
-//   data-material-id, uma vez por sessão e por material (issue #99).
-// - Formulário com data-ga-client-id: no envio, o campo oculto ga_cid recebe o client_id do cookie _ga, só com
-//   o consentimento aceito (consent-v1, a mesma regra do snippet do GA4); sem ele, o campo vai vazio. O Worker
-//   guarda esse id com o pedido e manda o evento de download com ele, ligando pedido e download no GA4 (#99).
+// - sign_up (method vindo de data-ga-method ou "expert-insights") na página com data-ga-event="sign_up", uma vez por
+//   sessão e por método, com origin_channel e origin_source.
+// - generate_lead (material_id, origin_channel e origin_source) na página de enviado de um material, com
+//   data-ga-event="generate_lead" e data-material-id, uma vez por sessão e por material, exigindo envio real do
+//   formulário nesta sessão (ou referrer do próprio site sem sessionStorage) para barrar acessos diretos de robôs.
+// - Formulário com data-ga-client-id: com o consentimento aceito (consent-v1, na carga ou no evento guifav-consent),
+//   captura client_id e session_id via gtag('get', ...) (com fallback nos cookies _ga e _ga_K7Y87QNCX8) e preenche os
+//   campos ocultos ga_cid e ga_sid (proativamente e no envio); sem consentimento, os campos vão vazios. O Worker guarda
+//   esses ids com o pedido e manda o evento de download ligado à sessão no GA4 (#99).
 // - Origem da visita (issue #114): na primeira página da aba, um rótulo da origem (canal, fonte de uma lista fixa, UTM
 //   que casa com [a-z0-9._-]{1,64} e o caminho da página de entrada, sem query) vai para o sessionStorage, e nenhuma
 //   navegação depois o troca. Não é cookie e some ao fechar a aba. No envio dos formulários de inscrição e de material
@@ -35,6 +38,10 @@
   var PATH_LABELS = { '/': 'inicio', '/blog/assinar/': 'expert-insights', '/privacidade/': 'privacidade', '/privacidade/#cookies': 'cookies', '/termos/': 'termos' };
   var SIGNUP_KEY = 'ga_sign_up_sent';
   var LEAD_KEY = 'ga_generate_lead_sent:';
+  var LEAD_PENDING_KEY = 'ga_material_pending:';
+  var GA4_ID = 'G-K7Y87QNCX8';
+  var CID_RE = /^\d{1,20}\.\d{1,20}$/;
+  var SID_RE = /^\d{1,20}$/;
   var CONSENT_TTL = 31536e6;
   var ORIGIN_KEY = 'site_origin_v1';
   var WORKER_HOST = 'insights.guifav.dev';
@@ -215,11 +222,20 @@
   origin = origin || { canal: 'desconhecida', fonte: null, utm_source: null, utm_medium: null, utm_campaign: null, entrada: null };
   window.guifavOrigin = { classify: classify, current: function () { return origin; } };
 
-  function originForm(f) {
+  function originFormPath(f) {
     var a = f.getAttribute('action');
     var u;
-    try { u = new URL(a || '', d.baseURI); } catch (e) { return false; }
-    return u.protocol === 'https:' && u.hostname === WORKER_HOST && ORIGIN_FORMS[u.pathname] === 1;
+    try { u = new URL(a || '', d.baseURI); } catch (e) { return null; }
+    return u.protocol === 'https:' && u.hostname === WORKER_HOST && ORIGIN_FORMS[u.pathname] === 1 ? u.pathname : null;
+  }
+
+  function sameHostReferrer() {
+    try {
+      if (!d.referrer || !window.location || !window.location.hostname) return false;
+      return host(new URL(d.referrer).hostname) === host(window.location.hostname);
+    } catch (e) {
+      return false;
+    }
   }
 
   function setHidden(f, name, value) {
@@ -308,27 +324,101 @@
     }
   }
 
+  var cachedCid = '';
+  var cachedSid = '';
+
   // _ga = GA1.<n>.<aleatório>.<epoch>; o client_id do GA4 são os dois últimos números.
   function gaClientId() {
+    if (CID_RE.test(cachedCid)) return cachedCid;
     var m = (d.cookie || '').match(/(?:^|;\s*)_ga=GA\d+\.\d+\.(\d{1,20}\.\d{1,20})(?:;|$)/);
     return m ? m[1] : '';
+  }
+
+  // _ga_K7Y87QNCX8: GS1.<n>.<session_id>... ou GS2.<n>.s<session_id>$...
+  function gaSessionId() {
+    if (SID_RE.test(cachedSid)) return cachedSid;
+    var c = d.cookie || '';
+    var m2 = c.match(/(?:^|;\s*)_ga_K7Y87QNCX8=GS2\.\d+\.s(\d{1,20})(?:\$|;|$)/);
+    if (m2) return m2[1];
+    var m1 = c.match(/(?:^|;\s*)_ga_K7Y87QNCX8=GS1\.\d+\.(\d{1,20})(?:\.|;|$)/);
+    return m1 ? m1[1] : '';
+  }
+
+  function fillGaInputs() {
+    var forms = typeof d.querySelectorAll === 'function'
+      ? d.querySelectorAll('form[data-ga-client-id]')
+      : (typeof d.querySelector === 'function' && d.querySelector('form[data-ga-client-id]')
+        ? [d.querySelector('form[data-ga-client-id]')]
+        : []);
+    var ok = consentGranted();
+    var cid = ok ? gaClientId() : '';
+    var sid = ok ? gaSessionId() : '';
+    for (var i = 0; i < forms.length; i++) {
+      var f = forms[i];
+      if (!f || typeof f.querySelector !== 'function') continue;
+      var cIn = f.querySelector('input[name="ga_cid"]');
+      if (cIn) cIn.value = cid;
+      var sIn = f.querySelector('input[name="ga_sid"]');
+      if (sIn) sIn.value = sid;
+    }
+  }
+
+  function refreshGaIds() {
+    if (!consentGranted()) {
+      cachedCid = '';
+      cachedSid = '';
+      fillGaInputs();
+      return;
+    }
+    fillGaInputs();
+    send('get', GA4_ID, 'client_id', function (v) {
+      if (consentGranted() && typeof v === 'string' && CID_RE.test(v)) {
+        cachedCid = v;
+        fillGaInputs();
+      }
+    });
+    send('get', GA4_ID, 'session_id', function (v) {
+      var s = v === null || v === undefined ? '' : String(v);
+      if (consentGranted() && SID_RE.test(s)) {
+        cachedSid = s;
+        fillGaInputs();
+      }
+    });
+  }
+
+  if (consentGranted()) refreshGaIds();
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('guifav-consent', refreshGaIds);
   }
 
   // Captura: roda antes de qualquer outro ouvinte de envio, e o valor já sai no POST.
   d.addEventListener('submit', function (e) {
     var t = e.target;
     var f = t && typeof t.closest === 'function' ? t.closest('form[data-ga-client-id]') : null;
-    var input = f && typeof f.querySelector === 'function' ? f.querySelector('input[name="ga_cid"]') : null;
-    if (input) input.value = consentGranted() ? gaClientId() : '';
+    if (f && typeof f.querySelector === 'function') {
+      var ok = consentGranted();
+      var cIn = f.querySelector('input[name="ga_cid"]');
+      if (cIn) cIn.value = ok ? gaClientId() : '';
+      var sIn = f.querySelector('input[name="ga_sid"]');
+      if (sIn) sIn.value = ok ? gaSessionId() : '';
+    }
     // Origem (issue #114): só nos formulários do Worker, com ou sem o aceite dos cookies (legítimo interesse).
     var of = t && typeof t.closest === 'function' ? t.closest('form') : null;
-    if (of && typeof of.querySelector === 'function' && originForm(of)) {
+    var actionPath = of && typeof of.querySelector === 'function' ? originFormPath(of) : null;
+    if (actionPath) {
       setHidden(of, 'origem_canal', origin.canal);
       setHidden(of, 'origem_fonte', origin.fonte);
       setHidden(of, 'utm_source', origin.utm_source);
       setHidden(of, 'utm_medium', origin.utm_medium);
       setHidden(of, 'utm_campaign', origin.utm_campaign);
       setHidden(of, 'origem_entrada', origin.entrada);
+      if (actionPath === '/material') {
+        var mIn = of.querySelector('input[name="material"]');
+        var mid = mIn ? String(mIn.value || mIn.getAttribute('value') || '').trim() : '';
+        if (/^[a-z0-9-]{1,64}$/.test(mid)) {
+          try { window.sessionStorage.setItem(LEAD_PENDING_KEY + mid, '1'); } catch (err) { /* sem storage */ }
+        }
+      }
     }
   }, true);
 
@@ -340,19 +430,41 @@
   var materialId = lead ? lead.getAttribute('data-material-id') || '' : '';
   if (/^[a-z0-9-]{1,64}$/.test(materialId)) {
     var leadSeen = false;
-    try { leadSeen = window.sessionStorage.getItem(LEAD_KEY + materialId) === '1'; } catch (e) { /* sem storage: envia */ }
-    if (!leadSeen) {
-      send('event', 'generate_lead', { material_id: materialId });
-      try { window.sessionStorage.setItem(LEAD_KEY + materialId, '1'); } catch (e) { /* sem storage: só não lembra */ }
+    var leadPending = false;
+    var storageOk = true;
+    try {
+      leadSeen = window.sessionStorage.getItem(LEAD_KEY + materialId) === '1';
+      leadPending = window.sessionStorage.getItem(LEAD_PENDING_KEY + materialId) === '1';
+    } catch (e) {
+      storageOk = false;
+    }
+    if (!leadSeen && (storageOk ? leadPending : sameHostReferrer())) {
+      var lp = { material_id: materialId, origin_channel: origin.canal };
+      if (origin.fonte) lp.origin_source = origin.fonte;
+      send('event', 'generate_lead', lp);
+      try {
+        window.sessionStorage.setItem(LEAD_KEY + materialId, '1');
+        if (typeof window.sessionStorage.removeItem === 'function') {
+          window.sessionStorage.removeItem(LEAD_PENDING_KEY + materialId);
+        } else {
+          window.sessionStorage.setItem(LEAD_PENDING_KEY + materialId, '0');
+        }
+      } catch (e) { /* sem storage: só não lembra */ }
     }
   }
 
-  if (d.querySelector('[data-ga-event="sign_up"]')) {
+  var signupEl = d.querySelector('[data-ga-event="sign_up"]');
+  if (signupEl) {
+    var rawMethod = (signupEl.getAttribute('data-ga-method') || '').trim();
+    var method = /^[a-z0-9-]{1,64}$/.test(rawMethod) ? rawMethod : 'expert-insights';
+    var sKey = SIGNUP_KEY + ':' + method;
     var seen = false;
-    try { seen = window.sessionStorage.getItem(SIGNUP_KEY) === '1'; } catch (e) { /* sem storage: envia */ }
+    try { seen = window.sessionStorage.getItem(sKey) === '1'; } catch (e) { /* sem storage: envia */ }
     if (!seen) {
-      send('event', 'sign_up', { method: 'expert-insights' });
-      try { window.sessionStorage.setItem(SIGNUP_KEY, '1'); } catch (e) { /* sem storage: só não lembra */ }
+      var sp = { method: method, origin_channel: origin.canal };
+      if (origin.fonte) sp.origin_source = origin.fonte;
+      send('event', 'sign_up', sp);
+      try { window.sessionStorage.setItem(sKey, '1'); } catch (e) { /* sem storage: só não lembra */ }
     }
   }
 

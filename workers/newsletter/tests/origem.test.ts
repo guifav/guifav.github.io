@@ -180,10 +180,10 @@ test('P1: ponta a ponta, uma inscrição e um pedido de material gravam canal, f
     ['material_download', 'assistente', 'chatgpt', 'chatgpt.com', null, null, '/ferramentas/mapa-decisao-ia/'],
     ['newsletter_confirm', 'assistente', 'chatgpt', 'chatgpt.com', null, null, '/ferramentas/mapa-decisao-ia/'],
   ]);
-  // Só as colunas de antes, as seis da origem e twenty_person_id (gravada só pelo conversoes_sync.py, #193; o Worker deixa nula).
+  // Só as colunas de antes, as seis da origem, twenty_person_id (#193) e ga_session_id (migração 0022).
   assert.deepEqual(Object.keys(linhas[0]), ['id', 'email', 'action', 'material', 'interests', 'occurred_at', 'synced_at', 'verified',
     'ga_client_id', 'request_id', 'file', 'origin_channel', 'origin_source', 'utm_source', 'utm_medium', 'utm_campaign', 'landing_path',
-    'twenty_person_id']);
+    'twenty_person_id', 'ga_session_id']);
   assert.ok(linhas.every((l) => l.twenty_person_id === null));
   const tudo = JSON.stringify(linhas);
   for (const p of PROIBIDOS) assert.ok(!tudo.includes(p), `o D1 não guarda ${p}`);
@@ -201,5 +201,5 @@ test('O6: o download herda a origem do pedido revalidada; direto e desconhecida 
     { canal: 'direto', fonte: null, utmSource: null, utmMedium: null, utmCampaign: null, entrada: '/ferramentas/planilha-custos-ia/' });
   assert.equal((await requestInfo(db, 'p-desconhecida')).origem?.fonte, null);
   assert.equal((await requestInfo(db, 'p-busca')).origem?.fonte, 'google');
-  assert.deepEqual(await requestInfo(db, 'sem-pedido'), { clientId: null, origem: null });
+  assert.deepEqual(await requestInfo(db, 'sem-pedido'), { clientId: null, sessionId: null, origem: null });
 });

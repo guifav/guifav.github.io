@@ -141,14 +141,17 @@
         .nav-btn{background:none;border:1px solid #4b5563;border-radius:9999px;padding:7px 14px;cursor:pointer;color:#e5e7eb;font-size:13px;line-height:1}
         .nav-btn:hover{color:#fff;border-color:#ffbe00}
 
-        /* Banner de cookies (assets/consent.js, #223): as regras .consent do assets/site.css, com as cores do site
+        /* Card de cookies (assets/consent.js, #223): as regras .consent do assets/site.css, com as cores do site
            nos dois temas, porque esta página não carrega o site.css. */
-        .consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:1000;max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;padding:14px 18px;border:1px solid #e5e5e5;border-radius:12px;background:#fff;color:#171717;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -12px rgba(0,0,0,.18);font-size:14px}
+        .consent{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.48)}
         .consent[hidden]{display:none}
-        .consent p{margin:0}.consent a{color:#525252;text-decoration:underline;margin-left:4px}.consent-btns{display:flex;gap:8px}
-        .consent button{font:inherit;font-weight:600;padding:7px 18px;border-radius:8px;cursor:pointer;border:1px solid transparent}.consent-yes{background:#2563eb;color:#fff}.consent-yes:hover{background:#1d4ed8}.consent-no{background:#e5e5e5;color:#404040}.consent-no:hover{background:#d4d4d4}
-        .dark .consent{border-color:#262626;background:#171717;color:#fafafa;box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 40px -16px rgba(0,0,0,.7)}
+        .consent-card{width:100%;max-width:460px;padding:24px;border:1px solid #e5e5e5;border-radius:14px;background:#fff;color:#171717;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -12px rgba(0,0,0,.18);font-size:15px;line-height:1.55}
+        .consent p{margin:0 0 18px}.consent a{color:#525252;text-decoration:underline;margin-left:4px}.consent-btns{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+        .consent button{font:inherit;font-weight:600;padding:9px 20px;border-radius:8px;cursor:pointer;border:1px solid transparent}.consent-yes{background:#2563eb;color:#fff}.consent-yes:hover{background:#1d4ed8}.consent-no{background:#f5f5f5;color:#171717;border-color:#e5e5e5}.consent-no:hover{background:#e5e5e5}
+        .dark .consent{background:rgba(0,0,0,.64)}
+        .dark .consent-card{border-color:#262626;background:#171717;color:#fafafa;box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 40px -16px rgba(0,0,0,.7)}
         .dark .consent a{color:#a3a3a3}
+        .dark .consent-no{background:#262626;color:#fafafa;border-color:#404040}.dark .consent-no:hover{background:#404040}
 
         /* Rodapé do site (scripts/rodape.py, #240): as regras .ft do assets/site.css, com as cores desta página nos dois
            temas, porque ela não carrega o site.css. */
@@ -927,8 +930,8 @@
             }
         });
     </script>
-  <script src="/assets/track.js?v=202611300300"></script>
-  <script src="/assets/consent.js?v=202611271230"></script>
+  <script src="/assets/track.js?v=202612092100"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
 
 </body>
 </html>

@@ -1295,7 +1295,7 @@ def check_tracking(rel: str, html: str) -> list[str]:
         problems.append(f"{rel}: data-ga-event {t.ga_events}, esperado {expected}")
     elif lead and t.ga_materials != [lead]:
         problems.append(f"{rel}: generate_lead com data-material-id {t.ga_materials}, esperado [{lead!r}]")
-    # Formulário de material (issues #99 e #183): data-ga-client-id e o campo oculto ga_cid, que o track.js preenche no envio.
+    # Formulário de material (issues #99 e #183): data-ga-client-id e os campos ocultos ga_cid e ga_sid, preenchidos pelo track.js.
     if any(rel == f"{path}/index.html" for path in MATERIALS.values()):
         # Só HTML visível: formulário ou campo dentro de comentário não conta.
         forms = [f for f in re.findall(r"<form\b[^>]*>.*?</form>", _visible_html(html), flags=re.S | re.I)
@@ -1303,8 +1303,9 @@ def check_tracking(rel: str, html: str) -> list[str]:
         if len(forms) != 1:
             problems.append(f"{rel}: esperado um formulário de material, achados {len(forms)}")
         elif not re.match(r"<form\b[^>]*\sdata-ga-client-id[\s>=]", forms[0]) or \
-                forms[0].count('<input type="hidden" name="ga_cid" value="">') != 1:
-            problems.append(f"{rel}: formulário de material sem data-ga-client-id ou sem o campo oculto ga_cid")
+                forms[0].count('<input type="hidden" name="ga_cid" value="">') != 1 or \
+                forms[0].count('<input type="hidden" name="ga_sid" value="">') != 1:
+            problems.append(f"{rel}: formulário de material sem data-ga-client-id ou sem os campos ocultos ga_cid e ga_sid")
     return problems
 
 

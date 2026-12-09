@@ -218,7 +218,7 @@ test('F6: link emitido depois do marcador segue o caminho normal (download e con
   s.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)').run(VETOR_HMAC, new Date(NOW + 500).toISOString());
 
   s.avanca(60e3);
-  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', 'cf-turnstile-response': 'tok' }));
+  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', ga_cid: '1234567890.1700000000', 'cf-turnstile-response': 'tok' }));
   await s.settle();
   const emailBody = s.calls.find((c) => c.url === 'https://api.resend.com/emails')!.body.html;
   const [dlLink, confirmLink] = links(emailBody);
@@ -242,17 +242,18 @@ test('F7: marcador de outro email não afeta', async () => {
   assert.notEqual(outroHmac, VETOR_HMAC);
   s.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)').run(outroHmac, new Date(NOW + 60e3).toISOString());
 
-  const qDl = await signMaterialLink('planilha-custos-ia', VETOR_EMAIL, NOW, SECRET);
-  const qConf = await signLink(VETOR_EMAIL, NOW, SECRET);
-  const rDl = await s.run(new Request(`https://insights.guifav.dev/material/download?${qDl}`));
+  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', ga_cid: '1234567890.1700000000', 'cf-turnstile-response': 'tok' }));
+  await s.settle();
+  const [dlLink, confirmLink] = links(s.calls.find((c) => c.url === 'https://api.resend.com/emails')!.body.html);
+  const rDl = await s.run(new Request(dlLink));
   assert.equal(rDl.status, 200);
   assert.equal(await rDl.text(), 'conteudo:planilha-custos-ia');
-  const rConf = await s.run(new Request(`https://insights.guifav.dev/confirm?${qConf}`));
+  const rConf = await s.run(new Request(confirmLink));
   assert.equal(rConf.status, 303);
   assert.equal(loc(rConf), 'https://guifav.dev/blog/inscricao-confirmada/');
 
   const c = await s.rows('conversions');
-  assert.deepEqual(c.map((x) => x.action).sort(), ['material_download', 'newsletter_confirm']);
+  assert.deepEqual(c.map((x) => x.action).sort(), ['material_download', 'material_request', 'newsletter_confirm']);
   assert.equal(resendContacts(s.calls).length, 1);
   assert.equal(ga4(s.calls).length, 1);
 });
