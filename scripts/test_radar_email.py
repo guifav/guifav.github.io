@@ -7,6 +7,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -187,6 +188,15 @@ class RenderTest(Base):
         self.assertTrue(R.FONTE.startswith("Inter,"))
         html, _ = R.render(ed06_acao())
         self.assertNotIn("#0b57d0", html)  # o azul de link do email antigo
+
+    def test_divisoria_so_entre_sinais(self):
+        """A linha cinza separa um sinal do anterior: nenhuma acima do primeiro, uma acima de cada um dos outros."""
+        ed = ed06_acao()
+        ed["sinais"].append(dict(ed["sinais"][1], titulo="Terceiro sinal", ancora="terceiro"))
+        ed["metodo"]["contagem"]["publicados"] = 3
+        html, _ = R.render(ed)
+        celulas = re.findall(r'<tr><td style="padding:16px 0;([^"]*)">', html)
+        self.assertEqual(celulas, ["", f"border-top:1px solid {R.COR_BORDA};", f"border-top:1px solid {R.COR_BORDA};"])
 
     def test_sem_acao_o_sinal_fica_sem_a_linha(self):
         """Edição de antes de B.ACAO_DESDE (sem `acao`): o sinal sai sem a linha "O que fazer.", no HTML e no texto."""
