@@ -1,0 +1,122 @@
+{
+ "schema": 2,
+ "data": "2026-12-09",
+ "nome": "vLLM corrige vazamento, Claude Code aperta regras",
+ "resumo": "O vLLM 0.35.0 corrige um vazamento de dados entre usuários e uma falha de autenticação; o Claude Code 2.1.340 dá novos controles ao administrador.",
+ "abertura": "Duas ferramentas que as empresas rodam com várias pessoas ao mesmo tempo mudaram de um jeito que pede ação. O vLLM 0.35.0 corrige um vazamento de dados entre usuários do mesmo lote, que o aviso de segurança marca em todas as versões anteriores, e uma falha que pula a autenticação por token em certas configurações de `--root-path`, mas muda a base das imagens oficiais para Python 3.14. O Claude Code 2.1.340 dá ao administrador o nível de esforço travado e uma auditoria mais detalhada no gateway, e muda, em dois casos, o que uma regra de permissão libera. Para quem decide, o vLLM pede atualização com teste antes da produção, e o Claude Code pede revisão das automações antes de distribuir a versão.",
+ "sinais": [
+  {
+   "titulo": "vLLM 0.35.0 corrige vazamento de dados entre usuários e falha de autenticação",
+   "ancora": "vllm-0-35-0",
+   "entidades": [
+    "vLLM",
+    "avisos de segurança",
+    "Python 3.14",
+    "inferência multiusuário"
+   ],
+   "o_que_aconteceu": "O vLLM publicou a versão 0.35.0 na manhã de 8 de dezembro de 2026, no horário de Brasília, e, na tarde do mesmo dia, 29 avisos de segurança, 28 de gravidade média e um de gravidade baixa, todos corrigidos nessa versão. Um deles trata de vazamento de dados entre usuários: em vários kernels CUDA, como os de normalização, que rodam em quase todo caminho de inferência, a posição de cada linha do lote era calculada com aritmética de 32 bits, e quando o número de tokens vezes a dimensão oculta chega a 2 elevado a 32, a conta dá a volta e um bloco lê ou grava a linha de outro usuário do mesmo lote; com dimensão oculta de 8.192, isso acontece a partir de cerca de 524 mil tokens. O aviso marca como afetadas todas as versões anteriores à 0.35.0. Outro aviso trata de autenticação: quando o `--root-path` é um prefixo de uma rota protegida que não termina numa divisão do caminho, como `/v` diante de `/v1`, a checagem do token de `--api-key` é pulada e o pedido chega à rota protegida, desde que o servidor também possa ser alcançado direto, e não só por um proxy reverso que recoloca o prefixo corretamente; ficam expostas as versões da 0.6.5 em diante. A maior parte dos demais avisos trata de pedidos que esgotam a memória ou travam o servidor, e as notas listam limites novos para mídia, arquivos de embeddings e número de prompts por pedido. A versão também muda a base: as imagens Docker oficiais passam de Python 3.12 para 3.14, o build CUDA padrão passa para a 13.2.1 e o ROCm, para a 10.1; modelos Mamba1, DBRX e outros saem, assim como o backend `lm-format-enforcer`, e os pontos de entrada antigos `api_server`, `grpc_server` e `run_batch` ficam marcados para sair na 0.37.0.",
+   "o_que_significa": "Quem serve modelos com o vLLM para vários usuários ou clientes tem um motivo concreto de confidencialidade para atualizar: o vazamento entre usuários atinge todas as versões anteriores, e o aviso aponta a 0.35.0 como a versão corrigida. Ao mesmo tempo, a atualização não é uma troca simples de versão, porque a base das imagens oficiais muda de Python, CUDA e ROCm e alguns modelos e opções saem, então ela pede um teste antes de ir para produção.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "com um servidor usado só pela própria equipe, o vazamento entre usuários pesa menos, mas a falha de autenticação importa se o servidor usa `--root-path` e pode ser alcançado direto pela rede."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "um servidor compartilhado entre clientes ou áreas pode misturar dados de usuários diferentes num lote grande, o que faz da atualização uma questão de confidencialidade, não só de manutenção."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "imagens próprias montadas sobre as oficiais precisam ser refeitas para Python 3.14, e modelos ou opções removidos, como Mamba1 e o backend `lm-format-enforcer`, precisam ser conferidos antes de subir a versão em produção."
+    }
+   ],
+   "segmento": "Empresas que hospedam o vLLM para servir modelos a vários usuários ou clientes, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às correções: a versão, as notas e os avisos de segurança são públicos, e cada aviso aponta a 0.35.0 como a versão corrigida. A gravidade de cada aviso é a classificação publicada pelo próprio projeto.",
+   "o_que_fazer": "Atualizar para a 0.35.0 os servidores que atendem vários usuários ou clientes, depois de um teste em homologação. Quem monta imagens próprias sobre as oficiais precisa refazer para Python 3.14 as extensões e os pacotes Python montados no contêiner, e quem usa ROCm passa a ter wheels só para Python 3.14 e fica sem o `rocm-smi_lib`, que o ROCm 10.1 remove. Antes de subir, conferir se algum modelo ou opção removida está em uso, como modelos Mamba1 e DBRX, o backend `lm-format-enforcer` e as opções `--mamba-cache-mode` e `--disable-cascade-attn`, e se algum adaptador LoRA usa os embeddings ou o `lm_head`, que agora pedem `--lora-enable-vocab-modules`. Onde a atualização tiver de esperar, conferir se o `--root-path` em uso cria a condição descrita no aviso. Também vale planejar a troca dos pontos de entrada antigos por `vllm serve` e `vllm run_batch` antes da 0.37.0.",
+   "o_que_monitorar": "Relatos de regressão na 0.35.0, se o projeto publica correções para versões anteriores e a saída dos pontos de entrada antigos e do backend TorchAO, prevista para a 0.37.0.",
+   "fontes": [
+    {
+     "nome": "vLLM v0.35.0",
+     "url": "https://github.com/vllm-project/vllm/releases/tag/v0.35.0"
+    },
+    {
+     "nome": "Aviso GHSA-mcj5-2fwq-8jq4 (vazamento entre usuários)",
+     "url": "https://github.com/vllm-project/vllm/security/advisories/GHSA-mcj5-2fwq-8jq4"
+    },
+    {
+     "nome": "Aviso GHSA-gjxg-fg82-xghr (autenticação com --root-path)",
+     "url": "https://github.com/vllm-project/vllm/security/advisories/GHSA-gjxg-fg82-xghr"
+    },
+    {
+     "nome": "Avisos de segurança do vLLM",
+     "url": "https://github.com/vllm-project/vllm/security/advisories"
+    }
+   ]
+  },
+  {
+   "titulo": "Claude Code 2.1.340 dá novos controles ao administrador e muda o que as regras liberam",
+   "ancora": "claude-code-2-1-340",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "configurações gerenciadas",
+    "modo automático"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.1.340 do Claude Code no começo da noite de 8 de dezembro de 2026, no horário de Brasília, um dia depois da 2.1.339. Nas configurações gerenciadas, o administrador passa a poder travar o nível de esforço da organização com `lockedEffortLevel`, e um `maxEffortLevel` ou `forceLoginMethod` digitado errado deixa de ser ignorado sem aviso. No gateway, `managed.require_loaded_settings` recusa pedidos de quem não carregou as configurações da organização, os eventos de auditoria passam a registrar os logins e o endereço IP e o user agent de cada pedido, e o gateway passa a avisar, ao iniciar, sobre quatro configurações que o Claude Desktop deixa de aceitar em 17 de dezembro de 2026, como `chatTabEnabled`. Duas mudanças alteram o que uma regra de permissão libera: o modo automático passa a bloquear ações de navegador e de simulador vindas de servidores MCP, como cliques do Playwright, quando a checagem de segurança dele as sinaliza, mesmo que uma regra as permita; e o modo de aceitar edições passa a perguntar antes de cada `mv`, de modo que execuções sem interface, em segundo plano ou agendadas nesse modo precisam de uma regra como `Bash(mv *)`. No runner próprio (self-hosted runner), uma mudança marcada como incompatível faz as sessões usarem o provedor de nuvem e o comando de login definidos em `managed-settings.json`, com o custo na conta de nuvem, e as notas pedem que se apague dali, antes de atualizar, o que não se quer usar. A versão também faz o Claude Code em geral parar quando um login de Team ou Enterprise expira, em vez de seguir com um login salvo do Console.",
+   "o_que_significa": "A versão dá ao administrador mais controle e mais rastreio: o nível de esforço travado para toda a organização, a recusa, pelo gateway, de quem não carregou as configurações da organização e uma auditoria que registra o endereço IP e o user agent de cada pedido. Ao mesmo tempo, uma regra de permissão deixa de bastar em dois casos: ações de navegador e de simulador vindas de servidores MCP no modo automático, quando a checagem as sinaliza, e o `mv` no modo de aceitar edições, que agora pede uma regra explícita para rodar sem uma pessoa presente.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem deixa o Claude Code no modo automático com um servidor MCP de navegador, como o Playwright, pode ver ações bloqueadas mesmo com uma regra que as permite, e a causa é a versão, não um defeito da automação."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "a auditoria do gateway com o endereço IP e o user agent de cada pedido e a recusa de quem não carregou as configurações da organização ajudam a mostrar quem usou a ferramenta e sob qual política."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "runners próprios passam a usar o provedor de nuvem e o login definidos em `managed-settings.json`, com o custo na conta de nuvem, e automações no modo de aceitar edições que usam `mv` precisam de uma regra explícita."
+    }
+   ],
+   "segmento": "Empresas que usam o Claude Code com configurações gerenciadas, gateway ou runner próprio, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas e marcam como incompatível a mudança do runner próprio. As notas não descrevem o critério da checagem de segurança do modo automático, então o quanto ela bloqueia só aparece no uso.",
+   "o_que_fazer": "Antes de atualizar runners próprios, revisar o `managed-settings.json` e apagar o provedor de nuvem e o comando de login que não devem valer para as sessões. Em execuções sem interface, em segundo plano ou agendadas no modo de aceitar edições, acrescentar uma regra como `Bash(mv *)` onde o `mv` for esperado. Testar no modo automático os fluxos que usam servidores MCP de navegador ou de simulador antes de distribuir a versão. Onde houver gateway, decidir se liga `managed.require_loaded_settings`, levar os novos eventos de auditoria para onde a equipe de segurança os lê e tirar das configurações as quatro opções que o Claude Desktop deixa de aceitar em 17 de dezembro de 2026. Se a organização quer um nível de esforço fixo, usar `lockedEffortLevel`.",
+   "o_que_monitorar": "Se a Anthropic descreve o critério da checagem de segurança do modo automático, a data em que acaba a checagem embutida desse modo, anunciada na 2.1.339, e relatos de automações com servidores MCP de navegador bloqueadas depois da atualização.",
+   "fontes": [
+    {
+     "nome": "Claude Code v2.1.340",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.340"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Estouro de inteiro num lote de inferência",
+  "subtitulo": "Por que uma conta de 32 bits pode misturar os dados de dois usuários.",
+  "paragrafos": [
+   "Um servidor de inferência como o vLLM junta pedidos de vários usuários num mesmo lote para aproveitar melhor a GPU. Na memória, cada token do lote ocupa uma linha de um grande bloco contíguo de números, e cada linha tem o tamanho da dimensão oculta do modelo. Para achar a linha de um token, o kernel multiplica a posição do token pela largura da linha e soma o resultado ao endereço do começo do bloco.",
+   "Se essa multiplicação é feita com inteiros de 32 bits sem sinal, o maior valor possível é 2 elevado a 32 menos 1, pouco mais de 4,29 bilhões. Quando a conta passa disso, o resultado dá a volta e recomeça a contar do zero, sem erro nenhum: o kernel calcula um endereço válido, mas que é o de outra linha, mais perto do começo do bloco, que pode pertencer a outro usuário do lote. Com dimensão oculta de 8.192, a volta acontece a partir de 524.288 tokens, ou 2 elevado a 19.",
+   "A correção é fazer a conta em 64 bits: converter a posição para um inteiro de 64 bits antes de multiplicar, o que leva o limite para muito além do tamanho de qualquer lote. Um erro desse tipo não aparece em testes com lotes pequenos e não derruba o programa, por isso pode ficar escondido até alguém calcular o limite, como fez o aviso do vLLM, que marca como afetadas todas as versões anteriores à 0.35.0."
+  ]
+ },
+ "ruido": [
+  "Mais pré-lançamentos do Codex CLI, da alpha.41 à alpha.45 da 0.176.0 e a alpha.1 da 0.177.0, com notas de uma linha, e builds contínuos do llama.cpp, sem mudança material para quem usa.",
+  "O Codex CLI 0.175.0 remove os comandos `codex cloud` e `codex apply`, substituídos por `codex exec --cloud`, e marca `-c` e `--config` como obsoletos; vale para quem tem scripts com esses comandos.",
+  "A versão v0.1.931-beta do Unsloth atualiza os arquivos GGUF do Qwen4 com a camada MTP revisada pela Qwen, com ganhos de velocidade medidos só pelo próprio projeto.",
+  "O LiteLLM 1.113.0 lista cinco ajustes necessários na atualização, como tirar `container`, `top_k` e `inference_geo` dos pedidos a `/v1/messages` que vão para modelos da OpenAI."
+ ],
+ "metodo": {
+  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 8 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 54 repositórios de infraestrutura e ferramentas de IA, que trouxe 40 releases fora da coleta, e a leitura dos avisos de segurança do vLLM. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
+  "contagem": {
+   "brutos": 1260,
+   "novos": 252,
+   "candidatos": 13,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 8 de dezembro de 2026, blogs oficiais, YouTube e X voltaram vazios, então a cobertura desse período se limita a GitHub, arXiv e Hugging Face; na coleta da manhã, essas fontes trouxeram itens, mas nenhum artefato datado do período.",
+   "A gravidade dos avisos de segurança do vLLM é a classificação do próprio projeto, e as notas do Claude Code não descrevem o critério da checagem de segurança do modo automático."
+  ]
+ },
+ "correcoes": []
+}
