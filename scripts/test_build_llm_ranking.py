@@ -29,6 +29,10 @@ def modelo(i: int, nota: float, margem: float = 5.0, nome: str | None = None, or
 
 
 def ranking(pub: str = "2026-12-04", total: int = 50, notas=(1500.0, 1450.0, 1400.0), margem: float = 5.0) -> dict:
+    """Um ranking com os TOP modelos. Notas a menos que TOP são completadas descendo 10% por posição (longe do 1º)."""
+    notas = list(notas)
+    while len(notas) < B.TOP:
+        notas.append(notas[-1] * 0.9)
     return {"publicacao": pub, "total": total,
             "top": [modelo(i, n, margem, nome=f"M{i} (Max)") for i, n in enumerate(notas, 1)]}
 
@@ -36,9 +40,9 @@ def ranking(pub: str = "2026-12-04", total: int = 50, notas=(1500.0, 1450.0, 140
 def snap(**over) -> dict:
     rk = {r.slug: ranking() for r in B.RANKINGS}
     rk[B.ALINHAMENTO] = ranking("2026-12-03", 68, (86.5, 78.1, 70.0), 2.0)
-    rk["agent-steerability"] = ranking(notas=(0.23, 0.18, 0.17), margem=0.01)
+    rk["agent-steerability"] = ranking(notas=(1323.0, 1281.0, 1263.0), margem=15.0)
     rk.update(over)
-    return {"schema": 2, "verificado_em": "2026-12-08", "rankings": rk}
+    return {"schema": B.SCHEMA, "verificado_em": "2026-12-08", "rankings": rk}
 
 
 class _Texto(HTMLParser):
@@ -89,13 +93,19 @@ class RankingsTest(unittest.TestCase):
         self.assertEqual(len(pares), len(set(pares)))
 
     def test_scales_and_arena_urls(self):
-        self.assertEqual({r.slug for r in B.RANKINGS if r.escala == "ordem"}, {"agent-steerability"})
+        # Revisão do Gui de 09/12/2026: todos os cards em pontos; só o Alignment Index tem a escala de 0 a 100.
+        self.assertEqual({r.escala for r in B.RANKINGS}, {"pontos", "indice"})
         self.assertEqual({r.slug for r in B.RANKINGS if r.escala == "indice"}, {B.ALINHAMENTO})
+        self.assertEqual({r.slug: r.ancora for r in B.RANKINGS if r.ancora},
+                         {"agent-steerability": "Gemini 3.7 Flash (High)"})
         self.assertEqual(B.POR_SLUG["code-webdev"].url, "https://arena.ai/leaderboard/code/webdev")
         for r in B.RANKINGS:
             self.assertRegex(r.slug, r"^[a-z0-9-]+$")
             self.assertTrue(r.pergunta.endswith("?"), r.slug)
             self.assertIn(r.amostra, ("votos", "sessões"))
+            # A frase do card explica a pergunta: frase inteira, sem número, sem travessão.
+            self.assertTrue(r.explica.endswith(".") and r.explica[0].isupper(), r.slug)
+            self.assertNotRegex(r.explica, r"[0-9—–]", r.slug)
 
 
 class ValidarTest(unittest.TestCase):
@@ -114,7 +124,7 @@ class ValidarTest(unittest.TestCase):
         self.falha([], "snapshot com campos")
         s = snap()
         s["schema"] = 1
-        self.falha(s, "schema 1, esperado 2")
+        self.falha(s, f"schema 1, esperado {B.SCHEMA}")
         s = snap()
         s["schema"] = True
         self.falha(s, "schema True")
@@ -160,7 +170,7 @@ class ValidarTest(unittest.TestCase):
 
     def test_top(self):
         casos = {
-            "esperava 3 modelos": lambda t: t.pop(),
+            "esperava 5 modelos": lambda t: t.pop(),
             "fora da ordem": lambda t: t[1].update(posicao=3),
             "modelo sem nome": lambda t: t[0].update(modelo=" "),
             "modelo repetido": lambda t: t[1].update(modelo=t[0]["modelo"]),
@@ -237,34 +247,29 @@ class RespostaTest(unittest.TestCase):
 
     def test_index_scale_has_one_decimal(self):
         s = self.resp(B.ALINHAMENTO, ranking("2026-12-03", 68, (86.51, 78.1, 70.04), 2.0))
-        self.assertIn("lidera sem empate com 86,5 no índice de 0 a 100 (intervalo de 95%: 84,5 a 88,5; 3.000 sessões), "
-                      "8,4 à frente do 2º, entre 68 modelos.", s)
+        self.assertIn("lidera sem empate com 86,5 pontos, numa escala de 0 a 100 (intervalo de 95%: 84,5 a 88,5; "
+                      "3.000 sessões), 8,4 à frente do 2º, entre 68 modelos.", s)
 
-    def test_order_scale_has_no_score(self):
-        s = self.resp("agent-steerability", ranking(notas=(0.23, 0.18, 0.17), margem=0.01))
-        self.assertEqual(s, "No Steering Index (Arena, dados de 04/12/2026), M1 (Max), da Anthropic, lidera sem empate, "
-                            "com 3.000 sessões, à frente de M2 (Max) e M3 (Max), entre 50 modelos.")
-        r = ranking(notas=(0.23, 0.225, 0.1), margem=0.01)
-        r["top"][1]["amostra"] = 2000
-        s = self.resp("agent-steerability", r)
-        # r3 do #273 (Kimi P1): a frase do empate é autocontida, com a amostra de cada um.
-        self.assertIn("há empate técnico entre os 2 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; e M2 (Max), "
-                      "da Anthropic, com 2.000 sessões (entre 50 modelos).", s)
-        self.assertNotIn("0,2", s)
-        # r1 do #273 (agy P3): três empatados na escala de ordem, com organização diferente, sem "e ... e".
-        r = ranking(notas=(0.23, 0.225, 0.22), margem=0.01)
+    def test_tie_with_the_fifth(self):
+        # Top 5: empate de quem não é vizinho do 1º nomeia as posições; três ou mais, sem "e ... e".
+        r = ranking(notas=(1500.0, 1480.0, 1478.0, 1477.0, 1496.0 - 1.0))
+        for m in r["top"][1:4]:
+            m["inferior"], m["superior"] = m["nota"] - 1, m["nota"] + 1
+        r["top"][4].update(nota=1476.0, inferior=1470.0, superior=1499.0)
+        s = self.resp("chat-text", r)
+        self.assertIn("há empate técnico entre o 1º e o 5º: M1 (Max)", s)
+        self.assertNotIn("M2", s)
+        r = ranking(notas=(1500.0, 1498.0, 1497.0, 1300.0, 1200.0))
         r["top"][2]["organizacao"] = "google"
-        r["top"][1]["amostra"], r["top"][2]["amostra"] = 2000, 1000
-        s = self.resp("agent-steerability", r)
-        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; M2 (Max), da Anthropic, com "
-                      "2.000 sessões; e M3 (Max), do Google, com 1.000 sessões (entre 50 modelos).", s)
+        s = self.resp("chat-text", r)
+        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic, com 1.500 pontos", s)
+        self.assertIn("; e M3 (Max), do Google, com 1.497 pontos", s)
 
     def test_missing_or_unknown_organization(self):
         r = ranking()
         r["top"][0]["organizacao"] = ""
         # r1 do #273 (agy P3): sem organização, sem vírgula entre sujeito e verbo.
         self.assertIn("2026), M1 (Max) lidera sem empate com", self.resp("agent", r))
-        self.assertIn("2026), M1 (Max) lidera sem empate, com", self.resp("agent-steerability", r))
         r["top"][0]["organizacao"] = "Nova Lab"
         self.assertIn("M1 (Max), da Nova Lab, lidera", self.resp("agent", r))
 
@@ -402,18 +407,57 @@ class PaginaTest(unittest.TestCase):
         self.assertIn("Sem nova publicação da Arena desde 16/11/2026 (22 dias).", html)
 
     def test_alignment_and_steering_cards(self):
+        # Revisão do Gui de 09/12/2026: todos os cards com a coluna "Pontos (IC 95%)", sem link para a Arena; o
+        # Alignment diz no card que vai de 0 a 100; o Steering tem pontos (convertidos no snapshot).
         html = self.build()
         al = html[html.index('id="agent-alignment"'):]
         al = al[:al.index("</article>")]
         self.assertIn('<span class="lc-selo">Preliminar</span>', al)
-        self.assertIn("Índice (IC 95%)", al)
+        self.assertIn("Pontos (IC 95%)", al)
+        self.assertIn("Aqui os pontos vão de 0 a 100", al)
         self.assertIn('href="https://arena.ai/blog/ai-alignment-index"', al)
+        self.assertNotIn("Índice (IC 95%)", html)
         self.assertEqual(html.count("lc-selo"), 2)  # a regra CSS e o card
         st = html[html.index('id="agent-steerability"'):]
         st = st[:st.index("</article>")]
-        self.assertNotIn("lc-pts", st)
-        self.assertIn("A fonte aberta publica a ordem deste índice", st)
-        self.assertIn('Ver o Steering Index completo na Arena (50 modelos)', st)
+        self.assertIn('<td class="lc-pts">1.323 <span class="lc-ic">1.308 a 1.338</span></td>', st)
+        self.assertEqual(html.count("Pontos (IC 95%)"), 21)  # 20 cards e a tabela dos líderes
+        self.assertNotIn("completo na Arena", html)
+        self.assertNotIn('class="lc-link"', html)
+        self.assertNotIn('class="lc-resp"', html)
+
+    def test_card_explains_the_question_and_lists_the_top_5(self):
+        html = self.build()
+        for r in B.RANKINGS:
+            c = html[html.index(f'id="{r.slug}"'):]
+            c = c[:c.index("</article>")]
+            with self.subTest(slug=r.slug):
+                self.assertIn(f'<p class="lc-explica">{r.explica}</p>', c)
+                self.assertEqual(c.count('<td class="lc-pos">'), 5)
+                self.assertEqual(c.count('<td class="lc-pts">'), 5)
+                self.assertIn(f'<td class="lc-pos">5º', c)
+        # O ItemList do JSON-LD descreve cada ranking com a mesma frase do card.
+        ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html).group(1))
+        itens = next(n for n in ld["@graph"] if n["@type"] == "ItemList")["itemListElement"]
+        self.assertEqual([i["description"] for i in itens], [r.explica for r in B.RANKINGS])
+
+    def test_filter_and_legend(self):
+        html = self.build()
+        f = html[html.index('<div class="lc-filtro"'):]
+        f = f[:f.index("</div>")]
+        self.assertEqual(re.findall(r'data-filtro="([a-z]+)"', f), ["todos", *[g for g, _, _ in B.GRUPOS]])
+        self.assertEqual(f.count('aria-pressed="true"'), 1)
+        self.assertIn('data-filtro="todos" aria-pressed="true"', f)
+        self.assertNotIn("#tabela-resumo", f)
+        self.assertNotIn("lc-indice", html)
+        for termo in ("<dt>Pontos</dt>", "<dt>IC 95%</dt>", "<dt>Empate</dt>", "<dt>Sessões e votos</dt>"):
+            self.assertIn(termo, html)
+        # A barra fica presa só na área dos cards: o filtro e os 5 grupos ficam dentro de #rankings, a tabela fora.
+        w = html[html.index('<div class="lc-rankings" id="rankings">'):html.index('id="tabela-resumo"')]
+        self.assertIn('class="lc-filtro"', w)
+        self.assertEqual(w.count('<section class="lc-grupo"'), 5)
+        # Sem JavaScript, nenhum grupo nasce escondido.
+        self.assertNotIn("hidden", html[html.index('<section class="lc-grupo"'):html.index('id="tabela-resumo"')])
 
     def test_tie_marks(self):
         s = snap()
@@ -459,17 +503,19 @@ class PaginaTest(unittest.TestCase):
 
     def test_open_weights_faq(self):
         html = self.build()
-        self.assertIn("todos os modelos do pódio têm licença proprietária ou não informada", html)
+        self.assertIn("todos os modelos entre os 5 primeiros têm licença proprietária ou não informada", html)
+        self.assertIn("Há modelos de pesos abertos entre os 5 primeiros?", html)
         s = snap()
         s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "MiniMax-H3-Community-License-Agreement"
         html = self.build(s)
-        self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença aberta informada pela fonte é M3 (Max) "
-                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
-        s["rankings"]["chat-text"]["top"][1]["licenca"] = "MIT"
+        self.assertIn("Só um. Nos 20 rankings, o único modelo entre os 5 primeiros com licença aberta informada pela "
+                      "fonte é M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.",
+                      html)
+        s["rankings"]["chat-text"]["top"][4]["licenca"] = "MIT"
         html = self.build(s)
-        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença aberta informada pela fonte são: M2 (Max) "
-                      "(MIT), 2º em conversa do dia a dia; M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em "
-                      "vídeo.", html)
+        self.assertIn("Poucos. Nos 20 rankings, os modelos entre os 5 primeiros com licença aberta informada pela fonte "
+                      "são: M5 (Max) (MIT), 5º em conversa do dia a dia; M3 (Max) "
+                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
 
     def test_price_faq_links_the_spreadsheet(self):
         html = self.build()

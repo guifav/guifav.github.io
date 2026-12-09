@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
 
       - name: Gerar o /ferramentas/llm-ranking/ a partir do snapshot (#113)
-        run: python3 scripts/build_llm_ranking.py --snapshot _dados/llm-ranking/arena-rankings.json --site _site
+        run: python3 scripts/build_llm_ranking.py --snapshot _dados/llm-ranking/arena-rankings-top5.json --site _site
 
       - name: Gerar o índice /sitemap.xml e o /sitemap-site.xml
         run: python3 scripts/build_sitemaps.py
