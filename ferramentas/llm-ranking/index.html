@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="description" content="Os 100 modelos de IA mais bem colocados na arena de texto da LMArena, com margem de erro, votos e licença, atualizados a cada publicação da fonte."/>
-  <title>Ranking de LLMs (LMArena): os 100 melhores modelos de IA | Guilherme Favaron</title>
+  <meta name="description" content="Top 3 de LLMs e modelos de IA em 20 rankings da Arena (LMArena) em português: agentes, código, chat, imagem e vídeo, com margem de erro e empates."/>
+  <title>Ranking de LLMs e IA: Arena (LMArena) | Guilherme Favaron</title>
   <meta name="author" content="Guilherme Favaron">
-  <meta property="og:title" content="Ranking de LLMs (LMArena): os 100 melhores modelos de IA | Guilherme Favaron">
-  <meta property="og:description" content="Os 100 modelos de IA mais bem colocados na arena de texto da LMArena, com margem de erro, votos e licença, atualizados a cada publicação da fonte.">
+  <meta property="og:title" content="Ranking de LLMs e IA: Arena (LMArena) | Guilherme Favaron">
+  <meta property="og:description" content="Top 3 de LLMs e modelos de IA em 20 rankings da Arena (LMArena) em português: agentes, código, chat, imagem e vídeo, com margem de erro e empates.">
   <meta property="og:url" content="https://guifav.dev/ferramentas/llm-ranking/"/>
   <meta property="og:image" content="https://guifav.dev/og-image.png"/>
   <meta property="og:image:width" content="1200"/>
   <meta property="og:image:height" content="630"/>
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image"/>
-  <meta name="twitter:title" content="Ranking de LLMs (LMArena): os 100 melhores modelos de IA | Guilherme Favaron"/>
-  <meta name="twitter:description" content="Os 100 modelos de IA mais bem colocados na arena de texto da LMArena, com margem de erro, votos e licença, atualizados a cada publicação da fonte."/>
+  <meta name="twitter:title" content="Ranking de LLMs e IA: Arena (LMArena) | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Top 3 de LLMs e modelos de IA em 20 rankings da Arena (LMArena) em português: agentes, código, chat, imagem e vídeo, com margem de erro e empates."/>
   <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
   <link rel="canonical" href="https://guifav.dev/ferramentas/llm-ranking/">
   <!-- Gerado no build por scripts/build_llm_ranking.py a partir do snapshot da Arena (issue #113). -->
@@ -23,18 +23,46 @@
   <!--LLM:jsonld-->
   <link rel="stylesheet" href="/assets/site.css?v=202611302000">
   <style>
-    .destaques{list-style:none;display:grid;gap:10px;max-width:760px;margin:0 0 28px}.destaques li{font-size:15px;line-height:1.65;color:var(--text-secondary)}.destaques strong{color:var(--text);font-weight:650}
-    .proximos{display:grid;gap:12px;max-width:760px}.proximos p{font-size:15px;color:var(--text-secondary);line-height:1.65}.proximos a{color:var(--hl-text);font-weight:600;text-decoration:none}.proximos a:hover{text-decoration:underline}
-    .tabela{overflow-x:auto;margin:0 0 16px}table.ranking,table.recorte{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-    .ranking caption{text-align:left;font-size:13px;color:var(--text-secondary);padding:0 0 10px}
-    .ranking th,.ranking td,.recorte th,.recorte td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
-    .ranking thead th,.recorte thead th{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.6px;color:var(--text-secondary);white-space:nowrap}
-    .recorte tbody th{font-weight:600;color:var(--text)}.ic{color:var(--text-secondary);white-space:nowrap}
-    .ordenar{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}.ordenar:hover{color:var(--text)}
-    .mudancas ul{display:grid;gap:8px;padding-left:20px;max-width:760px}.mudancas li{font-size:15px;line-height:1.65;color:var(--text-secondary)}
-    .section-intro a{color:var(--hl-text);font-weight:600;text-decoration:none}.section-intro a:hover{text-decoration:underline}
-    section h2{font-size:24px;font-weight:750;letter-spacing:-.5px;margin-bottom:12px}
-    .atribuicao{font-size:13px;color:var(--text-secondary);line-height:1.7;max-width:860px}.atribuicao a{color:inherit;text-decoration:underline}
+    .hero.lc-hero{padding:56px 0 8px}.lc-hero .eyebrow{color:var(--hl-text)}
+    .lc-indice{display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+    .lc-indice a{font-size:13px;font-weight:600;padding:6px 13px;border-radius:100px;border:1px solid var(--border);color:var(--text-secondary);background:var(--bg-card);text-decoration:none}.lc-indice a:hover{color:var(--text);border-color:var(--hl)}
+    .lc-capsula{border:1px solid var(--border);border-left:3px solid var(--hl);border-radius:10px;background:var(--bg-card);padding:16px 20px;max-width:860px}
+    .lc-capsula h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:8px}
+    .lc-capsula ul{list-style:none;display:grid;gap:6px}.lc-capsula li{font-size:14.5px;line-height:1.55;color:var(--text-secondary)}
+    .lc-capsula li a{color:var(--text);font-weight:700;text-decoration:none}.lc-capsula li a:hover{color:var(--hl-text)}
+    .lc-grupo,.lc-bloco{padding:40px 0 4px}.lc-grupo h2,.lc-bloco h2{font-size:24px;font-weight:750;letter-spacing:-.5px;margin-bottom:10px}
+    .lc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(440px,100%),1fr));gap:16px}
+    .lc{border:1px solid var(--border);border-radius:12px;padding:20px 22px;background:var(--bg-card);display:flex;flex-direction:column;scroll-margin-top:16px}
+    .lc:target{border-color:var(--hl);box-shadow:0 0 0 3px rgba(255,190,0,.25)}
+    .lc-head{font-size:12px;color:var(--text-secondary);margin-bottom:6px}
+    .lc-arena{font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--hl-text)}
+    .lc-selo{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:4px;background:var(--tag-bg);color:var(--text)}
+    .lc-q{font-size:18px;font-weight:700;letter-spacing:-.3px;line-height:1.35;margin-bottom:8px}.lc-q a{color:var(--text);text-decoration:none}.lc-q a:hover{text-decoration:underline}
+    .lc-resp{font-size:14px;line-height:1.6;color:var(--text-secondary);margin-bottom:12px}.lc-resp strong{color:var(--text)}
+    .lc-top{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums;margin-bottom:10px}
+    .lc-top th{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.5px;color:var(--text-secondary);text-align:left;padding:0 8px 6px 0;border-bottom:1px solid var(--border);white-space:nowrap}
+    .lc-top td{padding:8px 8px 8px 0;border-bottom:1px solid var(--border);vertical-align:top}
+    .lc-top .lc-pts,.lc-top .lc-n{text-align:right}.lc-top .lc-n{padding-right:0}
+    .lc-pos{font-weight:800;white-space:nowrap}.lc-top tbody tr:first-child .lc-pos{color:var(--hl-text)}
+    .lc-emp{display:block;font-size:11px;font-weight:600;color:var(--hl-text)}
+    .lc-mod{font-weight:600;line-height:1.35}.lc-esf{font-size:10.5px;font-weight:600;color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;padding:0 5px;margin-left:3px;white-space:nowrap}
+    .lc-org{display:block;font-size:12px;font-weight:400;color:var(--text-secondary)}
+    .lc-pts{font-weight:700;white-space:nowrap}.lc-ic{display:block;font-weight:400;font-size:11.5px;color:var(--text-secondary)}
+    td.lc-n{color:var(--text-secondary)}
+    .lc-obs{font-size:12.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px}.lc-obs a{color:var(--hl-text)}
+    .lc-parado{font-size:12.5px;font-weight:600;color:var(--text);background:var(--tag-bg);border-radius:6px;padding:6px 10px;margin-bottom:8px}
+    .lc-link{margin-top:auto;font-size:13px}.lc-link a{color:var(--hl-text);font-weight:600;text-decoration:none}.lc-link a:hover{text-decoration:underline}
+    .tabela{overflow-x:auto}.rs{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+    .rs caption{text-align:left;font-size:13px;color:var(--text-secondary);padding:0 0 10px}
+    .rs th,.rs td{padding:9px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .rs thead th{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.6px;color:var(--text-secondary);white-space:nowrap}
+    .rs tbody th{font-weight:600}.rs tbody th a{color:var(--text);text-decoration:none}.rs tbody th a:hover{color:var(--hl-text)}
+    td.rs-g{color:var(--text-secondary);font-size:13px}.rs-org{display:block;color:var(--text-secondary);font-size:12.5px;font-weight:400}.rs-emp{display:block;font-size:12px;color:var(--hl-text);font-weight:600}
+    .lc-texto{max-width:860px}.lc-texto h3{font-size:17px;font-weight:700;margin:20px 0 6px}.lc-texto p{font-size:15px;line-height:1.7;color:var(--text-secondary)}
+    .lc-texto p a,.destaques a{color:var(--hl-text);font-weight:600;text-decoration:none}.lc-texto p a:hover,.destaques a:hover{text-decoration:underline}
+    .destaques{list-style:none;display:grid;gap:10px}.destaques li{font-size:15px;line-height:1.65;color:var(--text-secondary)}.destaques strong{color:var(--text);font-weight:650}
+    .atribuicao{font-size:13px;color:var(--text-secondary);line-height:1.7;max-width:860px;padding:32px 0 24px}.atribuicao a{color:inherit;text-decoration:underline}
+    @media (max-width:600px){.hero.lc-hero{padding:36px 0 4px}.lc{padding:16px}.lc-q{font-size:17px}.lc-top .lc-n{display:none}.rs .rs-g{display:none}}
   </style>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
     <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'ferramentas'});</script>
@@ -46,7 +74,7 @@
 </head>
 <body>
   <div class="container">
-    <nav>
+    <nav aria-label="Principal">
       <a href="/" class="nav-name">Guilherme Favaron</a>
       <div class="nav-links">
         <a href="/portfolio/">Portfólio</a>
@@ -58,58 +86,52 @@
       </div>
     </nav>
 
-    <header class="hero">
-      <div class="eyebrow">Ferramenta · atualizada a cada publicação da fonte</div>
-      <h1>Ranking de LLMs: a classificação da Arena (LMArena)</h1>
-      <p class="subtitle">Os 100 modelos mais bem colocados na arena de texto, com margem de erro, votos e licença. O ranking mede preferência humana em comparações às cegas; não mede custo nem desempenho na sua tarefa. Dados de <!--LLM:data-->; a fonte publica a cada 3 dias, aproximadamente.</p>
-      <!--LLM:destaques-->
-      <div class="proximos">
-        <p>Para decidir o que fazer com o modelo: o <a href="/ferramentas/mapa-decisao-ia/">mapa de decisão entre RAG, Text-to-SQL e contexto longo</a> mostra qual arquitetura a sua pergunta pede, e a <a href="/ferramentas/planilha-custos-ia/">planilha de custos de IA em produção</a> faz a conta do que ela custa por mês.</p>
+    <main>
+    <header class="hero lc-hero">
+      <div class="eyebrow">Ferramenta · <!--LLM:datas--></div>
+      <h1>Ranking de LLMs da Arena (LMArena): melhor IA por tarefa</h1>
+      <p class="subtitle">Os 3 melhores LLMs e modelos de IA em 20 rankings da Arena (antiga LMArena), divididos em agentes, código, chat, imagem e vídeo, com margem de erro de 95% e empates técnicos. Cada card traz a data da fonte; o placar mede preferência humana e sessões reais, não custo nem o desempenho no seu caso.</p>
+      <nav class="lc-indice" aria-label="Nesta página"><a href="#agentes">Agentes</a> <a href="#codigo">Código</a> <a href="#chat">Chat</a> <a href="#imagem">Imagem</a> <a href="#video">Vídeo</a> <a href="#tabela-resumo">Tabela</a> <a href="#metodologia">Método</a> <a href="#faq">Perguntas</a></nav>
+      <div class="lc-capsula">
+        <h2>Resumo rápido</h2>
+        <ul>
+<!--LLM:resumo-->
+        </ul>
       </div>
     </header>
 
-    <section id="por-tarefa">
-      <h2>Por tipo de tarefa</h2>
-      <p class="section-intro">Os 3 primeiros de cada categoria da arena de texto, com a pontuação na categoria.</p>
-      <div class="tabela">
-<!--LLM:tarefas-->
-      </div>
-    </section>
+<!--LLM:grupos-->
 
-    <!--LLM:mudancas-->
-
-    <section id="ranking-completo">
-      <h2>Os 100 primeiros</h2>
-      <p class="section-intro">Cada linha é uma variante como a fonte publica: o mesmo modelo aparece mais de uma vez quando tem níveis de esforço diferentes. A faixa vai da melhor à pior posição compatível com os intervalos de 95% (cálculo do guifav.dev). Dois modelos estão dentro da margem de erro um do outro quando os intervalos da coluna Pontuação se cruzam. A lista completa, com os <!--LLM:total--> modelos, está na <a href="https://arena.ai/leaderboard/text">página da Arena</a>.</p>
-      <div class="tabela">
+    <section id="tabela-resumo" class="lc-bloco">
+      <h2>Tabela resumo</h2>
 <!--LLM:tabela-->
-      </div>
-      <!--LLM:atribuicao-->
     </section>
 
-    <section id="pesos-abertos">
-      <h2>Os melhores de pesos abertos</h2>
-      <p class="section-intro">Modelos cuja licença permite baixar os pesos, com a licença como a fonte informa. Nem toda licença de pesos abertos é de código aberto: algumas restringem uso comercial.</p>
-      <div class="tabela">
-<!--LLM:abertos-->
-      </div>
+    <section id="proximos" class="lc-bloco lc-texto">
+      <h2>Depois de escolher o modelo</h2>
+      <p>O ranking diz qual modelo as pessoas preferem; não diz quanto ele custa nem qual arquitetura usar. O <a href="/ferramentas/mapa-decisao-ia/">mapa de decisão entre RAG, Text-to-SQL e contexto longo</a> mostra qual arquitetura a sua pergunta pede, e a <a href="/ferramentas/planilha-custos-ia/">planilha de custos de IA em produção</a> faz a conta do que ela custa por mês. Os lançamentos de modelos aparecem no <a href="/radar/">AI Intelligence Radar</a>.</p>
     </section>
 
-    <section id="por-setor">
-      <h2>Por setor</h2>
-      <p class="section-intro">Os 3 primeiros nas conversas classificadas por setor.</p>
-      <div class="tabela">
-<!--LLM:setores-->
-      </div>
+    <section id="metodologia" class="lc-bloco lc-texto">
+      <h2>Método e limites</h2>
+      <ul class="destaques">
+        <li><strong>Quem mede:</strong> a Arena (arena.ai, antiga LMArena). Nos rankings de chat, código, imagem e vídeo, usuários comparam dois modelos anônimos lado a lado e votam no melhor. Nos rankings de agentes, a Arena avalia sessões reais em que o modelo executa tarefas.</li>
+        <li><strong>Três escalas:</strong> 18 cards usam pontos no estilo Elo (o que importa é a diferença, não o número isolado); o Alignment Index vai de 0 a 100; o Steering Index aparece só pela ordem, porque a fonte aberta não traz a nota do índice.</li>
+        <li><strong>Margem de erro:</strong> abaixo de cada nota está o intervalo de 95%. Quando o intervalo do 2º ou do 3º cruza o do 1º, a página marca empate técnico e não afirma quem é melhor.</li>
+        <li><strong>Nível de esforço:</strong> as etiquetas como Max, xHigh, High e Medium dizem quanto o modelo raciocina antes de responder. A mesma família aparece com níveis diferentes em rankings diferentes.</li>
+        <li><strong>O que este ranking não mede:</strong> custo por tarefa, velocidade, disponibilidade no Brasil, desempenho em português (a fonte não tem recorte de português), conformidade com a LGPD e desempenho sobre os seus dados.</li>
+        <li><strong>Atualização:</strong> a página confere a fonte todos os dias às 5h45 (horário de Brasília). Cada ranking da Arena tem a sua cadência, por isso cada card tem a sua data; quando um ranking passa de 21 dias sem publicação, o card avisa.</li>
+        <li><strong>Curadoria:</strong> <a href="/">Guilherme Favaron</a>, CTO e educador de IA, que também faz <a href="/consultoria/">consultoria</a> na escolha e adoção de modelos. A página seleciona, traduz e marca os empates; não muda as notas.</li>
+      </ul>
     </section>
 
-    <section id="por-organizacao">
-      <h2>Por organização</h2>
-      <p class="section-intro">As 10 organizações com o modelo mais bem colocado, e quantos modelos cada uma tem entre os 100 primeiros.</p>
-      <div class="tabela">
-<!--LLM:organizacoes-->
-      </div>
+    <section id="faq" class="lc-bloco lc-texto">
+      <h2>Perguntas frequentes</h2>
+<!--LLM:faq-->
     </section>
+
+    <p class="atribuicao">Fonte: Arena (<a href="https://arena.ai/leaderboard">arena.ai</a>). Dezenove rankings vêm do dataset <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset">lmarena-ai/leaderboard-dataset</a>, licença <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" rel="license">CC BY 4.0</a>; o Alignment Index é citado da <a href="https://arena.ai/leaderboard/agent/alignment">página da Arena</a>, fora dessa licença. Adaptação do guifav.dev: recorte dos 3 primeiros, valores arredondados, tradução das perguntas e marcação de empate pela margem de erro. A Arena não revisou nem endossa esta página.</p>
+    </main>
 
     <footer class="ft">
       <div class="ft-cols">
@@ -152,6 +174,5 @@
   <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202611300300"></script>
   <script src="/assets/consent.js?v=202611271230"></script>
-  <script src="/ferramentas/llm-ranking/ordenar.js?v=202611241500"></script>
 </body>
 </html>

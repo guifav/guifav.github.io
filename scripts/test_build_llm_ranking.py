@@ -4,16 +4,14 @@ Rodar: python3 scripts/test_build_llm_ranking.py
 """
 import contextlib
 import copy
-import hashlib
 import io
 import json
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,704 +19,534 @@ import build_llm_ranking as B  # noqa: E402
 import check_site as C  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-HOJE = date(2026, 11, 24)
-ORGS = ("google", "anthropic", "openai", "meta", "deepseek", "alibaba", "mistral", "xai", "moonshot", "zai", "nvidia", "")
-LICS = ("Proprietary", "Proprietary", "MIT", "Apache 2.0", "Proprietary", "Llama 4", "Other", "")
+HOJE = date(2026, 12, 8)
 
 
-def modelo(i: int, rating: float | None = None, meia: float = 5.0, nome: str | None = None, lic: str | None = None,
-           org: str | None = None, votos: int = 1000) -> dict:
-    r = 1600.0 - 2 * i if rating is None else rating
-    return {"posicao": i, "modelo": nome or f"modelo-{i:03d}", "organizacao": ORGS[i % len(ORGS)] if org is None else org,
-            "licenca": LICS[i % len(LICS)] if lic is None else lic, "pontuacao": r, "inferior": r - meia,
-            "superior": r + meia, "votos": votos}
+def modelo(i: int, nota: float, margem: float = 5.0, nome: str | None = None, org: str = "anthropic",
+           lic: str = "Proprietary", amostra: int = 3000) -> dict:
+    return {"posicao": i, "modelo": nome or f"Modelo {i} (Max)", "organizacao": org, "licenca": lic, "nota": nota,
+            "inferior": nota - margem, "superior": nota + margem, "amostra": amostra}
 
 
-def lista(n: int) -> list[dict]:
-    return [modelo(i) for i in range(1, n + 1)]
+def ranking(pub: str = "2026-12-04", total: int = 50, notas=(1500.0, 1450.0, 1400.0), margem: float = 5.0) -> dict:
+    return {"publicacao": pub, "total": total,
+            "top": [modelo(i, n, margem, nome=f"M{i} (Max)") for i, n in enumerate(notas, 1)]}
 
 
-def snapshot(n: int = 120, anterior: bool = True) -> dict:
-    cats = {c: [modelo(i, nome=f"{c}-{i}") for i in range(1, 4)] for c in B.CATEGORIAS}
-    snap = {"schema": 1, "fonte": {"dataset": B.DATASET, "config": B.CONFIG}, "publicacao": "2026-11-22",
-            "modelos": lista(n), "categorias": cats,
-            "anterior": {"publicacao": "2026-11-11", "modelos": lista(n)} if anterior else None}
-    return snap
+def snap(**over) -> dict:
+    rk = {r.slug: ranking() for r in B.RANKINGS}
+    rk[B.ALINHAMENTO] = ranking("2026-12-03", 68, (86.5, 78.1, 70.0), 2.0)
+    rk["agent-steerability"] = ranking(notas=(0.23, 0.18, 0.17), margem=0.01)
+    rk.update(over)
+    return {"schema": 2, "verificado_em": "2026-12-08", "rankings": rk}
 
 
-def renum(ms: list[dict]) -> list[dict]:
-    """Reordena pela pontuação e refaz as posições 1..N."""
-    ms = sorted(ms, key=lambda m: -m["pontuacao"])
-    for i, m in enumerate(ms, 1):
-        m["posicao"] = i
-    return ms
+class _Texto(HTMLParser):
+    """Texto visível (fora de <script> e <style>) e os ids da página."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.partes, self.ids, self._fora = [], [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self._fora += 1
+        a = dict(attrs)
+        if a.get("id"):
+            self.ids.append(a["id"])
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self._fora -= 1
+
+    def handle_data(self, data):
+        if not self._fora:
+            self.partes.append(data)
+
+    def texto(self) -> str:
+        return " ".join("".join(self.partes).split())
+
+
+def texto(html: str) -> _Texto:
+    p = _Texto()
+    p.feed(html)
+    return p
+
+
+class RankingsTest(unittest.TestCase):
+    def test_twenty_rankings_in_five_groups(self):
+        self.assertEqual(len(B.RANKINGS), 20)
+        self.assertEqual(len(B.POR_SLUG), 20)
+        grupos = [g for g, _, _ in B.GRUPOS]
+        self.assertEqual(grupos, ["agentes", "codigo", "chat", "imagem", "video"])
+        self.assertEqual([sum(1 for r in B.RANKINGS if r.grupo == g) for g in grupos], [8, 2, 4, 3, 3])
+        # Ordem dos cards = ordem dos grupos (a página e o ItemList seguem RANKINGS).
+        self.assertEqual([r.grupo for r in B.RANKINGS], sorted((r.grupo for r in B.RANKINGS), key=grupos.index))
+
+    def test_only_alignment_comes_from_the_page(self):
+        self.assertEqual([r.slug for r in B.RANKINGS if r.config is None], [B.ALINHAMENTO])
+        pares = [(r.config, r.categoria) for r in B.RANKINGS if r.config]
+        self.assertEqual(len(pares), len(set(pares)))
+
+    def test_scales_and_arena_urls(self):
+        self.assertEqual({r.slug for r in B.RANKINGS if r.escala == "ordem"}, {"agent-steerability"})
+        self.assertEqual({r.slug for r in B.RANKINGS if r.escala == "indice"}, {B.ALINHAMENTO})
+        self.assertEqual(B.POR_SLUG["code-webdev"].url, "https://arena.ai/leaderboard/code/webdev")
+        for r in B.RANKINGS:
+            self.assertRegex(r.slug, r"^[a-z0-9-]+$")
+            self.assertTrue(r.pergunta.endswith("?"), r.slug)
+            self.assertIn(r.amostra, ("votos", "sessões"))
 
 
 class ValidarTest(unittest.TestCase):
-    def ok(self, snap):
-        return B.validar(snap, HOJE)
-
-    def bad(self, snap, trecho: str):
+    def falha(self, s, trecho: str):
         with self.assertRaises(B.RankingError) as cm:
-            B.validar(snap, HOJE)
+            B.validar(s, HOJE)
         self.assertIn(trecho, str(cm.exception))
 
-    def test_accepts_the_fixture(self):
-        s = snapshot()
-        self.assertIs(self.ok(s), s)
+    def test_good(self):
+        self.assertIs(type(B.validar(snap(), HOJE)), dict)
 
-    def test_accepts_without_previous(self):
-        self.ok(snapshot(anterior=False))
-
-    def test_rejects_wrong_top_level(self):
-        s = snapshot(); s["extra"] = 1
-        self.bad(s, "campos")
-        for v in (2, True, 1.0, "1"):
-            s = snapshot(); s["schema"] = v
-            with self.subTest(schema=v):
-                self.bad(s, "schema")
-        s = snapshot(); s["fonte"] = {"dataset": B.DATASET, "config": "text"}
-        self.bad(s, "fonte")
-        self.bad([], "não é um objeto")
-
-    def test_rejects_bad_dates(self):
-        for v in ("22/11/2026", "2026-11-31", 20261122, "2026-11-22T00:00"):
-            s = snapshot(); s["publicacao"] = v
-            with self.subTest(v=v):
-                self.bad(s, "publicacao")
-        s = snapshot(); s["publicacao"] = "2026-11-26"
-        self.bad(s, "no futuro")
-        s = snapshot(); s["publicacao"] = "2026-11-25"
-        self.ok(s)
+    def test_envelope(self):
+        s = snap()
+        s["extra"] = 1
+        self.falha(s, "snapshot com campos")
+        self.falha([], "snapshot com campos")
+        s = snap()
+        s["schema"] = 1
+        self.falha(s, "schema 1, esperado 2")
+        s = snap()
+        s["schema"] = True
+        self.falha(s, "schema True")
 
     def test_check_date(self):
-        # Data em que a KVM conferiu a fonte (pedido do Gui, 28/11): opcional só para os snapshots gravados antes dela.
-        s = snapshot(); s["verificado_em"] = "2026-11-24"
-        self.ok(s)
-        s = snapshot(); s["verificado_em"] = "2026-11-22"
-        self.ok(s)
-        s = snapshot(); s["verificado_em"] = "2026-11-25"
-        self.ok(s)
-        for v in ("24/11/2026", "2026-11-31", 20261124, None, "2026-11-24T05:45"):
-            s = snapshot(); s["verificado_em"] = v
-            with self.subTest(v=v):
-                self.bad(s, "verificado_em")
-        # Revisão automática do PR #217 (P1, head dfe9dc3): a publicação pode estar um dia à frente do dia de Brasília
-        # (a mesma folga de fuso que a validação da publicação aceita), e a conferência desse dia não pode ser recusada.
-        s = snapshot(); s["publicacao"] = "2026-11-25"; s["verificado_em"] = "2026-11-24"
-        self.ok(s)
-        s = snapshot(); s["verificado_em"] = "2026-11-21"
-        self.ok(s)
-        s = snapshot(); s["verificado_em"] = "2026-11-20"
-        self.bad(s, "verificado_em 2026-11-20 mais de 1 dia antes da publicacao 2026-11-22")
-        s = snapshot(); s["verificado_em"] = "2026-11-26"
-        self.bad(s, "verificado_em 2026-11-26 no futuro")
+        s = snap()
+        s["verificado_em"] = "2026-12-10"
+        self.falha(s, "verificado_em 2026-12-10 no futuro")
+        s["verificado_em"] = "2026-12-09"
+        B.validar(s, HOJE)  # um dia de folga (fuso)
+        s["verificado_em"] = "08/12/2026"
+        self.falha(s, "verificado_em: data fora do formato")
 
-    def test_rejects_too_few_models(self):
-        self.bad(snapshot(n=B.TOP - 1), f"ao menos {B.TOP}")
-        self.ok(snapshot(n=B.TOP))
+    def test_rankings_set(self):
+        s = snap()
+        del s["rankings"]["chat-text"]
+        self.falha(s, "faltam ['chat-text']")
+        s = snap()
+        s["rankings"]["novo"] = ranking()
+        self.falha(s, "sobram ['novo']")
+        s = snap()
+        s["rankings"] = []
+        self.falha(s, "rankings: faltam")
 
-    def test_rejects_bad_rows(self):
-        casos = [
-            (lambda m: m.update(posicao=7), "fora da ordem"),
-            (lambda m: m.update(posicao=True), "fora da ordem"),
-            (lambda m: m.update(posicao=2.0), "fora da ordem"),
-            (lambda m: m.update(modelo=" "), "sem nome"),
-            (lambda m: m.update(modelo="modelo-001"), "repetido"),
-            (lambda m: m.update(organizacao=None), "organização"),
-            (lambda m: m.update(licenca="WTFPL"), "licença desconhecida"),
-            (lambda m: m.update(licenca=["MIT"]), "licença desconhecida"),
-            (lambda m: m.update(licenca={"MIT": 1}), "licença desconhecida"),
-            (lambda m: m.update(pontuacao="1500"), "não numérico"),
-            (lambda m: m.update(superior=float("nan")), "não numérico"),
-            (lambda m: m.update(inferior=float("inf")), "não numérico"),
-            (lambda m: m.update(pontuacao=True), "não numérico"),
-            (lambda m: m.update(inferior=m["pontuacao"] + 1), "fora do intervalo"),
-            (lambda m: m.update(superior=m["pontuacao"] - 1), "fora do intervalo"),
-            (lambda m: m.update(pontuacao=1700.0, superior=1705.0), "maior que a da posição anterior"),
-            (lambda m: m.update(votos=10.0), "votos"),
-            (lambda m: m.update(votos=-1), "votos"),
-            (lambda m: m.update(votos=True), "votos"),
-            (lambda m: m.pop("votos"), "campos"),
-            (lambda m: m.update(extra=1), "campos"),
-        ]
-        for muda, trecho in casos:
-            s = snapshot()
-            muda(s["modelos"][1])
+    def test_ranking_fields(self):
+        s = snap()
+        s["rankings"]["agent"]["x"] = 1
+        self.falha(s, "rankings.agent: esperado")
+        for total in (2, "50", None, True):
+            s = snap()
+            s["rankings"]["agent"]["total"] = total
+            with self.subTest(total=total):
+                self.falha(s, "rankings.agent.total inválido")
+
+    def test_publication_date(self):
+        s = snap()
+        s["rankings"]["agent"]["publicacao"] = "2026-12-10"
+        self.falha(s, "mais de 1 dia depois da conferência")
+        s["rankings"]["agent"]["publicacao"] = "2026-12-09"
+        B.validar(s, HOJE)
+        s["rankings"]["agent"]["publicacao"] = "2026-02-30"
+        self.falha(s, "data inválida")
+
+    def test_top(self):
+        casos = {
+            "esperava 3 modelos": lambda t: t.pop(),
+            "fora da ordem": lambda t: t[1].update(posicao=3),
+            "modelo sem nome": lambda t: t[0].update(modelo=" "),
+            "modelo repetido": lambda t: t[1].update(modelo=t[0]["modelo"]),
+            "organização ou licença inválida": lambda t: t[0].update(licenca=None),
+            "não numérico": lambda t: t[0].update(nota=float("nan")),
+            "nota fora do intervalo": lambda t: t[0].update(inferior=t[0]["nota"] + 1),
+            "maior que a da posição anterior": lambda t: t[2].update(nota=1460.0, inferior=1455.0, superior=1465.0),
+            "amostra inválida": lambda t: t[0].update(amostra=3000.0),
+            "campos": lambda t: t[0].pop("amostra"),
+        }
+        for trecho, mexe in casos.items():
+            s = snap()
+            mexe(s["rankings"]["chat-text"]["top"])
             with self.subTest(trecho=trecho):
-                self.bad(s, trecho)
-
-    def test_rejects_bad_categories(self):
-        s = snapshot(); del s["categorias"]["coding"]
-        self.bad(s, "categorias")
-        s = snapshot(); s["categorias"]["outra"] = []
-        self.bad(s, "categorias")
-        s = snapshot(); s["categorias"]["math"] = []
-        self.bad(s, "categorias.math")
-        s = snapshot(); s["categorias"]["math"].append(modelo(4, nome="m4"))
-        self.bad(s, "mais de 3")
-        s = snapshot(); s["categorias"]["math"][0]["licenca"] = "WTFPL"
-        self.bad(s, "licença desconhecida")
-
-    def test_rejects_bad_previous(self):
-        s = snapshot(); s["anterior"]["publicacao"] = "2026-11-16"
-        self.bad(s, "a menos de 7 dias")
-        s = snapshot(); s["anterior"]["publicacao"] = "2026-11-15"
-        self.ok(s)
-        s = snapshot(); s["anterior"] = {"publicacao": "2026-11-11"}
-        self.bad(s, "anterior")
-        s = snapshot(); s["anterior"]["modelos"] = []
-        self.bad(s, "anterior.modelos")
-        s = snapshot(); s["anterior"]["modelos"][0]["licenca"] = "x"
-        self.bad(s, "licença desconhecida")
-
-    def test_every_license_is_classified_once(self):
-        self.assertEqual(B.FECHADAS & B.ABERTAS, set())
-        self.assertEqual(B.SEM_INFORMACAO & B.ABERTAS, set())
-        self.assertEqual(B.FECHADAS & B.SEM_INFORMACAO, set())
-        self.assertFalse(B.aberto({"licenca": "Other"}))
-        self.assertFalse(B.aberto({"licenca": ""}))
-        self.assertFalse(B.aberto({"licenca": "Proprietary"}))
-        self.assertTrue(B.aberto({"licenca": "MIT"}))
+                self.falha(s, trecho)
+        for ruim in (-1, True):
+            s = snap()
+            s["rankings"]["chat-text"]["top"][0]["amostra"] = ruim
+            with self.subTest(amostra=ruim):
+                self.falha(s, "amostra inválida")
 
 
-class CalculosTest(unittest.TestCase):
-    def test_faixas(self):
-        ms = [modelo(1, 1530, 10), modelo(2, 1520, 5), modelo(3, 1500, 3), modelo(4, 1499, 3)]
-        # 1: [1520,1540]; 2: [1515,1525]; 3: [1497,1503]; 4: [1496,1502]
-        self.assertEqual(B.faixas(ms), [(1, 2), (1, 2), (3, 4), (3, 4)])
+class EmpateTest(unittest.TestCase):
+    def test_tie_detection(self):
+        self.assertEqual(B.empatados(ranking(notas=(1500, 1450, 1400))["top"]), [])
+        t = ranking(notas=(1500, 1495, 1400))["top"]
+        self.assertEqual([m["posicao"] for m in B.empatados(t)], [1, 2])
+        t = ranking(notas=(1500, 1495, 1491))["top"]
+        self.assertEqual([m["posicao"] for m in B.empatados(t)], [1, 2, 3])
+        t = ranking(notas=(1500, 1490, 1489))["top"]  # intervalos só encostam: fechado, conta como empate
+        self.assertEqual([m["posicao"] for m in B.empatados(t)], [1, 2])
 
-    def test_faixa_touching_bounds_is_overlap_for_both(self):
-        ms = [modelo(1, 1510, 5), modelo(2, 1500, 5)]  # [1505,1515] e [1495,1505]: superior de 2 == inferior de 1
-        self.assertEqual(B.faixas(ms), [(1, 2), (1, 2)])
-        ms = [modelo(1, 1510, 4), modelo(2, 1500, 5)]  # [1506,1514] e [1495,1505]: não encostam
-        self.assertEqual(B.faixas(ms), [(1, 1), (2, 2)])
-
-    def test_margem_do_lider(self):
-        ms = [modelo(1, 1530, 10), modelo(2, 1520, 5), modelo(3, 1500, 3)]
-        self.assertEqual(B.na_margem_do_lider(ms), 1)
-        self.assertEqual(B.na_margem_do_lider([modelo(1, 1600, 1), modelo(2, 1500, 1)]), 0)
-
-    def test_sobrepoe_is_closed(self):
-        a, b = modelo(1, 1510, 5), modelo(2, 1500, 5)
-        self.assertTrue(B.sobrepoe(a, b) and B.sobrepoe(b, a))
-        self.assertFalse(B.sobrepoe(modelo(1, 1510, 4), b))
-
-    def test_organizacoes(self):
-        ms = [modelo(1, org="a"), modelo(2, org="b"), modelo(3, org="a"), modelo(4, org="c")]
-        self.assertEqual([(o, m["posicao"], n) for o, m, n in B.organizacoes(ms)], [("a", 1, 2), ("b", 2, 1), ("c", 4, 1)])
-        many = [modelo(i, org=f"o{i}") for i in range(1, 15)]
-        self.assertEqual(len(B.organizacoes(many)), B.TOP_ORGANIZACOES)
-
-    def test_organizacoes_count_only_top_100(self):
-        ms = [modelo(i, org="a" if i in (1, 150) else "b") for i in range(1, 160)]
-        self.assertEqual({o: n for o, _, n in B.organizacoes(ms)}, {"a": 1, "b": 99})
-
-    def test_rounding_and_thousands(self):
-        self.assertEqual(B._n(1526.5), "1.527")
-        self.assertEqual(B._n(1526.49), "1.526")
-        self.assertEqual(B._n(2.5), "3")
-        self.assertEqual(B._n(28856), "28.856")
-        self.assertEqual(B._n(84109.0), "84.109")
+    def test_third_tied_with_leader_counts_even_if_second_is_not(self):
+        t = ranking(notas=(1500, 1480, 1479))["top"]
+        t[2]["superior"] = 1499
+        self.assertEqual([m["posicao"] for m in B.empatados(t)], [1, 3])
 
 
-class MudancasTest(unittest.TestCase):
-    def test_nothing_changed(self):
-        self.assertEqual(B.mudancas(lista(120), lista(120)), [])
+class RespostaTest(unittest.TestCase):
+    def resp(self, slug, r) -> str:
+        return B.resposta(B.POR_SLUG[slug], r).puro()
 
-    def test_new_leader_with_and_without_margin(self):
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[1]["pontuacao"], agora[1]["inferior"], agora[1]["superior"] = 1601.0, 1596.0, 1606.0
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertEqual(itens[0], "Novo líder: modelo-002, no lugar de modelo-001 (dentro da margem de erro).")
-        agora = copy.deepcopy(antes)
-        agora[1]["pontuacao"], agora[1]["inferior"], agora[1]["superior"] = 1650.0, 1645.0, 1655.0
-        agora = renum(agora)
-        self.assertEqual(B.mudancas(agora, antes)[0], "Novo líder: modelo-002, no lugar de modelo-001.")
+    def test_clear_leader(self):
+        r = ranking(notas=(1483.17, 1381.1, 1317.4))
+        r["top"][0]["amostra"] = 3054
+        self.assertEqual(self.resp("agent-code", r),
+                         "No Coding Index (Arena, dados de 04/12/2026), M1 (Max), da Anthropic, lidera sem empate com "
+                         "1.483 pontos (intervalo de 95%: 1.478 a 1.488; 3.054 sessões), 102 à frente do 2º, entre 50 "
+                         "modelos.")
 
-    def test_leader_gone_from_the_list(self):
-        antes = lista(120)
-        agora = renum(copy.deepcopy(antes[1:]))
-        self.assertEqual(B.mudancas(agora, antes)[0], "Novo líder: modelo-002, no lugar de modelo-001, que saiu da lista.")
+    def test_two_tied_and_the_old_name(self):
+        r = ranking("2026-11-22", 427, (1527, 1520, 1400), margem=6)
+        r["top"][0]["organizacao"] = "google"
+        s = self.resp("chat-text", r)
+        self.assertTrue(s.startswith("No Text Arena (antiga LMArena, dados de 22/11/2026), há empate técnico entre os "
+                                     "2 primeiros: M1 (Max), do Google, com 1.527 pontos (intervalo de 95%: 1.521 a "
+                                     "1.533; 3.000 votos); e M2 (Max), da Anthropic, com 1.520 pontos"), s)
+        self.assertTrue(s.endswith("a ordem entre eles não é conclusiva (entre 427 modelos)."), s)
 
-    def test_top10_in_and_out(self):
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[29].update(pontuacao=1585.0, inferior=1584.0, superior=1586.0)  # modelo-030 sobe para o 8º lugar
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertIn("Entrou no top 10: modelo-030, 8ª posição (vindo da 30ª posição).", itens)
-        self.assertIn("Saiu do top 10: modelo-010 (agora na 11ª posição).", itens)
+    def test_three_tied(self):
+        s = self.resp("chat-vision", ranking(notas=(1300, 1296, 1292)))
+        self.assertIn("há empate técnico entre os 3 primeiros: M1 (Max)", s)
+        self.assertIn("; e M3 (Max), da Anthropic, com 1.292 pontos", s)
 
-    def test_new_and_removed_models_only_inside_top_100(self):
-        antes = lista(150)
-        agora = copy.deepcopy(antes)
-        agora = [m for m in agora if m["modelo"] not in ("modelo-050", "modelo-140")]
-        agora.append(modelo(0, rating=1499.0, nome="novo-dentro"))
-        agora.append(modelo(0, rating=1300.5, nome="novo-fora"))
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertTrue(any(t.startswith("Modelo novo: novo-dentro,") for t in itens))
-        self.assertFalse(any("novo-fora" in t for t in itens))
-        self.assertIn("Saiu da lista: modelo-050, que estava na 50ª posição.", itens)
-        self.assertFalse(any("modelo-140" in t for t in itens))
+    def test_tie_of_first_and_third_names_the_positions(self):
+        # r1 do #273 (Kimi P1): só o 3º cruza o 1º; a frase não pode dizer "os 2 primeiros".
+        r = ranking(notas=(1500, 1480, 1479))
+        r["top"][2]["superior"] = 1499
+        s = self.resp("chat-text", r)
+        self.assertIn("há empate técnico entre o 1º e o 3º: M1 (Max)", s)
+        self.assertIn("; e M3 (Max), da Anthropic, com 1.479 pontos", s)
+        self.assertNotIn("M2", s)
+        self.assertNotIn("primeiros", s)
 
-    def test_new_leader_from_outside_top10_is_said_once(self):
-        # r1 (Claude P3): o novo líder vindo de fora do top 10 não entra de novo como "Entrou no top 10".
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[29].update(pontuacao=1650.0, inferior=1645.0, superior=1655.0)
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertEqual(itens[0], "Novo líder: modelo-030, no lugar de modelo-001.")
-        self.assertFalse(any(t.startswith("Entrou no top 10: modelo-030") for t in itens), itens)
-        # A subida além da margem é outro evento (o tamanho do salto) e continua no bloco.
-        self.assertIn("Subiu além da margem de erro: modelo-030, de 1.540 para 1.650 pontos (30ª para 1ª posição).", itens)
+    def test_index_scale_has_one_decimal(self):
+        s = self.resp(B.ALINHAMENTO, ranking("2026-12-03", 68, (86.51, 78.1, 70.04), 2.0))
+        self.assertIn("lidera sem empate com 86,5 no índice de 0 a 100 (intervalo de 95%: 84,5 a 88,5; 3.000 sessões), "
+                      "8,4 à frente do 2º, entre 68 modelos.", s)
 
-    def test_old_leader_gone_from_the_list_is_said_once(self):
-        # r2 (Claude P4): o ex-líder que sai da lista entra uma vez, no item do novo líder.
-        antes = lista(120)
-        agora = renum([m for m in copy.deepcopy(antes) if m["modelo"] != "modelo-001"])
-        itens = [t for t in B.mudancas(agora, antes) if "modelo-001" in t]
-        self.assertEqual(itens, ["Novo líder: modelo-002, no lugar de modelo-001, que saiu da lista."])
+    def test_order_scale_has_no_score(self):
+        s = self.resp("agent-steerability", ranking(notas=(0.23, 0.18, 0.17), margem=0.01))
+        self.assertEqual(s, "No Steering Index (Arena, dados de 04/12/2026), M1 (Max), da Anthropic, lidera sem empate, "
+                            "com 3.000 sessões, à frente de M2 (Max) e M3 (Max), entre 50 modelos.")
+        r = ranking(notas=(0.23, 0.225, 0.1), margem=0.01)
+        r["top"][1]["amostra"] = 2000
+        s = self.resp("agent-steerability", r)
+        # r3 do #273 (Kimi P1): a frase do empate é autocontida, com a amostra de cada um.
+        self.assertIn("há empate técnico entre os 2 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; e M2 (Max), "
+                      "da Anthropic, com 2.000 sessões (entre 50 modelos).", s)
+        self.assertNotIn("0,2", s)
+        # r1 do #273 (agy P3): três empatados na escala de ordem, com organização diferente, sem "e ... e".
+        r = ranking(notas=(0.23, 0.225, 0.22), margem=0.01)
+        r["top"][2]["organizacao"] = "google"
+        r["top"][1]["amostra"], r["top"][2]["amostra"] = 2000, 1000
+        s = self.resp("agent-steerability", r)
+        self.assertIn("entre os 3 primeiros: M1 (Max), da Anthropic, com 3.000 sessões; M2 (Max), da Anthropic, com "
+                      "2.000 sessões; e M3 (Max), do Google, com 1.000 sessões (entre 50 modelos).", s)
 
-    def test_old_leader_out_of_top10_but_still_listed(self):
-        # r1 do #144 (agy P3): o ex-líder que cai para a 15ª posição continua na lista; a frase não diz que saiu.
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[0].update(pontuacao=1569.0, inferior=1564.0, superior=1574.0)
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertEqual(itens[0], "Novo líder: modelo-002, no lugar de modelo-001.")
-        self.assertIn("Saiu do top 10: modelo-001 (agora na 15ª posição).", itens)
-        self.assertFalse(any("que saiu da lista" in t for t in itens), itens)
+    def test_missing_or_unknown_organization(self):
+        r = ranking()
+        r["top"][0]["organizacao"] = ""
+        # r1 do #273 (agy P3): sem organização, sem vírgula entre sujeito e verbo.
+        self.assertIn("2026), M1 (Max) lidera sem empate com", self.resp("agent", r))
+        self.assertIn("2026), M1 (Max) lidera sem empate, com", self.resp("agent-steerability", r))
+        r["top"][0]["organizacao"] = "Nova Lab"
+        self.assertIn("M1 (Max), da Nova Lab, lidera", self.resp("agent", r))
 
-    def test_top10_model_gone_from_the_list_is_said_once(self):
-        # r1 (agy P1, Claude P3): quem sai do top 10 direto para fora da lista aparece uma vez só.
-        antes = lista(120)
-        agora = renum([m for m in copy.deepcopy(antes) if m["modelo"] != "modelo-004"])
-        itens = [t for t in B.mudancas(agora, antes) if "modelo-004" in t]
-        self.assertEqual(itens, ["Saiu do top 10: modelo-004 (saiu da lista)."])
-
-    def test_new_model_straight_into_top10_is_said_once(self):
-        antes = lista(120)
-        agora = renum(copy.deepcopy(antes) + [modelo(0, rating=1597.0, meia=0.5, nome="estreante")])
-        itens = [t for t in B.mudancas(agora, antes) if "estreante" in t]
-        self.assertEqual(itens, ["Entrou no top 10: estreante, 2ª posição (estreia na lista)."])
-
-    def test_moves_only_beyond_the_margin(self):
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[59].update(pontuacao=1483.0, inferior=1478.0, superior=1488.0)  # [1478,1488] vs [1475,1485]: sobrepõe
-        agora[79].update(pontuacao=1430.0, inferior=1425.0, superior=1435.0)  # [1425,1435] vs [1435,1445]: encosta
-        agora[89].update(pontuacao=1404.0, inferior=1400.0, superior=1408.0)  # [1400,1408] vs [1415,1425]: caiu
-        agora[39].update(pontuacao=1540.0, inferior=1535.0, superior=1545.0)  # [1535,1545] vs [1515,1525]: subiu
-        agora = renum(agora)
-        itens = B.mudancas(agora, antes)
-        self.assertFalse(any("modelo-060" in t for t in itens))
-        self.assertFalse(any("modelo-080" in t for t in itens))
-        self.assertTrue(any(t.startswith("Caiu além da margem de erro: modelo-090, de 1.420 para 1.404 pontos (90ª para")
-                            for t in itens), itens)
-        self.assertTrue(any(t.startswith("Subiu além da margem de erro: modelo-040, de 1.520 para 1.540 pontos (40ª para")
-                            for t in itens), itens)
-
-    def test_moves_outside_top_100_are_ignored(self):
-        antes = lista(150)
-        agora = copy.deepcopy(antes)
-        agora[129].update(pontuacao=1345.0, inferior=1344.0, superior=1346.0)  # 130º, sobe muito, mas fora do top 100
-        agora = renum(agora)
-        self.assertFalse(any("modelo-130" in t for t in B.mudancas(agora, antes)))
-
-    def test_at_most_eight_in_priority(self):
-        antes = lista(150)
-        agora = renum([m for m in copy.deepcopy(antes) if m["posicao"] not in range(20, 40)]
-                      + [modelo(0, rating=1555.5 - k, meia=0.4, nome=f"n{k}") for k in range(20)])
-        itens = B.mudancas(agora, antes)
-        self.assertEqual(len(itens), B.MAX_MUDANCAS)
-        self.assertTrue(all(t.startswith("Modelo novo") for t in itens))
-
-    def test_names_are_escaped(self):
-        antes = lista(120)
-        agora = copy.deepcopy(antes)
-        agora[0]["modelo"] = "<b>x</b>"
-        self.assertIn("&lt;b&gt;x&lt;/b&gt;", B.mudancas(agora, antes)[0])
+    def test_html_bolds_and_escapes(self):
+        r = ranking()
+        r["top"][0]["modelo"] = "<b>x</b> & y"
+        h = B.resposta(B.POR_SLUG["agent"], r).html()
+        self.assertIn("<strong>&lt;b&gt;x&lt;/b&gt; &amp; y</strong>", h)
+        h = B.resposta(B.POR_SLUG["chat-text"], ranking(notas=(1500, 1499, 1400))).html()
+        self.assertIn("há <strong>empate técnico</strong> entre", h)
 
 
-class BlocosTest(unittest.TestCase):
-    def test_table_has_top_rows_and_seven_cells(self):
-        t = B.bloco_tabela(lista(130))
-        rows = re.findall(r"<tr><td.*?</tr>", t)
-        self.assertEqual(len(rows), B.TOP)
-        self.assertTrue(all(r.count("<td") == 7 for r in rows))
-        self.assertIn("Os 100 primeiros de 130 modelos", t)
-        self.assertIn('<td data-valor="1598.0">1.598 <span class="ic">(1.593 a 1.603)</span></td>', t)
+class FormatoTest(unittest.TestCase):
+    def test_effort_tags(self):
+        self.assertEqual(B.nome_e_esforco("Claude Fable 5.2 (Max)"), ("Claude Fable 5.2", "Max"))
+        self.assertEqual(B.nome_e_esforco("Gemini 4 Neon (xHigh)"), ("Gemini 4 Neon", "xHigh"))
+        for nome in ("Dreamina Seedance 2.5 (720p)", "DeepSeek-V4-Pro (High, 20260813)", "Wan 3.0"):
+            self.assertEqual(B.nome_e_esforco(nome), (nome, ""))
 
-    def test_table_cells(self):
-        ms = lista(100)
-        ms[0].update(modelo="A&B <i>", organizacao="", licenca="Other", votos=28856)
-        t = B.bloco_tabela(ms)
-        first = re.search(r"<tr><td.*?</tr>", t).group(0)
-        self.assertEqual(first, '<tr><td data-valor="1">1</td><td data-valor="1">1 a 6</td><td>A&amp;B &lt;i&gt;</td>'
-                                '<td>não informada</td><td data-valor="1598.0">1.598 <span class="ic">(1.593 a 1.603)</span>'
-                                '</td><td data-valor="28856">28.856</td><td>Outra</td></tr>')
+    def test_numbers(self):
+        self.assertEqual((B._n(1817.5), B._n(1817.49), B._n(9146)), ("1.818", "1.817", "9.146"))
+        self.assertEqual((B._d1(86.51), B._d1(86.45), B._d1(70.0)), ("86,5", "86,5", "70,0"))
 
-    def test_organization_is_escaped_everywhere(self):
-        # r1 (Claude P2): a organização é texto livre da fonte e aparece em quatro blocos.
-        ms = lista(100)
-        ms[0].update(organizacao="A&B <i>", licenca="MIT")
-        esperado = "A&amp;B &lt;i&gt;"
-        self.assertIn(f"<td>{esperado}</td>", B.bloco_tabela(ms))
-        self.assertIn(f"da organização {esperado},", B.bloco_destaques(ms, date(2026, 11, 22)))
-        self.assertIn(f"<td>{esperado}</td>", B.bloco_abertos(ms))
-        self.assertIn(f"<tr><td>{esperado}</td>", B.bloco_organizacoes(ms))
-        for b in (B.bloco_tabela(ms), B.bloco_destaques(ms, date(2026, 11, 22)), B.bloco_abertos(ms),
-                  B.bloco_organizacoes(ms)):
-            self.assertNotIn("<i>", b)
+    def test_org_names(self):
+        self.assertEqual(B.de_org({"organizacao": "openai"}), ", da OpenAI")
+        self.assertEqual(B.de_org({"organizacao": "alibaba"}), ", do Alibaba")
+        self.assertEqual(B.de_org({"organizacao": " "}), "")
+        self.assertEqual(B.de_org({"organizacao": "kling"}), ", da Kling")  # r1 do #273 (agy P3)
 
-    def test_blank_organization(self):
-        # r1 (agy P2): organização vazia ou em branco não vira célula vazia nem linha "não informada" no recorte.
-        self.assertEqual(B._org({"organizacao": "  "}), "não informada")
-        self.assertEqual(B._org({"organizacao": " google "}), "google")
-        ms = [modelo(1, org=""), modelo(2, org="  "), modelo(3, org="a"), modelo(4, org=" a ")]
-        self.assertEqual([(o, m["posicao"], n) for o, m, n in B.organizacoes(ms)], [("a", 3, 2)])
+    def test_open_license_is_case_insensitive(self):
+        for lic, aberta in (("Proprietary", False), ("proprietary", False), (" OTHER ", False), ("", False),
+                            ("MIT", True), ("mit", True), ("minimax-h3-community-license-agreement", True)):
+            self.assertEqual(B.aberto({"licenca": lic}), aberta, lic)
 
-    def test_faixa_cell(self):
-        ms = [modelo(1, 1530, 10), modelo(2, 1520, 5)] + [modelo(i, 1400 - i) for i in range(3, 101)]
-        t = B.bloco_tabela(ms)
-        self.assertIn('<td data-valor="1">1 a 2</td>', t)
+    def test_unknown_license_fails_closed(self):
+        # r2 do #273 (Kimi P1): licença fora da lista não vira "aberta" na FAQ; falha para alguém classificar.
+        s = snap()
+        s["rankings"]["chat-text"]["top"][1]["licenca"] = "ClosedAI Restricted"
+        with self.assertRaises(B.RankingError) as cm:
+            B.validar(s, date(2026, 12, 8))
+        self.assertIn("licença desconhecida 'ClosedAI Restricted'", str(cm.exception))
+        self.assertFalse(B.aberto({"licenca": "ClosedAI Restricted"}))
 
-    def test_licenses(self):
-        self.assertEqual(B._lic({"licenca": "Proprietary"}), "Proprietária")
-        self.assertEqual(B._lic({"licenca": "Other"}), "Outra")
-        self.assertEqual(B._lic({"licenca": ""}), "Não informada")
-        self.assertEqual(B._lic({"licenca": "Llama 4"}), "Llama 4")
-
-    def test_destaques(self):
-        ms = [modelo(1, 1530, 10, lic="Proprietary", org="google"), modelo(2, 1520, 5, lic="Proprietary"),
-              modelo(3, 1500, 3, lic="MIT", org="deepseek")]
-        d = B.bloco_destaques(ms, date(2026, 11, 22))
-        self.assertIn("<strong>Líder:</strong> modelo-001, da organização google, com 1.530 pontos; 1 modelo está dentro da "
-                      "margem de erro dele.", d)
-        self.assertIn("<strong>Melhor de pesos abertos:</strong> modelo-003, da organização deepseek, na 3ª posição "
-                      "(licença: MIT).", d)
-        self.assertIn("<strong>Dados:</strong> publicação da Arena de 22 de novembro de 2026.", d)
-        d = B.bloco_destaques([modelo(1, 1600, 1, lic="Proprietary"), modelo(2, 1500, 1, lic="Other")], date(2026, 11, 22))
-        self.assertIn("nenhum outro modelo está dentro da margem de erro dele", d)
-        self.assertNotIn("pesos abertos", d)
-        d = B.bloco_destaques([modelo(1, 1600, 50)] + [modelo(i, 1600 - i) for i in range(2, 5)], date(2026, 11, 22))
-        self.assertIn("3 modelos estão dentro da margem de erro dele", d)
-
-    def test_mudancas_block(self):
-        s = snapshot()
-        self.assertEqual(B.bloco_mudancas(s), "")
-        s["anterior"] = None
-        self.assertEqual(B.bloco_mudancas(s), "")
-        s = snapshot()
-        s["modelos"] = renum(s["modelos"] + [modelo(0, rating=1597.0, meia=0.2, nome="novo")])
-        b = B.bloco_mudancas(s)
-        self.assertIn('<section id="o-que-mudou"', b)
-        self.assertIn("Publicação de 22/11/2026 comparada com a de 11/11/2026.", b)
-        self.assertIn("<li>Entrou no top 10: novo, 2ª posição (estreia na lista).</li>", b)
-
-    def test_abertos(self):
-        ms = [modelo(i, lic="Proprietary" if i % 3 else "MIT") for i in range(1, 40)]
-        b = B.bloco_abertos(ms)
-        self.assertEqual(len(re.findall(r"<tr><td>", b)), B.TOP_ABERTOS)
-        self.assertIn("<tr><td>3</td><td>modelo-003</td>", b)
-        self.assertIn("Nenhum modelo de pesos abertos", B.bloco_abertos([modelo(1, lic="Proprietary")]))
-
-    def test_categorias(self):
-        cats = snapshot()["categorias"]
-        cats["math"] = cats["math"][:2]
-        b = B.bloco_categorias(cats, B.TAREFAS, "Tipo de tarefa")
-        self.assertEqual(b.count("<tr><th scope=\"row\">"), len(B.TAREFAS))
-        self.assertIn('<tr><th scope="row">Matemática</th><td>math-1 <span class="ic">(1.598)</span></td>'
-                      '<td>math-2 <span class="ic">(1.596)</span></td><td>&nbsp;</td></tr>', b)
-        self.assertIn("a fonte não tem recorte de português", b)
-        self.assertEqual(B.bloco_categorias(cats, B.SETORES, "Setor").count("<tr><th scope=\"row\">"), len(B.SETORES))
-
-    def test_categories_cover_the_two_blocks_exactly(self):
-        self.assertEqual(set(B.CATEGORIAS), set(B.TAREFAS) | set(B.SETORES))
-        self.assertEqual(len(B.TAREFAS), 9)
-        self.assertEqual(len(B.SETORES), 8)
-
-    def test_jsonld(self):
-        j = B.bloco_jsonld(date(2026, 11, 22))
-        doc = json.loads(re.fullmatch(r'<script type="application/ld\+json">(.*)</script>', j).group(1))
-        web = doc["@graph"][0]
-        self.assertEqual((web["@type"], web["dateModified"], web["url"]), ("WebPage", "2026-11-22", B.URL))
-        self.assertEqual(web["isBasedOn"]["url"], B.DATASET_URL)
-        self.assertEqual(doc["@graph"][1]["@type"], "BreadcrumbList")
-        self.assertEqual([it["item"] for it in doc["@graph"][1]["itemListElement"]],
-                         ["https://guifav.dev/", "https://guifav.dev/ferramentas/", B.URL])
-        self.assertNotIn("Dataset", [n["@type"] for n in doc["@graph"]])
-
-    def test_jsonld_escapes_lt(self):
-        orig = B.URL
-        try:
-            B.URL = "https://guifav.dev/</script>"
-            j = B.bloco_jsonld(date(2026, 11, 22))
-            inner = j[len('<script type="application/ld+json">'):-len("</script>")]
-            self.assertNotIn("<", inner)
-            self.assertIn("https://guifav.dev/\\u003c/script>", inner)
-            self.assertEqual(json.loads(inner)["@graph"][0]["url"], "https://guifav.dev/</script>")
-        finally:
-            B.URL = orig
-
-    def test_atribuicao(self):
-        a = B.bloco_atribuicao(date(2026, 11, 22))
-        self.assertIn(f'<a href="{B.DATASET_URL}">lmarena-ai/leaderboard-dataset</a>', a)
-        self.assertIn('rel="license">CC BY 4.0</a>', a)
-        self.assertIn("publicação de 22/11/2026", a)
-        self.assertIn("A Arena não revisou nem endossa esta página.", a)
-
-    def test_meta(self):
-        self.assertEqual(B.bloco_meta(date(2026, 11, 2)), '<meta name="dados-publicados-em" content="2026-11-02">')
-
-    def test_data_with_and_without_check_date(self):
-        self.assertEqual(B.bloco_data(date(2026, 11, 22), date(2026, 11, 28)), "22/11/2026, conferidos na fonte em 28/11/2026")
-        self.assertEqual(B.bloco_data(date(2026, 11, 22), None), "22/11/2026")
-        s = snapshot()
-        self.assertEqual(B.blocos(s)["data"], "22/11/2026")
-        s["verificado_em"] = "2026-11-24"
-        self.assertEqual(B.blocos(s)["data"], "22/11/2026, conferidos na fonte em 24/11/2026")
-
-
-class RenderTest(unittest.TestCase):
-    def template(self) -> str:
-        return "".join(f"<!--LLM:{k}-->" for k in B.blocos(snapshot()))
-
-    def test_every_marker_is_replaced(self):
-        out = B.render(self.template(), snapshot())
-        self.assertNotIn("<!--LLM:", out)
-
-    def test_missing_duplicate_or_unknown_marker(self):
-        t = self.template()
-        for bad, trecho in ((t.replace("<!--LLM:tabela-->", ""), "tabela"), (t + "<!--LLM:tabela-->", "tabela"),
-                            (t + "<!--LLM:outro-->", "outro")):
-            with self.subTest(trecho=trecho):
+    def test_index_scale_must_stay_within_0_and_100(self):
+        # r2 do #273 (Kimi P2): o Alignment Index fora de 0..100 é dado ruim, não frase publicada.
+        for campo, valor in (("superior", 100.5), ("inferior", -0.1)):
+            s = snap()
+            s["rankings"][B.ALINHAMENTO]["top"][0][campo] = valor
+            with self.subTest(campo=campo):
                 with self.assertRaises(B.RankingError) as cm:
-                    B.render(bad, snapshot())
-                self.assertIn(trecho, str(cm.exception))
+                    B.validar(s, date(2026, 12, 8))
+                self.assertIn("fora de 0 a 100", str(cm.exception))
+        s = snap()
+        s["rankings"]["agent"]["top"][0]["superior"] = 1600  # a escala de pontos não tem teto
+        B.validar(s, date(2026, 12, 8))
 
-    def test_real_template_has_each_marker_once(self):
-        t = (REPO / B.PAGE).read_text(encoding="utf-8")
-        self.assertEqual(sorted(B.MARKER.findall(t)), sorted(B.blocos(snapshot())))
 
-
-class BuildTest(unittest.TestCase):
-    """O template real do repo, montado num _site temporário, gerado e conferido pela regra do check_site."""
+class PaginaTest(unittest.TestCase):
+    """O template de verdade do repositório, gerado com um snapshot de teste."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-        self.site = self.dir / "_site"
+        self.site = Path(self.tmp.name) / "_site"
         (self.site / "ferramentas/llm-ranking").mkdir(parents=True)
-        shutil.copy(REPO / B.PAGE, self.site / B.PAGE)
-        self.snap = self.dir / "arena-texto.json"
+        (self.site / B.PAGE).write_text((REPO / B.PAGE).read_text(encoding="utf-8"), encoding="utf-8")
+        self.snap_path = Path(self.tmp.name) / "s.json"
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def write(self, snap) -> None:
-        self.snap.write_text(json.dumps(snap), encoding="utf-8")
+    def build(self, s=None) -> str:
+        (self.site / B.PAGE).write_text((REPO / B.PAGE).read_text(encoding="utf-8"), encoding="utf-8")
+        self.snap_path.write_text(json.dumps(s or snap()), encoding="utf-8")
+        B.build(self.snap_path, self.site, HOJE)
+        return (self.site / B.PAGE).read_text(encoding="utf-8")
 
-    def test_build_and_check(self):
-        self.write(snapshot())
-        self.assertEqual(B.build(self.snap, self.site, HOJE), (100, "2026-11-22"))
-        html = (self.site / B.PAGE).read_text(encoding="utf-8")
+    def jsonld(self, html: str) -> list[dict]:
+        raw = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+        self.assertEqual(len(raw), 1)
+        return json.loads(raw[0])["@graph"]
+
+    def test_page_passes_the_site_check(self):
+        self.build()
         self.assertEqual(C.check_llm_ranking(self.site), [])
-        self.assertIn('<meta name="dados-publicados-em" content="2026-11-22">', html)
-        self.assertIn(f'<meta name="dados-versao" content="{B.versao(snapshot())}">', html)
-        self.assertIn("Dados de 22/11/2026;", html)
-        self.assertIn("com os 120 modelos", html)
-        self.assertEqual(C.check_titles_and_groups(B.PAGE, html), [])
-        self.assertEqual(C.check_consent(B.PAGE, html), [])
-        self.assertEqual(C.check_ga_host_guard(B.PAGE, html), [])
-        self.assertEqual(C.check_tracking(B.PAGE, html), [])
 
-    def test_check_date_on_the_page_without_moving_lastmod(self):
-        # A conferência diária muda a página (e a versão, que pede o deploy), mas não a data dos dados: o lastmod do
-        # sitemap, o dateModified do JSON-LD e os destaques continuam na publicação da fonte.
-        # r1 (Astra P2): com mudanças visíveis, para que o "O que mudou" e a atribuição também sejam conferidos.
-        s = snapshot(); s["verificado_em"] = "2026-11-24"; s["anterior"]["modelos"][0]["modelo"] = "outro-lider"
-        self.write(s)
-        self.assertEqual(B.build(self.snap, self.site, HOJE), (100, "2026-11-22"))
-        html = (self.site / B.PAGE).read_text(encoding="utf-8")
-        self.assertEqual(C.check_llm_ranking(self.site), [])
-        self.assertIn("Dados de 22/11/2026, conferidos na fonte em 24/11/2026;", html)
-        self.assertIn('<meta name="dados-publicados-em" content="2026-11-22">', html)
-        self.assertIn('"dateModified":"2026-11-22"', html)
-        self.assertIn("publicação da Arena de 22 de novembro de 2026.", html)
-        self.assertIn("Publicação de 22/11/2026 comparada com a de 11/11/2026.", html)
-        self.assertIn("CC BY 4.0</a>, publicação de 22/11/2026. Adaptação", html)
-        self.assertEqual(html.count("24/11/2026"), 1)
-        self.assertEqual(html.count("2026-11-24"), 0)
-        self.assertEqual(html.count("24 de novembro"), 0)
-        self.assertIn(f'<meta name="dados-versao" content="{B.versao(s)}">', html)
-        self.assertNotEqual(B.versao(s), B.versao(snapshot()))
+    def test_cards_ids_and_order(self):
+        p = texto(self.build())
+        cards = [i for i in p.ids if i in B.POR_SLUG]
+        self.assertEqual(cards, [r.slug for r in B.RANKINGS])
+        for g, _, _ in B.GRUPOS:
+            self.assertIn(g, p.ids)
+        for ancora in ("tabela-resumo", "metodologia", "faq"):
+            self.assertIn(ancora, p.ids)
 
-    def test_task_section_comes_first(self):
-        # Pedido do Gui (28/11): "Por tipo de tarefa" em primeiro, logo depois do topo e antes do "O que mudou".
-        s = snapshot(); s["anterior"]["modelos"][0]["modelo"] = "outro-lider"  # com mudança, o "O que mudou" aparece
-        self.write(s)
-        B.build(self.snap, self.site, HOJE)
-        html = (self.site / B.PAGE).read_text(encoding="utf-8")
-        ids = re.findall(r'<section id="([a-z-]+)"', html)
-        self.assertEqual(ids, ["por-tarefa", "o-que-mudou", "ranking-completo", "pesos-abertos", "por-setor",
-                               "por-organizacao"])
-        self.assertLess(html.index("</header>"), html.index('<section id="por-tarefa"'))
+    def test_dates_meta_and_jsonld(self):
+        s = snap()
+        s["rankings"]["video-video-edit"]["publicacao"] = "2026-12-06"
+        html = self.build(s)
+        self.assertEqual(html.count('<meta name="dados-publicados-em" content="2026-12-06">'), 1)
+        self.assertEqual(html.count(f'<meta name="dados-versao" content="{B.versao(s)}">'), 1)
+        g = self.jsonld(html)
+        page = next(n for n in g if n["@type"] == "CollectionPage")
+        self.assertEqual(page["dateModified"], "2026-12-06")
+        self.assertIn("LMArena", page["isBasedOn"][0]["creator"]["alternateName"])
+        self.assertIn("última publicação da fonte: <time datetime=\"2026-12-06\">06/12/2026</time> · conferido em "
+                      "<time datetime=\"2026-12-08\">08/12/2026</time>", html)
 
-    def test_version_is_the_hash_of_the_canonical_snapshot(self):
-        # O snapshot da KVM grava B.serializar(snap); a versão é o sha256 desses bytes, então é a mesma dos dois lados
-        # mesmo que o arquivo lido pelo build tenha outra formatação.
-        s = snapshot()
-        texto = B.serializar(s)
-        self.assertEqual(B.versao(s), hashlib.sha256(texto.encode("utf-8")).hexdigest())
-        self.assertEqual(B.versao(json.loads(json.dumps(s))), B.versao(s))
-        t = copy.deepcopy(s); t["modelos"][5]["votos"] += 1
-        self.assertNotEqual(B.versao(t), B.versao(s))
-        self.assertEqual(t["publicacao"], s["publicacao"])
-        self.assertTrue(texto.endswith("}\n"))
+    def test_jsonld_mirrors_the_visible_text(self):
+        html = self.build()
+        visivel = texto(html).texto()
+        g = self.jsonld(html)
+        itens = next(n for n in g if n["@type"] == "ItemList")["itemListElement"]
+        self.assertEqual([i["url"] for i in itens], [f"{B.URL}#{r.slug}" for r in B.RANKINGS])
+        for i in itens:
+            self.assertIn(i["description"], visivel)
+        faq = next(n for n in g if n["@type"] == "FAQPage")["mainEntity"]
+        self.assertGreaterEqual(len(faq), 8)
+        for q in faq:
+            self.assertIn(q["name"], visivel)
+            self.assertIn(q["acceptedAnswer"]["text"], visivel)
 
-    def test_template_without_build_fails_the_check(self):
-        self.assertTrue(any("marcador do template" in p for p in C.check_llm_ranking(self.site)))
+    def test_jsonld_escapes_lt(self):
+        s = snap()
+        s["rankings"]["agent"]["top"][0]["modelo"] = "</script><b>"
+        html = self.build(s)
+        self.assertNotIn("</script><b>", html.split("<body>")[0])
+        self.assertIn("\\u003c/script>\\u003cb>", html)
 
-    def test_invalid_snapshot_leaves_the_page_untouched(self):
-        before = (self.site / B.PAGE).read_bytes()
-        s = snapshot(); s["modelos"][0]["licenca"] = "nova"
-        self.write(s)
+    def test_stale_source_warning(self):
+        s = snap()
+        s["rankings"]["video-video-edit"]["publicacao"] = "2026-11-17"  # 21 dias: ainda não avisa
+        s["rankings"]["chat-search"]["publicacao"] = "2026-11-16"  # 22 dias
+        html = self.build(s)
+        self.assertEqual(html.count('class="lc-parado"'), 1)
+        self.assertIn("Sem nova publicação da Arena desde 16/11/2026 (22 dias).", html)
+
+    def test_alignment_and_steering_cards(self):
+        html = self.build()
+        al = html[html.index('id="agent-alignment"'):]
+        al = al[:al.index("</article>")]
+        self.assertIn('<span class="lc-selo">Preliminar</span>', al)
+        self.assertIn("Índice (IC 95%)", al)
+        self.assertIn('href="https://arena.ai/blog/ai-alignment-index"', al)
+        self.assertEqual(html.count("lc-selo"), 2)  # a regra CSS e o card
+        st = html[html.index('id="agent-steerability"'):]
+        st = st[:st.index("</article>")]
+        self.assertNotIn("lc-pts", st)
+        self.assertIn("A fonte aberta publica a ordem deste índice", st)
+        self.assertIn('Ver o Steering Index completo na Arena (50 modelos)', st)
+
+    def test_tie_marks(self):
+        s = snap()
+        s["rankings"]["code-webdev"] = ranking(notas=(1818, 1817.9, 1700))
+        html = self.build(s)
+        c = html[html.index('id="code-webdev"'):]
+        c = c[:c.index("</article>")]
+        self.assertEqual(c.count('<span class="lc-emp">empate</span>'), 2)
+        self.assertIn('<span class="rs-emp">empate técnico com M2 (Max)</span>', html)
+        self.assertIn("Em 1 dos 20 rankings o 1º está em empate técnico", html)
+
+    def test_effort_tag_and_escape_in_cards(self):
+        s = snap()
+        s["rankings"]["agent"]["top"][0]["modelo"] = "A&B <x> (xHigh)"
+        html = self.build(s)
+        self.assertIn('A&amp;B &lt;x&gt; <span class="lc-esf">xHigh</span>', html)
+
+    def test_summary_lines(self):
+        s = snap()
+        html = self.build(s)
+        self.assertIn('<li><a href="#codigo">Código</a>: M1 em 1º nos 2.</li>', html)
+        s["rankings"]["chat-search"]["top"][0]["modelo"] = "Outro (Max)"
+        s["rankings"]["chat-vision"]["top"][0]["modelo"] = "Mais um"
+        s["rankings"]["chat-document"]["top"][0]["modelo"] = "Quarto"
+        s["rankings"]["chat-text"] = ranking(notas=(1500, 1499, 1400))
+        html = self.build(s)
+        self.assertIn('<li><a href="#chat">Chat</a>: M1 em conversa do dia a dia; Outro em busca na internet; Mais um '
+                      'em entender imagens; Quarto em analisar documentos; 1 de 4 com empate técnico.</li>', html)
+        s["rankings"]["chat-search"]["top"][0]["modelo"] = "M1 (High)"
+        html = self.build(s)
+        self.assertIn("Chat</a>: M1 em 1º em 2 de 4 (os outros: Mais um, Quarto); 1 de 4 com empate técnico.", html)
+        # r2 do #273 (agy P3): um só outro líder, no singular.
+        s["rankings"]["chat-vision"]["top"][0]["modelo"] = "M1"
+        html = self.build(s)
+        self.assertIn("Chat</a>: M1 em 1º em 3 de 4 (o outro: Quarto); 1 de 4 com empate técnico.", html)
+
+    def test_effort_labels_text(self):
+        # ok texto do Gui (r4 do #273, agy P3): os cards de Imagem mostram Medium; o método e a FAQ citam o nível.
+        html = self.build()
+        self.assertIn("O que significam Max, xHigh, High e Medium nos nomes dos modelos?", html)
+        self.assertIn("as etiquetas como Max, xHigh, High e Medium dizem", html)
+        self.assertNotIn("Max, xHigh e High", html)
+
+    def test_open_weights_faq(self):
+        html = self.build()
+        self.assertIn("todos os modelos do pódio têm licença proprietária ou não informada", html)
+        s = snap()
+        s["rankings"]["video-image-to-video"]["top"][2]["licenca"] = "MiniMax-H3-Community-License-Agreement"
+        html = self.build(s)
+        self.assertIn("Só um. Nos 20 rankings, o único modelo do pódio com licença aberta informada pela fonte é M3 (Max) "
+                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
+        s["rankings"]["chat-text"]["top"][1]["licenca"] = "MIT"
+        html = self.build(s)
+        self.assertIn("Poucos. Nos 20 rankings, os modelos do pódio com licença aberta informada pela fonte são: M2 (Max) "
+                      "(MIT), 2º em conversa do dia a dia; M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em "
+                      "vídeo.", html)
+
+    def test_price_faq_links_the_spreadsheet(self):
+        html = self.build()
+        self.assertIn('use a <a href="/ferramentas/planilha-custos-ia/">planilha de custos de IA em produção</a> do '
+                      "site.", html)
+
+    def test_attribution_and_head(self):
+        html = self.build()
+        self.assertIn('rel="license"', html)
+        self.assertIn(B.DATASET_URL, html)
+        self.assertEqual(html.count("<title>Ranking de LLMs e IA: Arena (LMArena) | Guilherme Favaron</title>"), 1)
+        self.assertEqual(html.count("<h1>"), 1)
+        h1 = re.search(r"<h1>(.*?)</h1>", html)
+        self.assertIsNotNone(h1)
+        self.assertIn("LMArena", h1.group(1) if h1 else "")
+        self.assertNotIn("ordenar.js", html)
+        self.assertEqual(html.count('<nav aria-label="Principal">'), 1)
+        self.assertNotIn("—", html)
+
+
+class RenderTest(unittest.TestCase):
+    def test_markers(self):
+        base = "".join(f"<!--LLM:{k}-->" for k in B.blocos(snap()))
+        self.assertNotIn("<!--LLM:", B.render(base, snap()))
+        with self.assertRaises(B.RankingError) as cm:
+            B.render(base.replace("<!--LLM:faq-->", ""), snap())
+        self.assertIn("['faq']", str(cm.exception))
         with self.assertRaises(B.RankingError):
-            B.build(self.snap, self.site, HOJE)
-        self.assertEqual((self.site / B.PAGE).read_bytes(), before)
+            B.render(base + "<!--LLM:faq-->", snap())
+        with self.assertRaises(B.RankingError) as cm:
+            B.render(base + "<!--LLM:tabela-antiga-->", snap())
+        self.assertIn("desconhecidos: ['tabela-antiga']", str(cm.exception))
 
-    def test_main_errors(self):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            self.assertEqual(B.main(["--snapshot", str(self.dir / "nada.json"), "--site", str(self.site)]), 1)
-        self.assertIn("checkout do guifav/llm-ranking-data falhou", err.getvalue())
-        self.snap.write_text("{", encoding="utf-8")
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(B.main(["--snapshot", str(self.snap), "--site", str(self.site)]), 1)
-        self.write(snapshot())
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(B.main(["--snapshot", str(self.snap), "--site", str(self.dir / "sem-site")]), 1)
+    def test_template_has_each_marker_once(self):
+        t = (REPO / B.PAGE).read_text(encoding="utf-8")
+        self.assertEqual(sorted(B.MARKER.findall(t)), sorted(B.blocos(snap())))
 
-    def test_main_ok(self):
-        self.write(snapshot())
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(B.main(["--snapshot", str(self.snap), "--site", str(self.site)]), 0)
-        self.assertIn("100 modelos na tabela, dados de 2026-11-22", out.getvalue())
+    def test_version_is_the_sha256_of_the_canonical_form(self):
+        import hashlib
+        s = snap()
+        self.assertEqual(B.versao(s), hashlib.sha256(B.serializar(s).encode()).hexdigest())
+        s2 = copy.deepcopy(s)
+        s2["verificado_em"] = "2026-12-09"
+        self.assertNotEqual(B.versao(s), B.versao(s2))
 
 
-SORTER_HARNESS = r"""
-const fs = require('fs'); const vm = require('vm');
-function el(text, attrs) {
-  attrs = Object.assign({}, attrs || {});
-  return {textContent: text, children: [], listeners: {},
-    getAttribute: k => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = String(v); },
-    removeAttribute: k => { delete attrs[k]; }, appendChild(c) { this.children.push(c); },
-    addEventListener(t, f) { this.listeners[t] = f; }, attrs};
-}
-const linhas = [[1, 1, 'beta', 10], [2, 1, 'Alfa', 30], [3, 3, 'gama', 30], [4, 2, 'ágata', 5]].map(([p, f, n, v]) => {
-  const r = {cells: [el(String(p), {'data-valor': String(p)}), el(f + ' a 9', {'data-valor': String(f)}), el(n),
-    el(String(v), {'data-valor': String(v)})]};
-  r.id = p; return r;
-});
-const tbody = {rows: linhas.slice(), appendChild(r) { this.rows.splice(this.rows.indexOf(r), 1); this.rows.push(r); }};
-const ths = [el('Posição', {'data-ordem': 'num'}), el('Faixa', {'data-ordem': 'num'}), el('Modelo', {'data-ordem': 'texto'}),
-  el('Votos', {'data-ordem': 'num'})];
-const tabela = {tBodies: [tbody], tHead: {rows: [{cells: ths}]}};
-const document = {getElementById: id => (id === 'ranking' ? tabela : null), createElement: () => el('')};
-vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {document});
-const out = [{ordem: tbody.rows.map(r => r.id), aria: ths.map(t => t.getAttribute('aria-sort'))}];
-for (const i of JSON.parse(process.argv[2])) {
-  ths[i].children[0].listeners.click();
-  out.push({ordem: tbody.rows.map(r => r.id), aria: ths.map(t => t.getAttribute('aria-sort'))});
-}
-out.push({botoes: ths.map(t => t.children.length && t.children[0].textContent + '|' + t.children[0].type)});
-console.log(JSON.stringify(out));
-"""
-
-
-class SorterTest(unittest.TestCase):
-    """O ferramentas/llm-ranking/ordenar.js num DOM mínimo, no node (r1, agy P2: o único JavaScript da página não tinha teste)."""
-
-    def run_clicks(self, clicks: list[int]):
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node ausente")
-        r = subprocess.run([node, "-e", SORTER_HARNESS, str(REPO / "ferramentas/llm-ranking/ordenar.js"), json.dumps(clicks)],
-                           capture_output=True, text=True, check=True)
-        return json.loads(r.stdout)
-
-    def test_sorting(self):
-        out = self.run_clicks([3, 3, 2, 2, 0, 0])
-        A, D, N = "ascending", "descending", None
-        self.assertEqual(out[0], {"ordem": [1, 2, 3, 4], "aria": [A, N, N, N]})
-        # Votos: primeiro clique do maior para o menor; empate (30 e 30) desfeito pela posição da fonte.
-        self.assertEqual(out[1], {"ordem": [2, 3, 1, 4], "aria": [N, N, N, D]})
-        self.assertEqual(out[2], {"ordem": [4, 1, 2, 3], "aria": [N, N, N, A]})
-        # Modelo: texto em português, de A a Z, sem diferença de caixa nem acento.
-        self.assertEqual(out[3], {"ordem": [4, 2, 1, 3], "aria": [N, N, A, N]})
-        self.assertEqual(out[4], {"ordem": [3, 1, 2, 4], "aria": [N, N, D, N]})
-        # Posição: primeiro clique em ordem crescente.
-        self.assertEqual(out[5], {"ordem": [1, 2, 3, 4], "aria": [A, N, N, N]})
-        self.assertEqual(out[6], {"ordem": [4, 3, 2, 1], "aria": [D, N, N, N]})
-        self.assertEqual(out[7], {"botoes": ["Posição|button", "Faixa|button", "Modelo|button", "Votos|button"]})
-
-    def test_range_sorts_ascending_first(self):
-        # r2 (agy P3): a Faixa é numérica e, como a posição, começa da melhor (menor) para a pior.
-        out = self.run_clicks([1, 1])
-        self.assertEqual(out[1], {"ordem": [1, 2, 4, 3], "aria": [None, "ascending", None, None]})
-        self.assertEqual(out[2], {"ordem": [3, 4, 1, 2], "aria": [None, "descending", None, None]})
-
-    def test_tie_is_broken_by_source_position_not_by_current_order(self):
-        # Modelo de Z a A deixa gama (3) antes de Alfa (2); empatados em votos, voltam à ordem da fonte (2, 3).
-        out = self.run_clicks([2, 2, 3])
-        self.assertEqual(out[2]["ordem"], [3, 1, 2, 4])
-        self.assertEqual(out[3], {"ordem": [2, 3, 1, 4], "aria": [None, None, None, "descending"]})
-
-
-class TemplateTest(unittest.TestCase):
-    """O template: navegação do site sem o botão PT/EN, sem os arquivos da versão antiga, com o ordenar.js."""
-
+class BuildTest(unittest.TestCase):
     def setUp(self):
-        self.t = (REPO / B.PAGE).read_text(encoding="utf-8")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
 
-    def test_no_lang_toggle_and_site_theme(self):
-        self.assertNotIn('id="lang-toggle"', self.t)
-        self.assertIn('id="theme-toggle"', self.t)
-        self.assertIn('/assets/site.js?v=', self.t)
+    def tearDown(self):
+        self.tmp.cleanup()
 
-    def test_no_old_files(self):
-        for old in ("script.js", "styles.css", ".csv", "chart.js", "Chart.js"):
-            self.assertNotIn(old, self.t)
-        left = sorted(p.name for p in (REPO / "ferramentas/llm-ranking").iterdir())
-        self.assertEqual(left, ["index.html", "ordenar.js"])
+    def main(self, *argv):
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code = B.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
 
-    def test_explanation_of_the_range_is_true(self):
-        # r1 (agy e Claude P1): faixas que se cruzam não querem dizer intervalos que se sobrepõem.
-        self.assertNotIn("faixas que se cruzam estão dentro da margem", self.t)
-        self.assertIn("A faixa vai da melhor à pior posição compatível com os intervalos de 95%", self.t)
-        self.assertIn("quando os intervalos da coluna Pontuação se cruzam", self.t)
+    def test_errors(self):
+        code, _, err = self.main("--snapshot", str(self.dir / "nao.json"), "--site", str(self.dir))
+        self.assertEqual(code, 1)
+        self.assertIn("snapshot não encontrado", err)
+        (self.dir / "ruim.json").write_text("{", encoding="utf-8")
+        code, _, err = self.main("--snapshot", str(self.dir / "ruim.json"), "--site", str(self.dir))
+        self.assertIn("não é JSON válido", err)
+        (self.dir / "ok.json").write_text(json.dumps(snap()), encoding="utf-8")
+        code, _, err = self.main("--snapshot", str(self.dir / "ok.json"), "--site", str(self.dir))
+        self.assertIn("rode o assemble_site.py antes", err)
 
-    def test_links_to_the_two_tools(self):
-        self.assertIn('href="/ferramentas/mapa-decisao-ia/"', self.t)
-        self.assertIn('href="/ferramentas/planilha-custos-ia/"', self.t)
-
-    def test_sorter_is_loaded_once(self):
-        self.assertEqual(self.t.count('src="/ferramentas/llm-ranking/ordenar.js'), 1)
-
-    def test_site_js_tolerates_a_page_without_the_lang_toggle(self):
-        js = (REPO / "assets/site.js").read_text(encoding="utf-8")
-        self.assertIn("if (lt) {", js)
-        guarded = js.split("if (lt) {", 1)[1]
-        self.assertIn("lt.addEventListener", guarded)
-        self.assertNotIn("lt.addEventListener", js.split("if (lt) {", 1)[0])
+    def test_ok(self):
+        (self.dir / B.PAGE).parent.mkdir(parents=True)
+        (self.dir / B.PAGE).write_text((REPO / B.PAGE).read_text(encoding="utf-8"), encoding="utf-8")
+        (self.dir / "ok.json").write_text(json.dumps(snap()), encoding="utf-8")
+        code, out, _ = self.main("--snapshot", str(self.dir / "ok.json"), "--site", str(self.dir))
+        self.assertEqual((code, out), (0, "build_llm_ranking: 20 rankings, publicação mais recente de 2026-12-04\n"))
 
 
 if __name__ == "__main__":
