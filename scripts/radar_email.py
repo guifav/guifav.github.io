@@ -5,9 +5,11 @@
     python3 scripts/radar_email.py AAAA-MM-DD                # confere tudo e diz o que faria (só leituras)
     python3 scripts/radar_email.py AAAA-MM-DD --enviar       # confere e envia o broadcast (e a cópia, se preciso)
 
-Roda na KVM, a partir do main atualizado, depois que a edição foi publicada no site. Formato do email: o aprovado
-pelo Gui em 04/12 (título com a data, parágrafo de abertura, top sinais com link para a seção da página, link para a
-edição completa, rodapé com descadastro e privacidade). Cada passo falha FECHADO: o primeiro problema para tudo com
+Roda na KVM, a partir do main atualizado, depois que a edição foi publicada no site. Formato do email: a opção A
+aprovada pelo Gui em 09/12, com as cores e a fonte do site (faixa amarela, nome do radar e data, nome da edição como
+título, abertura, top sinais numerados com link para a seção da página e a linha "O que fazer." do campo `acao` quando
+ele existe, botão para a edição completa, contagem do método, rodapé com descadastro e privacidade). Cada passo falha
+FECHADO: o primeiro problema para tudo com
 EmailError (ou DraftError, da trava de bloqueados) e nada é enviado depois dele.
 
 1. A edição passa pelas travas do gerador (build_radar.carregar: todas as edições). Dia fraco (sem sinais): não sai
@@ -106,14 +108,24 @@ def _sem_crase(texto: str) -> str:
 COR_TEXTO, COR_SEC, COR_BORDA, COR_FUNDO, DESTAQUE = "#171717", "#525252", "#e5e5e5", "#fafafa", "#FFBE00"
 COR_CORPO, COR_RODAPE = "#262626", "#737373"
 FONTE = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-S_CODE = ("font-family:Menlo,Consolas,monospace;font-size:0.88em;background:#f5f5f5;padding:1px 4px;border-radius:4px;"
-          "white-space:nowrap;")
+S_CODE = "font-family:Menlo,Consolas,monospace;font-size:0.88em;background:#f5f5f5;padding:1px 4px;border-radius:4px;"
+# Código curto fica numa linha só (`--root-path`); o longo quebra em qualquer ponto para caber no celular, onde a coluna
+# do sinal tem perto de 200 px (CLAUDE_CODE_RUNNER_FORWARDER_ORIGIN, 35 caracteres, edição de 08/12).
+CODE_CURTO_MAX = 24
 S_CELULA = f"font-family:{FONTE};color:{COR_TEXTO};overflow-wrap:break-word;word-wrap:break-word;word-break:break-word;"
 S_ROTULO = (f"font-family:{FONTE};font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;")
 
 
 def _inline_email(texto: str) -> str:
-    return B.inline(texto).replace("<code>", f'<code style="{S_CODE}">')
+    """Como build_radar.inline (texto escapado, `código` em <code>), com o estilo do código inline no email."""
+    out, last = [], 0
+    for m in B.CODE_RE.finditer(texto):
+        codigo = m.group(1)
+        quebra = "white-space:nowrap;" if len(codigo) <= CODE_CURTO_MAX else "word-break:break-all;"
+        out += [H.escape(texto[last:m.start()]), f'<code style="{S_CODE}{quebra}">{H.escape(codigo)}</code>']
+        last = m.end()
+    out.append(H.escape(texto[last:]))
+    return "".join(out)
 
 
 def contagem(ed: dict) -> str:
@@ -133,8 +145,10 @@ def _sinal_html(ed: dict, i: int, s: dict) -> str:
     return (f'<tr><td style="padding:16px 0;{borda}">'
             '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
             '<td width="36" valign="top" style="width:36px;padding-top:1px;">'
-            f'<div style="width:26px;height:26px;line-height:26px;border-radius:13px;background:{DESTAQUE};'
-            f'text-align:center;font-family:{FONTE};font-size:13px;font-weight:700;color:{COR_TEXTO};">{i}</div></td>'
+            '<table role="presentation" cellpadding="0" cellspacing="0"><tr>'
+            f'<td width="26" height="26" align="center" valign="middle" bgcolor="{DESTAQUE}" style="width:26px;'
+            f'height:26px;line-height:26px;border-radius:13px;background:{DESTAQUE};font-family:{FONTE};font-size:13px;'
+            f'font-weight:700;color:{COR_TEXTO};">{i}</td></tr></table></td>'
             f'<td valign="top" style="{S_CELULA}">'
             f'<a href="{e(_link_sinal(ed, s), quote=True)}" style="font-size:17px;line-height:1.4;font-weight:600;'
             f'color:{COR_TEXTO};text-decoration:none;">{_inline_email(s["titulo"])}</a>{acao}'
@@ -168,7 +182,8 @@ def render(ed: dict, copia: bool = False) -> tuple[str, str]:
         '<td align="center" style="padding:24px 12px;">'
         '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;'
         f'background:#ffffff;border:1px solid {COR_BORDA};border-radius:12px;overflow:hidden;">'
-        f'<tr><td height="4" style="height:4px;line-height:4px;font-size:0;background:{DESTAQUE};">&nbsp;</td></tr>'
+        f'<tr><td height="4" bgcolor="{DESTAQUE}" style="height:4px;line-height:4px;font-size:0;background:{DESTAQUE};">'
+        "&nbsp;</td></tr>"
         + linha.format("24px 28px 0")
         + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
         f'<td style="{S_ROTULO}color:{COR_TEXTO};">{e(B.NOME)}</td>'

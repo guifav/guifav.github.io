@@ -187,7 +187,9 @@ CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
 # publicadas ficam como estão, e o email delas sai sem a linha).
 ACAO_DESDE = "2026-12-11"
 ACAO_MAX = 160
-FIM_DE_FRASE_RE = re.compile(r"[.!?\u2026](?=\s)")
+# Fim de frase seguido de outra: ponto, exclamação ou interrogação, com fecho opcional (parênteses, colchetes, aspas)
+# e espaço depois. As reticências (... ou \u2026) já são recusadas em qualquer lugar.
+FIM_DE_FRASE_RE = re.compile(r"""[.!?][)\]"'»\u201d\u2019]*(?=\s)""")
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
@@ -396,11 +398,13 @@ def campos_sinal(data: str) -> set:
 
 def _acao(v: object, onde: str) -> str:
     """A ação do sinal no email: uma frase só, terminada em ponto final, sem reticências, de até ACAO_MAX caracteres.
-    Ponto, exclamação, interrogação ou reticências seguidos de espaço fora do código abrem outra frase."""
+    Fora do código, ponto, exclamação ou interrogação seguidos de espaço (com fecho opcional entre eles) abrem outra
+    frase, e dois pontos seguidos são reticências."""
     _texto(v, onde)
     if len(v) > ACAO_MAX:
         raise BuildError(f"{onde}: {len(v)} caracteres, o máximo é {ACAO_MAX} (a ação é uma linha do email)")
-    if not v.endswith(".") or v.endswith("..") or "\u2026" in v or FIM_DE_FRASE_RE.search(CODE_RE.sub("x", v)):
+    sem_codigo = CODE_RE.sub("x", v)  # o código pode ter pontos (`../settings.json`, `v1.2.3`)
+    if not v.endswith(".") or ".." in sem_codigo or "\u2026" in v or FIM_DE_FRASE_RE.search(sem_codigo):
         raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências")
     return v
 

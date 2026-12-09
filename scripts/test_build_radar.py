@@ -151,11 +151,28 @@ class ValidateTest(unittest.TestCase):
         dia_antes["sinais"][0]["acao"] = "Uma ação qualquer."
         self.bad(dia_antes, "sinal 1: campos", nome="2026-12-10.json")
 
+    def test_acao_fica_fora_da_pagina_e_do_rss(self):
+        """`acao` é só do email: nenhum arquivo que o gerador escreve (edição, arquivo, RSS) leva a frase."""
+        acao = "Frase única de ação que só o email mostra hoje."
+        e = self.ed_acao()
+        for s in e["sinais"]:
+            s["acao"] = acao
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / f"{B.ACAO_DESDE}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            pages = B.build(dados=Path(d))
+        self.assertIn(f"{B.ACAO_DESDE}/index.html", pages)
+        self.assertIn("rss.xml", pages)
+        for rel, conteudo in pages.items():
+            with self.subTest(rel=rel):
+                self.assertNotIn(acao, conteudo)
+                self.assertNotIn(html.escape(acao), conteudo)
+
     def test_acao_uma_frase_curta(self):
         n = f"{B.ACAO_DESDE}.json"
         self.assertEqual(B.ACAO_MAX, 160)
         ok = ("Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
-              "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.")
+              "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
+              "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.")
         for v in ok:
             with self.subTest(v=v):
                 e = self.ed_acao()
@@ -165,6 +182,10 @@ class ValidateTest(unittest.TestCase):
                  ("Primeira frase. Segunda frase.", "uma frase só"), ("Pergunta? Resposta.", "uma frase só"),
                  ("Uau! Mais uma.", "uma frase só"), ("Fim com reticências...", "uma frase só"),
                  ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"), ("Reticências antes do ponto\u2026.", "uma frase só"),
+                 ("Fim..", "uma frase só"), ("Revisar a versão...depois de homologar.", "uma frase só"),
+                 ("Revisar as opções (versão 1, 2, etc...).", "uma frase só"),
+                 ('A nota diz "atualize." Depois teste.', "uma frase só"), ("Ler (antes de tudo.) Depois subir.", "uma frase só"),
+                 ("Isto acaba?\u201d Outra frase.", "uma frase só"), ("Fim!) Outra frase.", "uma frase só"),
                  ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
                  ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
                  ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))

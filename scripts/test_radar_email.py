@@ -159,9 +159,9 @@ class RenderTest(Base):
                   f'background:{R.DESTAQUE};">&nbsp;</td>',  # faixa do topo
                   ">AI Intelligence Radar</td>", ">6 de dezembro de 2026</td>",
                   "<h1 ", f">{R.H.escape(ed['nome'])}</h1>", R.H.escape(ed["abertura"]), ">Top sinais</p>",
-                  ">1</div>", f'<a href="{u}#unsloth-lora-gguf"', f">{R.H.escape(ed['sinais'][0]['titulo'])}</a>",
+                  ">1</td>", f'<a href="{u}#unsloth-lora-gguf"', f">{R.H.escape(ed['sinais'][0]['titulo'])}</a>",
                   ">O que fazer.</strong> " + ACAO_0 + "</p>",
-                  ">2</div>", f'<a href="{u}#ray-2-61-0-token"', ">O que fazer.</strong> " + ACAO_1 + "</p>",
+                  ">2</td>", f'<a href="{u}#ray-2-61-0-token"', ">O que fazer.</strong> " + ACAO_1 + "</p>",
                   f'<a href="{u}" style=', ">Ler a edição completa</a>",
                   ">Nesta edição: 376 itens brutos, 10 candidatos avaliados, 2 publicados.</p>",
                   "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder.",
@@ -173,7 +173,11 @@ class RenderTest(Base):
         self.assertEqual(pos, sorted(pos))
         self.assertIn(R.H.escape(ed["resumo"]), html)  # pré-cabeçalho
         self.assertEqual(html.count("O que fazer."), 2)
-        self.assertEqual(html.count('<td bgcolor="#FFBE00"'), 1)  # o botão, com cor também para o Outlook
+        # amarelo também no atributo bgcolor, que o Outlook respeita: faixa do topo, número de cada sinal e botão
+        self.assertEqual(html.count('bgcolor="#FFBE00"'), 2 + len(ed["sinais"]))
+        self.assertIn('<td height="4" bgcolor="#FFBE00" style=', html)
+        self.assertIn('<td width="26" height="26" align="center" valign="middle" bgcolor="#FFBE00" style=', html)
+        self.assertEqual(html.count('<td bgcolor="#FFBE00" style="border-radius:8px;'), 1)
         self.assertEqual(html.count(f'href="{u}"'), 1)
         self.assertNotIn("cada título acima", html)
         self.assertNotIn(f">{u}</a>", html)  # a URL crua saiu, o botão ficou
@@ -217,7 +221,7 @@ class RenderTest(Base):
         frase = "Nesta edição: 1 item bruto, 1 candidato avaliado, 1 publicado."
         self.assertIn(frase, texto)
         self.assertIn(f">{frase}</p>", html)
-        self.assertNotIn(">2</div>", html)
+        self.assertNotIn(">2</td>", html)
 
     def test_escape_e_codigo(self):
         ed = ed06_acao()
@@ -241,12 +245,23 @@ class RenderTest(Base):
         self.assertIn("Usa pip install x e \"aspas\" & <tag>.", texto)
         self.assertNotIn("`", texto.replace("`código`", ""))
 
-    def test_codigo_nao_quebra_linha(self):
-        html, _ = R.render(ed06_acao())
-        self.assertIn("white-space:nowrap;", R.S_CODE)
+    def test_codigo_curto_nao_quebra_e_longo_quebra(self):
+        """Código curto (até R.CODE_CURTO_MAX caracteres) fica numa linha só; o longo pode quebrar em qualquer ponto,
+        para não estourar a largura do email no celular (CLAUDE_CODE_RUNNER_FORWARDER_ORIGIN, edição de 08/12)."""
+        self.assertEqual(R.CODE_CURTO_MAX, 24)
+        self.assertNotIn("white-space", R.S_CODE)
+        curto, limite, longo = "--root-path", "x" * 24, "CLAUDE_CODE_RUNNER_FORWARDER_ORIGIN"
         ed = ed06_acao()
-        ed["sinais"][0]["acao"] = "Usar `x`."
-        self.assertIn(f'<code style="{R.S_CODE}">x</code>', R.render(ed)[0])
+        ed["sinais"][0]["acao"] = f"Usar `{curto}`, `{limite}` e `{longo}` & `a<b`."
+        html, _ = R.render(ed)
+        nao_quebra, quebra = R.S_CODE + "white-space:nowrap;", R.S_CODE + "word-break:break-all;"
+        self.assertIn(f'<code style="{nao_quebra}">{curto}</code>', html)
+        self.assertIn(f'<code style="{nao_quebra}">{limite}</code>', html)
+        self.assertIn(f'<code style="{quebra}">{longo}</code>', html)
+        self.assertIn(f'<code style="{nao_quebra}">a&lt;b</code>', html)
+        self.assertIn("</code> &amp; <code", html)
+        self.assertEqual(R._inline_email("`" + "y" * 25 + "`"), f'<code style="{quebra}">{"y" * 25}</code>')
+        self.assertEqual(R._inline_email('sem "código" <i>'), "sem &quot;código&quot; &lt;i&gt;")
 
     def test_copia_sem_descadastro(self):
         html, texto = R.render(ed06_acao(), copia=True)
