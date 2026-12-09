@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import os
 import subprocess
 import sys
@@ -40,8 +41,11 @@ def row(rk: B.Ranking, rank: int, pub: str = PUB) -> dict:
 
 
 def dataset(n: int = 12) -> dict[tuple[str, str], list[dict]]:
-    """(config, categoria) -> linhas, para todos os rankings que vêm do dataset."""
-    return {(rk.config, rk.categoria): [row(rk, i) for i in range(1, n + 1)] for rk in B.RANKINGS if rk.config}
+    """(config, categoria) -> linhas, para todos os rankings que vêm do dataset. No Steering Index, o último é a âncora
+    (taxa 0.3 - 0.05 x n, que vale 1.000 pontos)."""
+    d = {(rk.config, rk.categoria): [row(rk, i) for i in range(1, n + 1)] for rk in B.RANKINGS if rk.config}
+    d[("agent_steerability", "overall")][-1]["model_name"] = B.ANCORA_STEERING
+    return d
 
 
 class FakeServer:
@@ -56,8 +60,11 @@ class FakeServer:
             return self.respostas.pop(0)
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         assert q["dataset"] == B.DATASET and q["split"] == "latest" and q["orderby"] == '"rank"', q
-        cat = q["where"].split("=", 1)[1].strip("'")
-        rows = sorted(self.data[(q["config"], cat)], key=lambda r: r["rank"])
+        filtros = dict(re.findall(r'"(\w+)"=\'((?:[^\']|\'\')*)\'', q["where"]))
+        assert set(filtros) <= {"category", "model_name"} and "category" in filtros, q["where"]
+        rows = sorted(self.data[(q["config"], filtros["category"])], key=lambda r: r["rank"])
+        if "model_name" in filtros:
+            rows = [r for r in rows if r["model_name"] == filtros["model_name"].replace("\'\'", "\'")]
         off, length = int(q["offset"]), int(q["length"])
         body = {"rows": [{"row_idx": i, "row": r} for i, r in enumerate(rows[off:off + length])],
                 "num_rows_total": len(rows)}
@@ -102,7 +109,7 @@ class ColetarTest(unittest.TestCase):
         B.validar(snap, date(2026, 12, 8))
         self.assertEqual(avisos, [])
         self.assertEqual(set(snap["rankings"]), set(B.POR_SLUG))
-        self.assertEqual(f.chamadas, len(B.RANKINGS) - 1)
+        self.assertEqual(f.chamadas, len(B.RANKINGS))  # 19 rankings e a âncora do Steering Index
         self.assertEqual(f.dormiu, [S.PAUSA] * (f.chamadas - 1))
         a = snap["rankings"]["agent"]
         self.assertEqual((a["publicacao"], a["total"]), ("2026-12-04", 12))
@@ -111,16 +118,55 @@ class ColetarTest(unittest.TestCase):
                                        "superior": 1470.0, "amostra": 3001})
         self.assertEqual(snap["rankings"]["chat-text"]["top"][1]["amostra"], 4002)
         self.assertIsInstance(snap["rankings"]["chat-text"]["top"][1]["amostra"], int)
+        # Steering Index: taxa 0.25 (IC 0.24 a 0.26) e âncora com taxa -0.3 -> 1.550 pontos (1.540 a 1.560).
         st = snap["rankings"]["agent-steerability"]["top"][0]
-        self.assertEqual((st["nota"], st["amostra"]), (0.25, 7001))
+        self.assertEqual((round(st["nota"], 6), round(st["inferior"], 6), round(st["superior"], 6), st["amostra"]),
+                         (1550.0, 1540.0, 1560.0, 7001))
+        self.assertEqual(len(snap["rankings"]["agent"]["top"]), 5)
 
     def test_each_ranking_asks_its_config_and_category(self):
         srv = FakeServer(dataset())
         S.coletar(fonte(srv), "2026-12-08", pagina_ok)
         pedidos = [(q["config"][0], q["where"][0], q["length"][0]) for q in
                    (parse_qs(urlsplit(u).query) for u in srv.urls)]
-        esperado = [(rk.config, f'"category"=\'{rk.categoria}\'', str(B.TOP)) for rk in B.RANKINGS if rk.config]
+        esperado = []
+        for rk in B.RANKINGS:
+            if rk.config:
+                esperado.append((rk.config, f'"category"=\'{rk.categoria}\'', str(B.TOP)))
+            if rk.ancora:
+                esperado.append((rk.config, f'"category"=\'{rk.categoria}\' AND "model_name"=\'{rk.ancora}\'', "2"))
         self.assertEqual(pedidos, esperado)
+
+    def test_steering_anchor_problems_fail_the_round(self):
+        # Sem a âncora na mesma publicação, o Steering Index não tem escala: a rodada falha (a página fica com o
+        # último dado bom e o wrapper manda o alerta), em vez de publicar pontos inventados.
+        def sem(d):
+            d[("agent_steerability", "overall")].pop()
+
+        def duas(d):
+            d[("agent_steerability", "overall")][-2]["model_name"] = B.ANCORA_STEERING
+
+        def outra_data(d):
+            d[("agent_steerability", "overall")][-1]["leaderboard_publish_date"] = "2026-12-03T00:00:00"
+
+        def sem_taxa(d):
+            d[("agent_steerability", "overall")][-1]["score"] = None
+        for mexe, trecho in ((sem, "aparece 0 vezes"), (duas, "aparece 2 vezes"), (outra_data, "outra publicação"),
+                             (sem_taxa, "sem taxa numérica")):
+            d = dataset()
+            mexe(d)
+            with self.subTest(trecho=trecho):
+                with self.assertRaises(S.SnapshotError) as cm:
+                    S.coletar(fonte(FakeServer(d)), "2026-12-08", pagina_ok)
+                self.assertIn(f"agent-steerability: ", str(cm.exception))
+                self.assertIn(trecho, str(cm.exception))
+
+    def test_anchor_conversion(self):
+        top = [{"nota": 0.2302, "inferior": 0.2107, "superior": 0.2497, "x": 1}]
+        m = S.ancorar(top, -0.0927)[0]
+        self.assertEqual((round(m["nota"], 1), round(m["inferior"], 1), round(m["superior"], 1), m["x"]),
+                         (1322.9, 1303.4, 1342.4, 1))
+        self.assertEqual(top[0]["nota"], 0.2302)  # não muda a lista recebida
 
     def test_alignment_from_the_page(self):
         snap, _ = S.coletar(fonte(FakeServer(dataset())), "2026-12-08", pagina_ok)
@@ -128,7 +174,7 @@ class ColetarTest(unittest.TestCase):
         self.assertEqual((al["publicacao"], al["total"]), ("2026-12-03", 5))
         self.assertEqual(al["top"][0], {"posicao": 1, "modelo": "Modelo 1", "organizacao": "OpenAI", "licenca": "",
                                         "nota": 89.0, "inferior": 84.0, "superior": 94.0, "amostra": 2001})
-        self.assertEqual([m["modelo"] for m in al["top"]], ["Modelo 1", "Modelo 2", "Modelo 3"])
+        self.assertEqual([m["modelo"] for m in al["top"]], [f"Modelo {i}" for i in range(1, 6)])
 
     def test_alignment_failure_reuses_the_previous_snapshot_and_warns(self):
         antes, _ = S.coletar(fonte(FakeServer(dataset())), "2026-12-07", pagina_ok)
@@ -176,10 +222,11 @@ class ColetarTest(unittest.TestCase):
             S.coletar(fonte(FakeServer(d)), "2026-12-08", pagina_ok)
         self.assertIn("video-video-edit: a fonte devolveu 2 linhas de 2", str(cm.exception))
 
-    def test_ranks_must_be_exactly_one_to_three(self):
-        # r1 do #273 (Kimi P1): o snapshot numera o pódio; posições da fonte com lacuna, repetidas ou de outro tipo
-        # publicariam como 1º um modelo que a fonte não pôs em 1º.
-        for ranks in ([2, 3, 4], [1, 1, 2], [1, 2, 4], [1, 2, True], [1.0, 2, 3]):
+    def test_ranks_must_be_exactly_one_to_five(self):
+        # r1 do #273 (Kimi P1), ampliado no r1 do #280 (agy P4) para o top 5: posições da fonte com lacuna, repetidas
+        # ou de outro tipo publicariam como 1º um modelo que a fonte não pôs em 1º, inclusive na 4ª e na 5ª linha.
+        for ranks in ([2, 3, 4, 5, 6], [1, 1, 2, 3, 4], [1, 2, 3, 4, 6], [1, 2, 3, 4, True], [1.0, 2, 3, 4, 5],
+                      [1, 2, 3, 5, 5]):
             d = dataset()
             for r, k in zip(d[("search", "overall")], ranks):
                 r["rank"] = k
@@ -187,6 +234,27 @@ class ColetarTest(unittest.TestCase):
                 with self.assertRaises(S.SnapshotError) as cm:
                     S.coletar_hf(fonte(FakeServer(d)), B.POR_SLUG["chat-search"])
                 self.assertIn("chat-search: posições da fonte", str(cm.exception))
+
+    def test_steering_with_ready_points_fails_instead_of_converting_twice(self):
+        # r1 do #280 (agy P2): se a config do Steering passar a trazer index_score (ou rating), converter a taxa daria
+        # pontos 1.000 vezes maiores; a rodada falha.
+        for col in ("index_score", "rating"):
+            d = dataset()
+            for r in d[("agent_steerability", "overall")]:
+                r[col] = 1300.0
+            with self.subTest(col=col):
+                with self.assertRaises(S.SnapshotError) as cm:
+                    S.coletar_hf(fonte(FakeServer(d)), B.POR_SLUG["agent-steerability"])
+                self.assertIn("não traz só a taxa", str(cm.exception))
+
+    def test_anchor_conversion_rejects_non_numbers(self):
+        # r1 do #280 (agy P3): None, texto ou bool na taxa viram SnapshotError (antes: TypeError ou bool virando 1.0).
+        for ruim in (None, "0.2", True, float("nan")):
+            with self.subTest(ruim=ruim):
+                with self.assertRaises(S.SnapshotError):
+                    S.ancorar([{"nota": ruim, "inferior": 0.1, "superior": 0.3}], -0.09)
+                with self.assertRaises(S.SnapshotError):  # r2 do #280 (agy P4): a taxa da âncora também
+                    S.ancorar([{"nota": 0.2, "inferior": 0.1, "superior": 0.3}], ruim)
 
     def test_alignment_with_bad_ranks_or_future_date_reuses_the_previous(self):
         # r1 do #273 (Kimi P1 e P2): o Alignment novo passa pela validação completa (posições 1..3 e data) antes de
@@ -214,7 +282,7 @@ class ColetarTest(unittest.TestCase):
             return st, json.dumps(data).encode(), h
         with self.assertRaises(S.SnapshotError) as cm:
             S.coletar(fonte(troca), "2026-12-08", pagina_ok)
-        self.assertIn("chat-search: posições da fonte [2, 1, 3]", str(cm.exception))
+        self.assertIn("chat-search: posições da fonte [2, 1, 3, 4, 5]", str(cm.exception))
 
     def test_missing_organization_or_license_become_empty(self):
         d = dataset()
@@ -301,7 +369,7 @@ class AlinhamentoTest(unittest.TestCase):
 
     def test_sorted_by_rank_and_total(self):
         al = S.alinhamento(tabela(7))
-        self.assertEqual((al["total"], [m["posicao"] for m in al["top"]]), (7, [1, 2, 3]))
+        self.assertEqual((al["total"], [m["posicao"] for m in al["top"]]), (7, [1, 2, 3, 4, 5]))
 
 
 class FirecrawlTest(unittest.TestCase):

@@ -4,7 +4,11 @@ Fontes, ranking a ranking (build_llm_ranking.RANKINGS):
 
 - 19 rankings: o dataset oficial `lmarena-ai/leaderboard-dataset` no Hugging Face (CC BY 4.0), lido pela API pública do
   datasets-server (sem login e sem chave): o split `latest` da config e da categoria de cada ranking, os TOP primeiros
-  por posição, o total de modelos e a data de publicação;
+  por posição, o total de modelos e a data de publicação. O Steering Index vem como taxa (score); a página da Arena
+  mostra pontos = 1.000 + 1.000 x (taxa - taxa da âncora), com a âncora em RANKINGS[i].ancora, e o intervalo também
+  vezes 1.000. Conferido contra a página em 09/12/2026: 16 de 18 modelos iguais e 2 com 1 ponto de diferença (a escala
+  da Arena fica entre 1.000,7 e 1.001,6 por unidade de taxa, e o número exibido é calculado no navegador, então nem o
+  HTML da página traz o valor exato). Sem a linha da âncora na mesma publicação, a rodada falha;
 - o Alignment Index, que não está no dataset: a tabela que a própria página da Arena carrega (objeto "dataset" com
   asOf e rows, no payload da página). A Arena bloqueia acesso direto da KVM (Cloudflare), então a página é pedida ao
   Firecrawl (FIRECRAWL_API_KEY no ambiente). Se essa leitura falhar, o snapshot reaproveita o Alignment Index do
@@ -16,7 +20,7 @@ página mostra no topo. Por isso a primeira rodada de cada dia sempre grava e pe
 lastmod da página continua sendo a data de publicação mais recente entre os rankings.
 
 O snapshot passa pela mesma validação do build (build_llm_ranking.validar) antes de ser gravado. Com --apply, grava
-`arena-rankings.json` no clone do guifav/llm-ranking-data e faz commit e push só quando o conteúdo mudou. A saída
+`arena-rankings-top5.json` no clone do guifav/llm-ranking-data e faz commit e push só quando o conteúdo mudou. A saída
 termina em três linhas: "gravado" ou "sem mudança"; "no ar: versão <sha256>" (a versão dos dados da página publicada,
 ou "não lida"); e "deploy" ou "sem deploy: ...". O wrapper da KVM dispara o deploy do site pela linha "deploy", que sai
 quando o snapshot foi gravado ou quando a página no ar não tem a versão dos dados do repositório (ver main). Sem
@@ -48,7 +52,7 @@ import build_llm_ranking as B  # noqa: E402
 
 API = "https://datasets-server.huggingface.co/filter"
 FIRECRAWL = "https://api.firecrawl.dev/v2/scrape"
-ARQUIVO = "arena-rankings.json"
+ARQUIVO = "arena-rankings-top5.json"
 RAMO = "main"
 GIT_TIMEOUT = 120  # segundos por comando git; fetch ou push travado não prende o cron
 UA = f"guifav-llm-ranking/2.0 (+{B.URL})"
@@ -56,7 +60,7 @@ PAUSA = 1.0
 TENTATIVAS = 5
 FUSO = ZoneInfo("America/Sao_Paulo")  # o dia da conferência que a página mostra é o de Brasília
 # Colunas de nota, intervalo e amostra, na ordem em que são procuradas: os índices de agente têm index_score; as
-# arenas de voto, rating; o Steering Index só traz score (uma taxa), e a página mostra só a ordem dele.
+# arenas de voto, rating; o Steering Index só traz score (uma taxa), que coletar_hf converte em pontos (ver ancorar).
 NOTAS = (("index_score", "index_score_ci_lower", "index_score_ci_upper"), ("rating", "rating_lower", "rating_upper"),
          ("score", "score_ci_lower", "score_ci_upper"))
 AMOSTRAS = ("session_count", "vote_count")
@@ -172,8 +176,42 @@ def coletar_hf(fonte: Fonte, rk: B.Ranking) -> dict:
     if len(datas) != 1:
         raise SnapshotError(f"{rk.slug}: mais de uma data de publicação: {sorted(datas)}")
     _posicoes([r.get("rank") for r in rows], rk.slug)
-    return {"publicacao": datas.pop(), "total": total,
-            "top": [linha(r, i, f"{rk.slug}[{i}]") for i, r in enumerate(rows, 1)]}
+    pub = datas.pop()
+    if rk.ancora and any("score" not in r or any(c[0] in r for c in NOTAS[:2]) for r in rows):
+        # A conversão vale para a taxa (score). Se a config passar a publicar pontos prontos, converter de novo daria
+        # 1.000 vezes mais: a rodada falha para alguém revisar, em vez de publicar o número errado.
+        raise SnapshotError(f"{rk.slug}: a fonte não traz só a taxa (score); revise a conversão para pontos")
+    top = [linha(r, i, f"{rk.slug}[{i}]") for i, r in enumerate(rows, 1)]
+    if rk.ancora:
+        top = ancorar(top, _taxa_ancora(fonte, rk, pub))
+    return {"publicacao": pub, "total": total, "top": top}
+
+
+def _taxa_ancora(fonte: Fonte, rk: B.Ranking, pub: str) -> float:
+    """A taxa (score) do modelo âncora na mesma publicação do ranking."""
+    data = fonte.filtrar(rk.config, f'"category"={_q(rk.categoria)} AND "model_name"={_q(rk.ancora)}', '"rank"', 0, 2)
+    rows = [r.get("row") if isinstance(r, dict) else None for r in data["rows"]]
+    if len(rows) != 1 or not isinstance(rows[0], dict):
+        raise SnapshotError(f"{rk.slug}: âncora {rk.ancora!r} aparece {len(rows)} vezes na fonte, esperado 1")
+    r = rows[0]
+    if _dia(r.get("leaderboard_publish_date"), f"{rk.slug}: data da âncora") != pub:
+        raise SnapshotError(f"{rk.slug}: a âncora é de outra publicação ({r.get('leaderboard_publish_date')!r})")
+    v = r.get("score")
+    if not B._num(v):
+        raise SnapshotError(f"{rk.slug}: âncora sem taxa numérica: {v!r}")
+    return v
+
+
+def ancorar(top: list[dict], taxa_ancora: float) -> list[dict]:
+    """Taxa -> pontos na escala da página da Arena: 1.000 + 1.000 x (taxa - taxa da âncora), intervalo junto."""
+    if not B._num(taxa_ancora):
+        raise SnapshotError(f"taxa da âncora não numérica na conversão para pontos: {taxa_ancora!r}")
+
+    def pts(x):
+        if not B._num(x):
+            raise SnapshotError(f"taxa não numérica na conversão para pontos: {x!r}")
+        return 1000 + 1000 * (x - taxa_ancora)
+    return [{**m, "nota": pts(m["nota"]), "inferior": pts(m["inferior"]), "superior": pts(m["superior"])} for m in top]
 
 
 # ---------------------------------------------------------------- Alignment Index (página da Arena via Firecrawl)

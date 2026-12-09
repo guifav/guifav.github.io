@@ -3114,12 +3114,14 @@ def check_contrast(site: Path) -> list[str]:
 
 # /ferramentas/llm-ranking/ (issues #113 e #166): a página é gerada no build (scripts/build_llm_ranking.py) a partir do snapshot da Arena.
 # O build já falha sem snapshot válido; esta regra é o alarme de que a página publicada saiu como deve: os
-# LLM_RANKING_CARDS cards (um por ranking, com id único, data e a tabela dos 3 primeiros legível sem JavaScript), a
+# LLM_RANKING_CARDS cards (um por ranking, com id único, data e a tabela dos 5 primeiros, com posição, modelo, pontos e
+# amostra em toda linha, legível sem JavaScript), a
 # tabela resumo com uma linha por ranking, a data dos dados (que é o lastmod do sitemap) igual à mais recente dos cards,
 # o JSON-LD com a mesma data, a lista dos rankings e as perguntas frequentes, a atribuição da CC BY 4.0 e nenhum marcador
 # do template sobrando.
 LLM_RANKING_CARDS = 20
-LLM_RANKING_TOP = 3
+LLM_RANKING_TOP = 5
+LLM_RANKING_COLS = 4  # posição, modelo, pontos (IC 95%), sessões ou votos
 LLM_RANKING_RESUMO_COLS = 5
 LLM_DATA_META = "dados-publicados-em"
 LLM_VERSAO_META = "dados-versao"  # sha256 do snapshot; o snapshot da KVM o compara para saber se a página está atrás
@@ -3264,7 +3266,7 @@ def check_llm_ranking(site: Path) -> list[str]:
             problems.append(f"{rel}: card #{nome} com {len(c['rows'])} linhas na tabela, esperado {LLM_RANKING_TOP}")
         else:
             for i, row in enumerate(c["rows"], 1):
-                if len(row) < 3 or not all(row) or not row[0].startswith(f"{i}º"):
+                if len(row) != LLM_RANKING_COLS or not all(row) or not row[0].startswith(f"{i}º"):
                     problems.append(f"{rel}: card #{nome}, linha {i} da tabela vazia ou fora da ordem: {row}")
                     break
     if p.resumos != 1:

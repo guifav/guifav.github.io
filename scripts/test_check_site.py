@@ -3785,11 +3785,12 @@ class LlmRankingTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def card(self, i: int, data: str | None = None, rows: int = 3, tables: int = 1, cid: str | None = None,
-             first: str = "1º") -> str:
+    def card(self, i: int, data: str | None = None, rows: int = 5, tables: int = 1, cid: str | None = None,
+             first: str = "1º", cols: int = 4) -> str:
         data = ("2026-12-04" if i == 0 else "2026-11-30") if data is None else data
-        trs = "".join(f"<tr><td>{first if r == 0 else f'{r + 1}º'}</td><td>M{r}</td><td>1.500</td></tr>"
-                      for r in range(rows))
+        resto = ["<td>M{r}</td>", "<td>1.500</td>", "<td>3.000</td>"][:cols - 1]
+        trs = "".join(f"<tr><td>{first if r == 0 else f'{r + 1}º'}</td>" + "".join(resto).replace("{r}", str(r))
+                      + "</tr>" for r in range(rows))
         tabela = f'<table class="lc-top"><thead><tr><th>Posição</th></tr></thead><tbody>{trs}</tbody></table>' * tables
         return (f'<article class="lc" id="{f"r{i}" if cid is None else cid}"><p><time datetime="{data}">x</time></p>'
                 f"<h3>Pergunta?</h3>{tabela}</article>")
@@ -3834,7 +3835,10 @@ class LlmRankingTest(unittest.TestCase):
         self.has(self.page(cards=cards), "card sem id")
 
     def test_card_table(self):
-        for kw, trecho in (({"rows": 2}, "com 2 linhas na tabela, esperado 3"), ({"tables": 0}, "com 0 tabelas"),
+        # Top 5 com posição, modelo, pontos e amostra em toda linha (revisão do Gui de 09/12/2026: o Steering Index
+        # também tem pontos, então nenhuma linha sai com 3 colunas).
+        for kw, trecho in (({"rows": 3}, "com 3 linhas na tabela, esperado 5"), ({"cols": 3}, "tabela vazia ou fora"),
+                           ({"tables": 0}, "com 0 tabelas"),
                            ({"tables": 2}, "com 2 tabelas"), ({"first": "2º"}, "linha 1 da tabela vazia ou fora da ordem")):
             cards = [self.card(i) for i in range(20)]
             cards[3] = self.card(3, **kw)
