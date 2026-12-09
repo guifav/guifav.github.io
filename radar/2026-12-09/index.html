@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="O vLLM 0.35.0 corrige um vazamento de dados entre usuários e uma falha de autenticação; o Claude Code 2.1.340 dá novos controles ao administrador."/>
+  <title>vLLM corrige vazamento, Claude Code aperta regras | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="vLLM corrige vazamento, Claude Code aperta regras | Guilherme Favaron">
+  <meta property="og:description" content="O vLLM 0.35.0 corrige um vazamento de dados entre usuários e uma falha de autenticação; o Claude Code 2.1.340 dá novos controles ao administrador.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-09/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-09T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-09T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="vLLM corrige vazamento, Claude Code aperta regras | Guilherme Favaron"/>
+  <meta name="twitter:description" content="O vLLM 0.35.0 corrige um vazamento de dados entre usuários e uma falha de autenticação; o Claude Code 2.1.340 dá novos controles ao administrador."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-09/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-09T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202611302000">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-09/#edicao","headline":"vLLM corrige vazamento, Claude Code aperta regras: AI Intelligence Radar, 9 de dezembro de 2026","description":"O vLLM 0.35.0 corrige um vazamento de dados entre usuários e uma falha de autenticação; o Claude Code 2.1.340 dá novos controles ao administrador.","url":"https://guifav.dev/radar/2026-12-09/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-09/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-09/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-09T07:00:00-03:00","dateModified":"2026-12-09T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/vllm-project/vllm/releases/tag/v0.35.0","https://github.com/vllm-project/vllm/security/advisories/GHSA-mcj5-2fwq-8jq4","https://github.com/vllm-project/vllm/security/advisories/GHSA-gjxg-fg82-xghr","https://github.com/vllm-project/vllm/security/advisories","https://github.com/anthropics/claude-code/releases/tag/v2.1.340"],"about":[{"@type":"Thing","name":"vLLM"},{"@type":"Thing","name":"avisos de segurança"},{"@type":"Thing","name":"Python 3.14"},{"@type":"Thing","name":"inferência multiusuário"},{"@type":"Thing","name":"Claude Code"},{"@type":"Thing","name":"Anthropic"},{"@type":"Thing","name":"configurações gerenciadas"},{"@type":"Thing","name":"modo automático"}],"keywords":"vLLM, avisos de segurança, Python 3.14, inferência multiusuário, Claude Code, Anthropic, configurações gerenciadas, modo automático"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-09/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"vLLM corrige vazamento, Claude Code aperta regras","item":"https://guifav.dev/radar/2026-12-09/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / vLLM corrige vazamento, Claude Code aperta regras</div>
+      <article>
+        <h1>vLLM corrige vazamento, Claude Code aperta regras</h1>
+        <p class="meta"><time datetime="2026-12-09">9 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Duas ferramentas que as empresas rodam com várias pessoas ao mesmo tempo mudaram de um jeito que pede ação. O vLLM 0.35.0 corrige um vazamento de dados entre usuários do mesmo lote, que o aviso de segurança marca em todas as versões anteriores, e uma falha que pula a autenticação por token em certas configurações de <code>--root-path</code>, mas muda a base das imagens oficiais para Python 3.14. O Claude Code 2.1.340 dá ao administrador o nível de esforço travado e uma auditoria mais detalhada no gateway, e deixa dois modos de execução mais restritivos. Para quem decide, o vLLM pede atualização com teste antes da produção, e o Claude Code pede revisão das automações antes de distribuir a versão.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="vllm-0-35-0">
+            <h3>1. vLLM 0.35.0 corrige vazamento de dados entre usuários e falha de autenticação</h3>
+            <p><strong>O que aconteceu.</strong> O vLLM publicou a versão 0.35.0 na manhã de 8 de dezembro de 2026, no horário de Brasília, e, na tarde do mesmo dia, 29 avisos de segurança, 28 de gravidade média e um de gravidade baixa, todos corrigidos nessa versão. Um deles trata de vazamento de dados entre usuários: em vários kernels CUDA, como os de normalização, que rodam em quase todo caminho de inferência, a posição de cada linha do lote era calculada com aritmética de 32 bits, e quando o número de tokens vezes a dimensão oculta chega a 2 elevado a 32, a conta dá a volta e um bloco lê ou grava a linha de outro usuário do mesmo lote; com dimensão oculta de 8.192, isso acontece a partir de cerca de 524 mil tokens. O aviso marca como afetadas todas as versões anteriores à 0.35.0. Outro aviso trata de autenticação: quando o <code>--root-path</code> é um prefixo de uma rota protegida que não termina numa divisão do caminho, como <code>/v</code> diante de <code>/v1</code>, a checagem do token de <code>--api-key</code> é pulada e o pedido chega à rota protegida, desde que o servidor também possa ser alcançado direto, e não só por um proxy reverso que recoloca o prefixo corretamente; ficam expostas as versões da 0.6.5 em diante, anteriores à 0.35.0. A maior parte dos demais avisos trata de pedidos que esgotam a memória, travam ou derrubam o servidor, e as notas listam limites novos para mídia, arquivos de embeddings e número de prompts por pedido. A versão também muda a base: as imagens Docker oficiais passam de Python 3.12 para 3.14, o build CUDA padrão passa para a 13.2.1 e o ROCm, para a 10.1; modelos Mamba1, DBRX e outros saem, assim como o backend <code>lm-format-enforcer</code>, e os pontos de entrada antigos <code>api_server</code>, <code>grpc_server</code> e <code>run_batch</code> ficam marcados para sair na 0.37.0.</p>
+            <p><strong>O que isso significa.</strong> Quem serve modelos com o vLLM para vários usuários ou clientes tem um motivo concreto de confidencialidade para atualizar: o vazamento entre usuários atinge todas as versões anteriores, e o aviso aponta a 0.35.0 como a versão corrigida. Ao mesmo tempo, a atualização não é uma troca simples de versão, porque a base das imagens oficiais muda de Python, CUDA e ROCm e alguns modelos e opções saem, então ela pede um teste antes de ir para produção.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> com um servidor usado só pela própria equipe, o vazamento entre usuários pesa menos, mas a falha de autenticação importa se o servidor usa <code>--root-path</code> e pode ser alcançado direto pela rede.</li><li><strong>Empresa média e B2B com dado sensível:</strong> um servidor compartilhado entre clientes ou áreas pode misturar dados de usuários diferentes num lote grande, o que faz da atualização uma questão de confidencialidade, não só de manutenção.</li><li><strong>Empresa grande e B2B2C:</strong> imagens próprias montadas sobre as oficiais precisam ser refeitas para Python 3.14, e modelos ou opções removidos, como Mamba1 e o backend <code>lm-format-enforcer</code>, precisam ser conferidos antes de subir a versão em produção.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Empresas que hospedam o vLLM para servir modelos a vários usuários ou clientes, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto às correções: a versão, as notas e os avisos de segurança são públicos, e cada aviso aponta a 0.35.0 como a versão corrigida. A gravidade de cada aviso é a classificação publicada pelo próprio projeto.</p>
+            <p><strong>O que fazer.</strong> Atualizar para a 0.35.0 os servidores que atendem vários usuários ou clientes, depois de um teste em homologação. Quem monta imagens próprias sobre as oficiais precisa refazer para Python 3.14 as extensões e os pacotes Python montados no contêiner, e quem usa ROCm passa a ter wheels só para Python 3.14 e fica sem o <code>rocm-smi_lib</code>, que o ROCm 10.1 remove. Antes de subir, conferir se algum modelo ou opção removida está em uso, como modelos Mamba1 e DBRX, o backend <code>lm-format-enforcer</code> e as opções <code>--mamba-cache-mode</code> e <code>--disable-cascade-attn</code>, e se algum adaptador LoRA usa os embeddings ou o <code>lm_head</code>, que agora pedem <code>--lora-enable-vocab-modules</code>. Onde a atualização tiver de esperar, conferir se o <code>--root-path</code> em uso cria a condição descrita no aviso. Também vale planejar a troca dos pontos de entrada antigos por <code>vllm serve</code> e <code>vllm run_batch</code> antes da 0.37.0.</p>
+            <p><strong>O que monitorar.</strong> Relatos de regressão na 0.35.0, se o projeto publica correções para versões anteriores e a saída dos pontos de entrada antigos e do backend TorchAO, prevista para a 0.37.0.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/vllm-project/vllm/releases/tag/v0.35.0" target="_blank" rel="noopener">vLLM v0.35.0</a> · <a href="https://github.com/vllm-project/vllm/security/advisories/GHSA-mcj5-2fwq-8jq4" target="_blank" rel="noopener">Aviso GHSA-mcj5-2fwq-8jq4 (vazamento entre usuários)</a> · <a href="https://github.com/vllm-project/vllm/security/advisories/GHSA-gjxg-fg82-xghr" target="_blank" rel="noopener">Aviso GHSA-gjxg-fg82-xghr (autenticação com --root-path)</a> · <a href="https://github.com/vllm-project/vllm/security/advisories" target="_blank" rel="noopener">Avisos de segurança do vLLM</a></p>
+          </div>
+          <div class="sinal" id="claude-code-2-1-340">
+            <h3>2. Claude Code 2.1.340 dá novos controles ao administrador e restringe dois modos de execução</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou a versão 2.1.340 do Claude Code no começo da noite de 8 de dezembro de 2026, no horário de Brasília, um dia depois da 2.1.339. Nas configurações gerenciadas, o administrador passa a poder travar o nível de esforço da organização com <code>lockedEffortLevel</code>, e um <code>maxEffortLevel</code> ou <code>forceLoginMethod</code> digitado errado deixa de ser ignorado sem aviso. No gateway, <code>managed.require_loaded_settings</code> recusa pedidos de quem não carregou as configurações da organização, os eventos de auditoria passam a registrar os logins e o endereço IP e o user agent de cada pedido, e o gateway passa a avisar, ao iniciar, sobre quatro configurações que o Claude Desktop deixa de aceitar em 17 de dezembro de 2026, como <code>chatTabEnabled</code>. Duas mudanças deixam modos de execução mais restritivos: o modo automático passa a bloquear ações de navegador e de simulador vindas de servidores MCP, como cliques do Playwright, quando a checagem de segurança dele as sinaliza, mesmo que uma regra as permita; e o modo de aceitar edições passa a perguntar antes de cada <code>mv</code>, de modo que execuções sem interface, em segundo plano ou agendadas nesse modo precisam de uma regra como <code>Bash(mv *)</code>. No runner próprio (self-hosted runner), uma mudança marcada como incompatível faz as sessões usarem o provedor de nuvem e o comando de login definidos em <code>managed-settings.json</code>, com o custo na conta de nuvem, e as notas pedem que se apague dali, antes de atualizar, o que não se quer usar. A versão também faz o Claude Code normalmente parar quando um login de Team ou Enterprise expira, em vez de seguir com um login salvo do Console.</p>
+            <p><strong>O que isso significa.</strong> A versão dá ao administrador mais controle e mais rastreio: o nível de esforço travado para toda a organização, a recusa, pelo gateway, de quem não carregou as configurações da organização e uma auditoria que registra o endereço IP e o user agent de cada pedido. Ao mesmo tempo, dois modos ficam mais restritivos: no modo automático, uma regra de permissão deixa de bastar para ações de navegador e de simulador vindas de servidores MCP quando a checagem as sinaliza; no modo de aceitar edições, o <code>mv</code> passa a pedir confirmação e só roda sem uma pessoa presente com uma regra explícita.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem deixa o Claude Code no modo automático com um servidor MCP de navegador, como o Playwright, pode ver ações bloqueadas mesmo com uma regra que as permite, e a causa é a versão, não um defeito da automação.</li><li><strong>Empresa média e B2B com dado sensível:</strong> a auditoria do gateway com o endereço IP e o user agent de cada pedido e a recusa de quem não carregou as configurações da organização ajudam a mostrar quem usou a ferramenta e sob qual política.</li><li><strong>Empresa grande e B2B2C:</strong> runners próprios passam a usar o provedor de nuvem e o login definidos em <code>managed-settings.json</code>, com o custo na conta de nuvem, e automações no modo de aceitar edições que usam <code>mv</code> precisam de uma regra explícita.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Empresas que usam o Claude Code com configurações gerenciadas, gateway ou runner próprio, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto às mudanças: a versão e as notas são públicas e marcam como incompatível a mudança do runner próprio. As notas não descrevem o critério da checagem de segurança do modo automático, então o quanto ela bloqueia só aparece no uso.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar runners próprios, revisar o <code>managed-settings.json</code> e apagar o provedor de nuvem e o comando de login que não devem valer para as sessões. Em execuções sem interface, em segundo plano ou agendadas no modo de aceitar edições, acrescentar uma regra como <code>Bash(mv *)</code> onde o <code>mv</code> for esperado. Testar no modo automático os fluxos que usam servidores MCP de navegador ou de simulador antes de distribuir a versão. Onde houver gateway, decidir se liga <code>managed.require_loaded_settings</code>, levar os novos eventos de auditoria para onde a equipe de segurança os lê e tirar das configurações as quatro opções que o Claude Desktop deixa de aceitar em 17 de dezembro de 2026. Se a organização quer um nível de esforço fixo, usar <code>lockedEffortLevel</code>.</p>
+            <p><strong>O que monitorar.</strong> Se a Anthropic descreve o critério da checagem de segurança do modo automático, a data em que acaba a checagem embutida desse modo, anunciada na 2.1.339, e relatos de automações com servidores MCP de navegador bloqueadas depois da atualização.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.340" target="_blank" rel="noopener">Claude Code v2.1.340</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Estouro de inteiro num lote de inferência</h2>
+          <p class="sub">Por que uma conta de 32 bits pode misturar os dados de dois usuários.</p>
+          <p>Um servidor de inferência como o vLLM junta pedidos de vários usuários num mesmo lote para aproveitar melhor a GPU. Na memória, cada token do lote ocupa uma linha de um grande bloco contíguo de números, e cada linha tem o tamanho da dimensão oculta do modelo. Para achar a linha de um token, o kernel multiplica a posição do token pela largura da linha e soma o resultado ao endereço do começo do bloco.</p><p>Se essa multiplicação é feita com inteiros de 32 bits sem sinal, o maior valor possível é 2 elevado a 32 menos 1, pouco mais de 4,29 bilhões. Quando a conta passa disso, o resultado dá a volta e recomeça a contar do zero, sem erro nenhum: o kernel calcula um endereço válido, mas que é o de outra linha, mais perto do começo do bloco, que pode pertencer a outro usuário do lote. Com dimensão oculta de 8.192, a volta acontece a partir do token na posição 524.288, ou 2 elevado a 19, contando do zero, isto é, em lotes com mais de 524.288 tokens.</p><p>A correção é fazer a conta em 64 bits: converter a posição para um inteiro de 64 bits antes de multiplicar, o que leva o limite para muito além do tamanho de qualquer lote. Um erro desse tipo não aparece em testes com lotes pequenos e não derruba o programa, por isso pode ficar escondido até alguém calcular o limite, como fez o aviso do vLLM, que marca como afetadas todas as versões anteriores à 0.35.0.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Mais pré-lançamentos do Codex CLI, da alpha.41 à alpha.45 da 0.176.0 e a alpha.1 da 0.177.0, com notas de uma linha, e builds contínuos do llama.cpp, sem mudança material para quem usa.</li><li>O Codex CLI 0.175.0 remove os comandos <code>codex cloud</code> e <code>codex apply</code>, indica <code>codex exec --cloud</code> para execuções não interativas na nuvem e restringe <code>-c</code> e <code>--config</code>, agora obsoletos, a chaves de configuração antigas; vale para quem tem scripts com esses comandos.</li><li>A versão v0.1.931-beta do Unsloth atualiza os arquivos GGUF do Qwen4 com a camada MTP revisada pela Qwen, com ganhos de velocidade medidos só pelo próprio projeto.</li><li>O LiteLLM 1.113.0 lista cinco ajustes necessários na atualização, como tirar <code>container</code>, <code>top_k</code> e <code>inference_geo</code> dos pedidos a <code>/v1/messages</code> que vão para modelos da OpenAI.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 8 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 54 repositórios de infraestrutura e ferramentas de IA, que trouxe 40 releases fora da coleta, e a leitura dos avisos de segurança do vLLM. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.</li><li>1260 itens brutos, 252 novos depois de remover repetidos, 13 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da noite de 8 de dezembro de 2026, blogs oficiais, YouTube e X voltaram vazios, então a cobertura desse período se limita a GitHub, arXiv e Hugging Face; na coleta da manhã, essas fontes trouxeram itens, mas nenhum artefato datado do período.</li><li>Limitação: A gravidade dos avisos de segurança do vLLM é a classificação do próprio projeto, e as notas do Claude Code não descrevem o critério da checagem de segurança do modo automático.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-08/"><small>&#8592; Edição anterior, 8 de dezembro de 2026</small>Open WebUI pede pressa, Claude Code muda</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202611300300"></script>
+  <script src="/assets/consent.js?v=202611271230"></script>
+</body>
+</html>
