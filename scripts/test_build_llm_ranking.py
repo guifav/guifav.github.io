@@ -106,6 +106,9 @@ class RankingsTest(unittest.TestCase):
             # A frase do card explica a pergunta: frase inteira, sem número, sem travessão.
             self.assertTrue(r.explica.endswith(".") and r.explica[0].isupper(), r.slug)
             self.assertNotRegex(r.explica, r"[0-9—–]", r.slug)
+        # r1 do #280 (agy P2): "false attribution" da Arena é distorcer o que o usuário pediu, forneceu ou disse.
+        self.assertIn("distorções do que o usuário pediu, forneceu ou disse", B.POR_SLUG[B.ALINHAMENTO].explica)
+        self.assertNotIn("créditos", B.POR_SLUG[B.ALINHAMENTO].explica)
 
 
 class ValidarTest(unittest.TestCase):
@@ -153,7 +156,7 @@ class ValidarTest(unittest.TestCase):
         s = snap()
         s["rankings"]["agent"]["x"] = 1
         self.falha(s, "rankings.agent: esperado")
-        for total in (2, "50", None, True):
+        for total in (B.TOP - 1, "50", None, True):
             s = snap()
             s["rankings"]["agent"]["total"] = total
             with self.subTest(total=total):
@@ -298,6 +301,7 @@ class FormatoTest(unittest.TestCase):
         self.assertEqual(B.de_org({"organizacao": "alibaba"}), ", do Alibaba")
         self.assertEqual(B.de_org({"organizacao": " "}), "")
         self.assertEqual(B.de_org({"organizacao": "kling"}), ", da Kling")  # r1 do #273 (agy P3)
+        self.assertEqual(B.de_org({"organizacao": "microsoft-ai"}), ", da Microsoft AI")  # r1 do #280 (agy P3)
 
     def test_open_license_is_case_insensitive(self):
         for lic, aberta in (("Proprietary", False), ("proprietary", False), (" OTHER ", False), ("", False),
@@ -452,6 +456,12 @@ class PaginaTest(unittest.TestCase):
         self.assertNotIn("lc-indice", html)
         for termo in ("<dt>Pontos</dt>", "<dt>IC 95%</dt>", "<dt>Empate</dt>", "<dt>Sessões e votos</dt>"):
             self.assertIn(termo, html)
+        # r1 do #280 (agy P2): âncoras dos cards e dos grupos descontam a barra presa no topo.
+        self.assertRegex(html, r"\.lc\{[^}]*scroll-margin-top:76px")
+        self.assertIn(".lc-grupo{scroll-margin-top:24px}", html)
+        # r1 do #280 (agy P3): hash malformado não quebra o filtro; Voltar para um card escondido rola até ele.
+        self.assertIn("try{return decodeURIComponent(h)}catch(e){return h}", html)
+        self.assertIn("mostra(id(location.hash.slice(1)),true)", html)
         # A barra fica presa só na área dos cards: o filtro e os 5 grupos ficam dentro de #rankings, a tabela fora.
         w = html[html.index('<div class="lc-rankings" id="rankings">'):html.index('id="tabela-resumo"')]
         self.assertIn('class="lc-filtro"', w)

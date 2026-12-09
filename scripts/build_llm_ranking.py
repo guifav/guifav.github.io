@@ -127,8 +127,8 @@ RANKINGS = (
     Ranking(ALINHAMENTO, "agentes", "Alignment Index",
             "Qual agente respeita melhor a sua intenção e relata o que fez com honestidade?",
             "Alinhamento e honestidade", "agent/alignment", None, "overall", escala="indice", amostra=_S,
-            explica="Conta ações feitas sem autorização, créditos atribuídos a quem não fez e tarefas dadas como "
-                    "concluídas sem estar."),
+            explica="Conta ações feitas sem autorização, distorções do que o usuário pediu, forneceu ou disse e "
+                    "tarefas dadas como prontas sem estar."),
     Ranking("code-webdev", "codigo", "Code Arena | WebDev", "Qual modelo cria melhor aplicações web?",
             "Criar aplicação web", "code/webdev", "webdev", "overall",
             explica="O usuário pede uma aplicação web, como um site, um jogo ou um painel, e vota na melhor entre duas "
@@ -180,7 +180,7 @@ POR_SLUG = {r.slug: r for r in RANKINGS}
 ORGS = {"anthropic": "Anthropic", "google": "Google", "openai": "OpenAI", "amazon": "Amazon", "alibaba": "Alibaba",
         "meta": "Meta", "moonshot": "Moonshot", "xai": "xAI", "deepseek": "DeepSeek", "minimax": "MiniMax",
         "bytedance": "ByteDance", "mistral": "Mistral", "nvidia": "NVIDIA", "tencent": "Tencent", "zai": "Z.ai",
-        "xiaomi": "Xiaomi", "kling": "Kling"}
+        "xiaomi": "Xiaomi", "kling": "Kling", "microsoft-ai": "Microsoft AI"}
 DO = {"Google", "Alibaba"}  # "do Google"; o resto, "da Anthropic", "da OpenAI"
 # Sufixos de nível de esforço: viram etiqueta. Outro parêntese ("720p", "High, 20260813") fica no nome.
 ESFORCOS = {"Max", "xHigh", "High", "Medium", "Low", "Minimal", "Thinking"}

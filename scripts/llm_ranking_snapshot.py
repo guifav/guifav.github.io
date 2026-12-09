@@ -177,6 +177,10 @@ def coletar_hf(fonte: Fonte, rk: B.Ranking) -> dict:
         raise SnapshotError(f"{rk.slug}: mais de uma data de publicação: {sorted(datas)}")
     _posicoes([r.get("rank") for r in rows], rk.slug)
     pub = datas.pop()
+    if rk.ancora and any("score" not in r or any(c[0] in r for c in NOTAS[:2]) for r in rows):
+        # A conversão vale para a taxa (score). Se a config passar a publicar pontos prontos, converter de novo daria
+        # 1.000 vezes mais: a rodada falha para alguém revisar, em vez de publicar o número errado.
+        raise SnapshotError(f"{rk.slug}: a fonte não traz só a taxa (score); revise a conversão para pontos")
     top = [linha(r, i, f"{rk.slug}[{i}]") for i, r in enumerate(rows, 1)]
     if rk.ancora:
         top = ancorar(top, _taxa_ancora(fonte, rk, pub))
@@ -201,6 +205,8 @@ def _taxa_ancora(fonte: Fonte, rk: B.Ranking, pub: str) -> float:
 def ancorar(top: list[dict], taxa_ancora: float) -> list[dict]:
     """Taxa -> pontos na escala da página da Arena: 1.000 + 1.000 x (taxa - taxa da âncora), intervalo junto."""
     def pts(x):
+        if not B._num(x):
+            raise SnapshotError(f"taxa não numérica na conversão para pontos: {x!r}")
         return 1000 + 1000 * (x - taxa_ancora)
     return [{**m, "nota": pts(m["nota"]), "inferior": pts(m["inferior"]), "superior": pts(m["superior"])} for m in top]
 

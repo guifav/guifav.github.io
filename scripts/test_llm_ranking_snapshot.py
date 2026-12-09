@@ -222,10 +222,11 @@ class ColetarTest(unittest.TestCase):
             S.coletar(fonte(FakeServer(d)), "2026-12-08", pagina_ok)
         self.assertIn("video-video-edit: a fonte devolveu 2 linhas de 2", str(cm.exception))
 
-    def test_ranks_must_be_exactly_one_to_three(self):
-        # r1 do #273 (Kimi P1): o snapshot numera o pódio; posições da fonte com lacuna, repetidas ou de outro tipo
-        # publicariam como 1º um modelo que a fonte não pôs em 1º.
-        for ranks in ([2, 3, 4], [1, 1, 2], [1, 2, 4], [1, 2, True], [1.0, 2, 3]):
+    def test_ranks_must_be_exactly_one_to_five(self):
+        # r1 do #273 (Kimi P1), ampliado no r1 do #280 (agy P4) para o top 5: posições da fonte com lacuna, repetidas
+        # ou de outro tipo publicariam como 1º um modelo que a fonte não pôs em 1º, inclusive na 4ª e na 5ª linha.
+        for ranks in ([2, 3, 4, 5, 6], [1, 1, 2, 3, 4], [1, 2, 3, 4, 6], [1, 2, 3, 4, True], [1.0, 2, 3, 4, 5],
+                      [1, 2, 3, 5, 5]):
             d = dataset()
             for r, k in zip(d[("search", "overall")], ranks):
                 r["rank"] = k
@@ -233,6 +234,25 @@ class ColetarTest(unittest.TestCase):
                 with self.assertRaises(S.SnapshotError) as cm:
                     S.coletar_hf(fonte(FakeServer(d)), B.POR_SLUG["chat-search"])
                 self.assertIn("chat-search: posições da fonte", str(cm.exception))
+
+    def test_steering_with_ready_points_fails_instead_of_converting_twice(self):
+        # r1 do #280 (agy P2): se a config do Steering passar a trazer index_score (ou rating), converter a taxa daria
+        # pontos 1.000 vezes maiores; a rodada falha.
+        for col in ("index_score", "rating"):
+            d = dataset()
+            for r in d[("agent_steerability", "overall")]:
+                r[col] = 1300.0
+            with self.subTest(col=col):
+                with self.assertRaises(S.SnapshotError) as cm:
+                    S.coletar_hf(fonte(FakeServer(d)), B.POR_SLUG["agent-steerability"])
+                self.assertIn("não traz só a taxa", str(cm.exception))
+
+    def test_anchor_conversion_rejects_non_numbers(self):
+        # r1 do #280 (agy P3): None, texto ou bool na taxa viram SnapshotError (antes: TypeError ou bool virando 1.0).
+        for ruim in (None, "0.2", True, float("nan")):
+            with self.subTest(ruim=ruim):
+                with self.assertRaises(S.SnapshotError):
+                    S.ancorar([{"nota": ruim, "inferior": 0.1, "superior": 0.3}], -0.09)
 
     def test_alignment_with_bad_ranks_or_future_date_reuses_the_previous(self):
         # r1 do #273 (Kimi P1 e P2): o Alignment novo passa pela validação completa (posições 1..3 e data) antes de
