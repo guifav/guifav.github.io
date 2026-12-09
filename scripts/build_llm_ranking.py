@@ -525,6 +525,7 @@ def bloco_jsonld(snap: dict) -> str:
                     {
                         "@type": "Dataset",
                         "name": "Arena Leaderboard Dataset",
+                        "description": "Conjunto de dados público de rankings e avaliações comparativas de modelos de linguagem e IA da Arena (antiga LMArena), publicado sob licença CC BY 4.0.",
                         "url": DATASET_URL,
                         "license": LICENSE_URL,
                         "creator": {"@type": "Organization", "name": "Arena",

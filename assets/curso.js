@@ -1,15 +1,16 @@
-// Página de aula dos cursos em vídeo (curso Sutskever 30, issue #221).
+// Página de aula dos cursos em vídeo (curso Sutskever 30, issue #221; atualização 3A).
 //
-// - Player com fachada: a página mostra a miniatura e um botão; o iframe do YouTube (youtube-nocookie.com) só entra
-//   depois do clique e do login. Nada do YouTube carrega antes disso.
-// - Login no clique (decisão do Gui na #221): o player, os capítulos e o material da aula pedem a conta Google do site
-//   pelo window.guifavAuthGate do /assets/auth.js. Quem já está logado passa direto (logged() na hora, sem esperar);
-//   sem conta, require() abre o login e, com ele concluído, a ação segue (o vídeo abre; o material abre nesta aba,
-//   porque o navegador bloqueia uma aba nova aberta depois de uma espera). Login fechado ou que falhou: nada abre e a
-//   página diz o que aconteceu.
-// - O auth.js chega depois do load (track.js). Clique antes disso espera o evento guifav-auth-gate por até
+// - Player aberto (solução 3A): cada aula já traz no HTML o iframe do YouTube (youtube-nocookie.com, com enablejsapi=1)
+//   para que qualquer visitante assista direto e os buscadores validem a página de vídeo. A abertura do curso segue com
+//   a capa estática (#curso-capa), sem iframe.
+// - Capítulos: cada botão com data-t (segundos) abre o vídeo naquele ponto sem exigir login (se a pessoa já estiver
+//   logada, também registra a inscrição no curso).
+// - Login no material da aula e progresso: o material da aula pede a conta Google do site pelo window.guifavAuthGate do
+//   /assets/auth.js. Quem já está logado passa direto (logged() na hora, sem esperar); sem conta, require() abre o login
+//   e, com ele concluído, o material abre nesta aba (porque o navegador bloqueia uma aba nova aberta depois de uma espera).
+//   Login fechado ou que falhou: nada abre e a página diz o que aconteceu.
+// - O auth.js chega depois do load (track.js). Clique no material antes disso espera o evento guifav-auth-gate por até
 //   GATE_WAIT_MS; sem o gatilho (bloqueador, prévia local), nada abre.
-// - Capítulos: cada botão com data-t (segundos) abre o vídeo naquele ponto.
 // - Dica do login (#aula-login): some para quem está logado ou tem a marca de login do auth.js neste navegador.
 // - Link do material: o HTML traz o endereço da origem (busca, leitor sem JavaScript); com o script, sem conta o href
 //   vira o endereço desta página (clique do meio, menu de contexto e "copiar link" não levam ao arquivo) e o endereço
@@ -19,9 +20,9 @@
 //   aba (storage).
 // - Lista das aulas: aberta no desktop, fechada no celular (largura até 900 px).
 // - Progresso (#221, parte 2; decisões 1A, 2A e 4B do Gui), só com data-curso e data-aula válidos no player:
-//   - inscrição: a primeira ação liberada pelo login (vídeo, capítulo ou material) manda aula=0 ao
-//     POST /curso/progresso do insights.guifav.dev, com o ID token do site (window.guifavAuthGate.idToken);
-//   - aula assistida: com o vídeo aberto, o iframe vai com enablejsapi=1 e a página ouve as mensagens do player
+//   - inscrição: quando a pessoa está logada, a primeira reprodução do vídeo, clique em capítulo ou abertura do material
+//     manda aula=0 ao POST /curso/progresso do insights.guifav.dev, com o ID token do site (window.guifavAuthGate.idToken);
+//   - aula assistida: o iframe vai com enablejsapi=1 e a página ouve as mensagens do player
 //     (só de www.youtube-nocookie.com e só desse iframe). Conta a união dos trechos vistos, e cada mensagem soma
 //     no máximo o que o relógio andou desde a anterior (na velocidade do player): pular, arrastar ou microsaltos não
 //     somam, e rever o mesmo trecho não soma de novo. Com a união em 80% da duração, a aula vai
@@ -96,7 +97,7 @@
     }
   }
 
-  var materials = d.querySelectorAll('a[data-aula-material]');
+  var materials = player ? d.querySelectorAll('a[data-aula-material]') : [];
   for (var k = 0; k < materials.length; k++) {
     var orig = materials[k].getAttribute('href') || '';
     if (/^https:\/\//.test(orig)) materials[k].setAttribute('data-aula-href', orig);
@@ -308,6 +309,19 @@
   var lastPlaying = false;
   var heard = false;
   var rate = 1;
+  var listenTimer = null;
+
+  function stopListen() {
+    if (listenTimer !== null) {
+      w.clearTimeout(listenTimer);
+      listenTimer = null;
+    }
+  }
+
+  function apiEnabled() {
+    var origin = (w.location && w.location.origin) || '';
+    return progressOn && /^https:\/\/[a-z0-9.-]+$/.test(origin);
+  }
 
   function onPlayerMessage(e) {
     if (!frame || !e || e.origin !== YT_ORIGIN || e.source !== frame.contentWindow) return;
@@ -317,6 +331,7 @@
     }
     if (!msg || (msg.event !== 'infoDelivery' && msg.event !== 'initialDelivery' && msg.event !== 'onReady')) return;
     heard = true;
+    stopListen();
     var info = msg.info && typeof msg.info === 'object' ? msg.info : {};
     var dur = Number(info.duration);
     if (!covered && dur > 0 && isFinite(dur)) {
@@ -324,6 +339,7 @@
       durS = dur;
     }
     var playing = 'playerState' in info ? info.playerState === 1 : lastPlaying;
+    if (playing && logged() && gateCall('uid')) enroll();
     if (typeof info.currentTime === 'number' && isFinite(info.currentTime)) {
       var t = info.currentTime;
       var now = Date.now();
@@ -347,18 +363,21 @@
   }
 
   function listen(f, tries) {
+    stopListen();
     if (heard || f !== frame || tries >= 10 || !f.contentWindow || typeof f.contentWindow.postMessage !== 'function') return;
     f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'aula-' + aulaNum, channel: 'widget' }), YT_ORIGIN);
-    w.setTimeout(function () { listen(f, tries + 1); }, 1000);
+    listenTimer = w.setTimeout(function () { listen(f, tries + 1); }, 1000);
   }
 
-  function watch(f) {
+  function watch(f, immediate) {
+    stopListen();
     frame = f;
     heard = false;
     lastT = null;
     lastPlaying = false;
     rate = 1;
     f.addEventListener('load', function () { listen(f, 0); });
+    if (immediate) listen(f, 0);
   }
 
   // Promise<boolean>: true com a conta do site; false quando o login não termina ou o gatilho não chega.
@@ -417,34 +436,29 @@
     var t = Math.max(0, Math.floor(Number(start) || 0));
     var f = d.createElement('iframe');
     var origin = (w.location && w.location.origin) || '';
-    var api = progressOn && /^https:\/\/[a-z0-9.-]+$/.test(origin);
+    var api = apiEnabled();
     f.setAttribute('src', YT_ORIGIN + '/embed/' + videoId + '?autoplay=1&rel=0' + (t ? '&start=' + t : '')
       + (api ? '&enablejsapi=1&origin=' + encodeURIComponent(origin) : ''));
     f.setAttribute('title', player.getAttribute('data-titulo') || 'Aula');
-    f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+    f.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
     f.setAttribute('allowfullscreen', '');
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     while (player.firstChild) player.removeChild(player.firstChild);
     player.appendChild(f);
     // A cobertura continua entre capítulos do mesmo vídeo (o iframe troca, o vídeo é o mesmo).
-    if (api) watch(f);
+    if (api) watch(f, false);
   }
 
-  var play = player ? player.querySelector('button') : null;
-  if (play) {
-    play.addEventListener('click', function () {
-      withLogin(function () { loadVideo(0); });
-    });
-  }
+  var initialFrame = player ? player.querySelector('iframe') : null;
+  if (initialFrame && apiEnabled()) watch(initialFrame, true);
 
   var chapters = player ? d.querySelectorAll('[data-aula-capitulo]') : [];
   for (var i = 0; i < chapters.length; i++) {
     (function (b) {
       b.addEventListener('click', function () {
-        withLogin(function () {
-          loadVideo(b.getAttribute('data-t'));
-          if (typeof player.scrollIntoView === 'function') player.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
+        loadVideo(b.getAttribute('data-t'));
+        if (logged() && gateCall('uid')) enroll();
+        if (typeof player.scrollIntoView === 'function') player.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     })(chapters[i]);
   }

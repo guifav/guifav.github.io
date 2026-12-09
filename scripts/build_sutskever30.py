@@ -13,10 +13,12 @@ cursos/index.html, para as páginas do curso ficarem iguais ao resto do site; o 
 (scripts/rodape.py, #240). O /assets/curso.js entra com ?v= dos
 12 primeiros hex do sha256 do arquivo: mudou o script, as páginas mudam e o --check acusa.
 
-Decisões do Gui na #221: player com fachada e login no clique (assets/curso.js + window.guifavAuthGate do
-assets/auth.js); material com link direto ao arquivo na origem (nunca cópia no site); páginas indexáveis, com JSON-LD
-Course na abertura e VideoObject em cada aula; descrição do vídeo sem o rodapé da série e sem hashtags.
-Decisão do Gui de 30/11: a abertura mostra a capa do curso (CAPA), não o player clicável da aula 01, e a mesma capa é
+Decisões do Gui na #221 e na revisão de 09/12 (solução 3A): player do YouTube (youtube-nocookie.com) já aberto no
+HTML de cada aula (sem exigir login para assistir), login Google para salvar progresso e baixar o material da aula
+(assets/curso.js + window.guifavAuthGate do assets/auth.js); material com link direto ao arquivo na origem (nunca cópia
+no site); páginas indexáveis, com JSON-LD Course (hasPart com LearningResource) na abertura e VideoObject em cada aula;
+descrição do vídeo sem o rodapé da série e sem hashtags.
+Decisão do Gui de 30/11: a abertura mostra a capa do curso (CAPA), não o player da aula 01, e a mesma capa é
 a imagem de compartilhamento (og:image e twitter:image) da abertura; as aulas seguem com a capa do vídeo.
 """
 from __future__ import annotations
@@ -40,13 +42,14 @@ OUT = ROOT / "cursos" / "sutskever-30"
 SITE = "https://guifav.dev"
 BASE = "/cursos/sutskever-30/"
 PERSON_ID = SITE + "/#person"
+PERSON = {"@type": "Person", "@id": PERSON_ID, "name": "Guilherme Favaron"}
 COURSE_ID = SITE + BASE + "#curso"
 NIVEL = "Avançado"
 DESCRIPTION_MAX = 160
 
-# Textos da página (ok do Gui na #221).
+# Textos da página (ok do Gui na #221; LOGIN_HINT atualizado para 3A em 09/12).
 SUB = "Os artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, na ordem dos pré-requisitos."
-LOGIN_HINT = "Para assistir e baixar o material, entre com sua conta Google."
+LOGIN_HINT = "Entre com sua conta Google para salvar seu progresso e baixar o material da aula."
 NOTA_SERIE = ("Narração em voz sintética (ElevenLabs). Animações geradas por código a partir do roteiro, com revisão "
               "factual contra o texto original. Implementações em NumPy de todos os artigos, por Paul Pajo:")
 IMPL_URL = "https://github.com/pageman/sutskever-30-implementations"
@@ -165,10 +168,6 @@ CSS = """
     .course-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start;padding-bottom:64px}
     .player{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;box-shadow:var(--shadow)}
     .player img,.player iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
-    .player button{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:0;cursor:pointer}
-    .player .play{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:var(--hl);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .15s}
-    .player button:hover .play,.player button:focus-visible .play{transform:scale(1.06)}
-    .player .play svg{width:30px;height:30px;margin-left:5px;fill:#171717}
     .aula-login,.aula-status{font-size:13px;color:var(--text-secondary);margin-top:10px}
     .curso-progresso{font-size:13px;font-weight:650;color:var(--hl-text);margin-top:6px}
     .aula-assistida{color:var(--hl-text);font-weight:650}.aula-assistida::before{content:"\\2713\\00a0"}
@@ -280,9 +279,11 @@ def course_head(snap: dict, total: str, landing: bool) -> str:
 
 
 def player(aula: dict) -> str:
-    return f"""          <div class="player" id="aula-player" data-video="{E(aula['video_id'])}" data-curso="{CURSO_SLUG}" data-aula="{aula['n']}" data-titulo="{E(f"Aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}">
-            <img src="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg" srcset="https://i.ytimg.com/vi/{E(aula['video_id'])}/hqdefault.jpg 480w, {E(thumb(aula['video_id']), quote=True)} 1280w" sizes="(max-width: 900px) 100vw, 800px" alt="" width="1280" height="720">
-            <button type="button" aria-label="{E(f"Assistir à aula {aula['n']:02d}: {aula['nome_curto']}", quote=True)}"><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l15 8-15 8z"/></svg></span></button>
+    title = f"Aula {aula['n']:02d}: {aula['nome_curto']}"
+    src = (f"https://www.youtube-nocookie.com/embed/{aula['video_id']}"
+           f"?rel=0&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev")
+    return f"""          <div class="player" id="aula-player" data-video="{E(aula['video_id'])}" data-curso="{CURSO_SLUG}" data-aula="{aula['n']}" data-titulo="{E(title, quote=True)}">
+            <iframe src="{E(src, quote=True)}" title="{E(title, quote=True)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
           <p class="aula-login" id="aula-login">{E(LOGIN_HINT)}</p>
           <p class="aula-status" id="aula-status" role="status" hidden></p>
@@ -355,7 +356,7 @@ def lesson_ld(aula: dict) -> dict:
         "embedUrl": f"https://www.youtube-nocookie.com/embed/{aula['video_id']}",
         "inLanguage": "pt-BR",
         "url": url,
-        "author": {"@id": PERSON_ID},
+        "author": PERSON,
         "isPartOf": {"@id": COURSE_ID},
         "learningResourceType": "Aula em vídeo",
         "position": aula["n"],
@@ -375,12 +376,21 @@ def course_ld(snap: dict) -> dict:
         "educationalLevel": NIVEL,
         "isAccessibleForFree": True,
         "image": SITE + CAPA,
-        "provider": {"@id": PERSON_ID},
-        "author": {"@id": PERSON_ID},
+        "provider": PERSON,
+        "author": PERSON,
         "offers": {"@type": "Offer", "price": 0, "priceCurrency": "BRL", "category": "Free"},
         "hasCourseInstance": {"@type": "CourseInstance", "courseMode": "Online", "courseWorkload": iso_duration(total)},
-        "hasPart": [{"@type": "VideoObject", "@id": page_url(a) + "#video", "name": a["titulo"], "url": page_url(a)}
-                    for a in snap["aulas"]],
+        "hasPart": [
+            {
+                "@type": "LearningResource",
+                "@id": page_url(a) + "#aula",
+                "name": a["titulo"],
+                "url": page_url(a),
+                "learningResourceType": "Aula em vídeo",
+                "position": a["n"],
+            }
+            for a in snap["aulas"]
+        ],
     }
 
 

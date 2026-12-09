@@ -158,9 +158,8 @@ class Render(unittest.TestCase):
                 self.assertTrue(title.endswith(" | Guilherme Favaron"))
                 desc = d.find("meta", name="description")[0]["content"]
                 self.assertTrue(40 <= len(desc) <= B.DESCRIPTION_MAX, (len(desc), desc))
-                self.assertNotIn("youtube.com/embed", html, "o iframe só entra depois do clique (fachada)")
-                self.assertNotIn("youtube-nocookie.com/embed/" + "x", html)
-                self.assertNotIn("Assistir no YouTube", html, "o login (2B) não tem atalho para o YouTube na página")
+                self.assertNotIn("youtube.com/embed", html, "sempre youtube-nocookie.com, nunca youtube.com")
+                self.assertNotIn("Assistir no YouTube", html, "sem atalho externo para o YouTube na página")
                 self.assertNotIn("\u2014", html)
                 self.assertNotIn("\u2013", html)
 
@@ -171,6 +170,15 @@ class Render(unittest.TestCase):
         player = d.find("div", id="aula-player")
         self.assertEqual(len(player), 1)
         self.assertEqual(player[0]["data-video"], a["video_id"])
+        iframes = d.find("iframe")
+        self.assertEqual(len(iframes), 1)
+        self.assertEqual(
+            iframes[0]["src"],
+            f"https://www.youtube-nocookie.com/embed/{a['video_id']}?rel=0&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev",
+        )
+        self.assertEqual(iframes[0]["title"], f"Aula 14: {a['nome_curto']}")
+        self.assertEqual(iframes[0]["referrerpolicy"], "strict-origin-when-cross-origin")
+        self.assertIn("allowfullscreen", iframes[0])
         self.assertEqual(len(d.find("h1")), 1)
         self.assertEqual(d.find("h1", **{"class": "lesson-title"}), [{"class": "lesson-title"}])
         mats = [x for t, x in d.tags if t == "a" and "data-aula-material" in x]
@@ -184,7 +192,7 @@ class Render(unittest.TestCase):
             self.assertIn(t, text)
         self.assertIn(a["abertura"][0], text)
         self.assertIn("Arquivo original em arxiv.org", text)
-        self.assertIn("Para assistir e baixar o material, entre com sua conta Google.", text)
+        self.assertIn("Entre com sua conta Google para salvar seu progresso e baixar o material da aula.", text)
         cur = [x for t, x in d.tags if t == "a" and x.get("aria-current") == "page"]
         self.assertEqual([c["href"] for c in cur], [f"{B.BASE}{a['slug']}/"])
         self.assertIn(f'href="{B.BASE}13-neural-turing-machines/"><small>&#8592; Aula anterior</small>', html)
@@ -215,7 +223,7 @@ class Render(unittest.TestCase):
         self.assertEqual(v["uploadDate"], a["publicado_em"])
         self.assertEqual(v["duration"], B.iso_duration(a["duracao_s"]))
         self.assertEqual(v["isPartOf"], {"@id": B.COURSE_ID})
-        self.assertEqual(v["author"], {"@id": B.PERSON_ID})
+        self.assertEqual(v["author"], B.PERSON)
         self.assertEqual(v["url"], B.SITE + B.BASE + a["slug"] + "/")
 
     def test_landing(self):
@@ -223,6 +231,7 @@ class Render(unittest.TestCase):
         self.assertEqual([x for t, x in d.tags if t == "h1"], [{"class": "course-name"}])
         # Decisão do Gui de 30/11: capa do curso estática no lugar do player da aula 01, e ela no compartilhamento.
         self.assertEqual(d.find("div", id="aula-player"), [])
+        self.assertEqual(d.find("iframe"), [])
         self.assertNotIn("i.ytimg.com", html)
         self.assertNotIn("<button", html.split('id="curso-capa"', 1)[1].split("</div>", 1)[0])
         capa = d.find("div", id="curso-capa")
@@ -248,10 +257,13 @@ class Render(unittest.TestCase):
         self.assertEqual(len(ld), 1)
         c = ld[0]
         self.assertEqual((c["@type"], c["@id"], c["educationalLevel"], c["isAccessibleForFree"]), ("Course", B.COURSE_ID, "Avançado", True))
-        self.assertEqual(c["provider"], {"@id": B.PERSON_ID})
+        self.assertEqual(c["provider"], B.PERSON)
+        self.assertEqual(c["author"], B.PERSON)
         self.assertEqual(c["image"], "https://guifav.dev/assets/cursos/sutskever-30-capa.png")
         self.assertEqual(c["hasCourseInstance"]["courseWorkload"], "PT16H10M5S")
         self.assertEqual([p["url"] for p in c["hasPart"]], [B.SITE + B.BASE + a["slug"] + "/" for a in SNAP["aulas"]])
+        self.assertEqual({p["@type"] for p in c["hasPart"]}, {"LearningResource"})
+        self.assertEqual([p["position"] for p in c["hasPart"]], [a["n"] for a in SNAP["aulas"]])
         chips = re.findall(r'<span class="pill">([^<]+)</span>', html)
         self.assertEqual(chips, ["Avançado", "Gratuito", "30 aulas", "16 h 10 min"])
 

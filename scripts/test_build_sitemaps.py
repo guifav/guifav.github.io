@@ -155,12 +155,13 @@ class BuildTest(Repo):
                     B.build(self.repo, self.site)
                 self.assertIn(trecho, str(cm.exception))
 
-    def test_index_cites_both_sitemaps_without_lastmod(self):
+    def test_index_cites_all_sitemaps_without_lastmod(self):
         # lastmod no índice seria a data do arquivo do sitemap; o maior lastmod das páginas não serve (r1).
         B.build(self.repo, self.site)
         self.assertEqual(self.entries("sitemap.xml", "sitemap"), [
             ("https://guifav.dev/sitemap-site.xml", None),
             ("https://guifav.dev/blog/sitemap.xml", None),
+            ("https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml", None),
         ])
         self.assertEqual(ET.parse(self.site / "sitemap.xml").getroot().tag, NS + "sitemapindex")
         self.assertNotIn("lastmod", (self.site / "sitemap.xml").read_text(encoding="utf-8"))

@@ -86,6 +86,7 @@ class Base(unittest.TestCase):
         self.w("sitemap.xml", SITEMAP_INDEX.format(
             "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
             "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
+            "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"
         ))
         self.w("sitemap-site.xml", SITEMAP.format(
             "<url><loc>https://guifav.dev/</loc><lastmod>2026-11-12T10:00:00-03:00</lastmod></url>"
@@ -676,10 +677,13 @@ class RootSitemapTest(Base):
         self.w("sitemap.xml", SITEMAP.format("<url><loc>https://guifav.dev/</loc></url>"))
         self.assertTrue(self.has("sitemap.xml", "sitemapindex"))
 
-    def test_index_must_cite_exactly_both_sitemaps(self):
+    def test_index_must_cite_exactly_all_sitemaps(self):
         for body in ("<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>",
                      "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
+                     "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>",
+                     "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
                      "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
+                     "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"
                      "<sitemap><loc>https://outro.dev/sitemap.xml</loc></sitemap>"):
             with self.subTest(body=body):
                 self.w("sitemap.xml", SITEMAP_INDEX.format(body))
@@ -1851,12 +1855,12 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 5 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261)
-        # #221: o curso Sutskever 30 na seção Cursos e as capas e o player das aulas no item do YouTube.
+        self.assertIn("Atualizada em 9 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A)
+        # #221 e 3A (09/12): o curso Sutskever 30 na seção Cursos e o player aberto das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
         self.assertLess(t.index('"Sutskever 30"'), t.index('id="quem-processa"'))
-        self.assertIn("Nas aulas, a imagem de capa do vídeo vem de <code>i.ytimg.com</code> ao abrir a página, e o player só é pedido depois do clique no vídeo e do login.", t)
+        self.assertIn("Nas aulas do curso Sutskever 30, o player é carregado ao abrir a página da aula, sem precisar de clique nem de login.", t)
 
     def test_privacy_says_material_record_goes_to_the_crm(self):
         # #97 fase 2 e #134: o registro dos materiais vai ao Twenty. O download cria o contato; o pedido sem download só
@@ -3908,6 +3912,16 @@ class LlmRankingTest(unittest.TestCase):
         probs = self.page(jsonld=json.dumps({"@graph": g}))
         self.has(probs, "esperava um ItemList com 20 itens")
         self.has(probs, "esperava um FAQPage")
+        # Dataset em isBasedOn precisa de description >= 50 caracteres (erro crítico Datasets no GSC).
+        g_ds_bad = [{"@type": "CollectionPage", "dateModified": "2026-12-04",
+                     "isBasedOn": [{"@type": "Dataset", "name": "Arena Leaderboard Dataset"}]},
+                    {"@type": "ItemList", "itemListElement": [{"@type": "ListItem"}] * 20},
+                    {"@type": "FAQPage", "mainEntity": [{"@type": "Question"}]}]
+        self.has(self.page(jsonld=json.dumps({"@graph": g_ds_bad})), "Dataset no JSON-LD precisa de description")
+        g_ds_bad[0]["isBasedOn"][0]["description"] = "Descrição curta."
+        self.has(self.page(jsonld=json.dumps({"@graph": g_ds_bad})), "Dataset no JSON-LD precisa de description")
+        g_ds_bad[0]["isBasedOn"][0]["description"] = "Conjunto de dados público de rankings e avaliações comparativas de modelos da Arena."
+        self.assertEqual(self.page(jsonld=json.dumps({"@graph": g_ds_bad})), [])
 
     def test_attribution(self):
         self.has(self.page(attribution=False), "link da fonte")
@@ -5048,7 +5062,8 @@ class CoursesTest(unittest.TestCase):
         self.w("robots.txt", "User-agent: *\nDisallow: /portfolio/mockups/\n\nSitemap: https://guifav.dev/sitemap.xml\n")
         self.w("sitemap.xml", SITEMAP_INDEX.format(
             "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
-            "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"))
+            "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
+            "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"))
         self.w("index.html", page('<a href="/cursos/">Cursos</a>', robots="", title=HOME_FIXTURE_TITLE))
         self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=""))
         self.w("404.html", page('<a href="/">home</a>', robots='<meta name="robots" content="noindex">'))
@@ -6392,9 +6407,9 @@ class PrioritySourcesTest(unittest.TestCase):
             "<strong>Google Identity Platform e Firestore</strong>: o login com a conta Google e o banco de dados com "
             "os dados do curso (inscrição e progresso). O login do site usa o Firebase Authentication e, para o login "
             "de um toque, o Google Identity Services. Eles só são carregados (de www.gstatic.com e "
-            "accounts.google.com; no clique em Entrar ou no vídeo ou material de uma aula, também de apis.google.com) "
+            "accounts.google.com; no clique em Entrar ou no material de uma aula, também de apis.google.com) "
             "depois que você responde ao aviso de cookies, se você já entrou antes neste navegador ou se clicar em "
-            "Entrar ou no vídeo ou material de uma aula; ao carregar, o Google recebe "
+            "Entrar ou no material de uma aula; ao carregar, o Google recebe "
             "o endereço IP e o navegador usado (user agent). O login de um toque grava o cookie g_state, do Google, "
             "para lembrar se você fechou o convite e não insistir. Com a sessão aberta, a foto da sua conta Google "
             "aparece no menu do site, carregada de lh3.googleusercontent.com, que recebe o endereço IP e o navegador "
@@ -6923,8 +6938,16 @@ class CourseSutskeverTest(unittest.TestCase):
                 self.assertEqual(len(got), 1, got)
                 self.assertIn("precisa carregar /assets/curso.js uma vez", got[0])
 
-    def test_facade_player_and_video(self):
-        got = self.edit(self.T, '<div class="player" id="aula-player"', '<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe><div class="player" id="aula-player"')
+    def test_open_player_and_video(self):
+        # Solução 3A (09/12): cada aula traz o iframe youtube-nocookie aberto no HTML; a abertura segue sem iframe.
+        iframe_tag = re.search(r'<iframe[^>]*></iframe>', self.pages[self.T]).group(0)
+        got = self.edit(self.T, iframe_tag, "")
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de um iframe do vídeo", got[0])
+        got = self.edit(self.T, 'https://www.youtube-nocookie.com/embed/vAB59XLDCe0?rel=0', 'https://www.youtube.com/embed/vAB59XLDCe0?rel=0')
+        self.assertEqual(len(got), 1)
+        self.assertIn("precisa de um iframe do vídeo", got[0])
+        got = self.edit(self.L, '<div class="player capa" id="curso-capa"', '<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe><div class="player capa" id="curso-capa"')
         self.assertEqual(len(got), 1)
         self.assertIn("iframe no HTML", got[0])
         got = self.edit(self.T, 'data-video="vAB59XLDCe0"', 'data-video="NXp7gy91xhY"')
@@ -6977,8 +7000,12 @@ class CourseSutskeverTest(unittest.TestCase):
         self.assertEqual(got, [f"{self.T}: falta o JSON-LD VideoObject com url https://guifav.dev/cursos/sutskever-30/14-transformer/ e o embedUrl do vídeo"])
         got = self.edit(self.T, '"embedUrl":"https://www.youtube-nocookie.com/embed/vAB59XLDCe0"', '"embedUrl":"https://www.youtube.com/embed/vAB59XLDCe0"')
         self.assertEqual(len(got), 1)
+        got = self.edit(self.T, '"author":{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron"}', '"author":{"@id":"https://guifav.dev/#person"}')
+        self.assertEqual(got, [f"{self.T}: VideoObject.author precisa de @type Person e name"])
         got = self.edit(self.L, '"@type":"Course"', '"@type":"WebPage"')
         self.assertEqual(got, [f"{self.L}: falta o JSON-LD Course com url https://guifav.dev/cursos/sutskever-30/"])
+        got = self.edit(self.L, '"@type":"LearningResource"', '"@type":"VideoObject"', count=30)
+        self.assertEqual(got, [f"{self.L}: Course.hasPart não pode conter stubs VideoObject (use LearningResource)"])
 
     def test_unreadable_snapshot(self):
         bad = Path(self.tmp.name) / "s.json"

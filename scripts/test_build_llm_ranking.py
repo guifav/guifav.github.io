@@ -377,7 +377,10 @@ class PaginaTest(unittest.TestCase):
         g = self.jsonld(html)
         page = next(n for n in g if n["@type"] == "CollectionPage")
         self.assertEqual(page["dateModified"], "2026-12-06")
-        self.assertIn("LMArena", page["isBasedOn"][0]["creator"]["alternateName"])
+        ds = page["isBasedOn"][0]
+        self.assertEqual(ds["@type"], "Dataset")
+        self.assertGreaterEqual(len(ds["description"]), 50)
+        self.assertIn("LMArena", ds["creator"]["alternateName"])
         self.assertIn("última publicação da fonte: <time datetime=\"2026-12-06\">06/12/2026</time> · conferido em "
                       "<time datetime=\"2026-12-08\">08/12/2026</time>", html)
 

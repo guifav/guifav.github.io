@@ -44,6 +44,7 @@ class El {
 
 function matches(e: El, sel: string): boolean {
   if (sel === 'button') return e.tag === 'button';
+  if (sel === 'iframe') return e.tag === 'iframe';
   if (sel === '[data-aula-capitulo]') return 'data-aula-capitulo' in e.attrs;
   if (sel === 'a[data-aula-material]') return e.tag === 'a' && 'data-aula-material' in e.attrs;
   if (sel === 'a[data-aula-num]') return e.tag === 'a' && 'data-aula-num' in e.attrs;
@@ -87,6 +88,7 @@ interface FetchCall { url: string; method: string; auth: string | null; body: st
 const PAGE = '/cursos/sutskever-30/14-transformer/';
 
 function setup(opts: Opts = {}) {
+  const posts: Array<[string, string]> = [];
   const body = new El('body');
   const player = new El('div');
   if (!opts.noPlayer) body.appendChild(player);
@@ -95,11 +97,14 @@ function setup(opts: Opts = {}) {
     capa.setAttribute('id', 'curso-capa');
     capa.setAttribute('data-curso', opts.capa.curso ?? 'sutskever-30');
   }
+  const vid = opts.video ?? VIDEO;
   player.setAttribute('id', 'aula-player');
-  player.setAttribute('data-video', opts.video ?? VIDEO);
+  player.setAttribute('data-video', vid);
   player.setAttribute('data-titulo', 'Aula 14: Transformer');
-  const thumb = player.appendChild(new El('img'));
-  const play = player.appendChild(new El('button'));
+  const initialIframe = player.appendChild(new El('iframe'));
+  initialIframe.setAttribute('src', `https://www.youtube-nocookie.com/embed/${vid}?rel=0&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev`);
+  initialIframe.setAttribute('title', 'Aula 14: Transformer');
+  initialIframe.contentWindow = { postMessage: (m: string, o: string) => void posts.push([m, o]) };
   const status = body.appendChild(new El('p'));
   status.setAttribute('id', 'aula-status');
   status.hidden = true;
@@ -138,7 +143,6 @@ function setup(opts: Opts = {}) {
     counter.hidden = true;
   }
   const fetches: FetchCall[] = [];
-  const posts: Array<[string, string]> = [];
   const queues: Record<string, Array<FakeRes | 'reject' | 'pending'>> = { GET: [...(opts.responses?.GET ?? [])], POST: [...(opts.responses?.POST ?? [])] };
   let currentUid: string | null = opts.uid === undefined ? 'UidCurso123' : opts.uid;
   const pendingFetch: Array<(r: FakeRes) => void> = [];
@@ -213,7 +217,7 @@ function setup(opts: Opts = {}) {
   vm.runInContext(SRC, vm.createContext(ctx));
 
   return {
-    player, thumb, play, status, hint, cap, cap0, mat, list, assigns, requireCalls,
+    player, initialIframe, status, hint, cap, cap0, mat, list, assigns, requireCalls,
     setLogged: (v: boolean) => { isLogged = v; },
     resolvePending: (v: boolean) => resolvePending(v),
     arriveGate: () => {
@@ -246,57 +250,26 @@ function setup(opts: Opts = {}) {
   };
 }
 
-test('fachada: nada do YouTube na abertura; logado, o clique abre o iframe youtube-nocookie sem pedir login', async () => {
-  const s = setup({ logged: true });
-  assert.equal(s.iframe(), null);
-  s.play.fire('click');
-  const f = s.iframe();
-  assert.ok(f);
-  assert.equal(f!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0`);
-  assert.equal(f!.attrs.title, 'Aula 14: Transformer');
-  assert.equal(f!.attrs.referrerpolicy, 'strict-origin-when-cross-origin');
-  assert.ok('allowfullscreen' in f!.attrs);
-  assert.equal(s.player.children.length, 1, 'miniatura e botão saem');
-  assert.deepEqual(s.requireCalls, [], 'logado não chama require');
-  assert.equal(s.hint.hidden, true, 'logado não vê a dica do login');
-});
+test('player aberto (3A): iframe youtube-nocookie já vem na página; capítulos trocam o tempo sem pedir login', async () => {
+  const s = setup({ logged: false });
+  assert.ok(s.iframe());
+  assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?rel=0&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev`);
+  assert.equal(s.hint.hidden, false);
 
-test('sem conta: o clique pede o login; concluído, o vídeo abre; fechado, nada abre e a página avisa', async () => {
-  const ok = setup({ requireResult: true });
-  assert.equal(ok.hint.hidden, false);
-  ok.play.fire('click');
-  assert.equal(ok.iframe(), null, 'não abre antes do login');
-  assert.equal(ok.status.hidden, false);
-  assert.equal(ok.status.textContent, 'Abrindo o login com o Google...');
-  await flush();
-  assert.ok(ok.iframe());
-  assert.equal(ok.status.hidden, true);
-  assert.equal(ok.hint.hidden, true);
-
-  for (const r of [false, 'throw'] as const) {
-    const no = setup({ requireResult: r });
-    no.play.fire('click');
-    await flush();
-    assert.equal(no.iframe(), null, String(r));
-    assert.equal(no.status.textContent, 'O login não foi concluído. Tente de novo.');
-    assert.equal(no.status.hidden, false);
-  }
-});
-
-test('capítulo abre o vídeo no tempo do capítulo (00:00 sem start) e rola até o player; também pede login', async () => {
-  const s = setup({ logged: true });
   s.cap.fire('click');
   assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0&start=754`);
+  assert.equal(s.iframe()!.attrs.title, 'Aula 14: Transformer');
+  assert.equal(s.iframe()!.attrs.referrerpolicy, 'strict-origin-when-cross-origin');
+  assert.ok('allowfullscreen' in s.iframe()!.attrs);
   assert.equal(s.player.scrolled, 1);
+  assert.deepEqual(s.requireCalls, [], 'capítulo não pede login');
+
   s.cap0.fire('click');
   assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0`);
   assert.equal(s.player.children.length, 1, 'troca o iframe, não empilha');
 
-  const out = setup({ requireResult: false });
-  out.cap.fire('click');
-  await flush();
-  assert.equal(out.iframe(), null);
-  assert.equal(out.requireCalls.length, 1);
+  const on = setup({ logged: true });
+  assert.equal(on.hint.hidden, true, 'logado não vê a dica do login');
 });
 
 test('material: logado abre como link normal (sem preventDefault); sem conta, segura o clique e abre nesta aba só depois do login', async () => {
@@ -308,16 +281,23 @@ test('material: logado abre como link normal (sem preventDefault); sem conta, se
   const out = setup({ requireResult: true });
   const ev2 = out.mat.fire('click');
   assert.equal(ev2.defaultPrevented, true);
+  assert.equal(out.status.hidden, false);
+  assert.equal(out.status.textContent, 'Abrindo o login com o Google...');
   assert.deepEqual(out.assigns, []);
   await flush();
   assert.deepEqual(out.assigns, [PDF]);
+  assert.equal(out.status.hidden, true);
+  assert.equal(out.hint.hidden, true);
 
-  const no = setup({ requireResult: false });
-  const ev3 = no.mat.fire('click');
-  assert.equal(ev3.defaultPrevented, true);
-  await flush();
-  assert.deepEqual(no.assigns, []);
-  assert.equal(no.status.textContent, 'O login não foi concluído. Tente de novo.');
+  for (const r of [false, 'throw'] as const) {
+    const no = setup({ requireResult: r });
+    const ev3 = no.mat.fire('click');
+    assert.equal(ev3.defaultPrevented, true);
+    await flush();
+    assert.deepEqual(no.assigns, [], String(r));
+    assert.equal(no.status.textContent, 'O login não foi concluído. Tente de novo.');
+    assert.equal(no.status.hidden, false);
+  }
 });
 
 test('material com href fora de https não navega', async () => {
@@ -335,16 +315,14 @@ test('material com href fora de https não navega', async () => {
   assert.deepEqual(s.requireCalls, [], 'nem pede login para um link inválido');
 });
 
-test('cliques repetidos com o login aberto não abrem outro pedido', async () => {
+test('cliques repetidos no material com o login aberto não abrem outro pedido', async () => {
   const s = setup({ requireResult: 'pending' });
-  s.play.fire('click');
-  s.play.fire('click');
   s.mat.fire('click');
-  s.cap.fire('click');
+  s.mat.fire('click');
   assert.equal(s.requireCalls.length, 1);
   s.resolvePending(true);
   await flush();
-  assert.ok(s.iframe());
+  assert.deepEqual(s.assigns, [PDF]);
 });
 
 test('link do material: sem conta o href é esta página (clique do meio, menu e copiar link não levam ao arquivo); com conta, o arquivo', () => {
@@ -376,7 +354,7 @@ test('clique do meio no material: sem conta, segura e pede o login (abre nesta a
 
 test('login por outro caminho depois de uma tentativa que falhou: o aviso de falha some', async () => {
   const s = setup({ requireResult: false });
-  s.play.fire('click');
+  s.mat.fire('click');
   await flush();
   assert.equal(s.status.textContent, 'O login não foi concluído. Tente de novo.');
   s.setLogged(true);
@@ -400,7 +378,7 @@ test('login e saída nesta aba (guifav-auth-change): a dica e o link do material
 
 test('gatilho tardio: o prazo de 10 s vale só para ele chegar; o popup pode levar mais e o ouvinte sai', async () => {
   const s = setup({ gate: 'late', requireResult: 'pending' });
-  s.play.fire('click');
+  s.mat.fire('click');
   await flush();
   s.advance(2000);
   s.arriveGate();
@@ -412,39 +390,39 @@ test('gatilho tardio: o prazo de 10 s vale só para ele chegar; o popup pode lev
   s.setLogged(true);
   s.resolvePending(true);
   await flush();
-  assert.ok(s.iframe(), 'login demorado ainda abre o vídeo');
+  assert.deepEqual(s.assigns, [PDF], 'login demorado ainda abre o material');
 });
 
-test('gatilho que chega depois (auth.js tardio): o clique espera o evento guifav-auth-gate; sem ele em 10 s, nada abre', async () => {
+test('gatilho que chega depois (auth.js tardio): o clique no material espera guifav-auth-gate; sem ele em 10 s, nada abre', async () => {
   const late = setup({ gate: 'late', requireResult: true });
-  late.play.fire('click');
+  late.mat.fire('click');
   await flush();
-  assert.equal(late.iframe(), null);
+  assert.deepEqual(late.assigns, []);
   late.arriveGate();
   await flush();
-  assert.ok(late.iframe());
+  assert.deepEqual(late.assigns, [PDF]);
   assert.equal(late.requireCalls.length, 1);
 
   const none = setup({ gate: 'none' });
-  none.play.fire('click');
+  none.mat.fire('click');
   none.advance(9999);
   await flush();
   assert.equal(none.status.textContent, 'Abrindo o login com o Google...');
   none.advance(1);
   await flush();
-  assert.equal(none.iframe(), null);
+  assert.deepEqual(none.assigns, []);
   assert.equal(none.status.textContent, 'O login não foi concluído. Tente de novo.');
 });
 
 test('id de vídeo inválido ou página sem player: o script não faz nada', async () => {
   const bad = setup({ video: 'x"><script>', logged: true });
-  bad.play.fire('click');
-  assert.equal(bad.iframe(), null);
+  bad.cap.fire('click');
+  assert.equal(bad.iframe(), bad.initialIframe, 'id inválido não troca o iframe');
   const none = setup({ noPlayer: true, logged: true });
   assert.equal(none.list.hasAttribute('open'), true);
 });
 
-test('abertura com capa: logado, lê o progresso e marca a lista e o contador; sem vídeo, inscrição ou ouvinte do player', async () => {
+test('abertura com capa: logado, lê o progresso e marca a lista e o contador; sem vídeo, inscrição, ouvinte nem reescrita de material', async () => {
   const s = setup({ noPlayer: true, capa: {}, logged: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: [1, 2, 5] } }] } });
   await flush();
   assert.deepEqual(s.fetches.map((f) => [f.method, f.url, f.auth]), [['GET', `${PURL}?curso=sutskever-30`, 'Bearer jwt.token']]);
@@ -453,11 +431,15 @@ test('abertura com capa: logado, lê o progresso e marca a lista e o contador; s
   assert.equal(s.counter().textContent, '3 de 30 aulas assistidas');
   assert.equal(s.badge().hidden, true, 'a abertura não tem aula aberta');
   assert.equal(s.messageListeners(), 0, 'sem player, nada de ouvir o YouTube');
-  s.play.fire('click');
   s.cap.fire('click');
   await flush();
   assert.equal(s.fetches.filter((f) => f.method === 'POST').length, 0, 'a abertura não inscreve');
   assert.deepEqual(s.requireCalls, []);
+
+  // Guarda P3 (#238): sem player na abertura, nenhum link com data-aula-material é reescrito nem interceptado.
+  const out = setup({ noPlayer: true, capa: {}, logged: false, progress: {} });
+  assert.equal(out.mat.getAttribute('href'), PDF);
+  assert.equal(out.mat.getAttribute('data-aula-href'), null);
 });
 
 test('abertura com capa: sem conta nada é lido, o login lê; data-curso inválido não lê nada', async () => {
@@ -503,10 +485,9 @@ function tocar(s: S, from: number, to: number, rate = 1, wallMs = 1000) {
   }
 }
 async function abrirVideo(s: S, dur = 100) {
-  s.play.fire('click');
-  await flush();
   s.iframe()!.fire('load');
   s.msg(info({ duration: dur, currentTime: 0, playerState: -1, playbackRate: 1 }, 'initialDelivery'));
+  await flush();
 }
 const postsDe = (s: S) => s.fetches.filter((f) => f.method === 'POST').map((f) => f.body);
 const gets = (s: S) => s.fetches.filter((f) => f.method === 'GET');
@@ -514,7 +495,7 @@ const gets = (s: S) => s.fetches.filter((f) => f.method === 'GET');
 test('progresso: sem data-curso/data-aula válidos, nada muda (sem fetch, sem ouvinte de mensagens, src igual)', async () => {
   for (const progress of [undefined, { curso: 'Sutskever 30' }, { aula: '0' }, { aula: '01' }, { aula: 'x' }, { curso: '' }]) {
     const s = setup({ logged: true, progress });
-    s.play.fire('click');
+    s.cap0.fire('click');
     await flush();
     assert.equal(s.fetches.length, 0, JSON.stringify(progress));
     assert.equal(s.messageListeners(), 0, JSON.stringify(progress));
@@ -585,14 +566,20 @@ test('progresso: sem conta nada é lido; o login lê; sair limpa; trocar de cont
   assert.equal(s.counter().hidden, true);
 });
 
-test('1A: a primeira ação liberada pelo login inscreve (aula=0) uma vez; login fechado não inscreve', async () => {
+test('1A: logado, a primeira reprodução, capítulo ou material inscreve (aula=0) uma vez; sem conta não inscreve', async () => {
   const s = setup({ logged: true, progress: {} });
-  s.play.fire('click');
+  await abrirVideo(s, 100);
+  tocar(s, 0, 2);
   s.cap.fire('click');
   s.mat.fire('click');
   await flush();
   assert.deepEqual(s.fetches.filter((f) => f.method === 'POST').map((f) => [f.url, f.body, f.auth, f.ctype]),
     [[PURL, 'curso=sutskever-30&aula=0', 'Bearer jwt.token', 'application/x-www-form-urlencoded']]);
+
+  const cap = setup({ logged: true, progress: {} });
+  cap.cap.fire('click');
+  await flush();
+  assert.deepEqual(postsDe(cap), ['curso=sutskever-30&aula=0'], 'capítulo logado inscreve');
 
   const mat = setup({ logged: true, progress: {} });
   mat.mat.fire('click');
@@ -600,19 +587,37 @@ test('1A: a primeira ação liberada pelo login inscreve (aula=0) uma vez; login
   assert.deepEqual(postsDe(mat), ['curso=sutskever-30&aula=0'], 'material logado também inscreve');
 
   const login = setup({ progress: {}, requireResult: true });
-  login.play.fire('click');
+  login.mat.fire('click');
   assert.deepEqual(postsDe(login), []);
   await flush();
   assert.deepEqual(postsDe(login), ['curso=sutskever-30&aula=0']);
 
+  const out = setup({ logged: false, progress: {} });
+  await abrirVideo(out, 100);
+  tocar(out, 0, 10);
+  out.cap.fire('click');
+  await flush();
+  assert.deepEqual(out.fetches, [], 'sem conta, assistir e trocar capítulo não inscreve');
+
   const no = setup({ progress: {}, requireResult: false });
-  no.play.fire('click');
+  no.mat.fire('click');
   await flush();
   assert.deepEqual(no.fetches, []);
 });
 
-test('2A: o iframe vai com enablejsapi e a origem do site; a página se apresenta ao player só no youtube-nocookie', async () => {
+test('2A: o iframe inicial e o de capítulo se apresentam ao player só no youtube-nocookie e param após resposta', async () => {
+  const init = setup({ logged: true, progress: {} });
+  assert.deepEqual(init.posts, [[JSON.stringify({ event: 'listening', id: 'aula-14', channel: 'widget' }), 'https://www.youtube-nocookie.com']]);
+  init.initialIframe.fire('load');
+  assert.equal(init.posts.length, 2, 'reapresenta no load sem duplicar temporizador');
+  assert.equal(init.pendingTimers(), 1);
+  init.msg(info({ duration: 100 }, 'initialDelivery'));
+  assert.equal(init.pendingTimers(), 0, 'cancela temporizador ao ouvir o player');
+  init.advance(5000);
+  assert.equal(init.posts.length, 2, 'parou depois da resposta');
+
   const s = setup({ logged: true, progress: {} });
+  s.posts.length = 0;
   s.cap.fire('click');
   assert.equal(s.iframe()!.attrs.src, `https://www.youtube-nocookie.com/embed/${VIDEO}?autoplay=1&rel=0&start=754&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev`);
   s.iframe()!.fire('load');
@@ -657,7 +662,7 @@ test('2A: pular, rever o mesmo trecho, tempo andando com o vídeo pausado ou rá
   await abrirVideo(pausado, 100);
   for (let t = 0; t <= 99; t++) { pausado.msg(info({ currentTime: t, playerState: 2 })); pausado.advance(1000); }
   await flush();
-  assert.equal(postsDe(pausado).length, 1);
+  assert.equal(postsDe(pausado).length, 0);
 
   const rapido = setup({ logged: true, progress: {} });
   await abrirVideo(rapido, 100);
@@ -691,16 +696,14 @@ test('2A: mensagem de outra origem, de outra janela ou fora do formato é ignora
     s.advance(1000);
   }
   await flush();
-  assert.equal(postsDe(s).length, 1);
+  assert.equal(postsDe(s).length, 0);
 });
 
 test('2A: sem a duração informada pelo player, nada é medido', async () => {
   const s = setup({ logged: true, progress: {} });
-  s.play.fire('click');
-  await flush();
   tocar(s, 0, 99);
   await flush();
-  assert.equal(postsDe(s).length, 1);
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
 });
 
 test('2A: deslogado na hora dos 80%, a aula não vai; voltar com a mesma conta e seguir assistindo conta do zero', async () => {
@@ -711,14 +714,14 @@ test('2A: deslogado na hora dos 80%, a aula não vai; voltar com a mesma conta e
   s.authChange();
   tocar(s, 71, 99);
   await flush();
-  assert.equal(postsDe(s).length, 1);
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0']);
   s.advance(200000);
   s.setLogged(true);
   s.authChange();
   await flush();
   tocar(s, 0, 85);
   await flush();
-  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
+  assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
 });
 
 test('2A: o que outra conta assistiu nesta aba não vale para a conta nova', async () => {
@@ -741,8 +744,6 @@ test('2A: depois de a conta A mandar a aula, a conta B que entra na mesma aba se
   s.setUid('ContaB');
   s.authChange();
   await flush();
-  s.play.fire('click');
-  s.iframe()!.fire('load');
   tocar(s, 0, 85);
   await flush();
   assert.deepEqual(postsDe(s), ['curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14', 'curso=sutskever-30&aula=0', 'curso=sutskever-30&aula=14']);
@@ -750,8 +751,10 @@ test('2A: depois de a conta A mandar a aula, a conta B que entra na mesma aba se
 
 test('progresso: auth.js antigo em cache (gatilho sem uid nem idToken) não envia nada nem agenda nada', async () => {
   const s = setup({ logged: true, progress: {}, uid: null, token: null });
+  await abrirVideo(s, 100);
   const before = s.pendingTimers();
-  s.play.fire('click');
+  tocar(s, 0, 10);
+  s.cap.fire('click');
   await flush();
   assert.deepEqual(s.fetches, []);
   assert.equal(s.pendingTimers(), before);
@@ -809,7 +812,7 @@ test('2A: o envio da aula é um só: falha ou 409 não repetem nem marcam; 204 m
 
 test('progresso: sem token (conta sumiu entre o clique e o envio), nada vai ao servidor', async () => {
   const s = setup({ logged: true, progress: {}, token: null });
-  s.play.fire('click');
+  s.cap.fire('click');
   await flush();
   assert.deepEqual(s.fetches, []);
 });
