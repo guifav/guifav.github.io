@@ -253,6 +253,8 @@ class ColetarTest(unittest.TestCase):
             with self.subTest(ruim=ruim):
                 with self.assertRaises(S.SnapshotError):
                     S.ancorar([{"nota": ruim, "inferior": 0.1, "superior": 0.3}], -0.09)
+                with self.assertRaises(S.SnapshotError):  # r2 do #280 (agy P4): a taxa da âncora também
+                    S.ancorar([{"nota": 0.2, "inferior": 0.1, "superior": 0.3}], ruim)
 
     def test_alignment_with_bad_ranks_or_future_date_reuses_the_previous(self):
         # r1 do #273 (Kimi P1 e P2): o Alignment novo passa pela validação completa (posições 1..3 e data) antes de

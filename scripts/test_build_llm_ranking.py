@@ -521,11 +521,20 @@ class PaginaTest(unittest.TestCase):
         self.assertIn("Só um. Nos 20 rankings, o único modelo entre os 5 primeiros com licença aberta informada pela "
                       "fonte é M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.",
                       html)
+        # r2 do #280 (agy P3): o mesmo modelo em dois rankings conta uma vez ("Só um", posições juntas).
+        s["rankings"]["video-video-edit"]["top"][4]["licenca"] = "MiniMax-H3-Community-License-Agreement"
+        s["rankings"]["video-video-edit"]["top"][4]["modelo"] = "M3 (Max)"
+        s["rankings"]["video-video-edit"]["top"][2]["modelo"] = "Outro"
+        html = self.build(s)
+        self.assertIn("Só um. Nos 20 rankings, o único modelo entre os 5 primeiros com licença aberta informada pela "
+                      "fonte é M3 (Max) (MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo e "
+                      "5º em editar vídeo.", html)
         s["rankings"]["chat-text"]["top"][4]["licenca"] = "MIT"
         html = self.build(s)
         self.assertIn("Poucos. Nos 20 rankings, os modelos entre os 5 primeiros com licença aberta informada pela fonte "
                       "são: M5 (Max) (MIT), 5º em conversa do dia a dia; M3 (Max) "
-                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo.", html)
+                      "(MiniMax-H3-Community-License-Agreement), 3º em transformar imagem em vídeo e 5º em editar "
+                      "vídeo.", html)
 
     def test_price_faq_links_the_spreadsheet(self):
         html = self.build()

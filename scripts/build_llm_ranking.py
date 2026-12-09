@@ -443,8 +443,13 @@ def faq(snap: dict) -> list[tuple[str, Texto]]:
                      + "; ".join(partes) + ".")
     programar = Texto()(resposta(POR_SLUG["agent-code"], rk["agent-code"]).puro() + " " +
                         resposta(POR_SLUG["code-webdev"], rk["code-webdev"]).puro())
-    abertos = [(m, r) for r in RANKINGS for m in rk[r.slug]["top"] if aberto(m)]
-    lista = "; ".join(f"{m['modelo']} ({m['licenca']}), {m['posicao']}º em {r.tarefa.lower()}" for m, r in abertos)
+    abertos: dict[str, list] = {}  # modelo -> [(modelo, ranking)], na ordem dos rankings: um modelo conta uma vez
+    for r in RANKINGS:
+        for m in rk[r.slug]["top"]:
+            if aberto(m):
+                abertos.setdefault(m["modelo"], []).append((m, r))
+    lista = "; ".join(f"{v[0][0]['modelo']} ({v[0][0]['licenca']}), "
+                      + _e([f"{m['posicao']}º em {r.tarefa.lower()}" for m, r in v]) for v in abertos.values())
     if len(abertos) == 1:
         pesos = Texto()(f"Só um. Nos {len(RANKINGS)} rankings, o único modelo entre os 5 primeiros com licença aberta "
                         f"informada pela fonte é {lista}. Nem toda licença aberta permite uso comercial.")

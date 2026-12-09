@@ -204,6 +204,9 @@ def _taxa_ancora(fonte: Fonte, rk: B.Ranking, pub: str) -> float:
 
 def ancorar(top: list[dict], taxa_ancora: float) -> list[dict]:
     """Taxa -> pontos na escala da página da Arena: 1.000 + 1.000 x (taxa - taxa da âncora), intervalo junto."""
+    if not B._num(taxa_ancora):
+        raise SnapshotError(f"taxa da âncora não numérica na conversão para pontos: {taxa_ancora!r}")
+
     def pts(x):
         if not B._num(x):
             raise SnapshotError(f"taxa não numérica na conversão para pontos: {x!r}")
