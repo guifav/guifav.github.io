@@ -127,6 +127,54 @@ class ValidateTest(unittest.TestCase):
     def test_real_edition_is_valid(self):
         self.assertEqual(B.validate(ed(), "2026-12-05.json")["data"], "2026-12-05")
 
+    def ed_acao(self, **kw):
+        """Edição de B.ACAO_DESDE em diante: cada sinal traz a ação curta do email (`acao`)."""
+        e = ed(data=B.ACAO_DESDE, **kw)
+        for i, s in enumerate(e["sinais"], 1):
+            s["acao"] = f"Rodar o teste {i} numa tarefa real antes de adotar a versão."
+        return e
+
+    def test_acao_obrigatoria_a_partir_de_acao_desde(self):
+        self.assertEqual(B.ACAO_DESDE, "2026-12-11")
+        n = f"{B.ACAO_DESDE}.json"
+        self.assertEqual(B.validate(self.ed_acao(), n)["sinais"][0]["acao"],
+                         "Rodar o teste 1 numa tarefa real antes de adotar a versão.")
+        sem = self.ed_acao()
+        del sem["sinais"][1]["acao"]
+        self.bad(sem, "sinal 2: campos", nome=n)
+        # antes da data o campo não existe: as edições publicadas ficam como estão
+        antes = ed()
+        antes["sinais"][0]["acao"] = "Uma ação qualquer."
+        self.bad(antes, "sinal 1: campos")
+        dia_antes = ed(data="2026-12-10")
+        B.validate(dia_antes, "2026-12-10.json")
+        dia_antes["sinais"][0]["acao"] = "Uma ação qualquer."
+        self.bad(dia_antes, "sinal 1: campos", nome="2026-12-10.json")
+
+    def test_acao_uma_frase_curta(self):
+        n = f"{B.ACAO_DESDE}.json"
+        self.assertEqual(B.ACAO_MAX, 160)
+        ok = ("Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
+              "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.")
+        for v in ok:
+            with self.subTest(v=v):
+                e = self.ed_acao()
+                e["sinais"][0]["acao"] = v
+                B.validate(e, n)
+        ruins = (("A" * 160 + ".", "161 caracteres, o máximo é 160"), ("Sem ponto final", "uma frase só"),
+                 ("Primeira frase. Segunda frase.", "uma frase só"), ("Pergunta? Resposta.", "uma frase só"),
+                 ("Uau! Mais uma.", "uma frase só"), ("Fim com reticências...", "uma frase só"),
+                 ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"),
+                 ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
+                 ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
+                 ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))
+        for v, msg in ruins:
+            with self.subTest(v=v):
+                e = self.ed_acao()
+                e["sinais"][1]["acao"] = v
+                self.bad(e, msg, nome=n)
+                self.bad(e, "sinal 2: acao", nome=n)
+
     def test_file_name_and_date(self):
         self.bad(ed(), "se chama AAAA-MM-DD.json", nome="2026-12-05.md")
         self.bad(ed(), "diferente do nome do arquivo", nome="2026-12-06.json")

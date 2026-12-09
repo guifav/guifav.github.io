@@ -182,6 +182,12 @@ CAMPOS_SINAL = {"titulo", "ancora", "entidades", "o_que_aconteceu", "o_que_signi
 CAMPOS_PARA_ENTENDER = {"titulo", "subtitulo", "paragrafos"}
 CAMPOS_METODO = {"fontes", "contagem", "limitacoes"}
 CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
+# A ação curta de cada sinal (`acao`), que o email da edição mostra depois de "O que fazer.": uma frase só, de até
+# ACAO_MAX caracteres. Obrigatória a partir da edição de ACAO_DESDE; antes dela o campo não existe (as edições
+# publicadas ficam como estão, e o email delas sai sem a linha).
+ACAO_DESDE = "2026-12-11"
+ACAO_MAX = 160
+FIM_DE_FRASE_RE = re.compile(r"[.!?\u2026](?=\s)")
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
@@ -383,6 +389,22 @@ def _resumo(v: object, onde: str) -> str:
     return v
 
 
+def campos_sinal(data: str) -> set:
+    """Os campos de um sinal na edição do dia `data` (AAAA-MM-DD): `acao` entra a partir de ACAO_DESDE."""
+    return CAMPOS_SINAL | {"acao"} if data >= ACAO_DESDE else CAMPOS_SINAL
+
+
+def _acao(v: object, onde: str) -> str:
+    """A ação do sinal no email: uma frase só, terminada em ponto final, sem reticências, de até ACAO_MAX caracteres.
+    Ponto, exclamação, interrogação ou reticências seguidos de espaço fora do código abrem outra frase."""
+    _texto(v, onde)
+    if len(v) > ACAO_MAX:
+        raise BuildError(f"{onde}: {len(v)} caracteres, o máximo é {ACAO_MAX} (a ação é uma linha do email)")
+    if not v.endswith(".") or v.endswith("..") or "\u2026" in v or FIM_DE_FRASE_RE.search(CODE_RE.sub("x", v)):
+        raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências")
+    return v
+
+
 def _ancora(v: object, onde: str) -> str:
     """O id do sinal na página (link direto para ele): minúsculas, dígitos e hífens, de 3 a 60 caracteres."""
     if (not isinstance(v, str) or not ANCORA_RE.fullmatch(v) or not ANCORA_CHARS[0] <= len(v) <= ANCORA_CHARS[1]):
@@ -441,7 +463,9 @@ def validate(ed: object, nome_arquivo: str) -> dict:
     titulos, ancoras = set(), set()
     for i, s in enumerate(_lista(ed["sinais"], f"{w}: sinais"), 1):
         o = f"{w}: sinal {i}"
-        _chaves(s, CAMPOS_SINAL, o)
+        _chaves(s, campos_sinal(ed["data"]), o)
+        if "acao" in s:
+            _acao(s["acao"], f"{o}: acao")
         for k in CAMPOS_SINAL - {"por_que_importa", "fontes", "ancora", "entidades"}:
             _texto(s[k], f"{o}: {k}")
         if s["titulo"] in titulos:

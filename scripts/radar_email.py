@@ -63,7 +63,7 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 HORA_ENVIO = time(7, 0)
 TOP = "Top sinais"
 CHAMADA = "Ler a edição completa"
-NOTA_LINKS = "(cada título acima também leva à sua seção na página)"
+ROTULO_ACAO = dict(B.ROTULOS)["o_que_fazer"]  # "O que fazer.", o mesmo rótulo da página
 RODAPE = "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder."
 PRIVACIDADE = B.SITE + B.ASSINAR_PRIVACIDADE
 DEFAULT_REPLY_TO = "contact@guifav.dev"
@@ -100,54 +100,107 @@ def _sem_crase(texto: str) -> str:
     return B.CODE_RE.sub(r"\1", texto)
 
 
-S_P = "margin:0 0 16px;font-size:17px;line-height:1.6;color:#1a1a1a;"
-S_A = "color:#0b57d0;text-decoration:underline;"
-S_CODE = "font-family:Menlo,Consolas,monospace;font-size:0.9em;background:#f3f3f3;padding:1px 4px;border-radius:3px;"
+# Identidade do guifav.dev (:root do site): cores, destaque amarelo e a fonte Inter com a pilha do sistema. O email é
+# HTML de tabelas com estilo inline (Gmail, Outlook e Apple Mail ignoram CSS externo); o botão leva a cor também no
+# bgcolor da célula, que o Outlook respeita.
+COR_TEXTO, COR_SEC, COR_BORDA, COR_FUNDO, DESTAQUE = "#171717", "#525252", "#e5e5e5", "#fafafa", "#FFBE00"
+COR_CORPO, COR_RODAPE = "#262626", "#737373"
+FONTE = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+S_CODE = ("font-family:Menlo,Consolas,monospace;font-size:0.88em;background:#f5f5f5;padding:1px 4px;border-radius:4px;"
+          "white-space:nowrap;")
+S_CELULA = f"font-family:{FONTE};color:{COR_TEXTO};overflow-wrap:break-word;word-wrap:break-word;word-break:break-word;"
+S_ROTULO = (f"font-family:{FONTE};font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;")
 
 
 def _inline_email(texto: str) -> str:
     return B.inline(texto).replace("<code>", f'<code style="{S_CODE}">')
 
 
+def contagem(ed: dict) -> str:
+    """A linha do fim do email, com os números e as palavras da seção Fontes e método da página."""
+    c, P = ed["metodo"]["contagem"], B.plural
+    return (f"Nesta edição: {P(c['brutos'], 'item bruto', 'itens brutos')}, "
+            f"{P(c['candidatos'], 'candidato avaliado', 'candidatos avaliados')}, "
+            f"{P(c['publicados'], 'publicado', 'publicados')}.")
+
+
+def _sinal_html(ed: dict, i: int, s: dict) -> str:
+    e = H.escape
+    borda = f"border-top:1px solid {COR_BORDA};" if i > 1 else ""
+    acao = (f'<p style="margin:6px 0 0;font-size:15px;line-height:1.55;color:{COR_SEC};">'
+            f'<strong style="color:{COR_TEXTO};">{e(ROTULO_ACAO)}</strong> {_inline_email(s["acao"])}</p>'
+            if "acao" in s else "")
+    return (f'<tr><td style="padding:16px 0;{borda}">'
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+            '<td width="36" valign="top" style="width:36px;padding-top:1px;">'
+            f'<div style="width:26px;height:26px;line-height:26px;border-radius:13px;background:{DESTAQUE};'
+            f'text-align:center;font-family:{FONTE};font-size:13px;font-weight:700;color:{COR_TEXTO};">{i}</div></td>'
+            f'<td valign="top" style="{S_CELULA}">'
+            f'<a href="{e(_link_sinal(ed, s), quote=True)}" style="font-size:17px;line-height:1.4;font-weight:600;'
+            f'color:{COR_TEXTO};text-decoration:none;">{_inline_email(s["titulo"])}</a>{acao}'
+            "</td></tr></table></td></tr>")
+
+
 def render(ed: dict, copia: bool = False) -> tuple[str, str]:
     """(html, texto) do email da edição. Com copia=True, o rodapé de descadastro dá lugar à nota de cópia."""
     e = H.escape
     titulo = assunto(ed)
+    data = B.data_extenso(ed["data"])
     url = B.SITE + B.url_edicao(ed)
     nome = f"radar/{ed['data']}"
-    itens = "".join(f'<li style="margin:0 0 8px;font-size:17px;line-height:1.5;color:#1a1a1a;">'
-                    f'<a href="{e(_link_sinal(ed, s), quote=True)}" style="{S_A}">{_inline_email(s["titulo"])}</a></li>'
-                    for s in ed["sinais"])
+    a_rodape = f"color:{COR_RODAPE};text-decoration:underline;"
     if copia:
         rodape_html = e(COPIA_RODAPE.format(nome=nome))
         rodape_txt = COPIA_RODAPE.format(nome=nome)
     else:
-        rodape_html = (e(RODAPE) + '<br><a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#777;">Sair da lista</a>'
-                       f' &middot; <a href="{e(PRIVACIDADE, quote=True)}" style="color:#777;">Privacidade</a>')
+        rodape_html = (e(RODAPE) + f'<br><a href="{{{{{{RESEND_UNSUBSCRIBE_URL}}}}}}" style="{a_rodape}">Sair da lista</a>'
+                       f' &middot; <a href="{e(PRIVACIDADE, quote=True)}" style="{a_rodape}">Privacidade</a>')
         rodape_txt = RODAPE + "\nSair da lista: {{{RESEND_UNSUBSCRIBE_URL}}}\nPrivacidade: " + PRIVACIDADE
+    linha = f'<tr><td style="padding:{{}};{S_CELULA}">'
+    sinais = "".join(_sinal_html(ed, i, s) for i, s in enumerate(ed["sinais"], 1))
     html = (
         '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f'<title>{e(titulo)}</title></head><body style="margin:0;padding:0;background:#f5f5f5;">'
+        '<meta name="color-scheme" content="light only">'
+        f'<title>{e(titulo)}</title></head><body style="margin:0;padding:0;background:{COR_FUNDO};">'
         f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(ed["resumo"])}</div>'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;"><tr>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{COR_FUNDO};"><tr>'
         '<td align="center" style="padding:24px 12px;">'
         '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;'
-        'background:#ffffff;"><tr><td style="padding:28px 20px 8px;font-family:Georgia,\'Times New Roman\',serif;'
-        'overflow-wrap:break-word;word-wrap:break-word;word-break:break-word;">'
-        f'<h1 style="margin:0 0 20px;font-size:26px;line-height:1.3;color:#111;">{e(titulo)}</h1>'
-        f'<p style="{S_P}">{_inline_email(ed["abertura"])}</p>'
-        f'<h2 style="margin:28px 0 12px;font-size:21px;line-height:1.3;color:#111;">{e(TOP)}</h2>'
-        f'<ul style="margin:0 0 16px;padding-left:24px;">{itens}</ul>'
-        f'<p style="{S_P}">{e(CHAMADA)}: <a href="{e(url, quote=True)}" style="{S_A}">{e(url)}</a></p>'
-        f'<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#555;">{e(NOTA_LINKS)}</p>'
-        '</td></tr><tr><td style="padding:24px 20px 28px;border-top:1px solid #eee;font-family:Arial,sans-serif;'
-        f'font-size:13px;line-height:1.5;color:#777;">{rodape_html}</td></tr></table></td></tr></table></body></html>'
+        f'background:#ffffff;border:1px solid {COR_BORDA};border-radius:12px;overflow:hidden;">'
+        f'<tr><td height="4" style="height:4px;line-height:4px;font-size:0;background:{DESTAQUE};">&nbsp;</td></tr>'
+        + linha.format("24px 28px 0")
+        + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        f'<td style="{S_ROTULO}color:{COR_TEXTO};">{e(B.NOME)}</td>'
+        f'<td align="right" style="font-family:{FONTE};font-size:13px;color:{COR_SEC};">{e(data)}</td>'
+        "</tr></table></td></tr>"
+        + linha.format("18px 28px 0")
+        + f'<h1 style="margin:0;font-family:{FONTE};font-size:28px;line-height:1.2;font-weight:700;'
+        f'letter-spacing:-.01em;color:{COR_TEXTO};">{e(ed["nome"])}</h1>'
+        f'<p style="margin:16px 0 0;font-size:16px;line-height:1.65;color:{COR_CORPO};">{_inline_email(ed["abertura"])}</p>'
+        "</td></tr>"
+        + linha.format("26px 28px 0")
+        + f'<p style="margin:0 0 4px;{S_ROTULO}color:{COR_SEC};">{e(TOP)}</p>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{sinais}</table></td></tr>'
+        + linha.format("8px 28px 26px")
+        + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr>'
+        f'<td bgcolor="{DESTAQUE}" style="border-radius:8px;background:{DESTAQUE};">'
+        f'<a href="{e(url, quote=True)}" style="display:inline-block;padding:13px 22px;font-family:{FONTE};'
+        f'font-size:16px;font-weight:600;color:{COR_TEXTO};text-decoration:none;border-radius:8px;">{e(CHAMADA)}</a>'
+        "</td></tr></table>"
+        f'<p style="margin:14px 0 0;font-size:13px;line-height:1.5;color:{COR_RODAPE};">{e(contagem(ed))}</p>'
+        "</td></tr>"
+        f'<tr><td style="padding:20px 28px 28px;border-top:1px solid {COR_BORDA};font-family:{FONTE};'
+        f'font-size:13px;line-height:1.55;color:{COR_RODAPE};">{rodape_html}</td></tr>'
+        "</table></td></tr></table></body></html>"
     )
-    linhas = [titulo, "", _sem_crase(ed["abertura"]), "", TOP]
-    for s in ed["sinais"]:
-        linhas += [f"- {_sem_crase(s['titulo'])}", f"  {_link_sinal(ed, s)}"]
-    linhas += ["", f"{CHAMADA}: {url}", NOTA_LINKS, "", rodape_txt]
+    linhas = [titulo, ed["nome"], "", _sem_crase(ed["abertura"]), "", TOP]
+    for i, s in enumerate(ed["sinais"], 1):
+        linhas.append(f"{i}. {_sem_crase(s['titulo'])}")
+        if "acao" in s:
+            linhas.append(f"   {ROTULO_ACAO} {_sem_crase(s['acao'])}")
+        linhas.append(f"   {_link_sinal(ed, s)}")
+    linhas += ["", f"{CHAMADA}: {url}", contagem(ed), "", rodape_txt]
     texto = "\n".join(linhas) + "\n"
     limite = ND.GMAIL_CLIP_BYTES - ND.SIZE_MARGIN
     if len(html.encode("utf-8")) >= limite:

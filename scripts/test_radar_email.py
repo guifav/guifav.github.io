@@ -120,63 +120,135 @@ class Base(unittest.TestCase):
         return R.enviar(ed or ed06(), c, R.Api(c, fake), enviar_de_fato=enviar, relogio=relogio, lock_dir=self.tmp)
 
 
+ACAO_0 = "Treinar o mesmo LoRA sobre o GGUF e sobre os pesos em BF16 e comparar numa tarefa real."
+ACAO_1 = "Ler as mudanças incompatíveis antes de subir para a 2.61."
+
+
+def ed06_acao():
+    """A edição de 06/12 com a ação curta em cada sinal (campo `acao`, obrigatório a partir de B.ACAO_DESDE)."""
+    ed = ed06()
+    ed["sinais"][0]["acao"] = ACAO_0
+    ed["sinais"][1]["acao"] = ACAO_1
+    return ed
+
+
 class RenderTest(Base):
+    URL = "https://guifav.dev/radar/2026-12-06/"
+
     def test_formato_aprovado_no_texto(self):
-        ed = ed06()
+        ed = ed06_acao()
         html, texto = R.render(ed)
-        url = "https://guifav.dev/radar/2026-12-06/"
-        esperado = ["AI Intelligence Radar, 6 de dezembro de 2026", "", ed["abertura"], "", "Top sinais",
-                    "- " + ed["sinais"][0]["titulo"], f"  {url}#unsloth-lora-gguf",
-                    "- " + ed["sinais"][1]["titulo"], f"  {url}#ray-2-61-0-token", "",
-                    f"Ler a edição completa: {url}", "(cada título acima também leva à sua seção na página)", "",
+        url = self.URL
+        esperado = ["AI Intelligence Radar, 6 de dezembro de 2026", ed["nome"], "", ed["abertura"], "", "Top sinais",
+                    "1. " + ed["sinais"][0]["titulo"], "   O que fazer. " + ACAO_0, f"   {url}#unsloth-lora-gguf",
+                    "2. " + ed["sinais"][1]["titulo"], "   O que fazer. " + ACAO_1, f"   {url}#ray-2-61-0-token", "",
+                    f"Ler a edição completa: {url}",
+                    "Nesta edição: 376 itens brutos, 10 candidatos avaliados, 2 publicados.", "",
                     "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder.",
                     "Sair da lista: {{{RESEND_UNSUBSCRIBE_URL}}}", "Privacidade: https://guifav.dev/privacidade/#radar"]
         self.assertEqual(texto, "\n".join(esperado) + "\n")
         self.assertEqual(R.assunto(ed), "AI Intelligence Radar, 6 de dezembro de 2026")
+        self.assertNotIn("cada título acima", texto)
 
     def test_formato_aprovado_no_html(self):
-        ed = ed06()
+        ed = ed06_acao()
         html, _ = R.render(ed)
-        partes = ["<h1", "AI Intelligence Radar, 6 de dezembro de 2026</h1>", "Top sinais</h2>",
-                  'href="https://guifav.dev/radar/2026-12-06/#unsloth-lora-gguf"',
-                  'href="https://guifav.dev/radar/2026-12-06/#ray-2-61-0-token"',
-                  "Ler a edição completa: <a href=\"https://guifav.dev/radar/2026-12-06/\"",
-                  "(cada título acima também leva à sua seção na página)",
+        u = self.URL
+        partes = [f"<title>AI Intelligence Radar, 6 de dezembro de 2026</title>",
+                  f'background:{R.DESTAQUE};">&nbsp;</td>',  # faixa do topo
+                  ">AI Intelligence Radar</td>", ">6 de dezembro de 2026</td>",
+                  "<h1 ", f">{R.H.escape(ed['nome'])}</h1>", R.H.escape(ed["abertura"]), ">Top sinais</p>",
+                  ">1</div>", f'<a href="{u}#unsloth-lora-gguf"', f">{R.H.escape(ed['sinais'][0]['titulo'])}</a>",
+                  ">O que fazer.</strong> " + ACAO_0 + "</p>",
+                  ">2</div>", f'<a href="{u}#ray-2-61-0-token"', ">O que fazer.</strong> " + ACAO_1 + "</p>",
+                  f'<a href="{u}" style=', ">Ler a edição completa</a>",
+                  ">Nesta edição: 376 itens brutos, 10 candidatos avaliados, 2 publicados.</p>",
                   "Você recebe este email porque assinou o AI Intelligence Radar. Quer comentar? É só responder.",
-                  '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#777;">Sair da lista</a> &middot; ',
-                  '<a href="https://guifav.dev/privacidade/#radar" style="color:#777;">Privacidade</a>']
+                  '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#737373;text-decoration:underline;">Sair da lista</a>'
+                  " &middot; ",
+                  '<a href="https://guifav.dev/privacidade/#radar" style="color:#737373;text-decoration:underline;">'
+                  "Privacidade</a>"]
         pos = [html.index(p) for p in partes]
         self.assertEqual(pos, sorted(pos))
         self.assertIn(R.H.escape(ed["resumo"]), html)  # pré-cabeçalho
-        self.assertIn(R.H.escape(ed["abertura"]), html)
-        self.assertEqual(html.count("<li "), 2)
+        self.assertEqual(html.count("O que fazer."), 2)
+        self.assertEqual(html.count('<td bgcolor="#FFBE00"'), 1)  # o botão, com cor também para o Outlook
+        self.assertEqual(html.count(f'href="{u}"'), 1)
+        self.assertNotIn("cada título acima", html)
+        self.assertNotIn(f">{u}</a>", html)  # a URL crua saiu, o botão ficou
+        self.assertNotIn("Georgia", html)
+        self.assertIn('<meta name="color-scheme" content="light only">', html)
+
+    def test_identidade_do_site(self):
+        """Cores e fonte do guifav.dev (:root do site): texto #171717, secundário #525252, borda #e5e5e5, fundo #fafafa,
+        destaque #FFBE00 e Inter com a pilha do sistema."""
+        self.assertEqual((R.COR_TEXTO, R.COR_SEC, R.COR_BORDA, R.COR_FUNDO, R.DESTAQUE),
+                         ("#171717", "#525252", "#e5e5e5", "#fafafa", "#FFBE00"))
+        self.assertTrue(R.FONTE.startswith("Inter,"))
+        html, _ = R.render(ed06_acao())
+        self.assertNotIn("#0b57d0", html)  # o azul de link do email antigo
+
+    def test_sem_acao_o_sinal_fica_sem_a_linha(self):
+        """Edição de antes de B.ACAO_DESDE (sem `acao`): o sinal sai sem a linha "O que fazer.", no HTML e no texto."""
+        ed = ed06_acao()
+        del ed["sinais"][1]["acao"]
+        html, texto = R.render(ed)
+        self.assertEqual(html.count("O que fazer."), 1)
+        self.assertEqual(texto.count("O que fazer."), 1)
+        self.assertIn("2. " + ed["sinais"][1]["titulo"] + f"\n   {self.URL}#ray-2-61-0-token\n", texto)
+        html, texto = R.render(ed06())
+        self.assertNotIn("O que fazer.", html + texto)
+
+    def test_contagem_no_singular(self):
+        ed = ed06_acao()
+        ed["sinais"] = ed["sinais"][:1]
+        ed["metodo"]["contagem"] = {"brutos": 1, "novos": 1, "candidatos": 1, "publicados": 1}
+        html, texto = R.render(ed)
+        frase = "Nesta edição: 1 item bruto, 1 candidato avaliado, 1 publicado."
+        self.assertIn(frase, texto)
+        self.assertIn(f">{frase}</p>", html)
+        self.assertNotIn(">2</div>", html)
 
     def test_escape_e_codigo(self):
-        ed = ed06()
+        ed = ed06_acao()
         ed["sinais"][0]["titulo"] = "A & B <x> com `cli --flag`"
+        ed["sinais"][0]["acao"] = "Rodar `pip install -U x` & conferir <y>."
         ed["abertura"] = "Usa `pip install x` e \"aspas\" & <tag>."
         ed["resumo"] = 'Resumo <b>com</b> & "aspas"'
+        ed["nome"] = "Nome <i>com</i> & `código`"
         html, texto = R.render(ed)
         self.assertIn("opacity:0;\">Resumo &lt;b&gt;com&lt;/b&gt; &amp; &quot;aspas&quot;</div>", html)
         self.assertNotIn("<b>", html)
         self.assertIn("A &amp; B &lt;x&gt; com <code style=", html)
         self.assertIn(">cli --flag</code>", html)
-        self.assertNotIn("<x>", html)
-        self.assertNotIn("<tag>", html)
-        self.assertIn("- A & B <x> com cli --flag\n", texto)
+        self.assertIn("</strong> Rodar <code style=", html)
+        self.assertIn(">pip install -U x</code> &amp; conferir &lt;y&gt;.</p>", html)
+        self.assertIn(">Nome &lt;i&gt;com&lt;/i&gt; &amp; `código`</h1>", html)
+        for tag in ("<x>", "<y>", "<tag>", "<i>"):
+            self.assertNotIn(tag, html)
+        self.assertIn("1. A & B <x> com cli --flag\n", texto)
+        self.assertIn("   O que fazer. Rodar pip install -U x & conferir <y>.\n", texto)
         self.assertIn("Usa pip install x e \"aspas\" & <tag>.", texto)
-        self.assertNotIn("`", texto)
+        self.assertNotIn("`", texto.replace("`código`", ""))
+
+    def test_codigo_nao_quebra_linha(self):
+        html, _ = R.render(ed06_acao())
+        self.assertIn("white-space:nowrap;", R.S_CODE)
+        ed = ed06_acao()
+        ed["sinais"][0]["acao"] = "Usar `x`."
+        self.assertIn(f'<code style="{R.S_CODE}">x</code>', R.render(ed)[0])
 
     def test_copia_sem_descadastro(self):
-        html, texto = R.render(ed06(), copia=True)
+        html, texto = R.render(ed06_acao(), copia=True)
         for t in (html, texto):
             self.assertNotIn("RESEND_UNSUBSCRIBE_URL", t)
             self.assertNotIn("Você recebe este email", t)
             self.assertIn("Cópia da edição para o autor. Os inscritos recebem o broadcast radar/2026-12-06.", t)
+            self.assertIn("O que fazer. ", t.replace("</strong>", ""))
 
     def test_limite_do_gmail(self):
         limite = ND.GMAIL_CLIP_BYTES - ND.SIZE_MARGIN
-        ed = ed06()
+        ed = ed06_acao()
         ed["abertura"] = ""
         base = len(R.render(ed)[0].encode("utf-8"))
         ed["abertura"] = "x" * (limite - base)  # exatamente no limite: barra
@@ -188,10 +260,34 @@ class RenderTest(Base):
 
     def test_nome_escapado(self):
         with mock.patch.object(R.B, "NOME", "Radar <b>&"):
-            html, texto = R.render(ed06())
-        self.assertIn("Radar &lt;b&gt;&amp;, 6 de dezembro de 2026</h1>", html)
+            html, texto = R.render(ed06_acao())
+        self.assertIn(">Radar &lt;b&gt;&amp;</td>", html)
         self.assertIn("<title>Radar &lt;b&gt;&amp;, 6", html)
         self.assertTrue(texto.startswith("Radar <b>&, 6 de dezembro de 2026\n"))
+
+    def test_email_real_da_edicao_com_acao_cabe_e_fecha_as_tags(self):
+        from html.parser import HTMLParser
+        vazios = {"meta", "br"}
+
+        class P(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.pilha, self.erros = [], []
+
+            def handle_starttag(self, t, a):
+                if t not in vazios:
+                    self.pilha.append(t)
+
+            def handle_endtag(self, t):
+                if self.pilha and self.pilha[-1] == t:
+                    self.pilha.pop()
+                else:
+                    self.erros.append(t)
+
+        for copia in (False, True):
+            p = P()
+            p.feed(R.render(ed06_acao(), copia=copia)[0])
+            self.assertEqual((p.pilha, p.erros), ([], []))
 
 
 class EdicaoJanelaTest(Base):
