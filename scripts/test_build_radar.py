@@ -164,7 +164,7 @@ class ValidateTest(unittest.TestCase):
         ruins = (("A" * 160 + ".", "161 caracteres, o máximo é 160"), ("Sem ponto final", "uma frase só"),
                  ("Primeira frase. Segunda frase.", "uma frase só"), ("Pergunta? Resposta.", "uma frase só"),
                  ("Uau! Mais uma.", "uma frase só"), ("Fim com reticências...", "uma frase só"),
-                 ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"),
+                 ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"), ("Reticências antes do ponto\u2026.", "uma frase só"),
                  ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
                  ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
                  ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))
