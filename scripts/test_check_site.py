@@ -940,12 +940,13 @@ class TitleAndGroupTest(unittest.TestCase):
                        ("blog/pagina/x/index.html", None),
                        ("blog/a/b/index.html", None),
                        ("blog/tema/ia-sobre-dados-da-empresa/index.html", "insights-lista"),
-                       ("blog/tema/a/b/index.html", None), ("blog/tema/Maiuscula/index.html", None)):
+                       ("blog/tema/a/b/index.html", None), ("blog/tema/Maiuscula/index.html", None),
+                       ("conta/index.html", "conta")):
             with self.subTest(rel=rel):
                 self.assertEqual(E(rel), g)
         self.assertEqual(set(C.CONTENT_GROUPS), {"home", "portfolio", "insights-lista", "insights-artigo", "expert-insights",
                                                  "materiais", "consultoria", "ferramentas", "legal", "cursos",
-                                                 "radar"})
+                                                 "radar", "conta"})
 
     def test_group_literal_and_define_vars(self):
         title = "<title>Guilherme Favaron | Builder e CTO</title>"
@@ -1092,7 +1093,7 @@ class ClaritySourcesTest(unittest.TestCase):
         return (self.REPO / rel).read_text(encoding="utf-8")
 
     def test_root_pages(self):
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES, C.ACCOUNT_PAGE):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertIn(C.GA4_TAG, t)
@@ -1134,7 +1135,7 @@ class NamingSourcesTest(unittest.TestCase):
              "blog-src/src/layouts/PostList.astro", "blog-src/src/components/SubscribeForm.astro",
              "blog-src/src/pages/[slug].astro", "blog-src/src/pages/assinar.astro",
              "blog-src/src/pages/inscricao-enviada.astro", "blog-src/src/pages/inscricao-confirmada.astro",
-             "blog-src/src/pages/inscricao-invalida.astro", "privacidade/index.html", "termos/index.html",
+             "blog-src/src/pages/inscricao-invalida.astro", "privacidade/index.html", "termos/index.html", "conta/index.html",
              "blog-src/src/pages/rss.xml.ts", "workers/newsletter/src/email.ts", "workers/admin/src/index.ts",
              "workers/admin/src/painel.ts", "workers/admin/src/layout.ts")
     ALLOWED = ("Newsletter no LinkedIn: O CTO na Mesa", "LinkedIn newsletter: O CTO na Mesa", "YouTube: IA Aplicada",
@@ -1509,7 +1510,7 @@ class ConsentSourcesTest(unittest.TestCase):
     def test_consent_js_same_version_everywhere(self):
         src = re.search(r"CONSENT_SRC = '([^']+)'", self.read("blog-src/src/consts.ts")).group(1)
         self.assertRegex(src, r"^/assets/consent\.js\?v=\d{12}$")
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES, C.ACCOUNT_PAGE):
             with self.subTest(rel=rel):
                 self.assertEqual(self.read(rel).count(f'<script src="{src}"></script>'), 1)
         self.assertEqual(self.read("blog-src/src/layouts/Base.astro").count(
@@ -1739,7 +1740,7 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertTrue(m)
         src = m.group(1)
         self.assertTrue(src.startswith(C.TRACK_PATH + "?v="))
-        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES):
+        for rel in ("index.html", "portfolio/index.html", C.CONSULTING_PAGE, *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES), C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES, C.ACCOUNT_PAGE):
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertEqual(t.count(f'<script src="{src}"></script>'), 1)
@@ -1852,7 +1853,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 9 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A)
+        self.assertIn("Atualizada em 10 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1)
         # #221 e 3A (09/12): o curso Sutskever 30 na seção Cursos e o player aberto das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -6678,6 +6679,7 @@ MAIN_RULES = {
     "check_post_residues": lambda *a, **k: [],
     "check_llm_ranking": lambda *a, **k: [],
     "check_legal": lambda *a, **k: [],
+    "check_account": lambda *a, **k: [],
     "check_priority_removed": lambda *a, **k: [],
     "check_auth": lambda *a, **k: [],
     "check_date_placeholder": lambda *a, **k: [],
@@ -7708,6 +7710,118 @@ class RadarTest(unittest.TestCase):
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(C.main(args), 1)
         self.assertIn(f"{self.E2}: página do radar ausente", err.getvalue())
+
+
+class AccountPageTest(unittest.TestCase):
+    """Área logada /conta/ (#284): noindex/nofollow, fora dos sitemaps e llms.txt, content_group 'conta' e Clarity mask."""
+
+    REPO = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "_site"
+        self.site.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def w(self, rel: str, content: str):
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    def valid_html(self, *, robots: str = "noindex, nofollow", title: str = C.ACCOUNT_TITLE,
+                   group: str = "conta", main_mask: str = ' data-clarity-mask="true"',
+                   form_mask: str = ' data-clarity-mask="true"',
+                   css: str = "/assets/conta.css?v=202612100010",
+                   js: str = "/assets/conta.js?v=202612100010") -> str:
+        return (
+            f'<!DOCTYPE html><html lang="pt-BR"><head>'
+            f'<meta name="robots" content="{robots}">'
+            f'<title>{title}</title>'
+            f'<link rel="stylesheet" href="/assets/site.css?v=202612092100">'
+            f'<link rel="stylesheet" href="{css}">'
+            f'<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'
+            f"<script>gtag('config','G-K7Y87QNCX8',{{content_group:'{group}'}});</script>"
+            f'</head><body>'
+            f'<main id="conta-main"{main_mask}><form id="perfil-form"{form_mask}></form></main>'
+            f'<script src="{js}"></script></body></html>'
+        )
+
+    def seed_valid(self):
+        self.w(C.ACCOUNT_PAGE, self.valid_html())
+        self.w("assets/conta.css", "body{}")
+        self.w("assets/conta.js", "(()=>{})();")
+        self.w("sitemap-site.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               '<url><loc>https://guifav.dev/</loc><lastmod>2026-12-10T00:00:00+00:00</lastmod></url></urlset>')
+        self.w("llms.txt", "# Guilherme Favaron\n- [Home](https://guifav.dev/): site\n")
+
+    def test_valid_account_page_and_main_integration(self):
+        self.seed_valid()
+        self.assertEqual(C.check_account(self.site), [])
+
+        consts = Path(self.tmp.name) / "consts.ts"
+        consts.write_text("export const PRE_CUTOVER_NOINDEX = false;\n", encoding="utf-8")
+        args = ["--site", str(self.site), "--posts", str(self.tmp.name), "--consts", str(consts)]
+        with isolate_main_rule("check_account"), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 0)
+
+        (self.site / C.ACCOUNT_PAGE).unlink()
+        err = io.StringIO()
+        with isolate_main_rule("check_account"), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(C.main(args), 1)
+        self.assertIn(f"{C.ACCOUNT_PAGE}: página da área logada ausente", err.getvalue())
+
+    def test_rejects_missing_noindex_nofollow_group_masks_assets_or_listing(self):
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(robots="noindex, follow"))
+        self.assertTrue(any("noindex, nofollow" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(group="legal"))
+        self.assertTrue(any("content_group ['conta']" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(main_mask=""))
+        self.assertTrue(any("<main>" in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(form_mask=""))
+        self.assertTrue(any("<form>" in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(css="/assets/conta.css"))
+        self.assertTrue(any("/assets/conta.css" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(js="/assets/conta.js"))
+        self.assertTrue(any("/assets/conta.js" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w("sitemap-site.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               '<url><loc>https://guifav.dev/conta/</loc><lastmod>2026-12-10T00:00:00+00:00</lastmod></url></urlset>')
+        self.assertTrue(any("sitemap-site.xml" in p and "/conta/" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w("llms.txt", "# Guilherme Favaron\n- [Conta](https://guifav.dev/conta/): privada\n")
+        self.assertTrue(any("llms.txt" in p and "/conta/" in p for p in C.check_account(self.site)))
+
+    def test_repo_account_page_passes_rules_and_contrast(self):
+        html = (self.REPO / C.ACCOUNT_PAGE).read_text(encoding="utf-8")
+        site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
+        conta_css = (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8")
+        self.w(C.ACCOUNT_PAGE, html)
+        self.w("assets/site.css", site_css)
+        self.w("assets/conta.css", conta_css)
+        self.w("assets/conta.js", (self.REPO / "assets" / "conta.js").read_text(encoding="utf-8"))
+        self.assertEqual(C.check_account(self.site), [])
+        self.assertEqual(C.check_titles_and_groups(C.ACCOUNT_PAGE, html), [])
+        self.assertEqual(C.check_consent(C.ACCOUNT_PAGE, html), [])
+        self.assertEqual(C.check_ga_host_guard(C.ACCOUNT_PAGE, html), [])
+        self.assertEqual(C.check_tracking(C.ACCOUNT_PAGE, html), [])
+        self.assertEqual(C.check_legal_footer(C.ACCOUNT_PAGE, html), [])
+        self.assertEqual(C.contrast_problems([site_css, conta_css]), [])
+        self.assertIn("conta", C.PRIVACY_ANCHORS)
 
 
 if __name__ == "__main__":

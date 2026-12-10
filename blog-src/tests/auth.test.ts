@@ -933,6 +933,7 @@ test('One Tap: só carrega depois da resposta ao banner (granted ou denied), nun
   for (const [pathname, title] of [
     ['/privacidade/', 'Política de privacidade'],
     ['/termos/', 'Termos de uso'],
+    ['/conta/', 'Minha conta | Guilherme Favaron'],
     ['/404.html', 'Página não encontrada | Guilherme Favaron'],
     ['/inexistente/', 'Página não encontrada | Guilherme Favaron'],
   ]) {
@@ -1224,8 +1225,8 @@ test('limpeza de heating-uid-v1, user_id null literal e consentimento de anúnci
   assert.ok(s1.local.getItem('heating-uid-v1'));
   const callsBeforeSair = s1.gtagCalls.length;
   await s1.click(s1.findClass('guifav-auth-btn')!);
-  const sair = s1.body.findAll((e) => e.attrs.role === 'menuitem')[0];
-  assert.equal(sair.textContent, 'Sair');
+  const sair = s1.body.findAll((e) => e.attrs.role === 'menuitem' && e.tag === 'button')[0];
+  assert.equal(sair.textContent, 'Sair da conta');
   await s1.click(sair);
   assert.equal(s1.signOutCalls(), 1);
   assert.equal(s1.local.getItem('heating-uid-v1'), null);
@@ -1252,7 +1253,7 @@ test('limpeza de heating-uid-v1, user_id null literal e consentimento de anúnci
   });
   await s1b.click(s1b.findClass('guifav-auth-btn')!);
   const callsBeforeOut = s1b.gtagCalls.length;
-  await s1b.click(s1b.body.findAll((e) => e.attrs.role === 'menuitem')[0]);
+  await s1b.click(s1b.body.findAll((e) => e.attrs.role === 'menuitem' && e.tag === 'button')[0]);
   assert.equal(s1b.local.getItem('heating-uid-v1'), null);
   assert.deepEqual(s1b.gtagCalls.slice(callsBeforeOut), [['set', { user_id: null }]]);
 
@@ -1364,7 +1365,7 @@ test('getIdToken pendente com Sair, oposição gravada em outra aba ou troca de 
   const s = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, initialUser: p1.user });
   assert.equal(s.fetchCalls.length, 0);
   await s.click(s.findClass('guifav-auth-btn')!);
-  await s.click(s.body.findAll((e) => e.attrs.role === 'menuitem')[0]);
+  await s.click(s.body.findAll((e) => e.attrs.role === 'menuitem' && e.tag === 'button')[0]);
   assert.equal(s.signOutCalls(), 1);
   p1.resolve('jwt.tardio.saiu');
   await flush();
@@ -1388,7 +1389,7 @@ test('getIdToken pendente com Sair, oposição gravada em outra aba ou troca de 
   assert.equal((q.fetchCalls[0].init?.headers as Record<string, string>).Authorization, 'Bearer jwt.token.falso');
 });
 
-test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome e um item Sair, aria-label com nome, setas, clique fora e Escape', async () => {
+test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, links da conta, separador e Sair da conta, setas, clique fora e Escape', async () => {
   const s = await setupAuth({
     consent: { v: 'granted', t: NOW - 1000 },
     initialUser: makeUser(),
@@ -1418,8 +1419,8 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome e 
   assert.equal(btn.attrs['aria-controls'], 'guifav-auth-menu');
   assert.equal(btn.attrs['aria-expanded'], 'false');
 
-  // Painel (escondido, mascarado) sem role nem id: o nome fica fora do menu ARIA, que só tem o item "Sair" (P3 da
-  // revisão do #212: um role="menu" só tem itens).
+  // Painel (escondido, mascarado) sem role nem id: o nome fica fora do menu ARIA, que só tem itens e separador (P3 da
+  // revisão do #212: um role="menu" só tem itens/separadores).
   assert.equal(menu.hidden, true);
   assert.equal(menu.getAttribute('role'), null);
   assert.equal(menu.getAttribute('id'), null);
@@ -1434,31 +1435,55 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome e 
   assert.equal(list.attrs['aria-label'], 'Conta');
   assert.equal(s.body.findAll((e) => e.attrs.id === 'guifav-auth-menu').length, 1);
   assert.equal(s.body.findAll((e) => e.attrs.role === 'menu').length, 1);
-  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem']);
-  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 1);
-  const sair = list.children[0];
+  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem', 'menuitem', 'separator', 'menuitem']);
+  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 3);
+  const minhaConta = list.children[0];
+  const editarPerfil = list.children[1];
+  const sair = list.children[3];
+  assert.equal(minhaConta.tag, 'a');
+  assert.equal(minhaConta.attrs.href, '/conta/');
+  assert.equal(minhaConta.textContent, 'Minha conta');
+  assert.equal(editarPerfil.tag, 'a');
+  assert.equal(editarPerfil.attrs.href, '/conta/#perfil');
+  assert.equal(editarPerfil.textContent, 'Editar perfil');
   assert.equal(sair.tag, 'button');
-  assert.equal(sair.textContent, 'Sair');
+  assert.equal(sair.attrs.type, 'button');
+  assert.equal(sair.textContent, 'Sair da conta');
   assertSemAvisoNemInterruptor(s, 'menu');
+  assertSemEmail(s, 'menu');
 
   // Teclas com o menu fechado não fazem nada.
   assert.equal(s.keydown('ArrowDown'), false);
 
-  // Abrir foca o item; setas, Home e End ficam no único item e evitam a rolagem da página.
+  // Abrir foca o primeiro item; setas, Home e End percorrem os 3 itens pulando o separador.
   await s.click(btn);
   assert.equal(menu.hidden, false);
   assert.equal(btn.attrs['aria-expanded'], 'true');
-  assert.equal(s.activeElement(), sair, 'abrir menu foca o primeiro item');
-  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
-    assert.equal(s.keydown(key), true, key);
-    assert.equal(s.activeElement(), sair, key);
-  }
+  assert.equal(s.activeElement(), minhaConta, 'abrir menu foca o primeiro item');
+  assert.equal(s.keydown('ArrowDown'), true);
+  assert.equal(s.activeElement(), editarPerfil);
+  assert.equal(s.keydown('ArrowDown'), true);
+  assert.equal(s.activeElement(), sair);
+  assert.equal(s.keydown('ArrowDown'), true);
+  assert.equal(s.activeElement(), minhaConta, 'wrap-around no ArrowDown');
+  assert.equal(s.keydown('ArrowUp'), true);
+  assert.equal(s.activeElement(), sair, 'wrap-around no ArrowUp');
+  assert.equal(s.keydown('Home'), true);
+  assert.equal(s.activeElement(), minhaConta);
+  assert.equal(s.keydown('End'), true);
+  assert.equal(s.activeElement(), sair);
 
   // Escape fecha menu e devolve foco ao botão.
   assert.equal(s.keydown('Escape'), true);
   assert.equal(menu.hidden, true);
   assert.equal(btn.attrs['aria-expanded'], 'false');
   assert.equal(s.activeElement(), btn);
+
+  // Clique em link do menu fecha o menu.
+  await s.click(btn);
+  assert.equal(menu.hidden, false);
+  await s.click(editarPerfil);
+  assert.equal(menu.hidden, true);
 
   // Clique fora fecha o menu.
   await s.click(btn);
@@ -1468,7 +1493,7 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome e 
 
   // Clique no botão com o menu aberto fecha e devolve o foco ao botão.
   await s.click(btn);
-  assert.equal(s.activeElement(), sair);
+  assert.equal(s.activeElement(), minhaConta);
   await s.click(btn);
   assert.equal(menu.hidden, true);
   assert.equal(s.activeElement(), btn);
@@ -1894,7 +1919,7 @@ test('oposição: /identidade responde 409, o vínculo desliga com o: 1 neste na
 
   // Sair e entrar de novo na mesma página também não religa.
   await next.click(next.findClass('guifav-auth-btn')!);
-  await next.click(next.body.findAll((e) => e.attrs.role === 'menuitem')[0]);
+  await next.click(next.body.findAll((e) => e.attrs.role === 'menuitem' && e.tag === 'button')[0]);
   await next.emitAuth(makeUser());
   assert.deepEqual(JSON.parse(local.getItem('heating-link-v1')!), { v: 'denied', t: NOW, uid: UID, o: 1 });
   assert.deepEqual(next.fetchCalls, []);
@@ -2165,8 +2190,8 @@ test('Kimi P2 (rodada 6): logout em outra aba suprime o One Tap nesta aba; Kimi 
   const k = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, heatingLink: { v: 'granted', t: NOW - 1000, uid: 'UidCurso123ABC' }, initialUser: makeUser() });
   const btn = k.findClass('guifav-auth-btn')!;
   await k.click(btn);
-  const sair = k.body.findAll((e) => e.attrs.role === 'menuitem')[0];
-  assert.equal(sair.textContent, 'Sair');
+  const sair = k.body.findAll((e) => e.attrs.role === 'menuitem' && e.tag === 'button')[0];
+  assert.equal(sair.textContent, 'Sair da conta');
   sair.focus();
   await k.click(sair);
   assert.equal(k.activeElement(), btn, 'o foco volta ao botão da conta');
@@ -2841,7 +2866,15 @@ test('Kimi P2 (rodada 5 do #212): o 409 de A vale por uid na aba; A(409) -> B ->
 });
 
 // ---- Gatilho dos cursos (#221): player e material de uma aula só abrem com a conta Google do site. ----
-type Gate = { logged: () => boolean; require: () => Promise<boolean>; uid: () => string | null; idToken: () => Promise<string | null> };
+type Gate = {
+  logged: () => boolean;
+  require: () => Promise<boolean>;
+  ready: () => Promise<boolean>;
+  signOut: () => Promise<void>;
+  firstName: () => string | null;
+  uid: () => string | null;
+  idToken: () => Promise<string | null>;
+};
 const gateOf = (s: { win: Record<string, unknown> }) => s.win.guifavAuthGate as Gate;
 
 test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento guifav-auth-gate e não existe fora de guifav.dev nem em /admin', async () => {
@@ -3178,4 +3211,69 @@ test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, 
   await gateOf(s2).require();
   await gateOf(s2).require();
   assert.equal(s2.signInPopupCalls.length, 2);
+});
+
+test('#284: guifavAuthGate.signOut(), ready(), firstName() sem email e track.js imediato em /conta/', async () => {
+  // 1. signOut() encerra sessão no Firebase, limpa heating-uid-v1, envia user_id null e suprime One Tap.
+  const s1 = await setupAuth({
+    consent: { v: 'granted', t: NOW - 1000 },
+    heatingLink: { v: 'granted', t: NOW - 1000, uid: UID },
+    initialUser: makeUser({ displayName: 'Ana Mendes' }),
+    gisAvailable: true,
+  });
+  assert.equal(gateOf(s1).firstName(), 'Ana');
+  assert.equal(await gateOf(s1).ready(), true);
+  assert.ok(s1.local.getItem('heating-uid-v1'));
+  await gateOf(s1).signOut();
+  assert.equal(s1.signOutCalls(), 1);
+  assert.equal(s1.local.getItem('heating-uid-v1'), null);
+  assert.equal(s1.session.getItem('guifav_one_tap_suppressed'), '1');
+  assert.equal(gateOf(s1).logged(), false);
+  assert.equal(gateOf(s1).firstName(), null);
+  assertSemEmail(s1, 'signOut');
+
+  // 2. displayName parecido com email nunca vaza @ no menu nem em firstName().
+  const sMailName = await setupAuth({
+    consent: { v: 'granted', t: NOW - 1000 },
+    initialUser: makeUser({ displayName: 'maria.secreta@exemplo.com' }),
+  });
+  assert.equal(gateOf(sMailName).firstName(), 'Conta');
+  assert.equal(sMailName.findClass('guifav-auth-name')?.textContent, 'Conectado como Conta');
+  assertSemEmail(sMailName, 'displayName com @');
+
+  // 3. ready() sem banner respondido e sem sessão IDB resolve false sem carregar Firebase.
+  const sNoSession = await setupAuth({ idbMode: 'empty', initialUser: null });
+  assert.equal(await gateOf(sNoSession).ready(), false);
+  assert.deepEqual(sNoSession.firebaseImports, []);
+
+  // 4. ready() com sessão salva no IDB espera restauração do Firebase e resolve true.
+  const sSaved = await setupAuth({ idbMode: 'session', initialUser: makeUser() });
+  assert.equal(await gateOf(sSaved).ready(), true);
+  assert.equal(gateOf(sSaved).logged(), true);
+
+  // 5. track.js carrega auth.js imediatamente em /conta/ (sem esperar idle nem 1,5 s).
+  const appended: El[] = [];
+  const idleCalls: Array<() => void> = [];
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  const html = new El('html');
+  html.attrs.lang = 'pt-BR';
+  const body = html.appendChild(new El('body'));
+  body.attrs['data-theme'] = 'light';
+  const origAppend = body.appendChild.bind(body);
+  body.appendChild = (c: El) => { appended.push(c); return origAppend(c); };
+  const ctx: Record<string, unknown> = {
+    document: {
+      documentElement: html, body, readyState: 'loading', baseURI: 'https://guifav.dev/conta/', referrer: '', cookie: '',
+      createElement: (t: string) => new El(t), querySelector: () => null, addEventListener: () => {},
+    },
+    location: { hostname: 'guifav.dev', pathname: '/conta/', href: 'https://guifav.dev/conta/' },
+    sessionStorage: new Storage(), localStorage: new Storage(), URL, JSON, Date,
+    setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms }),
+    requestIdleCallback: (fn: () => void) => idleCalls.push(fn),
+  };
+  ctx.window = ctx;
+  vm.runInContext(TRACK_SRC, vm.createContext(ctx));
+  assert.equal(idleCalls.length, 0, 'em /conta/ não espera idle');
+  assert.equal(appended.length, 1, 'em /conta/ injeta auth.js na hora');
+  assert.match(appended[0].attrs.src, /^\/assets\/auth\.js\?v=\d{12}$/);
 });
