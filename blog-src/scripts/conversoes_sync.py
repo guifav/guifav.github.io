@@ -953,6 +953,159 @@ def _mark_empty_profiles(c: TS.Clients, empty_profiles: list[dict], now_iso: str
         )
 
 
+def _read_record_by_id(c: TS.Clients, plural: str, singular: str, rid: str, op: str) -> dict | None:
+    """Lê um registro pelo id na REST do Twenty. Retorna None em 404; propaga qualquer outro erro."""
+    try:
+        data = c.twenty("GET", f"/rest/{plural}/{urllib.parse.quote(rid)}", op=op)
+    except SyncError as exc:
+        if str(exc).startswith("Twenty respondeu 404 "):
+            return None
+        raise
+    rec = (data.get("data") or {}).get(singular) if isinstance(data.get("data"), dict) else None
+    if rec is None:
+        return None
+    if not isinstance(rec, dict) or rec.get("id") != rid:
+        raise SyncError(f"leitura de {singular} inválida")
+    return rec
+
+
+def _remove_company_from_index(c_idx: dict, comp_obj: dict, *, to_trash: bool) -> None:
+    """Remove `comp_obj` dos índices ativos em memória e, se `to_trash`, registra domínio e nome na lixeira."""
+    cid = comp_obj.get("id")
+    for bucket in (c_idx["active_by_domain"], c_idx["active_by_name"]):
+        empty_keys = []
+        for k, items in bucket.items():
+            filtered = [item for item in items if item.get("id") != cid]
+            if filtered:
+                bucket[k] = filtered
+            else:
+                empty_keys.append(k)
+        for k in empty_keys:
+            del bucket[k]
+    if to_trash:
+        dom = _company_domain(comp_obj)
+        nname = normalize_company_name(comp_obj.get("name"))
+        if dom:
+            c_idx["trashed_domains"].add(dom)
+        if nname:
+            c_idx["trashed_names"].add(nname)
+
+
+def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
+    """Calcula o plano de atualização de uma Pessoa (precedência CRM vs conta e Decisão 4) sem mutar estado."""
+    local_counts: Counter = Counter()
+    patch: dict = {}
+    new_crm_name = prof["crm_name"]
+    new_crm_role = prof["crm_role"]
+    new_crm_company_id = prof["crm_company_id"]
+
+    # 1) Nome -> Person.name ({firstName, lastName})
+    want_name = prof["name"]
+    if want_name is not None:
+        cur_name = _person_name_str(target)
+        snap_name = prof["crm_name"]
+        if cur_name == want_name:
+            new_crm_name = want_name
+        elif not cur_name or (snap_name is not None and cur_name == snap_name):
+            patch["name"] = split_full_name(want_name)
+            new_crm_name = want_name
+        else:
+            local_counts["conflito_perfil_crm"] += 1
+
+    # 2) Cargo -> Person.jobTitle
+    want_role = prof["role"]
+    if want_role is not None:
+        cur_role = _clean_crm_str(target.get("jobTitle"))
+        snap_role = prof["crm_role"]
+        if cur_role == want_role:
+            new_crm_role = want_role
+        elif not cur_role or (snap_role is not None and cur_role == snap_role):
+            patch["jobTitle"] = want_role
+            new_crm_role = want_role
+        else:
+            local_counts["conflito_perfil_crm"] += 1
+
+    # 3) Empresa -> Person.companyId (Decisão 4: domínio corporativo, match domínio, match nome, lixeira, criação)
+    cur_cid = _person_company_id(target)
+    snap_cid = prof["crm_company_id"]
+    can_change_company = (not cur_cid) or (snap_cid is not None and cur_cid == snap_cid)
+    want_company_name = prof["company"]
+    has_company_input = bool(want_company_name or prof["company_website"])
+    corp_domain = resolve_corporate_domain(prof["company_website"], prof["email"])
+
+    company_domain_update: tuple[dict, str] | None = None
+    company_to_create: tuple[str, str] | None = None
+
+    if corp_domain is None:
+        if want_company_name:
+            local_counts["empresa_sem_dominio"] += 1
+    else:
+        # Prioridade 1: match por domínio
+        by_dom = c_idx["active_by_domain"].get(corp_domain) or []
+        if by_dom:
+            matched_comp = by_dom[0]
+            if len(by_dom) > 1:
+                local_counts["empresa_empate_dominio"] += 1
+            if cur_cid == matched_comp["id"]:
+                if _full(TWENTY_PERSON_ID, matched_comp["id"]):
+                    new_crm_company_id = matched_comp["id"]
+            elif can_change_company:
+                patch["companyId"] = matched_comp["id"]
+                if _full(TWENTY_PERSON_ID, matched_comp["id"]):
+                    new_crm_company_id = matched_comp["id"]
+            elif has_company_input:
+                local_counts["conflito_perfil_crm"] += 1
+        elif corp_domain in c_idx["trashed_domains"]:
+            if can_change_company or has_company_input:
+                local_counts["empresa_na_lixeira"] += 1
+        else:
+            # Prioridade 2: match por nome normalizado em todas as Company ativas
+            norm_name = normalize_company_name(want_company_name)
+            if norm_name:
+                by_name = c_idx["active_by_name"].get(norm_name) or []
+                if by_name:
+                    without_dom = [comp for comp in by_name if not _company_raw_domain_url(comp)]
+                    if without_dom:
+                        matched_comp = without_dom[0]
+                        if len(by_name) > 1:
+                            local_counts["empresa_empate_nome"] += 1
+                        if cur_cid == matched_comp["id"]:
+                            company_domain_update = (matched_comp, corp_domain)
+                            if _full(TWENTY_PERSON_ID, matched_comp["id"]):
+                                new_crm_company_id = matched_comp["id"]
+                        elif can_change_company:
+                            company_domain_update = (matched_comp, corp_domain)
+                            patch["companyId"] = matched_comp["id"]
+                            if _full(TWENTY_PERSON_ID, matched_comp["id"]):
+                                new_crm_company_id = matched_comp["id"]
+                        else:
+                            local_counts["conflito_perfil_crm"] += 1
+                    else:
+                        local_counts["empresa_conflito_dominio"] += 1
+                elif norm_name in c_idx["trashed_names"]:
+                    local_counts["empresa_na_lixeira"] += 1
+                else:
+                    # Prioridade 3: criação de nova Company (somente se Person.companyId não estiver bloqueado pelo CRM)
+                    if can_change_company:
+                        company_to_create = (want_company_name, corp_domain)
+                    else:
+                        local_counts["conflito_perfil_crm"] += 1
+            else:
+                # Domínio corporativo válido mas sem nome da empresa: nunca usa domínio como nome.
+                if can_change_company or has_company_input:
+                    local_counts["empresa_sem_nome"] += 1
+
+    return {
+        "patch": patch,
+        "new_crm_name": new_crm_name,
+        "new_crm_role": new_crm_role,
+        "new_crm_company_id": new_crm_company_id,
+        "company_domain_update": company_domain_update,
+        "company_to_create": company_to_create,
+        "local_counts": local_counts,
+    }
+
+
 def _sync_profiles(
     c: TS.Clients,
     profile_rows: list[dict],
@@ -969,6 +1122,9 @@ def _sync_profiles(
     now_iso = stamp(_now())
     dry_comp_seq = 0
 
+    # A API REST do Twenty v2.32 não oferece compare-and-swap atômico: em --apply, reler Person e Company
+    # imediatamente antes de escrever fecha a janela do lote paginado; a janela residual entre GET /rest/.../{id}
+    # e PATCH /rest/.../{id} é limite conhecido e aceito da API.
     for prof in profile_rows:
         persons = p_idx.get(prof["email"]) or []
         if len(persons) == 0:
@@ -979,124 +1135,114 @@ def _sync_profiles(
             continue
         target = persons[0]
 
-        patch: dict = {}
-        new_crm_name = prof["crm_name"]
-        new_crm_role = prof["crm_role"]
-        new_crm_company_id = prof["crm_company_id"]
+        plan = _evaluate_profile(prof, target, c_idx)
+        has_twenty_write = bool(plan["patch"] or plan["company_domain_update"] or plan["company_to_create"])
+        snapshot_changed = (
+            plan["new_crm_name"] != prof["crm_name"]
+            or plan["new_crm_role"] != prof["crm_role"]
+            or plan["new_crm_company_id"] != prof["crm_company_id"]
+        )
 
-        # 1) Nome -> Person.name ({firstName, lastName})
-        want_name = prof["name"]
-        if want_name is not None:
-            cur_name = _person_name_str(target)
-            snap_name = prof["crm_name"]
-            if cur_name == want_name:
-                new_crm_name = want_name
-            elif not cur_name or (snap_name is not None and cur_name == snap_name):
-                patch["name"] = split_full_name(want_name)
-                new_crm_name = want_name
-            else:
-                counts["conflito_perfil_crm"] += 1
+        # Em --apply, relê a Person fresca ANTES de criar Company ou enviar qualquer PATCH, evitando sobrescrever
+        # edições manuais feitas no CRM após a listagem inicial ou criar Company órfã quando companyId conflitar.
+        if apply and (has_twenty_write or snapshot_changed):
+            fresh_person = _read_record_by_id(c, "people", "person", target["id"], "ler pessoa")
+            if fresh_person is None or fresh_person.get("deletedAt") or prof["email"] not in TS._emails(fresh_person):
+                counts["pessoa_ausente"] += 1
+                continue
+            target.clear()
+            target.update(fresh_person)
+            plan = _evaluate_profile(prof, target, c_idx)
 
-        # 2) Cargo -> Person.jobTitle
-        want_role = prof["role"]
-        if want_role is not None:
-            cur_role = _clean_crm_str(target.get("jobTitle"))
-            snap_role = prof["crm_role"]
-            if cur_role == want_role:
-                new_crm_role = want_role
-            elif not cur_role or (snap_role is not None and cur_role == snap_role):
-                patch["jobTitle"] = want_role
-                new_crm_role = want_role
-            else:
-                counts["conflito_perfil_crm"] += 1
-
-        # 3) Empresa -> Person.companyId (Decisão 4: domínio corporativo, match domínio, match nome, lixeira, criação)
-        cur_cid = _person_company_id(target)
-        snap_cid = prof["crm_company_id"]
-        can_change_company = (not cur_cid) or (snap_cid is not None and cur_cid == snap_cid)
-        want_company_name = prof["company"]
-        has_company_input = bool(want_company_name or prof["company_website"])
-        corp_domain = resolve_corporate_domain(prof["company_website"], prof["email"])
-
-        company_domain_update: tuple[dict, str] | None = None
-        company_to_create: tuple[str, str] | None = None
-
-        if corp_domain is None:
-            if want_company_name:
-                counts["empresa_sem_dominio"] += 1
-        else:
-            # Prioridade 1: match por domínio
-            by_dom = c_idx["active_by_domain"].get(corp_domain) or []
-            if by_dom:
-                matched_comp = by_dom[0]
-                if len(by_dom) > 1:
-                    counts["empresa_empate_dominio"] += 1
-                if cur_cid == matched_comp["id"]:
-                    if _full(TWENTY_PERSON_ID, matched_comp["id"]):
-                        new_crm_company_id = matched_comp["id"]
-                elif can_change_company:
-                    patch["companyId"] = matched_comp["id"]
-                    if _full(TWENTY_PERSON_ID, matched_comp["id"]):
-                        new_crm_company_id = matched_comp["id"]
-                elif has_company_input:
-                    counts["conflito_perfil_crm"] += 1
-            elif corp_domain in c_idx["trashed_domains"]:
-                if can_change_company or has_company_input:
-                    counts["empresa_na_lixeira"] += 1
-            else:
-                # Prioridade 2: match por nome normalizado em todas as Company ativas
-                norm_name = normalize_company_name(want_company_name)
-                if norm_name:
-                    by_name = c_idx["active_by_name"].get(norm_name) or []
-                    if by_name:
-                        without_dom = [comp for comp in by_name if not _company_raw_domain_url(comp)]
-                        if without_dom:
-                            matched_comp = without_dom[0]
-                            if len(by_name) > 1:
-                                counts["empresa_empate_nome"] += 1
-                            if cur_cid == matched_comp["id"]:
-                                company_domain_update = (matched_comp, corp_domain)
-                                if _full(TWENTY_PERSON_ID, matched_comp["id"]):
-                                    new_crm_company_id = matched_comp["id"]
-                            elif can_change_company:
-                                company_domain_update = (matched_comp, corp_domain)
-                                patch["companyId"] = matched_comp["id"]
-                                if _full(TWENTY_PERSON_ID, matched_comp["id"]):
-                                    new_crm_company_id = matched_comp["id"]
-                            else:
-                                counts["conflito_perfil_crm"] += 1
-                        else:
-                            counts["empresa_conflito_dominio"] += 1
-                    elif norm_name in c_idx["trashed_names"]:
-                        counts["empresa_na_lixeira"] += 1
-                    else:
-                        # Prioridade 3: criação de nova Company (somente se Person.companyId não estiver bloqueado pelo CRM)
-                        if can_change_company:
-                            company_to_create = (want_company_name, corp_domain)
-                        else:
-                            counts["conflito_perfil_crm"] += 1
-                else:
-                    # Domínio corporativo válido mas sem nome da empresa: nunca usa domínio como nome.
-                    if can_change_company or has_company_input:
-                        counts["empresa_sem_nome"] += 1
+        counts.update(plan["local_counts"])
+        patch = plan["patch"]
+        new_crm_name = plan["new_crm_name"]
+        new_crm_role = plan["new_crm_role"]
+        new_crm_company_id = plan["new_crm_company_id"]
+        company_domain_update = plan["company_domain_update"]
+        company_to_create = plan["company_to_create"]
+        company_aborted = False
 
         # Escritas da Company (quando houver), atualizando índices em memória para dedupe na mesma rodada.
         if company_domain_update is not None:
             comp_obj, dom = company_domain_update
-            dn_payload = _build_domain_name(dom, comp_obj)
-            counts["empresas_a_atualizar"] += 1
             if apply:
-                c.twenty(
-                    "PATCH",
-                    f"/rest/companies/{urllib.parse.quote(comp_obj['id'])}",
-                    {"domainName": dn_payload},
-                    op="atualizar dominio da empresa",
-                )
-            comp_obj["domainName"] = dn_payload
-            dom_list = c_idx["active_by_domain"].setdefault(dom, [])
-            if comp_obj not in dom_list:
-                dom_list.append(comp_obj)
-                dom_list.sort(key=_company_sort_key)
+                fresh_comp = _read_record_by_id(c, "companies", "company", comp_obj["id"], "ler empresa")
+                if fresh_comp is None:
+                    _remove_company_from_index(c_idx, comp_obj, to_trash=False)
+                    counts["empresa_ausente"] += 1
+                    patch.pop("companyId", None)
+                    new_crm_company_id = prof["crm_company_id"]
+                    company_aborted = True
+                elif fresh_comp.get("deletedAt"):
+                    comp_obj.clear()
+                    comp_obj.update(fresh_comp)
+                    _remove_company_from_index(c_idx, comp_obj, to_trash=True)
+                    counts["empresa_na_lixeira"] += 1
+                    patch.pop("companyId", None)
+                    new_crm_company_id = prof["crm_company_id"]
+                    company_aborted = True
+                else:
+                    fresh_raw_url = _company_raw_domain_url(fresh_comp)
+                    fresh_dom = _company_domain(fresh_comp)
+                    if normalize_company_name(fresh_comp.get("name")) != normalize_company_name(prof["company"]):
+                        _remove_company_from_index(c_idx, comp_obj, to_trash=False)
+                        comp_obj.clear()
+                        comp_obj.update(fresh_comp)
+                        new_nname = normalize_company_name(fresh_comp.get("name"))
+                        if new_nname:
+                            name_list = c_idx["active_by_name"].setdefault(new_nname, [])
+                            name_list.append(comp_obj)
+                            name_list.sort(key=_company_sort_key)
+                        if fresh_dom:
+                            dom_list = c_idx["active_by_domain"].setdefault(fresh_dom, [])
+                            dom_list.append(comp_obj)
+                            dom_list.sort(key=_company_sort_key)
+                        counts["empresa_conflito_dominio"] += 1
+                        patch.pop("companyId", None)
+                        new_crm_company_id = prof["crm_company_id"]
+                        company_aborted = True
+                    else:
+                        comp_obj.clear()
+                        comp_obj.update(fresh_comp)
+                        if not fresh_raw_url:
+                            dn_payload = _build_domain_name(dom, fresh_comp)
+                            counts["empresas_a_atualizar"] += 1
+                            c.twenty(
+                                "PATCH",
+                                f"/rest/companies/{urllib.parse.quote(comp_obj['id'])}",
+                                {"domainName": dn_payload},
+                                op="atualizar dominio da empresa",
+                            )
+                            comp_obj["domainName"] = dn_payload
+                            dom_list = c_idx["active_by_domain"].setdefault(dom, [])
+                            if comp_obj not in dom_list:
+                                dom_list.append(comp_obj)
+                                dom_list.sort(key=_company_sort_key)
+                        elif fresh_dom == dom:
+                            # Já recebeu o mesmo domínio no CRM: vincula sem PATCH redundante na Company.
+                            dom_list = c_idx["active_by_domain"].setdefault(dom, [])
+                            if comp_obj not in dom_list:
+                                dom_list.append(comp_obj)
+                                dom_list.sort(key=_company_sort_key)
+                        else:
+                            counts["empresa_conflito_dominio"] += 1
+                            patch.pop("companyId", None)
+                            new_crm_company_id = prof["crm_company_id"]
+                            company_aborted = True
+                            if fresh_dom:
+                                dom_list = c_idx["active_by_domain"].setdefault(fresh_dom, [])
+                                if comp_obj not in dom_list:
+                                    dom_list.append(comp_obj)
+                                    dom_list.sort(key=_company_sort_key)
+            else:
+                dn_payload = _build_domain_name(dom, comp_obj)
+                counts["empresas_a_atualizar"] += 1
+                comp_obj["domainName"] = dn_payload
+                dom_list = c_idx["active_by_domain"].setdefault(dom, [])
+                if comp_obj not in dom_list:
+                    dom_list.append(comp_obj)
+                    dom_list.sort(key=_company_sort_key)
 
         if company_to_create is not None:
             cname, dom = company_to_create
@@ -1122,7 +1268,7 @@ def _sync_profiles(
             if _full(TWENTY_PERSON_ID, cid):
                 new_crm_company_id = cid
 
-        # Escrita na Person (somente campos que mudam e respeitam precedência).
+        # Escrita na Person (somente campos que mudam e respeitam precedência após releitura fresca).
         if patch:
             counts["perfis_a_atualizar"] += 1
             if apply:
@@ -1141,14 +1287,22 @@ def _sync_profiles(
         else:
             counts["perfis_sem_mudanca"] += 1
 
-        # Snapshot no D1 (somente em --apply e somente quando algo mudou ou falta carimbo de sync).
+        # Snapshot no D1 (somente em --apply e somente quando houve escrita/empate ou atualização sem conflito).
         snapshot_changed = (
             new_crm_name != prof["crm_name"]
             or new_crm_role != prof["crm_role"]
             or new_crm_company_id != prof["crm_company_id"]
         )
         needs_sync_stamp = prof["crm_synced_at"] is None or prof["updated_at"] > prof["crm_synced_at"]
-        if apply and (patch or snapshot_changed or needs_sync_stamp):
+        had_conflict_or_pending = bool(
+            company_aborted
+            or plan["local_counts"].get("conflito_perfil_crm")
+            or plan["local_counts"].get("empresa_sem_dominio")
+            or plan["local_counts"].get("empresa_sem_nome")
+            or plan["local_counts"].get("empresa_conflito_dominio")
+            or plan["local_counts"].get("empresa_na_lixeira")
+        )
+        if apply and (patch or snapshot_changed or (needs_sync_stamp and not had_conflict_or_pending)):
             sync_ts = max(now_iso, prof["updated_at"])
             c.d1(
                 "UPDATE user_profiles "
@@ -1211,7 +1365,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         "perfis_a_atualizar", "perfis_sem_mudanca", "conflito_perfil_crm",
         "empresas_a_criar", "empresas_a_atualizar",
         "empresa_sem_dominio", "empresa_sem_nome",
-        "empresa_conflito_dominio", "empresa_na_lixeira",
+        "empresa_conflito_dominio", "empresa_na_lixeira", "empresa_ausente",
         "empresa_empate_dominio", "empresa_empate_nome",
     ):
         counts[k] += 0  # sempre visíveis na saída

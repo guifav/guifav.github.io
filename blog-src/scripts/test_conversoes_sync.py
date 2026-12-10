@@ -251,6 +251,16 @@ class Fake:
             n = int(q["limit"])
             page = items[:n]
             return 200, {"data": {key: page}, "pageInfo": {"hasNextPage": len(items) > n, "endCursor": page[-1]["id"] if page else None}}
+        if u.path.startswith("/rest/people/") and method == "GET":
+            pid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
+            if pid not in self.people:
+                return 404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]}
+            return 200, {"data": {"person": self.people[pid]}}
+        if u.path.startswith("/rest/companies/") and method == "GET":
+            cid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
+            if cid not in self.companies:
+                return 404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]}
+            return 200, {"data": {"company": self.companies[cid]}}
         if u.path == "/rest/people" and method == "POST":
             # emails é campo único no Twenty, inclusive contra a lixeira
             if any((p.get("emails") or {}).get("primaryEmail") == data["emails"]["primaryEmail"] for p in self.people.values()):
@@ -3266,6 +3276,198 @@ class PerfilSyncTest(unittest.TestCase):
             "Beltrano", "Secreto", "Horizonte", "horizonte.com.br", "Sem Dominio",
         ):
             self.assertNotIn(pii, combined)
+
+    def test_fresh_reread_detects_concurrent_person_edits_and_blocks_orphan_company(self):
+        # Rodada 1 do Kimi (P1): edição manual em Person entre a listagem inicial e o PATCH deve ser detectada pela
+        # releitura fresca (GET /rest/people/{id}) ANTES de criar Company ou enviar PATCH.
+        c_manual = company("c-manual", "Manual CRM", "https://manual.com.br")
+        f = Fake(
+            people=[
+                bare_person("p1", "ana@gmail.com"),
+                bare_person("p2", "bruno@gmail.com"),
+            ],
+            companies=[c_manual],
+        )
+        f.add_profile(
+            "ana@gmail.com",
+            name="Ana Silva",
+            role="CTO",
+            company="Startup Orfa",
+            company_website="startuporfa.com.br",
+            updated_at="2026-12-10T10:00:00.000Z",
+        )
+        f.add_profile(
+            "bruno@gmail.com",
+            name="Bruno Costa",
+            role="Diretor",
+            updated_at="2026-12-10T10:01:00.000Z",
+        )
+
+        # Simula edições manuais no Twenty logo após a listagem inicial de companies (antes de qualquer escrita).
+        state = {"mutated": False}
+
+        def mutate_after_listing(method, path, data):
+            if not state["mutated"] and method == "GET" and path == "/rest/companies":
+                state["mutated"] = True
+                # p1: humano edita jobTitle e companyId no CRM (deixando name vazio).
+                f.people["p1"]["jobTitle"] = "VP Manual"
+                f.people["p1"]["companyId"] = "c-manual"
+                # p2: humano edita todos os campos no CRM (name e jobTitle).
+                f.people["p2"]["name"] = {"firstName": "Bruno", "lastName": "Editado"}
+                f.people["p2"]["jobTitle"] = "CEO Manual"
+            return None
+
+        f.fail = mutate_after_listing
+        counts, _ = run(f, apply=True)
+
+        # p1: só name atualizou; jobTitle e companyId preservados; nenhuma Company órfã criada!
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Silva"})
+        self.assertEqual(f.people["p1"]["jobTitle"], "VP Manual")
+        self.assertEqual(f.people["p1"]["companyId"], "c-manual")
+        self.assertEqual([c["id"] for c in f.companies.values()], ["c-manual"])
+        prof1 = f.profile_row("ana@gmail.com")
+        self.assertEqual(prof1["crm_name"], "Ana Silva")
+        self.assertIsNone(prof1["crm_role"])
+        self.assertIsNone(prof1["crm_company_id"])
+
+        # p2: todos os campos viraram conflito -> zero PATCH em p2 e zero snapshot gravado!
+        self.assertEqual(f.people["p2"]["name"], {"firstName": "Bruno", "lastName": "Editado"})
+        self.assertEqual(f.people["p2"]["jobTitle"], "CEO Manual")
+        prof2 = f.profile_row("bruno@gmail.com")
+        self.assertIsNone(prof2["crm_name"])
+        self.assertIsNone(prof2["crm_role"])
+        self.assertIsNone(prof2["crm_synced_at"])
+        self.assertNotIn(("PATCH", "/rest/people/p2"), f.twenty_writes())
+        self.assertNotIn(("POST", "/rest/companies"), f.twenty_writes())
+
+        # Contagens exatas (sem dupla contagem após reavaliação fresca).
+        self.assertEqual(counts["conflito_perfil_crm"], 4)  # 2 em p1 + 2 em p2
+        self.assertEqual(counts["perfis_a_atualizar"], 1)  # só p1
+        self.assertEqual(counts["perfis_sem_mudanca"], 1)  # p2
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        # Releitura fresca GET /rest/people/{id} ocorreu antes de PATCH /rest/people/p1.
+        get_p1_idx = next(i for i, c in enumerate(f.calls) if c[0] == "GET" and c[1] == "/rest/people/p1")
+        patch_p1_idx = next(i for i, c in enumerate(f.calls) if c[0] == "PATCH" and c[1] == "/rest/people/p1")
+        self.assertLess(get_p1_idx, patch_p1_idx)
+
+    def test_fresh_reread_company_preserves_new_secondary_links_and_handles_concurrent_changes(self):
+        # Rodada 1 do Kimi (P1): antes de PATCH /rest/companies/{id} (match por nome), relê a Company fresca.
+        f = Fake(
+            people=[
+                bare_person("p-sec", "a@cafe.com.br"),
+                bare_person("p-conf", "b@alfa.com.br"),
+                bare_person("p-same", "c@mesmo.com.br"),
+                bare_person("p-trash", "d@lixo.com.br"),
+                bare_person("p-404", "e@sumiu.com.br"),
+            ],
+            companies=[
+                company("c-cafe", "Cafe Central", ""),
+                company("c-alfa", "Alfa Co", ""),
+                company("c-mesmo", "Mesmo Co", ""),
+                company("c-lixo", "Lixo Co", ""),
+                company("c-sumiu", "Sumiu Co", ""),
+            ],
+        )
+        f.add_profile("a@cafe.com.br", company="Cafe Central", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("b@alfa.com.br", company="Alfa Co", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("c@mesmo.com.br", company="Mesmo Co", updated_at="2026-12-10T10:02:00.000Z")
+        f.add_profile("d@lixo.com.br", company="Lixo Co", updated_at="2026-12-10T10:03:00.000Z")
+        f.add_profile("e@sumiu.com.br", company="Sumiu Co", updated_at="2026-12-10T10:04:00.000Z")
+
+        fresh_links = [{"url": "https://blog.cafe.com.br", "label": "Blog novo"}]
+        state = {"mutated": False}
+
+        def mutate_companies_after_listing(method, path, data):
+            if not state["mutated"] and method == "GET" and path == "/rest/people/p-sec":
+                state["mutated"] = True
+                # 1) c-cafe ganhou secondaryLinks e primaryLinkLabel manualmente no CRM -> devem ser preservados!
+                f.companies["c-cafe"]["domainName"]["primaryLinkLabel"] = "Site oficial"
+                f.companies["c-cafe"]["domainName"]["secondaryLinks"] = copy.deepcopy(fresh_links)
+                # 2) c-alfa ganhou OUTRO domínio -> vira empresa_conflito_dominio sem PATCH nem vínculo!
+                f.companies["c-alfa"]["domainName"]["primaryLinkUrl"] = "https://outra-alfa.com.br"
+                # 3) c-mesmo já ganhou o MESMO domínio -> vincula sem PATCH redundante na Company!
+                f.companies["c-mesmo"]["domainName"]["primaryLinkUrl"] = "https://www.mesmo.com.br/"
+                # 4) c-lixo foi enviada para a lixeira -> empresa_na_lixeira sem PATCH nem vínculo!
+                f.companies["c-lixo"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                # 5) c-sumiu foi apagada definitivamente (404) -> empresa_ausente sem PATCH nem vínculo!
+                del f.companies["c-sumiu"]
+            return None
+
+        f.fail = mutate_companies_after_listing
+        counts, _ = run(f, apply=True)
+
+        # 1) c-cafe recebeu PATCH preservando primaryLinkLabel e secondaryLinks frescos!
+        self.assertEqual(f.companies["c-cafe"]["domainName"], {
+            "primaryLinkUrl": "https://cafe.com.br",
+            "primaryLinkLabel": "Site oficial",
+            "secondaryLinks": fresh_links,
+        })
+        self.assertEqual(f.people["p-sec"]["companyId"], "c-cafe")
+
+        # 2) c-alfa não foi sobrescrita e p-conf não foi vinculada.
+        self.assertEqual(f.companies["c-alfa"]["domainName"]["primaryLinkUrl"], "https://outra-alfa.com.br")
+        self.assertIsNone(f.people["p-conf"]["companyId"])
+        self.assertNotIn(("PATCH", "/rest/companies/c-alfa"), f.twenty_writes())
+
+        # 3) c-mesmo não recebeu PATCH redundante, mas p-same foi vinculada!
+        self.assertNotIn(("PATCH", "/rest/companies/c-mesmo"), f.twenty_writes())
+        self.assertEqual(f.people["p-same"]["companyId"], "c-mesmo")
+
+        # 4) c-lixo e c-sumiu não receberam PATCH nem vínculo.
+        self.assertIsNone(f.people["p-trash"]["companyId"])
+        self.assertIsNone(f.people["p-404"]["companyId"])
+        self.assertNotIn(("PATCH", "/rest/companies/c-lixo"), f.twenty_writes())
+        self.assertNotIn(("PATCH", "/rest/companies/c-sumiu"), f.twenty_writes())
+
+        self.assertEqual(counts["empresas_a_atualizar"], 1)  # só c-cafe
+        self.assertEqual(counts["empresa_conflito_dominio"], 1)  # c-alfa
+        self.assertEqual(counts["empresa_na_lixeira"], 1)  # c-lixo
+        self.assertEqual(counts["empresa_ausente"], 1)  # c-sumiu
+        self.assertEqual(counts["perfis_a_atualizar"], 2)  # p-sec e p-same
+
+    def test_fresh_reread_detects_soft_deleted_missing_or_reassigned_person_before_write(self):
+        f = Fake(
+            people=[
+                bare_person("p-trash", "a@alfa.com.br"),
+                bare_person("p-404", "b@beta.com.br"),
+                bare_person("p-email", "c@gama.com.br"),
+            ],
+        )
+        f.add_profile("a@alfa.com.br", name="Ana", company="Alfa", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("b@beta.com.br", name="Bruno", company="Beta", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("c@gama.com.br", name="Carla", company="Gama", updated_at="2026-12-10T10:02:00.000Z")
+
+        state = {"mutated": False}
+
+        def mutate_people(method, path, data):
+            if not state["mutated"] and method == "GET" and path == "/rest/companies":
+                state["mutated"] = True
+                f.people["p-trash"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                del f.people["p-404"]
+                f.people["p-email"]["emails"] = {"primaryEmail": "outro@gama.com.br", "additionalEmails": []}
+            return None
+
+        f.fail = mutate_people
+        counts, _ = run(f, apply=True)
+
+        self.assertEqual(counts["pessoa_ausente"], 3)
+        self.assertEqual(counts["perfis_a_atualizar"], 0)
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        self.assertEqual(f.twenty_writes(), [])
+        self.assertEqual(f.d1_writes(), [])
+        self.assertEqual(f.companies, {})
+        for em in ("a@alfa.com.br", "b@beta.com.br", "c@gama.com.br"):
+            self.assertIsNone(f.profile_row(em)["crm_synced_at"])
+
+        # Erro 500 na releitura fresca propaga SyncError (fail-closed, nunca conta como pessoa_ausente).
+        g = Fake(
+            people=[bare_person("p-err", "a@alfa.com.br")],
+            fail=lambda m, p, d: (500, {"errors": [{"message": "erro temporário"}]}) if m == "GET" and p == "/rest/people/p-err" else None,
+        )
+        g.add_profile("a@alfa.com.br", name="Ana", company="Alfa")
+        with self.assertRaisesRegex(S.SyncError, "Twenty respondeu 500"):
+            run(g, apply=True)
+        self.assertEqual((g.twenty_writes(), g.d1_writes()), ([], []))
 
 
 if __name__ == "__main__":
