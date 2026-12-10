@@ -174,8 +174,8 @@ class ValidateTest(unittest.TestCase):
         ok = ("A" * 19 + ".", "Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
               "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
               "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
-              "Migrar para `ASP.NET` 10 antes de subir.", "Usar o settings.json do host.", "Conferir `a.Bc` no código.",
-              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o Node.js 24.")
+              "Migrar para `ASP.NET` 10 antes de subir.", "Usar o `settings.json` do host.", "Conferir `a.Bc` no código.",
+              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o `Node.js` 24.", "Compilar o `llama.cpp` na versão 1.2 antes.")
         for v in ok:
             with self.subTest(v=v):
                 e = self.ed_acao()
@@ -194,11 +194,14 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize.Ótimo teste.", "uma frase só"),
                  ("Atualize.O servidor precisa reiniciar.", "uma frase só"), ("Atualize.A versão nova.", "uma frase só"),
                  ("Atualize.É importante testar.", "uma frase só"), ("Atualize.ótimo teste.", "uma frase só"),
+                 ("Atualize.depois teste.", "uma frase só"), ("Primeira frase.segunda frase.", "uma frase só"),
+                 ("Atualize.o servidor agora.", "uma frase só"), ("Usar o settings.json do host.", "vão entre crases"),
+                 ("Compilar o llama.cpp antes de subir.", "vão entre crases"), ("A" * 18 + ".", "19 caracteres, esperado de 20 a 160"),
                  ("Primeira frase.`Segunda frase`.", "uma frase só"), ("Atualize.`O servidor` reinicia.", "uma frase só"),
                  ("Fim.`x` de novo.", "uma frase só"), (".", "1 caracteres, esperado de 20 a 160"), ("Atualizar o host.", "17 caracteres, esperado de 20 a 160"), ("Atualize!O servidor cai.", "uma frase só"),
                  ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),
                  ("Atualize!.", "uma frase só"), ("Atualize?.", "uma frase só"), ("Por quê? Porque sim.", "uma frase só"),
-                 ("Migrar para ASP.NET 10 antes.", "sigla com ponto vai entre crases"),
+                 ("Migrar para ASP.NET 10 antes.", "vão entre crases"),
                  ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
                  ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
                  ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))
