@@ -1642,7 +1642,11 @@ def check_summary(site: Path, posts: Path) -> list[str]:
     return problems
 
 
-ROOT_INDEX_CHILDREN = [SITE_ORIGIN + "/sitemap-site.xml", SITE_ORIGIN + "/blog/sitemap.xml"]
+ROOT_INDEX_CHILDREN = [
+    SITE_ORIGIN + "/sitemap-site.xml",
+    SITE_ORIGIN + "/blog/sitemap.xml",
+    SITE_ORIGIN + "/cursos/chatgpt-no-dia-a-dia/sitemap.xml",
+]
 
 
 def _sitemap(site: Path, rel: str, kind: str, item: str, problems: list[str]) -> list[tuple[str, str]] | None:
@@ -3305,9 +3309,16 @@ def check_llm_ranking(site: Path) -> list[str]:
     pages = [n for n in nodes if _tipos(n) & LLM_PAGE_TYPES]
     if len(pages) != 1:
         problems.append(f"{rel}: esperava um WebPage ou CollectionPage no JSON-LD, achou {len(pages)}")
-    elif data and pages[0].get("dateModified") != data:
-        problems.append(f"{rel}: dateModified do JSON-LD ({pages[0].get('dateModified')!r}) diferente da data dos "
-                        f"dados ({data!r})")
+    else:
+        if data and pages[0].get("dateModified") != data:
+            problems.append(f"{rel}: dateModified do JSON-LD ({pages[0].get('dateModified')!r}) diferente da data dos "
+                            f"dados ({data!r})")
+        based = pages[0].get("isBasedOn")
+        for ref in (based if isinstance(based, list) else [based] if isinstance(based, dict) else []):
+            if isinstance(ref, dict) and "Dataset" in _tipos(ref):
+                desc = ref.get("description")
+                if not isinstance(desc, str) or len(desc.strip()) < 50:
+                    problems.append(f"{rel}: Dataset no JSON-LD precisa de description com pelo menos 50 caracteres")
     listas = [n for n in nodes if "ItemList" in _tipos(n)]
     elementos = listas[0].get("itemListElement") if len(listas) == 1 else None
     if not isinstance(elementos, list) or len(elementos) != LLM_RANKING_CARDS:
@@ -3825,15 +3836,16 @@ class _CoursePage(HTMLParser):
 
 
 def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> list[str]:
-    """#221: as páginas do curso Sutskever 30 batem com o snapshot e seguem as decisões do Gui.
+    """#221 e atualização 3A (09/12): as páginas do curso Sutskever 30 batem com o snapshot e seguem as decisões do Gui.
 
     Cada página (abertura + uma por aula, nem mais nem menos) existe, é indexável, tem canonical próprio, está no
-    sitemap, carrega /assets/curso.js uma vez com ?v= de 12 hex e não tem iframe no HTML (fachada: o vídeo só entra
-    depois do clique e do login). Cada aula tem um único player com o id do vídeo do snapshot, um único material com o
-    link do snapshot (https, aba nova, noopener) e JSON-LD VideoObject com a URL da página. A abertura tem o Course e,
-    desde 30/11 (decisão do Gui), a capa do curso (SUTSKEVER_CAPA) no lugar do player: nenhum player, uma #curso-capa
-    com data-curso, a imagem da capa, nenhuma imagem de i.ytimg.com, e og:image e twitter:image apontando para a capa,
-    que precisa existir no site montado.
+    sitemap e carrega /assets/curso.js uma vez com ?v= de 12 hex. Cada aula tem um único player com o id do vídeo do
+    snapshot, um único iframe youtube-nocookie com enablejsapi=1 (player aberto, solução 3A), um único material com o
+    link do snapshot (https, aba nova, noopener) e JSON-LD VideoObject com a URL da página, embedUrl e author Person.
+    A abertura tem o Course (sem stubs VideoObject em hasPart) e, desde 30/11 (decisão do Gui), a capa do curso
+    (SUTSKEVER_CAPA) no lugar do player: nenhum player, nenhum iframe, uma #curso-capa com data-curso, a imagem da
+    capa, nenhuma imagem de i.ytimg.com, e og:image e twitter:image apontando para a capa, que precisa existir no site
+    montado.
     Mesmo contrato das outras regras: alarme de integridade sobre o que o gerador produz, não barreira contra HTML
     forjado."""
     problems: list[str] = []
@@ -3870,11 +3882,11 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
         js = [s for s in c.scripts if s.split("?")[0] == "/assets/curso.js"]
         if len(js) != 1 or not re.fullmatch(r"/assets/curso\.js\?v=[0-9a-f]{12}", js[0]):
             problems.append(f"{rel}: precisa carregar /assets/curso.js uma vez com ?v= de 12 hex, tem {js}")
-        if c.iframes:
-            problems.append(f"{rel}: iframe no HTML ({c.iframes[0]}); o vídeo só entra depois do clique e do login")
         vids = [a.get("data-video") for a in c.players]
         nodes = _ld_nodes(html)
         if aula is None:
+            if c.iframes:
+                problems.append(f"{rel}: iframe no HTML ({c.iframes[0]}); a abertura mostra a capa estática do curso")
             if vids:
                 problems.append(f"{rel}: a abertura mostra a capa do curso, sem player (decisão de 30/11), tem {vids}")
             if [x.get("data-curso") for x in c.capas] != ["sutskever-30"]:
@@ -3887,9 +3899,18 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
                     problems.append(f"{rel}: {prop} precisa ser {SITE_ORIGIN}{SUTSKEVER_CAPA}, tem {got}")
             if c.materials:
                 problems.append(f"{rel}: a abertura do curso não tem material de aula")
-            if not any(_has_ld_type(n, "Course") and n.get("url") == SITE_ORIGIN + url for n in nodes):
+            courses = [n for n in nodes if _has_ld_type(n, "Course") and n.get("url") == SITE_ORIGIN + url]
+            if not courses:
                 problems.append(f"{rel}: falta o JSON-LD Course com url {SITE_ORIGIN}{url}")
+            else:
+                parts = courses[0].get("hasPart")
+                if isinstance(parts, list) and any(isinstance(x, dict) and _has_ld_type(x, "VideoObject") for x in parts):
+                    problems.append(f"{rel}: Course.hasPart não pode conter stubs VideoObject (use LearningResource)")
             continue
+        want_iframe = (f"https://www.youtube-nocookie.com/embed/{aula['video_id']}"
+                       f"?rel=0&enablejsapi=1&origin=https%3A%2F%2Fguifav.dev")
+        if c.iframes != [want_iframe]:
+            problems.append(f"{rel}: precisa de um iframe do vídeo ({want_iframe}), tem {c.iframes}")
         if vids != [aula["video_id"]]:
             problems.append(f"{rel}: precisa de um player com data-video={aula['video_id']}, tem {vids}")
         mats = c.materials
@@ -3899,9 +3920,14 @@ def check_course_sutskever(site: Path, snapshot: Path = SUTSKEVER_SNAPSHOT) -> l
         elif (not want.startswith("https://") or mats[0].get("target") != "_blank"
               or "noopener" not in mats[0].get("rel", "").split()):
             problems.append(f"{rel}: material precisa de https, target=_blank e rel=noopener")
-        if not any(_has_ld_type(n, "VideoObject") and n.get("url") == SITE_ORIGIN + url
-                   and n.get("embedUrl") == f"https://www.youtube-nocookie.com/embed/{aula['video_id']}" for n in nodes):
+        videos = [n for n in nodes if _has_ld_type(n, "VideoObject") and n.get("url") == SITE_ORIGIN + url
+                  and n.get("embedUrl") == f"https://www.youtube-nocookie.com/embed/{aula['video_id']}"]
+        if not videos:
             problems.append(f"{rel}: falta o JSON-LD VideoObject com url {SITE_ORIGIN}{url} e o embedUrl do vídeo")
+        else:
+            author = videos[0].get("author")
+            if not isinstance(author, dict) or not _has_ld_type(author, "Person") or not author.get("name"):
+                problems.append(f"{rel}: VideoObject.author precisa de @type Person e name")
     return problems
 
 

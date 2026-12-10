@@ -215,6 +215,32 @@ class DiffTest(Site):
         with self.assertRaisesRegex(ValueError, "não está no _site"):
             I.built_entries(self.site)
 
+    def test_external_worker_sitemap_is_tolerated_in_diff_and_included_in_manual_all(self):
+        ext = "https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml"
+        ext_urls = {
+            "https://guifav.dev/cursos/chatgpt-no-dia-a-dia": "2026-12-01T00:00:00Z",
+            "https://guifav.dev/cursos/chatgpt-no-dia-a-dia/program": "2026-12-01T00:00:00Z",
+        }
+        self.w("sitemap.xml", index([
+            "https://guifav.dev/sitemap-site.xml",
+            "https://guifav.dev/blog/sitemap.xml",
+            ext,
+        ]))
+        # built_entries aceita o filho do Worker sem exigir arquivo no _site, devolvendo só os locais.
+        self.assertEqual(I.built_entries(self.site), {**SITE_NEW, **BLOG_NEW})
+        # No diff, o sitemap do Worker publicado (mesmo com URLs ou fora do ar) não gera falsas remoções nem cai em mode=all.
+        live_ok = dict(self.built(), **{ext: urlset(ext_urls)})
+        p_ok = I.plan(self.site, FakeWeb(live_ok))
+        self.assertEqual((p_ok["mode"], p_ok["urls"], p_ok["incomplete"]), ("diff", [], False))
+        # Mesmo se o Worker oscilar (404/500 no ext), o diff do Pages segue funcionando.
+        live_ext_down = dict(self.built())
+        web_down = FakeWeb(live_ext_down)
+        p_down = I.plan(self.site, web_down)
+        self.assertEqual((p_down["mode"], p_down["urls"], p_down["incomplete"]), ("diff", [], False))
+        self.assertNotIn(ext, web_down.calls)
+        # Já o comando manual `all` (live_entries padrão) inclui também as URLs do sitemap do Worker.
+        self.assertEqual(I.live_entries(FakeWeb(live_ok)), {**SITE_NEW, **BLOG_NEW, **ext_urls})
+
     def test_local_path_mapping(self):
         self.assertEqual(I._local(self.site, "https://guifav.dev/"), self.site / "index.html")
         self.assertEqual(I._local(self.site, "https://guifav.dev/a/b/"), self.site / "a/b/index.html")

@@ -49,7 +49,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_sitemaps import _Head, noindex, page_url  # noqa: E402
+from build_sitemaps import ACADEMIA_SITEMAP, _Head, noindex, page_url  # noqa: E402
 
 KEY = "f43d1d074f05d2e83d6b8d0189bd29b3"
 HOST = "guifav.dev"
@@ -59,8 +59,10 @@ ENDPOINT = "https://api.indexnow.org/indexnow"
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 BATCH = 10_000
 UA = "guifav-indexnow/1"
-# Os sitemaps publicados, pelo caminho; o plano guarda o sha256 de cada um.
+# Os sitemaps publicados pelo Pages, pelo caminho; o plano guarda o sha256 de cada um.
 SITEMAPS = ("/sitemap.xml", "/sitemap-site.xml", "/blog/sitemap.xml")
+# Filhos do /sitemap.xml servidos por outro serviço (Worker/Cloud Run), ausentes do _site do Pages.
+EXTERNAL_SITEMAPS = frozenset({f"{ORIGIN}/{ACADEMIA_SITEMAP}"})
 MODES = ("diff", "all")
 POSTS_DIR = "blog-src/src/content/posts/"
 REGISTRY_VERSION = 1
@@ -122,8 +124,12 @@ def _same_host(url: str) -> bool:
     return u.scheme == "https" and u.netloc == HOST
 
 
-def live_entries(get=http_get) -> dict[str, str]:
-    """URLs publicadas hoje, de todos os sitemaps (o índice novo ou o layout antigo, sem índice)."""
+def live_entries(get=http_get, *, include_external: bool = True) -> dict[str, str]:
+    """URLs publicadas hoje, de todos os sitemaps (o índice novo ou o layout antigo, sem índice).
+
+    Com include_external=False (usado no diff do Pages), ignora sitemaps filhos servidos por outro serviço
+    (EXTERNAL_SITEMAPS), para não tratá-los como removidos do _site nem derrubar o diff se o serviço oscilar.
+    """
     def load(url: str) -> tuple[str, dict[str, str]]:
         status, body = get(url)
         if status != 200:
@@ -142,6 +148,8 @@ def live_entries(get=http_get) -> dict[str, str]:
     for child in top:
         if not _same_host(child):
             raise LiveError(f"índice aponta para fora do site: {child}")
+        if not include_external and child in EXTERNAL_SITEMAPS:
+            continue
         k, entries = load(child)
         if k != "urlset":
             raise LiveError(f"{child}: índice dentro de índice")
@@ -159,12 +167,14 @@ def _local(site: Path, url: str) -> Path | None:
 
 
 def built_entries(site: Path) -> dict[str, str]:
-    """URLs dos sitemaps do _site/, a partir do índice /sitemap.xml."""
+    """URLs dos sitemaps locais do _site/, a partir do índice /sitemap.xml (ignora EXTERNAL_SITEMAPS)."""
     kind, top = parse((site / "sitemap.xml").read_bytes())
     if kind != "index":
         raise ValueError("_site/sitemap.xml precisa ser um índice")
     out: dict[str, str] = {}
     for child in top:
+        if child in EXTERNAL_SITEMAPS:
+            continue
         f = _local(site, child)
         if f is None or not f.is_file():
             raise ValueError(f"índice cita sitemap que não está no _site: {child}")
@@ -317,7 +327,7 @@ def plan(site: Path, get=http_get, repo: Path = Path("."), before: str | None = 
     pending = never_sent(vers, registry) if registry is not None else []
     base = {u: v for u, v in registry.items() if u in new} if registry is not None else None
     try:
-        old = live_entries(get)
+        old = live_entries(get, include_external=False)
     except LiveError as e:
         removed = git_removals(repo, before, site, git)
         print(f"::warning::IndexNow: sitemaps publicados ilegíveis ({e}); depois do deploy vão todas as URLs do build"
