@@ -136,13 +136,13 @@ export function normalizeCompanyWebsite(raw: string): { ok: true; value: string 
   return { ok: true, value: normalized };
 }
 
-function lgpdAlertEmail(titularEmail: string, requestedAtIso: string): { subject: string; text: string; html: string } {
+function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string; text: string; html: string } {
   const subject = 'Pedido de remoção de dados (LGPD) em guifav.dev';
   const text = [
     'Pedido de remoção de dados recebido pela área logada (/conta/).',
     '',
     `Titular: ${titularEmail}`,
-    `Data e hora (UTC): ${requestedAtIso}`,
+    `Data do pedido (UTC): ${dayUtc}`,
     'Prazo legal (LGPD): até 15 dias.',
     '',
     'Passos operacionais na KVM:',
@@ -158,7 +158,7 @@ function lgpdAlertEmail(titularEmail: string, requestedAtIso: string): { subject
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Pedido de remoção de dados recebido pela área logada (<code>/conta/</code>).</p>
 <p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Titular:</strong> ${esc(titularEmail)}</p>
-<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Data e hora (UTC):</strong> ${esc(requestedAtIso)}</p>
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Data do pedido (UTC):</strong> ${esc(dayUtc)}</p>
 <p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
@@ -350,7 +350,10 @@ async function handlePostLgpdRemocao(
     }, h);
   }
 
-  const mail = lgpdAlertEmail(email, nowIso);
+  // Usa apenas a data UTC (AAAA-MM-DD) tanto na Idempotency-Key quanto no corpo do email para manter o payload
+  // 100% idêntico byte a byte em retries no mesmo dia (o Resend devolve 409 se a mesma chave chegar com corpo diferente).
+  const dayUtc = nowIso.slice(0, 10);
+  const mail = lgpdAlertEmail(email, dayUtc);
   let sentOk = false;
   try {
     const res = await deps.fetch(RESEND_EMAILS_URL, {
@@ -358,7 +361,7 @@ async function handlePostLgpdRemocao(
       headers: {
         authorization: `Bearer ${env.RESEND_API_KEY}`,
         'content-type': 'application/json',
-        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${nowIso.slice(0, 10)}`,
+        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${dayUtc}`,
       },
       body: JSON.stringify({
         from,

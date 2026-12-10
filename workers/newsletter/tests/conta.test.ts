@@ -39,6 +39,7 @@ async function token(over: Record<string, unknown> = {}, nowSec = NOW_SEC): Prom
 interface ResendCall {
   url: string;
   headers: Record<string, string>;
+  rawBody: string;
   body: Record<string, unknown>;
 }
 
@@ -70,7 +71,8 @@ function setup(opts: {
       });
     }
     if (url === 'https://api.resend.com/emails') {
-      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      const rawBody = String(init?.body ?? '{}');
+      const parsed = JSON.parse(rawBody) as Record<string, unknown>;
       const rawHeaders = init?.headers ?? {};
       const headers: Record<string, string> = {};
       if (rawHeaders instanceof Headers) {
@@ -78,7 +80,7 @@ function setup(opts: {
       } else if (!Array.isArray(rawHeaders)) {
         for (const [k, v] of Object.entries(rawHeaders)) headers[k] = String(v);
       }
-      const call: ResendCall = { url, headers, body: parsed };
+      const call: ResendCall = { url, headers, rawBody, body: parsed };
       resendCalls.push(call);
       if (opts.resendHandler) return opts.resendHandler(call);
       if (opts.resendThrows) throw new Error('falha de rede ao enviar para leitor@exemplo.com');
@@ -476,7 +478,7 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.match(String(sent.text), /leitor@exemplo\.com/);
   assert.match(String(sent.text), /--forget --apply/);
   assert.match(String(sent.text), /--forget-curso/);
-  assert.match(String(sent.text), new RegExp(NOW_ISO.replace('.', '\\.')));
+  assert.match(String(sent.text), new RegExp(`Data do pedido \\(UTC\\): ${NOW_ISO.slice(0, 10)}`));
   assert.match(String(sent.html), /leitor@exemplo\.com/);
 
   // Perfil continua intacto (exclusão é só pelo --forget).
@@ -541,18 +543,40 @@ test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento
   assert.equal(s.lgpd().length, 1);
 });
 
-test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollback, retry com relógio avançado reutiliza Idempotency-Key e após 24 h gera nova chave', async () => {
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollback, retry com relógio avançado reutiliza Idempotency-Key e payload byte a byte idêntico e após 24 h gera nova chave', async () => {
   const tok = await token();
 
   for (const mode of ['http500', 'network'] as const) {
     let attempt = 0;
+    // Mock realista da idempotência do Resend: mesma Idempotency-Key com payload diferente devolve 409;
+    // replay com payload byte a byte idêntico devolve 200 (inclusive após queda de rede na resposta).
+    const seenByIdemKey = new Map<string, string>();
     const s = setup({
-      resendHandler: async () => {
+      resendHandler: async (call) => {
         attempt += 1;
+        const idemKey = call.headers['Idempotency-Key'];
+        assert.ok(idemKey, 'Idempotency-Key obrigatória');
+        if (seenByIdemKey.has(idemKey)) {
+          if (seenByIdemKey.get(idemKey) !== call.rawBody) {
+            return new Response(JSON.stringify({ name: 'invalid_idempotent_request' }), {
+              status: 409,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ id: 'em_replayed' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
         if (attempt === 1) {
-          if (mode === 'network') throw new Error('falha de rede ao enviar para leitor@exemplo.com');
+          if (mode === 'network') {
+            // Simula envio aceito no servidor do Resend seguido de queda da resposta antes de chegar ao Worker.
+            seenByIdemKey.set(idemKey, call.rawBody);
+            throw new Error('falha de rede ao enviar para leitor@exemplo.com');
+          }
           return new Response('erro', { status: 500 });
         }
+        seenByIdemKey.set(idemKey, call.rawBody);
         return new Response(JSON.stringify({ id: `em_retry_${attempt}` }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -567,16 +591,21 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollba
     assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-    // Retry 5 s depois (relógio avançou no mesmo dia UTC): funciona e reutiliza a MESMA Idempotency-Key.
+    // Retry 5 s depois (relógio avançou no mesmo dia UTC): funciona, reutiliza a MESMA Idempotency-Key e o MESMO corpo JSON byte a byte.
     const tRetry = NOW + 5_000;
     s.setNow(tRetry);
     const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-    assert.equal(rOk.status, 200);
+    assert.equal(rOk.status, 200, `retry após ${mode} não pode receber 409 do Resend`);
     assert.equal(s.resendCalls.length, 2);
     assert.equal(
       s.resendCalls[1].headers['Idempotency-Key'],
       s.resendCalls[0].headers['Idempotency-Key'],
       'retry após erro de rede/500 no mesmo dia UTC deve reutilizar a mesma Idempotency-Key',
+    );
+    assert.equal(
+      s.resendCalls[1].rawBody,
+      s.resendCalls[0].rawBody,
+      'payload JSON do retry deve ser idêntico byte a byte para o Resend aceitar a mesma Idempotency-Key',
     );
     assert.equal(s.lgpd().length, 1);
 

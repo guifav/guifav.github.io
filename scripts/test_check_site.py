@@ -7830,43 +7830,74 @@ class AccountPageTest(unittest.TestCase):
         self.assertIn("conta", C.PRIVACY_ANCHORS)
 
     def test_account_css_focus_accessibility_and_contrast(self):
-        """Regressão: inputs em assets/conta.css não removem outline e usam --hl-text com contraste >= 3:1 nos dois temas."""
+        """Regressão: todas as regras :focus-visible de assets/conta.css mantêm outline e atingem contraste >= 3:1 nos dois temas."""
         site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
         conta_css = (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8")
         clean_conta = re.sub(r"/\*.*?\*/", "", conta_css, flags=re.S)
 
-        # Nenhuma regra de foco pode remover o contorno com outline: none ou outline: 0.
-        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", clean_conta):
-            if ":focus" in sel:
-                self.assertIsNone(
-                    re.search(r"\boutline\s*:\s*(?:none|0(?:px)?)\b", body, flags=re.I),
-                    f"regra de foco remove outline: {sel.strip()}",
-                )
+        def parse_tokens(css: str, block_re: str) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for m in re.finditer(block_re, css):
+                out.update(re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;}\n]+)", m.group(1)))
+            return out
 
-        # Inputs usam :focus-visible com outline e border-color em var(--hl-text).
-        focus_rules = [
-            body for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", clean_conta)
-            if ".conta-form input:focus-visible" in sel
-        ]
-        self.assertTrue(focus_rules, "falta regra .conta-form input:focus-visible em assets/conta.css")
-        combined = " ".join(focus_rules)
-        self.assertRegex(combined, r"outline\s*:[^;]*var\(--hl-text\)")
-        self.assertRegex(combined, r"border-color\s*:\s*var\(--hl-text\)")
+        light = {**parse_tokens(site_css, r":root\s*\{([^}]*)\}"), **parse_tokens(conta_css, r":root\s*\{([^}]*)\}")}
+        dark = {
+            **light,
+            **parse_tokens(site_css, r'\[data-theme="dark"\]\s*\{([^}]*)\}'),
+            **parse_tokens(conta_css, r'\[data-theme="dark"\]\s*\{([^}]*)\}'),
+        }
 
-        # Contraste calculado de --hl-text sobre --bg-card >= 3.0 nos temas claro e escuro.
-        def parse_tokens(block_re: str) -> dict[str, str]:
-            m = re.search(block_re, site_css)
-            self.assertIsNotNone(m, block_re)
-            return dict(re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;}\n]+)", m.group(1)))
+        focus_visible_rules: dict[str, list[str]] = {}
+        for raw_sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", clean_conta):
+            for sel in (p.strip() for p in raw_sel.split(",") if p.strip()):
+                if ":focus" in sel:
+                    self.assertIsNone(
+                        re.search(r"(?<![a-z-])outline\s*:\s*(?:none|0(?:px)?)\b", body, flags=re.I),
+                        f"regra de foco remove outline: {sel}",
+                    )
+                if ":focus-visible" in sel:
+                    focus_visible_rules.setdefault(sel, []).append(body)
 
-        light = parse_tokens(r":root\{([^}]*)\}")
-        dark = {**light, **parse_tokens(r'\[data-theme="dark"\]\{([^}]*)\}')}
-        for name, toks in (("claro", light), ("escuro", dark)):
-            fg = C.css_color("var(--hl-text)", toks)
-            bg = C.css_color("var(--bg-card)", toks)
-            self.assertIsNotNone(fg, name)
-            self.assertIsNotNone(bg, name)
-            self.assertGreaterEqual(C.contrast_ratio(fg, bg), 3.0, f"contraste do foco em tema {name}")
+        required_selectors = (
+            ".conta-main :focus-visible",
+            ".conta-modal :focus-visible",
+            ".conta-form input:focus-visible",
+        )
+        for req_sel in required_selectors:
+            self.assertIn(req_sel, focus_visible_rules, f"falta regra {req_sel} em assets/conta.css")
+
+        outline_kw = {
+            "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset", "auto",
+            "thin", "medium", "thick", "invert", "none",
+        }
+        for sel, bodies in focus_visible_rules.items():
+            combined = ";".join(bodies)
+            outlines = re.findall(r"(?<![a-z-])outline\s*:\s*([^;]+)", combined, flags=re.I)
+            self.assertTrue(outlines, f"regra {sel} sem declaração de outline")
+            raw_outline = outlines[-1].strip()
+            outline_colors = re.findall(r"(?<![a-z-])outline-color\s*:\s*([^;]+)", combined, flags=re.I)
+            if outline_colors:
+                color_expr = outline_colors[-1].strip()
+            else:
+                tokens = re.findall(r"var\([^)]+\)|(?:rgb|hsl)a?\([^)]+\)|[^\s]+", raw_outline)
+                color_tokens = [
+                    t for t in tokens
+                    if t.lower() not in outline_kw and not re.fullmatch(r"\d+(?:\.\d+)?(?:px|rem|em|pt|%)", t, re.I)
+                ]
+                self.assertTrue(color_tokens, f"cor de outline ausente em {sel}: {raw_outline!r}")
+                color_expr = color_tokens[-1]
+            for theme_name, toks in (("claro", light), ("escuro", dark)):
+                fg = C.css_color(color_expr, toks)
+                self.assertIsNotNone(fg, f"{sel}: cor {color_expr!r} não resolvida no tema {theme_name}")
+                for bg_tok in ("--bg", "--bg-card"):
+                    bg = C.css_color(f"var({bg_tok})", toks)
+                    self.assertIsNotNone(bg, f"{bg_tok} ausente no tema {theme_name}")
+                    ratio = C.contrast_ratio(fg, bg)
+                    self.assertGreaterEqual(
+                        ratio, 3.0,
+                        f"{sel}: contraste {ratio:.2f}:1 (< 3.0) de {color_expr} sobre {bg_tok} no tema {theme_name}",
+                    )
 
 
 if __name__ == "__main__":
