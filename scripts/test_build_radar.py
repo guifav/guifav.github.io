@@ -173,7 +173,8 @@ class ValidateTest(unittest.TestCase):
         ok = ("Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
               "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
               "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
-              "Migrar para ASP.NET 10 antes de subir.", "Usar o settings.json do host.", "Conferir `a.Bc` no código.")
+              "Migrar para `ASP.NET` 10 antes de subir.", "Usar o settings.json do host.", "Conferir `a.Bc` no código.",
+              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o Node.js 24.")
         for v in ok:
             with self.subTest(v=v):
                 e = self.ed_acao()
@@ -190,6 +191,11 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize.Depois teste.", "uma frase só"), ("Atualize!Depois teste.", "uma frase só"),
                  ("Atualize?Depois teste.", "uma frase só"), ('Diz "atualize."Depois teste.', "uma frase só"),
                  ("Atualize.Ótimo teste.", "uma frase só"),
+                 ("Atualize.O servidor precisa reiniciar.", "uma frase só"), ("Atualize.A versão nova.", "uma frase só"),
+                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize!O servidor cai.", "uma frase só"),
+                 ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),
+                 ("Atualize!.", "uma frase só"), ("Atualize?.", "uma frase só"), ("Por quê? Porque sim.", "uma frase só"),
+                 ("Migrar para ASP.NET 10 antes.", "sigla com ponto vai entre crases"),
                  ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
                  ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
                  ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))

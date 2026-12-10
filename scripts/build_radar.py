@@ -187,10 +187,10 @@ CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
 # publicadas ficam como estão, e o email delas sai sem a linha).
 ACAO_DESDE = "2026-12-11"
 ACAO_MAX = 160
-# Fim de frase seguido de outra: ponto, exclamação ou interrogação, com fecho opcional (parênteses, colchetes, aspas),
-# e depois um espaço ou, colada, uma palavra que começa com maiúscula e segue em minúscula ("Atualize.Depois"). Versões
-# (0.35.0), arquivos (settings.json) e siglas (ASP.NET) passam. As reticências (... ou \u2026) já são recusadas.
-FIM_DE_FRASE_RE = re.compile(r"""[.!?][)\]"'»\u201d\u2019]*(?=\s|[A-ZÀ-ÖØ-Þ][a-zß-öø-ÿ])""")
+# Pontuação que abre outra frase antes do ponto final da ação (o texto fora do código, sem o ponto final): qualquer
+# exclamação, interrogação ou reticências, e o ponto que não vem antes de dígito ou de minúscula. Ponto no meio só em
+# versão (0.35.0, v2.1.340) e arquivo (settings.json, Node.js); sigla com ponto (ASP.NET) vai entre crases.
+OUTRA_FRASE_RE = re.compile(r"[!?\u2026]|\.(?![0-9a-zß-öø-ÿ])")
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
@@ -398,15 +398,15 @@ def campos_sinal(data: str) -> set:
 
 
 def _acao(v: object, onde: str) -> str:
-    """A ação do sinal no email: uma frase só, terminada em ponto final, sem reticências, de até ACAO_MAX caracteres.
-    Fora do código, ponto, exclamação ou interrogação seguidos de espaço (com fecho opcional entre eles) abrem outra
-    frase, e dois pontos seguidos são reticências."""
+    """A ação do sinal no email: uma frase só, de até ACAO_MAX caracteres, terminada em ponto final. Antes dele, fora do
+    código, não há exclamação, interrogação nem reticências, e todo ponto vem antes de dígito ou minúscula (OUTRA_FRASE_RE)."""
     _texto(v, onde)
     if len(v) > ACAO_MAX:
         raise BuildError(f"{onde}: {len(v)} caracteres, o máximo é {ACAO_MAX} (a ação é uma linha do email)")
-    sem_codigo = CODE_RE.sub("x", v)  # o código pode ter pontos (`../settings.json`, `v1.2.3`)
-    if not v.endswith(".") or ".." in sem_codigo or "\u2026" in v or FIM_DE_FRASE_RE.search(sem_codigo):
-        raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências")
+    sem_codigo = CODE_RE.sub("x", v)  # o código pode ter qualquer pontuação (`../settings.json`, `v1.2.3`)
+    if not v.endswith(".") or OUTRA_FRASE_RE.search(sem_codigo[:-1]):
+        raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências, exclamação nem interrogação; "
+                         "ponto no meio só em versão ou arquivo, e sigla com ponto vai entre crases")
     return v
 
 
