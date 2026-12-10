@@ -20,6 +20,27 @@ import { MIN_SECRET } from './token.ts';
 
 const TOPICS_PAGE = 100;
 const TOPICS_MAX_PAGES = 20;
+const emailLocks = new Map<string, Promise<void>>();
+
+/** Serializa mutações `PUT /conta/emails` por email no mesmo isolate, removendo a entrada ao liberar. */
+async function withEmailLock<T>(email: string, fn: () => Promise<T>): Promise<T> {
+  const prev = emailLocks.get(email) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => mine);
+  emailLocks.set(email, tail);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (emailLocks.get(email) === tail) {
+      emailLocks.delete(email);
+    }
+  }
+}
 
 export type EmailLista = 'expert_insights' | 'radar';
 type TopicSubscription = 'opt_in' | 'opt_out';
@@ -333,28 +354,42 @@ async function upsertActiveContact(
     console.error(`conta/emails add segmento falhou: ${motivo(e)}`);
   }
   const member = await safeInSegment(contactId, env, deps, headers);
-  return member === true ? { ok: true } : { ok: false, status: 502 };
+  return member === true ? { ok: true } : { ok: false, status: 502, ambiguous: member === null };
 }
 
+type ConfirmResult =
+  | { state: 'ativo'; ei: boolean; radar: boolean }
+  | { state: 'inativo' }
+  | { state: 'indeterminado' };
+
 /**
- * Confirma no Resend se uma mutação com erro de rede ambíguo chegou a aplicar o estado alvo completo
- * (contato ativo no segmento com ambos os tópicos no valor esperado).
+ * Confirma no Resend o estado ao vivo dos tópicos que estavam sendo ativados:
+ * - 'ativo': contato existe, !unsubscribed, está no segmento e todos os tópicos ativados estão opt_in;
+ * - 'inativo': leitura completou sem erro e confirmou ausência, unsubscribed, fora do segmento ou tópico alvo não opt_in;
+ * - 'indeterminado': qualquer falha na leitura (impede rollback destrutivo da prova no D1).
  */
 async function confirmActivatedInResend(
   email: string,
-  nextEi: TopicSubscription,
-  nextRadar: TopicSubscription,
+  turnedOnEi: boolean,
+  turnedOnRadar: boolean,
   env: ConfiguredEmailsEnv,
   deps: ContaEmailsDeps,
   headers: Record<string, string>,
-): Promise<boolean> {
+): Promise<ConfirmResult> {
   const contact = await fetchContact(email, deps, headers);
-  if (!contact.ok || !contact.exists || contact.unsubscribed) return false;
+  if (!contact.ok) return { state: 'indeterminado' };
+  if (!contact.exists || contact.unsubscribed) return { state: 'inativo' };
   const member = await safeInSegment(contact.id, env, deps, headers);
-  if (member !== true) return false;
+  if (member === null) return { state: 'indeterminado' };
+  if (!member) return { state: 'inativo' };
   const topics = await readContactTopics(contact.id, env, deps, headers);
-  if (!topics.ok) return false;
-  return topics.ei === nextEi && topics.radar === nextRadar;
+  if (!topics.ok) return { state: 'indeterminado' };
+  const eiOk = !turnedOnEi || topics.ei === 'opt_in';
+  const radarOk = !turnedOnRadar || topics.radar === 'opt_in';
+  if (eiOk && radarOk) {
+    return { state: 'ativo', ei: topics.ei === 'opt_in', radar: topics.radar === 'opt_in' };
+  }
+  return { state: 'inativo' };
 }
 
 async function recordConsentProof(
@@ -461,6 +496,20 @@ export async function handlePutContaEmails(
   const lista: EmailLista = obj.lista;
   const ativo: boolean = obj.ativo;
   const headers = resendHeaders(env.RESEND_API_KEY);
+
+  return withEmailLock(email, () => applyPutContaEmails(obj, lista, ativo, email, env, deps, headers, h));
+}
+
+async function applyPutContaEmails(
+  obj: Record<string, unknown>,
+  lista: EmailLista,
+  ativo: boolean,
+  email: string,
+  env: ConfiguredEmailsEnv,
+  deps: ContaEmailsDeps,
+  headers: Record<string, string>,
+  h: Record<string, string>,
+): Promise<Response> {
 
   if (!ativo) {
     // Desligar: nunca usa descadastro global (unsubscribed: true). Para qualquer contato existente (inclusive
@@ -587,30 +636,59 @@ export async function handlePutContaEmails(
     { id: env.RADAR_TOPIC_ID, subscription: nextRadar },
   ];
 
+  const properties = { site_confirmed_at: new Date(nowMs).toISOString() };
   let writeRes: WriteResult;
   if (!activeInSeg) {
     writeRes = await upsertActiveContact(
       email,
       contact.exists ? contact.id : null,
       bothTopics,
-      { site_confirmed_at: new Date(nowMs).toISOString() },
+      properties,
       env,
       deps,
       headers,
     );
   } else {
-    writeRes = await patchTopics(contact.id, bothTopics, deps, headers);
+    // Grava `site_confirmed_at` antes de ligar o tópico para proteger contatos vindos do Substack
+    // contra reversão em `import_subscribers.py --sync` (nunca executa no caminho no-op).
+    const contactRes = await patchContact(email, { unsubscribed: false, properties }, deps, headers);
+    writeRes = contactRes.ok ? await patchTopics(contact.id, bothTopics, deps, headers) : contactRes;
   }
 
   if (!writeRes.ok) {
-    const activated = writeRes.ambiguous === true
-      && await confirmActivatedInResend(email, nextEi, nextRadar, env, deps, headers);
-    if (!activated) {
-      if (proof.status === 'inserted') {
+    if (writeRes.ambiguous === true || proof.status === 'inserted') {
+      const confirmed = await confirmActivatedInResend(
+        email,
+        turnedOnEi,
+        turnedOnRadar,
+        env,
+        deps,
+        headers,
+      );
+      if (confirmed.state === 'ativo') {
+        if (proof.status === 'duplicate') {
+          const ensured = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+          if (ensured.status === 'error') return temporaryError(502, 'atualizar', h);
+        }
+        return json(200, {
+          ok: true,
+          expert_insights: confirmed.ei,
+          radar: confirmed.radar,
+          expert_insights_ligado_junto: lista === 'radar' && turnedOnEi,
+        }, h);
+      }
+      if (confirmed.state === 'inativo' && proof.status === 'inserted') {
         await rollbackConsentProof(env.DB, proof.id);
       }
-      return temporaryError(writeRes.status, 'atualizar', h);
     }
+    return temporaryError(writeRes.status, 'atualizar', h);
+  }
+
+  if (proof.status === 'duplicate') {
+    // Garantia pós-sucesso contra corrida entre isolates: se outro isolate apagou a linha num rollback
+    // entre o Passo 1 e a conclusão no Resend, regrava a prova determinística.
+    const ensured = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+    if (ensured.status === 'error') return temporaryError(502, 'atualizar', h);
   }
 
   return json(200, {

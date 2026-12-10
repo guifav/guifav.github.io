@@ -48,6 +48,7 @@ interface SetupOpts {
   segments?: string[];
   ei?: TopicSub;
   radar?: TopicSub;
+  props?: Record<string, string>;
   extraTopics?: Array<{ id: string; subscription: 'opt_in' | 'opt_out' }>;
   topicsPageSize?: number;
   rlConta?: boolean;
@@ -56,10 +57,10 @@ interface SetupOpts {
   segmentId?: string;
   topicId?: string;
   radarTopicId?: string | undefined;
-  contactGetStatus?: number;
+  contactGetStatus?: number | (() => number | undefined);
   contactGetBadJson?: boolean;
   segmentsStatus?: number;
-  topicsStatus?: number;
+  topicsStatus?: number | (() => number | undefined);
   topicsBadJson?: boolean;
   topicsBadSub?: boolean;
   topicsRepeatCursor?: boolean;
@@ -67,6 +68,7 @@ interface SetupOpts {
   patchContactStatus?: number;
   patchTopicsStatus?: number | (() => number | undefined);
   throwOnPatchTopics?: () => 'before' | 'after' | false;
+  onPatchTopics?: (state: { ei: TopicSub; radar: TopicSub; exists: boolean; unsubscribed: boolean; segments: string[]; props: Record<string, string> }) => void;
   addSegStatus?: number;
   throwOnAddSeg?: boolean;
   throwOn?: string;
@@ -114,6 +116,7 @@ function setup(opts: SetupOpts = {}) {
     segments: [...(opts.segments ?? (opts.contact === 'active' ? ['seg-1'] : []))],
     ei: ('ei' in opts ? opts.ei : (exists ? 'opt_in' : null)) as TopicSub,
     radar: ('radar' in opts ? opts.radar : (exists ? 'opt_out' : null)) as TopicSub,
+    props: { ...(opts.props ?? {}) } as Record<string, string>,
   };
 
   const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
@@ -142,6 +145,7 @@ function setup(opts: SetupOpts = {}) {
       for (const s of body.segments ?? []) {
         if (s?.id && !state.segments.includes(s.id)) state.segments.push(s.id);
       }
+      Object.assign(state.props, body.properties ?? {});
       for (const t of body.topics ?? []) {
         if (t.id === 'topic-1') state.ei = t.subscription;
         if (t.id === 'topic-radar') state.radar = t.subscription;
@@ -175,7 +179,8 @@ function setup(opts: SetupOpts = {}) {
 
     // GET /contacts/{id}/topics
     if (url.startsWith(`https://api.resend.com/contacts/${state.id}/topics?`) && method === 'GET') {
-      if (opts.topicsStatus) return Response.json({ name: 'error' }, { status: opts.topicsStatus });
+      const tStatus = typeof opts.topicsStatus === 'function' ? opts.topicsStatus() : opts.topicsStatus;
+      if (tStatus) return Response.json({ name: 'error' }, { status: tStatus });
       if (opts.topicsBadJson) return new Response('<html>bad</html>', { status: 200, headers: { 'content-type': 'application/json' } });
       if (opts.topicsBadSub) {
         return Response.json({ object: 'list', has_more: false, data: [{ id: 'topic-1', subscription: 'invalido' }] });
@@ -202,6 +207,7 @@ function setup(opts: SetupOpts = {}) {
     // PATCH /contacts/{id}/topics
     if (url === `https://api.resend.com/contacts/${state.id}/topics` && method === 'PATCH') {
       if (!Array.isArray(body)) return Response.json({ name: 'validation_error' }, { status: 422 });
+      opts.onPatchTopics?.(state);
       const throwMode = opts.throwOnPatchTopics?.() ?? false;
       if (throwMode === 'before') throw new TypeError('rede caiu antes do PATCH /topics para leitor@exemplo.com');
       const pStatus = typeof opts.patchTopicsStatus === 'function' ? opts.patchTopicsStatus() : opts.patchTopicsStatus;
@@ -218,16 +224,20 @@ function setup(opts: SetupOpts = {}) {
 
     // GET /contacts/{email}
     if (url.startsWith('https://api.resend.com/contacts/') && method === 'GET') {
-      if (opts.contactGetStatus) return Response.json({ name: 'error' }, { status: opts.contactGetStatus });
+      const gStatus = typeof opts.contactGetStatus === 'function' ? opts.contactGetStatus() : opts.contactGetStatus;
+      if (gStatus) return Response.json({ name: 'error' }, { status: gStatus });
       if (opts.contactGetBadJson) return new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } });
       if (!state.exists) return Response.json({ name: 'not_found' }, { status: 404 });
-      return Response.json({ id: state.id, email: 'leitor@exemplo.com', unsubscribed: state.unsubscribed });
+      return Response.json({ id: state.id, email: 'leitor@exemplo.com', unsubscribed: state.unsubscribed, properties: state.props });
     }
 
     // PATCH /contacts/{email}
     if (url.startsWith('https://api.resend.com/contacts/') && method === 'PATCH') {
       const st = opts.patchContactStatus ?? 200;
-      if (st < 300 && typeof body.unsubscribed === 'boolean') state.unsubscribed = body.unsubscribed;
+      if (st < 300) {
+        if (typeof body.unsubscribed === 'boolean') state.unsubscribed = body.unsubscribed;
+        Object.assign(state.props, body.properties ?? {});
+      }
       return st < 300 ? Response.json({ id: state.id }) : Response.json({ name: 'error' }, { status: st });
     }
 
@@ -1023,6 +1033,166 @@ test('PUT /conta/emails: write-ahead no D1 antes do Resend, rollback condicional
   assert.equal(rSeqEi.status, 200);
   assert.equal(sSeq.conversions().length, 2, 'EI dia 9 + Radar dia 10 + PUT EI dia 10 não gera 3ª conversão');
   assert.ok(!sSeq.calls.slice(callsBeforeSeqEi).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+});
+
+test('PUT /conta/emails: confirmActivatedInResend indeterminado preserva prova, site_confirmed_at em activeInSeg e corrida concorrente', async () => {
+  const tok = await token();
+
+  // 1) confirmActivatedInResend em 3 estados ('indeterminado'):
+  // PATCH aplicado no Resend + queda de rede ('after') + falha no GET de confirmação (500) ->
+  // responde 502 SEM executar rollback (linha preservada no D1); retry seguinte vira no-op 200 com a prova intacta!
+  let failGetAfterPatch = false;
+  let patchThrowMode: 'before' | 'after' | false = 'after';
+  const sIndet = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    onPatchTopics: () => {
+      if (patchThrowMode === 'after') failGetAfterPatch = true;
+    },
+    throwOnPatchTopics: () => patchThrowMode,
+    contactGetStatus: () => (failGetAfterPatch ? 500 : undefined),
+  });
+  await capturaErros(async () => {
+    const rIndet = await sIndet.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+    assert.equal(rIndet.status, 502);
+  });
+  assert.equal(sIndet.state.radar, 'opt_in', 'PATCH foi aplicado no Resend antes da queda');
+  assert.equal(sIndet.conversions().length, 1, 'estado indeterminado NÃO pode apagar a prova no D1');
+  const idIndet = await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10');
+  assert.equal(sIndet.conversions()[0].id, idIndet);
+
+  // Retry seguinte com Resend saudável: tópico já está opt_in -> no-op puro 200 preservando a prova
+  failGetAfterPatch = false;
+  patchThrowMode = false;
+  const callsBeforeRetry = sIndet.calls.length;
+  const rIndetRetry = await sIndet.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rIndetRetry.status, 200);
+  assert.deepEqual(await rIndetRetry.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sIndet.conversions().length, 1);
+  assert.equal(sIndet.conversions()[0].id, idIndet);
+  assert.ok(!sIndet.calls.slice(callsBeforeRetry).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  // 2) site_confirmed_at nas transições reais em activeInSeg (contato vindo do Substack sem site_confirmed_at):
+  const sSubstack = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_out',
+    props: { source: 'substack' },
+  });
+  const rSub = await sSubstack.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rSub.status, 200);
+  assert.equal(sSubstack.state.ei, 'opt_in');
+  assert.equal(sSubstack.state.props.source, 'substack');
+  assert.equal(sSubstack.state.props.site_confirmed_at, new Date(NOW).toISOString(), 'transição em activeInSeg grava site_confirmed_at');
+  const idxPatchContact = sSubstack.calls.findIndex((c) => c.url.includes('leitor@exemplo.com') && c.method === 'PATCH');
+  const idxPatchTopics = sSubstack.calls.findIndex((c) => c.url.endsWith('/topics') && c.method === 'PATCH');
+  assert.ok(idxPatchContact >= 0 && idxPatchTopics > idxPatchContact, 'PATCH /contacts com site_confirmed_at vem antes de PATCH /topics');
+  assert.deepEqual(sSubstack.calls[idxPatchContact].body, {
+    unsubscribed: false,
+    properties: { site_confirmed_at: new Date(NOW).toISOString() },
+  });
+
+  // No-op subsequente no mesmo contato ativo -> 0 escritas no Resend e 0 novas conversões
+  const callsBeforeNoop = sSubstack.calls.length;
+  const rSubNoop = await sSubstack.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rSubNoop.status, 200);
+  assert.ok(!sSubstack.calls.slice(callsBeforeNoop).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+  assert.equal(sSubstack.conversions().length, 1);
+
+  // 3a) Concorrência no mesmo isolate (Promise.all): chamada A falha no Resend (500) e chamada B sucede (200)
+  // -> withEmailLock serializa as mutações; resultado final tem Radar ativo no Resend e 1 prova preservada no D1.
+  let patchCount = 0;
+  const sRaceSame = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    patchTopicsStatus: () => {
+      patchCount += 1;
+      return patchCount === 1 ? 500 : 200;
+    },
+  });
+  let resSame: [Response, Response] = [] as unknown as [Response, Response];
+  await capturaErros(async () => {
+    resSame = await Promise.all([
+      sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) })),
+      sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) })),
+    ]);
+  });
+  assert.deepEqual(resSame.map((r) => r.status).sort(), [200, 502]);
+  assert.equal(sRaceSame.state.radar, 'opt_in');
+  assert.equal(sRaceSame.conversions().length, 1);
+  assert.equal(sRaceSame.conversions()[0].id, await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10'));
+
+  // 3b) Concorrência entre isolates (defesa b): chamada A recebe HTTP 500 no PATCH /topics, mas outro isolate
+  // já ativou Radar no Resend antes da verificação -> confirmActivatedInResend retorna 'ativo', não apaga a prova e responde 200.
+  const sRaceOtherActive = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    onPatchTopics: (st) => {
+      st.radar = 'opt_in'; // simula outro isolate ativando Radar no Resend concorrentemente
+    },
+    patchTopicsStatus: 500,
+  });
+  await capturaErros(async () => {
+    const rCrossA = await sRaceOtherActive.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(rCrossA.status, 200);
+  });
+  assert.equal(sRaceOtherActive.state.radar, 'opt_in');
+  assert.equal(sRaceOtherActive.conversions().length, 1, 'não pode apagar prova compartilhada quando outro isolate já ativou no Resend');
+
+  // 3c) Concorrência entre isolates (defesa c): Passo 1 de B recebe 'duplicate' (linha inserida por outro isolate A),
+  // A faz rollback durante o PATCH de B, e B conclui no Resend (200) -> garantia pós-sucesso de B regrava a prova no D1!
+  const idRaceC = await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10');
+  let dbRefC: ReturnType<typeof setup>['db'];
+  const sRaceDupRollback = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    onPatchTopics: () => {
+      // Simula o outro isolate apagando a linha no rollback entre o Passo 1 ('duplicate') e o fim do PATCH de B
+      dbRefC.prepare('DELETE FROM conversions WHERE id = ?').run(idRaceC);
+    },
+  });
+  dbRefC = sRaceDupRollback.db;
+  // Linha pré-inserida pelo outro isolate antes de B rodar o Passo 1
+  sRaceDupRollback.db.prepare(
+    `INSERT INTO conversions (id, email, action, material, interests, occurred_at, verified)
+     VALUES (?, ?, 'newsletter_confirm', NULL, ?, ?, 1)`,
+  ).run(idRaceC, 'leitor@exemplo.com', JSON.stringify([INTERESSES.AI_RADAR]), new Date(NOW).toISOString());
+
+  const rCrossB = await sRaceDupRollback.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rCrossB.status, 200);
+  assert.equal(sRaceDupRollback.state.radar, 'opt_in');
+  assert.equal(sRaceDupRollback.conversions().length, 1, 'garantia pós-sucesso em duplicate regrava prova apagada por rollback concorrente');
+  assert.equal(sRaceDupRollback.conversions()[0].id, idRaceC);
 });
 
 // ---------------------------------------------------------------- PUT desligar
