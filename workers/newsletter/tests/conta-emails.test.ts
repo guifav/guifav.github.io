@@ -66,8 +66,10 @@ interface SetupOpts {
   patchContactStatus?: number;
   patchTopicsStatus?: number;
   addSegStatus?: number;
+  throwOnAddSeg?: boolean;
   throwOn?: string;
   d1Falha?: RegExp;
+  d1FailFn?: (sql: string) => boolean;
   d1Pendura?: RegExp;
   forgetTimeoutMs?: number;
   now?: number;
@@ -76,6 +78,28 @@ interface SetupOpts {
 function setup(opts: SetupOpts = {}) {
   resetJwksCache();
   const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com', opts.d1Pendura);
+  const dbLike = opts.d1FailFn
+    ? {
+      prepare: (sql: string) => {
+        const wrap = (stmt: ReturnType<typeof base.prepare>): ReturnType<typeof base.prepare> => ({
+          bind: (...v: unknown[]) => wrap(stmt.bind(...v)),
+          run: async () => {
+            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            return stmt.run();
+          },
+          first: async <T>() => {
+            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            return stmt.first<T>();
+          },
+          all: async <T>() => {
+            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            return stmt.all!<T>();
+          },
+        });
+        return wrap(base.prepare(sql));
+      },
+    }
+    : base;
   const calls: Call[] = [];
   const rl: string[] = [];
   let clock = opts.now ?? NOW;
@@ -141,6 +165,7 @@ function setup(opts: SetupOpts = {}) {
 
     // POST /contacts/{id}/segments/{segId}
     if (url.startsWith(`https://api.resend.com/contacts/${state.id}/segments/`) && method === 'POST') {
+      if (opts.throwOnAddSeg) throw new TypeError('rede caiu em POST /segments para leitor@exemplo.com');
       const segId = url.split('/').pop()!;
       const st = opts.addSegStatus ?? 201;
       if (st < 300 && !state.segments.includes(segId)) state.segments.push(segId);
@@ -228,7 +253,7 @@ function setup(opts: SetupOpts = {}) {
     RL_IP: { limit: async () => ({ success: true }) },
     RL_CURSO: { limit: async () => ({ success: true }) },
     RL_CONTA: { limit: async ({ key }) => (rl.push(key), { success: opts.rlConta ?? true }) },
-    DB: base,
+    DB: dbLike,
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
 
@@ -528,6 +553,51 @@ test('PUT /conta/emails: fallback 409 no POST /contacts aplica PATCH /topics ANT
   const idxPatchContact = sOk.calls.findIndex((c) => c.url.includes('leitor@exemplo.com') && c.method === 'PATCH');
   assert.ok(idxPatchTopics >= 0 && idxPatchContact > idxPatchTopics, 'PATCH /topics deve vir antes de remover unsubscribed:true');
 
+  // Exceção de rede no POST /segments após PATCHs bem-sucedidos, mas safeInSegment confirma inclusão -> grava prova e 200!
+  const sNetSegOk = setup({
+    contact: 'unsubscribed',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_in',
+    createStatus: 409,
+    throwOnAddSeg: true,
+  });
+  const logsNetOk = await capturaErros(async () => {
+    const rNetOk = await sNetSegOk.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+    }));
+    assert.equal(rNetOk.status, 200);
+    assert.deepEqual(await rNetOk.json(), {
+      ok: true,
+      expert_insights: true,
+      radar: false,
+      expert_insights_ligado_junto: false,
+    });
+  });
+  assert.equal(sNetSegOk.conversions().length, 1, 'prova gravada após safeInSegment confirmar inclusão');
+  assert.ok(logsNetOk.every((l) => !l.includes('leitor@exemplo.com')), logsNetOk.join('|'));
+
+  // Exceção de rede no POST /segments e contato fora do segmento -> 502 sem gravar prova
+  const sNetSegFail = setup({
+    contact: 'unsubscribed',
+    segments: ['seg-outro'],
+    ei: 'opt_out',
+    radar: 'opt_out',
+    createStatus: 409,
+    throwOnAddSeg: true,
+  });
+  await capturaErros(async () => {
+    const rNetFail = await sNetSegFail.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+    }));
+    assert.equal(rNetFail.status, 502);
+  });
+  assert.deepEqual(sNetSegFail.conversions(), []);
+
   // Se PATCH /topics falhar no fallback, unsubscribed:true permanece intacto e responde 502 sem conversão!
   const sFail = setup({
     contact: 'unsubscribed',
@@ -657,10 +727,16 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
   assert.equal(sBloq.calls.length, 0);
   assert.deepEqual(sBloq.conversions(), []);
 
-  // Alternar liga -> ligar de novo -> desliga -> liga no mesmo dia UTC vs dia UTC seguinte
+  // Alternar liga -> ligar de novo (com prova existente) -> desliga -> liga no mesmo dia UTC vs dia UTC seguinte
   const s = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_out' });
+  // Pré-popula prova comprovada de EXPERT_INSIGHTS para testar no-op real quando já existe prova no D1
+  const eiProofId = await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights'], '2026-12-09');
+  s.db.prepare(
+    `INSERT INTO conversions (id, email, action, material, interests, occurred_at, verified)
+     VALUES (?, ?, 'newsletter_confirm', NULL, ?, ?, 1)`,
+  ).run(eiProofId, 'leitor@exemplo.com', JSON.stringify([INTERESSES.EXPERT_INSIGHTS]), '2026-12-09T12:00:00.000Z');
 
-  // 1) Ligar EI já ligado -> não escreve nem grava conversão
+  // 1) Ligar EI já ligado com prova existente -> no-op real (não escreve no Resend nem cria linha nova)
   const rAlready = await s.run(makeReq({
     method: 'PUT',
     tok,
@@ -673,17 +749,17 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
     radar: false,
     expert_insights_ligado_junto: false,
   });
-  assert.deepEqual(s.conversions(), []);
+  assert.equal(s.conversions().length, 1);
   assert.ok(!s.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
 
-  // 2) Ligar Radar no dia 2026-12-10 -> grava 1 conversão
+  // 2) Ligar Radar no dia 2026-12-10 -> grava 2ª conversão (AI_RADAR)
   const rOn1 = await s.run(makeReq({
     method: 'PUT',
     tok,
     body: JSON.stringify({ lista: 'radar', ativo: true }),
   }));
   assert.equal(rOn1.status, 200);
-  assert.equal(s.conversions().length, 1);
+  assert.equal(s.conversions().length, 2);
 
   // 3) Desligar Radar -> não grava conversão
   const rOff = await s.run(makeReq({
@@ -692,9 +768,9 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
     body: JSON.stringify({ lista: 'radar', ativo: false }),
   }));
   assert.equal(rOff.status, 200);
-  assert.equal(s.conversions().length, 1);
+  assert.equal(s.conversions().length, 2);
 
-  // 4) Religar Radar no MESMO dia UTC (2 horas depois) -> mesmo HEX64 -> ON CONFLICT DO NOTHING -> continua 1 conversão
+  // 4) Religar Radar no MESMO dia UTC (2 horas depois) -> mesmo HEX64 -> ON CONFLICT DO NOTHING -> continua 2 conversões
   const laterSameDay = NOW + 2 * 3600 * 1000;
   s.setNow(laterSameDay);
   const tokSameDay = await token({}, Math.floor(laterSameDay / 1000));
@@ -704,9 +780,9 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
     body: JSON.stringify({ lista: 'radar', ativo: true }),
   }));
   assert.equal(rOn2.status, 200);
-  assert.equal(s.conversions().length, 1);
+  assert.equal(s.conversions().length, 2);
 
-  // 5) Desligar e religar no DIA UTC SEGUINTE (2026-12-11) -> novo HEX64 -> 2 conversões
+  // 5) Desligar e religar no DIA UTC SEGUINTE (2026-12-11) -> novo HEX64 -> 3 conversões
   const nextDay = Date.UTC(2026, 11, 11, 10, 0, 0);
   s.setNow(nextDay);
   const tokNextDay = await token({}, Math.floor(nextDay / 1000));
@@ -714,9 +790,117 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
   const rOn3 = await s.run(makeReq({ method: 'PUT', tok: tokNextDay, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
   assert.equal(rOn3.status, 200);
   const convs = s.conversions();
-  assert.equal(convs.length, 2);
-  assert.notEqual(convs[0].id, convs[1].id);
-  assert.equal(convs[1].id, await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-11'));
+  assert.equal(convs.length, 3);
+  assert.notEqual(convs[1].id, convs[2].id);
+  assert.equal(convs[2].id, await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-11'));
+});
+
+test('PUT /conta/emails: falha de recordConversion faz retry imediato, responde 502 se persistir, e retry seguinte recupera prova faltante', async () => {
+  const tok = await token();
+
+  // Caso A: 1º INSERT falha, retry imediato dentro da mesma requisição sucede -> 200 com prova gravada
+  let insertAttemptsA = 0;
+  const sRetryOk = setup({
+    contact: 'none',
+    d1FailFn: (sql) => {
+      if (sql.includes('INSERT INTO conversions')) {
+        insertAttemptsA += 1;
+        return insertAttemptsA === 1;
+      }
+      return false;
+    },
+  });
+  const logsA = await capturaErros(async () => {
+    const r = await sRetryOk.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+    }));
+    assert.equal(r.status, 200);
+  });
+  assert.equal(insertAttemptsA, 2);
+  assert.equal(sRetryOk.conversions().length, 1);
+  assert.ok(logsA.every((l) => !l.includes('leitor@exemplo.com')), logsA.join('|'));
+
+  // Caso B: D1 falha nas 2 tentativas durante ativação do Radar (contato 404 -> Resend cria com EI+Radar) -> 502!
+  // Na requisição seguinte com D1 recuperado e tópicos já ativos no Resend -> grava prova faltante (EI+Radar) e devolve 200!
+  // Na 3ª requisição com prova já existente -> no-op real!
+  let failInserts = true;
+  let insertAttemptsB = 0;
+  const sRecover = setup({
+    contact: 'none',
+    d1FailFn: (sql) => {
+      if (sql.includes('INSERT INTO conversions')) {
+        insertAttemptsB += 1;
+        return failInserts;
+      }
+      return false;
+    },
+  });
+  const logsB = await capturaErros(async () => {
+    const r1 = await sRecover.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(r1.status, 502);
+  });
+  assert.equal(insertAttemptsB, 2, 'tenta 1 vez + 1 retry imediato antes de devolver 502');
+  assert.equal(sRecover.state.ei, 'opt_in');
+  assert.equal(sRecover.state.radar, 'opt_in');
+  assert.deepEqual(sRecover.conversions(), []);
+  assert.ok(logsB.every((l) => !l.includes('leitor@exemplo.com')), logsB.join('|'));
+
+  // Recuperação com D1 de volta: tópicos já ativos no Resend, mas prova ausente -> grava prova e retorna 200
+  failInserts = false;
+  const r2 = await sRecover.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(r2.status, 200);
+  assert.deepEqual(await r2.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sRecover.conversions().length, 1);
+  assert.deepEqual(
+    JSON.parse(sRecover.conversions()[0].interests),
+    [INTERESSES.EXPERT_INSIGHTS, INTERESSES.AI_RADAR],
+  );
+
+  // 3ª chamada com prova já gravada -> no-op real (nenhum INSERT nem PATCH/POST)
+  const callsBefore = sRecover.calls.length;
+  const insertsBefore = insertAttemptsB;
+  const r3 = await sRecover.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(r3.status, 200);
+  assert.equal(insertAttemptsB, insertsBefore, 'não grava conversão quando prova já existe');
+  assert.equal(sRecover.conversions().length, 1);
+  assert.ok(!sRecover.calls.slice(callsBefore).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  // Caso C: falha do D1 na consulta SELECT de prova existente -> responde 502 sem vazar email
+  const sSelFail = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    d1Falha: /SELECT 1 AS n FROM conversions/,
+  });
+  const logsC = await capturaErros(async () => {
+    const r = await sSelFail.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+    }));
+    assert.equal(r.status, 502);
+  });
+  assert.ok(logsC.every((l) => !l.includes('leitor@exemplo.com')), logsC.join('|'));
 });
 
 // ---------------------------------------------------------------- PUT desligar
@@ -755,22 +939,68 @@ test('PUT /conta/emails desligar: usa apenas PATCH /topics com opt_out no tópic
   assert.ok(!s.calls.some((c) => c.body && c.body.unsubscribed === true), 'nunca deve enviar unsubscribed:true');
   assert.deepEqual(s.conversions(), []);
 
-  // Contato 404 ou unsubscribed:true ou fora do segmento ao desligar -> 200 idempotente sem PATCH
-  for (const opts of [
-    { contact: 'none' as const },
-    { contact: 'unsubscribed' as const, segments: ['seg-1'], ei: 'opt_in' as const, radar: 'opt_in' as const },
-    { contact: 'active' as const, segments: ['seg-outro'], ei: 'opt_in' as const, radar: 'opt_in' as const },
-  ]) {
-    const sIdem = setup(opts);
-    const rIdem = await sIdem.run(makeReq({
-      method: 'PUT',
-      tok,
-      body: JSON.stringify({ lista: 'radar', ativo: false }),
-    }));
-    assert.equal(rIdem.status, 200);
-    assert.deepEqual(await rIdem.json(), { ok: true, expert_insights: false, radar: false });
-    assert.ok(!sIdem.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
-  }
+  // Somente 404 é no-op sem PATCH
+  const s404 = setup({ contact: 'none' });
+  const r404 = await s404.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: false }),
+  }));
+  assert.equal(r404.status, 200);
+  assert.deepEqual(await r404.json(), { ok: true, expert_insights: false, radar: false });
+  assert.ok(!s404.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  // Contato unsubscribed:true com TOPIC_ID:opt_in dormente -> desliga EI grava opt_out (sem mexer em unsubscribed);
+  // depois, ligar Radar mantém expert_insights: false!
+  const sUnsDormant = setup({ contact: 'unsubscribed', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_out' });
+  const rUnsOff = await sUnsDormant.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: false }),
+  }));
+  assert.equal(rUnsOff.status, 200);
+  assert.deepEqual(await rUnsOff.json(), { ok: true, expert_insights: false, radar: false });
+  assert.equal(sUnsDormant.state.unsubscribed, true, 'desligar não altera unsubscribed');
+  assert.equal(sUnsDormant.state.ei, 'opt_out', 'deve gravar opt_out explicitamente no tópico dormente');
+  const rUnsRadar = await sUnsDormant.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rUnsRadar.status, 200);
+  assert.deepEqual(await rUnsRadar.json(), {
+    ok: true,
+    expert_insights: false,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sUnsDormant.state.ei, 'opt_out');
+  assert.equal(sUnsDormant.state.radar, 'opt_in');
+
+  // Contato fora do SEGMENT_ID com TOPIC_ID:opt_in dormente -> desliga EI grava opt_out (sem mexer em segmento);
+  // depois, ligar Radar mantém expert_insights: false!
+  const sOutDormant = setup({ contact: 'active', segments: ['seg-outro'], ei: 'opt_in', radar: 'opt_out' });
+  const rOutOff = await sOutDormant.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: false }),
+  }));
+  assert.equal(rOutOff.status, 200);
+  assert.deepEqual(await rOutOff.json(), { ok: true, expert_insights: false, radar: false });
+  assert.deepEqual(sOutDormant.state.segments, ['seg-outro'], 'desligar não altera segmento');
+  assert.equal(sOutDormant.state.ei, 'opt_out');
+  const rOutRadar = await sOutDormant.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rOutRadar.status, 200);
+  assert.deepEqual(await rOutRadar.json(), {
+    ok: true,
+    expert_insights: false,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
 });
 
 // ---------------------------------------------------------------- Segurança, validação e configuração

@@ -13,6 +13,7 @@ import { checkBloqueado } from './bloqueio.ts';
 import { motivo, recordConversion, sha256Hex, type D1Like } from './conversoes.ts';
 import { INTERESSES, type Interesse } from './materiais.ts';
 import { parseJsonObject, parseOrigemJson } from './material-envio.ts';
+import type { Origem } from './origem.ts';
 import { contactPath, inSegment, RESEND_API } from './resend-contacts.ts';
 import { MIN_SECRET } from './token.ts';
 
@@ -317,23 +318,69 @@ async function upsertActiveContact(
   const updRes = await patchContact(email, { unsubscribed: false, properties }, deps, headers);
   if (!updRes.ok) return updRes;
 
-  let segRes: Response;
   try {
-    segRes = await deps.fetch(`${RESEND_API}/contacts/${encodeURIComponent(contactId)}/segments/${env.SEGMENT_ID}`, {
+    const segRes = await deps.fetch(`${RESEND_API}/contacts/${encodeURIComponent(contactId)}/segments/${env.SEGMENT_ID}`, {
       method: 'POST',
       headers,
     });
+    if (segRes.ok) return { ok: true };
+    if (segRes.status === 429) {
+      console.error('conta/emails add segmento falhou: HTTP 429');
+      return { ok: false, status: 503 };
+    }
   } catch (e) {
     console.error(`conta/emails add segmento falhou: ${motivo(e)}`);
-    return { ok: false, status: 502 };
-  }
-  if (segRes.ok) return { ok: true };
-  if (segRes.status === 429) {
-    console.error('conta/emails add segmento falhou: HTTP 429');
-    return { ok: false, status: 503 };
   }
   const member = await safeInSegment(contactId, env, deps, headers);
   return member === true ? { ok: true } : { ok: false, status: 502 };
+}
+
+async function hasConsentProof(
+  db: D1Like,
+  email: string,
+  interesseId: string,
+): Promise<'yes' | 'no' | 'error'> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT 1 AS n FROM conversions
+         WHERE email = ? AND action = 'newsletter_confirm' AND verified = 1 AND interests LIKE ?
+         LIMIT 1`,
+      )
+      .bind(email, `%${interesseId}%`)
+      .first<{ n: unknown }>();
+    return row ? 'yes' : 'no';
+  } catch (e) {
+    console.error(`conta/emails prova não lida: ${motivo(e)}`);
+    return 'error';
+  }
+}
+
+async function recordConsentProof(
+  db: D1Like,
+  email: string,
+  topicos: readonly EmailLista[],
+  interesses: Interesse[],
+  nowMs: number,
+  origem: Origem,
+): Promise<boolean> {
+  const dayUtc = new Date(nowMs).toISOString().slice(0, 10);
+  const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
+  const payload = {
+    id,
+    acao: 'newsletter_confirm' as const,
+    email,
+    material: null,
+    interesses,
+    nowMs,
+    verified: true,
+    origem,
+  };
+  let status = await recordConversion(db, payload);
+  if (status === 'error') {
+    status = await recordConversion(db, payload);
+  }
+  return status === 'inserted' || status === 'duplicate';
 }
 
 export async function handleGetContaEmails(
@@ -404,21 +451,33 @@ export async function handlePutContaEmails(
   const headers = resendHeaders(env.RESEND_API_KEY);
 
   if (!ativo) {
-    // Desligar: nunca usa descadastro global (unsubscribed: true); atualiza somente o tópico pedido.
+    // Desligar: nunca usa descadastro global (unsubscribed: true). Para qualquer contato existente (inclusive
+    // com unsubscribed: true ou fora do SEGMENT_ID), grava explicitamente opt_out no tópico pedido para que um
+    // opt_in dormente não volte a ligar caso a pessoa ative o Radar depois. Somente 404 é no-op.
     const contact = await fetchContact(email, deps, headers);
     if (!contact.ok) return temporaryError(contact.status, 'atualizar', h);
-    if (!contact.exists || contact.unsubscribed) {
+    if (!contact.exists) {
       return json(200, { ok: true, expert_insights: false, radar: false }, h);
     }
+
+    const targetTopicId = lista === 'radar' ? env.RADAR_TOPIC_ID : env.TOPIC_ID;
+    if (contact.unsubscribed) {
+      const patchRes = await patchTopics(contact.id, [{ id: targetTopicId, subscription: 'opt_out' }], deps, headers);
+      if (!patchRes.ok) return temporaryError(patchRes.status, 'atualizar', h);
+      return json(200, { ok: true, expert_insights: false, radar: false }, h);
+    }
+
     const member = await safeInSegment(contact.id, env, deps, headers);
     if (member === null) return temporaryError(502, 'atualizar', h);
     if (!member) {
+      const patchRes = await patchTopics(contact.id, [{ id: targetTopicId, subscription: 'opt_out' }], deps, headers);
+      if (!patchRes.ok) return temporaryError(patchRes.status, 'atualizar', h);
       return json(200, { ok: true, expert_insights: false, radar: false }, h);
     }
+
     const topics = await readContactTopics(contact.id, env, deps, headers);
     if (!topics.ok) return temporaryError(topics.status, 'atualizar', h);
 
-    const targetTopicId = lista === 'radar' ? env.RADAR_TOPIC_ID : env.TOPIC_ID;
     const patchRes = await patchTopics(contact.id, [{ id: targetTopicId, subscription: 'opt_out' }], deps, headers);
     if (!patchRes.ok) return temporaryError(patchRes.status, 'atualizar', h);
 
@@ -483,7 +542,44 @@ export async function handlePutContaEmails(
   const turnedOnEi = !wasEiActive && nextEi === 'opt_in';
   const turnedOnRadar = !wasRadarActive && nextRadar === 'opt_in';
 
+  const nowMs = deps.now();
+
   if (activeInSeg && !turnedOnEi && !turnedOnRadar) {
+    // Tópico(s) já ativos no Resend: verifica no D1 se já existe prova comprovada de consentimento.
+    // Se faltar (por exemplo, D1 falhou após o Resend aceitar numa tentativa anterior), grava a prova faltante.
+    const missingTopicos: EmailLista[] = [];
+    const missingInteresses: Interesse[] = [];
+
+    if (lista === 'expert_insights') {
+      const hasEi = await hasConsentProof(env.DB, email, INTERESSES.EXPERT_INSIGHTS.id);
+      if (hasEi === 'error') return temporaryError(502, 'atualizar', h);
+      if (hasEi === 'no') {
+        missingTopicos.push('expert_insights');
+        missingInteresses.push(INTERESSES.EXPERT_INSIGHTS);
+      }
+    } else {
+      if (wasEiActive) {
+        const hasEi = await hasConsentProof(env.DB, email, INTERESSES.EXPERT_INSIGHTS.id);
+        if (hasEi === 'error') return temporaryError(502, 'atualizar', h);
+        if (hasEi === 'no') {
+          missingTopicos.push('expert_insights');
+          missingInteresses.push(INTERESSES.EXPERT_INSIGHTS);
+        }
+      }
+      const hasRadar = await hasConsentProof(env.DB, email, INTERESSES.AI_RADAR.id);
+      if (hasRadar === 'error') return temporaryError(502, 'atualizar', h);
+      if (hasRadar === 'no') {
+        missingTopicos.push('radar');
+        missingInteresses.push(INTERESSES.AI_RADAR);
+      }
+    }
+
+    if (missingTopicos.length > 0) {
+      const origem = parseOrigemJson(obj);
+      const recorded = await recordConsentProof(env.DB, email, missingTopicos, missingInteresses, nowMs, origem);
+      if (!recorded) return temporaryError(502, 'atualizar', h);
+    }
+
     return json(200, {
       ok: true,
       expert_insights: nextEi === 'opt_in',
@@ -492,7 +588,6 @@ export async function handlePutContaEmails(
     }, h);
   }
 
-  const nowMs = deps.now();
   const properties = { site_confirmed_at: new Date(nowMs).toISOString() };
   const bothTopics: Array<{ id: string; subscription: TopicSubscription }> = [
     { id: env.TOPIC_ID, subscription: nextEi },
@@ -527,19 +622,9 @@ export async function handlePutContaEmails(
       topicos.push('radar');
       interesses.push(INTERESSES.AI_RADAR);
     }
-    const dayUtc = new Date(nowMs).toISOString().slice(0, 10);
-    const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
     const origem = parseOrigemJson(obj);
-    await recordConversion(env.DB, {
-      id,
-      acao: 'newsletter_confirm',
-      email,
-      material: null,
-      interesses,
-      nowMs,
-      verified: true,
-      origem,
-    });
+    const recorded = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, origem);
+    if (!recorded) return temporaryError(502, 'atualizar', h);
   }
 
   return json(200, {

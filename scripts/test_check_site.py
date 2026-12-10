@@ -7917,6 +7917,60 @@ class AccountPageTest(unittest.TestCase):
                         f"{sel}: contraste {ratio:.2f}:1 (< 3.0) de {color_expr} sobre {bg_tok} no tema {theme_name}",
                     )
 
+    def test_conta_switch_ui_contrast_both_themes(self):
+        """WCAG 2.1 non-text contrast (>= 3:1) do interruptor .conta-sw desligado e ligado nos temas claro e escuro."""
+        site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
+        conta_css = (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8")
+        tokens_by_theme = {"light": {}, "dark": {}}
+        rules_by_sel: dict[str, dict[str, str]] = {}
+        for sheet in (site_css, conta_css):
+            for sels, decls, _ in C._css_rules(sheet):
+                for raw_sel in sels:
+                    sel = raw_sel.strip()
+                    if sel == ":root":
+                        for k, v, _ in decls:
+                            if k.startswith("--"):
+                                tokens_by_theme["light"][k] = v
+                                tokens_by_theme["dark"].setdefault(k, v)
+                    elif sel in ('[data-theme="dark"]', "[data-theme=dark]"):
+                        for k, v, _ in decls:
+                            if k.startswith("--"):
+                                tokens_by_theme["dark"][k] = v
+                    else:
+                        d = rules_by_sel.setdefault(sel, {})
+                        for k, v, _ in decls:
+                            d[k] = v
+
+        def border_color(sel: str, tokens: dict[str, str]):
+            d = rules_by_sel[sel]
+            raw = d.get("border-color")
+            if not raw and "border" in d:
+                raw = d["border"].split()[-1]
+            return C.css_color(raw, tokens)
+
+        self.assertEqual(C.css_color("var(--bg)", tokens_by_theme["light"]), (250, 250, 250))
+        self.assertEqual(C.css_color("var(--bg)", tokens_by_theme["dark"]), (10, 10, 10))
+        for theme in ("light", "dark"):
+            tok = tokens_by_theme[theme]
+            page_bg = C.css_color("var(--bg)", tok)
+            off_track = C.css_color(rules_by_sel[".conta-sw"]["background"], tok)
+            off_border = border_color(".conta-sw", tok)
+            off_knob = C.css_color(rules_by_sel[".conta-sw::after"]["background"], tok)
+            on_track = C.css_color(rules_by_sel[".conta-sw[aria-checked=true]"]["background"], tok)
+            on_border = border_color(".conta-sw[aria-checked=true]", tok)
+            on_knob = C.css_color(rules_by_sel[".conta-sw[aria-checked=true]::after"]["background"], tok)
+
+            for label, c1, c2 in (
+                ("desligado knob/trilha", off_knob, off_track),
+                ("desligado contorno/fundo", off_border, page_bg),
+                ("ligado knob/trilha", on_knob, on_track),
+                ("ligado contorno/fundo", on_border, page_bg),
+            ):
+                self.assertIsNotNone(c1, f"{theme}: {label} cor 1 nula")
+                self.assertIsNotNone(c2, f"{theme}: {label} cor 2 nula")
+                ratio = C.contrast_ratio(c1, c2)
+                self.assertGreaterEqual(ratio, 3.0, f"{theme}: {label} contraste {ratio:.2f}:1 < 3.0:1")
+
     def test_privacy_policy_documents_logged_in_emails_materials_and_saved(self):
         priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<h2 id="conta">', priv)
@@ -7926,7 +7980,9 @@ class AccountPageTest(unittest.TestCase):
             "sem novo link de confirmação por email",
             "Os formulários públicos do blog e do Radar continuam exigindo confirmação por link no email.",
             "como prova do seu consentimento",
-            "Ao ligar o Radar pela primeira vez, os Expert Insights ligam junto",
+            "deduplicadas por combinação de listas e dia UTC",
+            "Ao ligar o Radar, os Expert Insights entram junto sempre que você não tiver desligado os Expert Insights individualmente antes",
+            "um descadastro geral anterior não conta como desligamento individual desse tópico",
             "Materiais pela conta.",
             "sem preencher formulário nem teste antirrobô",
             "validade de 7 dias dos links",
