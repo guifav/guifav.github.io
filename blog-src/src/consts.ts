@@ -20,7 +20,7 @@ export const GA4_ID = 'G-K7Y87QNCX8';
 // Microsoft Clarity (mapas de calor e gravações de sessão), em todas as páginas que têm o GA4.
 export const CLARITY_ID = 'zcs8f7r329';
 // Eventos próprios do GA4 (issue #60). Mesmo endereço, com a mesma versão, na home e no portfólio.
-export const TRACK_SRC = '/assets/track.js?v=202612100400';
+export const TRACK_SRC = '/assets/track.js?v=202612100500';
 // Card de consentimento de cookies (issue #68), o mesmo arquivo da home e do portfólio.
 export const CONSENT_SRC = '/assets/consent.js?v=202612092100';
 // Botão "Salvar artigo" / "Salvo" nos posts do blog (issue #284, corte 3).

@@ -11,25 +11,28 @@
 //   GET|PUT /conta/perfil    perfil opcional da área logada /conta/ (ID token -> user_profiles, #284 corte 1)
 //   POST /conta/lgpd-remocao alerta interno de remoção LGPD (ID token -> Resend + trava 24 h em lgpd_pedidos, #284 corte 1)
 //   GET|PUT|DELETE /conta/salvos  artigos salvos da área logada /conta/ (ID token -> saved_articles, #284 corte 3)
+//   POST /conta/material          envio de material por email via conta (ID token -> enviarMaterial, #284 corte 4)
+//   GET  /conta/materiais         histórico de downloads comprovados do titular (ID token -> conversions, #284 corte 4)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
 // As garantias A1 a A9 estão no PR e em tests/worker.test.ts; as dos materiais, em tests/material.test.ts;
 // as do heating e oposição, em tests/heating.test.ts; as de identidade, em tests/identidade.test.ts.
 import { handleEmail, type EmailMensagem } from './resposta.ts';
-import { signLink, verifyConfirmLink, signMaterialLink, verifyMaterialLink, materialExp, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS, isLista,
+import { signLink, verifyConfirmLink, verifyMaterialLink, MIN_SECRET, TTL_MS, MATERIAL_TTL_MS, isLista,
   type Lista } from './token.ts';
-import { confirmationEmail, materialEmail, normalizeEmail, radarConfirmationEmail } from './email.ts';
+import { confirmationEmail, normalizeEmail, radarConfirmationEmail } from './email.ts';
 import { material, arquivo, INTERESSES } from './materiais.ts';
-import { recordConversion, conversionId, requestId, requestInfo, motivo, type D1Like } from './conversoes.ts';
+import { recordConversion, conversionId, requestId, requestInfo, type D1Like } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
-import { parseGaClientId, parseGaSessionId, sendDownloadEvent, sendLeadEvent } from './ga4.ts';
+import { parseGaClientId, parseGaSessionId, sendDownloadEvent } from './ga4.ts';
 import { checkForgotten } from './forget.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
 import { handleConta } from './conta.ts';
+import { enviarMaterial } from './material-envio.ts';
 
 export { normalizeEmail };
 
@@ -323,12 +326,7 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   if (!token || !(await turnstileOk(token, ip, env, deps))) return redirect(`${page}#erro-verificacao`);
   const email = normalizeEmail(form.get('email') ?? '');
   if (!email) return sent;
-  // Chave própria: pedir o material não gasta o limite da inscrição na newsletter, e vice-versa.
-  if (!(await env.RL_EMAIL.limit({ key: `material:${email}` })).success) return sent;
-  // Issue #214: email bloqueado, ou lista ilegível, não recebe o material nem entra no registro; a resposta é a mesma.
-  if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return sent;
 
-  const now = deps.now();
   // O pedido entra no registro com o email ainda não comprovado (issue #99), e com client_id e session_id do GA4 quando
   // o navegador os mandou (só com os cookies aceitos). O id é o mesmo que o download recalcula a partir do link.
   const gaClientId = parseGaClientId(form.get('ga_cid'));
@@ -336,34 +334,13 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   // A origem da visita (issue #114) vai na linha do pedido; o download a herda dele, e a confirmação pela caixa dos
   // Expert Insights, pelo link assinado.
   const origem = parseOrigem(form);
-  deps.waitUntil((async () => {
-    const status = await recordConversion(env.DB, { id: await requestId(m.id, email, materialExp(now)), acao: 'material_request',
-      email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, gaSessionId, origem });
-    if (status === 'inserted') {
-      await sendLeadEvent({ measurementId: env.GA4_MEASUREMENT_ID, apiSecret: env.GA4_API_SECRET }, deps.fetch,
-        { clientId: gaClientId, sessionId: gaSessionId, material: m.id, originChannel: origem.canal, originSource: origem.fonte,
-          pageLocation: page });
-    }
-  })());
-  const links = await Promise.all(m.arquivos.map(async (a) => ({
-    rotulo: a.rotulo,
-    url: `${env.WORKER_URL}/material/download?${await signMaterialLink(a.id, email, now, env.CONFIRM_SECRET)}`,
-  })));
-  // A inscrição nos Expert Insights só entra com a caixa marcada, e continua dependendo do clique de confirmação.
-  const confirmLink = form.get('insights') === 'sim'
-    ? `${env.WORKER_URL}/confirm?${await signLink(email, now, env.CONFIRM_SECRET, origem)}` : null;
-  const mail = materialEmail(email, m.titulo, links, confirmLink);
-  try {
-    const r = await deps.fetch(`${RESEND}/emails`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.MATERIAL_FROM, to: [email], reply_to: env.REPLY_TO, subject: mail.subject, html: mail.html,
-        text: mail.text, tags: [{ name: 'material', value: m.id }, { name: 'insights', value: confirmLink ? 'sim' : 'nao' }] }),
-    });
-    if (!r.ok) console.error(`envio do material falhou: HTTP ${r.status}`);
-  } catch (e) {
-    console.error(`envio do material falhou: ${(e as Error).message}`);
-  }
+  await enviarMaterial(
+    m,
+    email,
+    { gaClientId, gaSessionId, origem, includeInsights: form.get('insights') === 'sim' },
+    env,
+    deps,
+  );
   return sent;
 }
 
@@ -441,7 +418,13 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   if (url.pathname === '/curso/progresso') {
     return handleCursoProgresso(req, env, deps);
   }
-  if (url.pathname === '/conta/perfil' || url.pathname === '/conta/lgpd-remocao' || url.pathname === '/conta/salvos') {
+  if (
+    url.pathname === '/conta/perfil'
+    || url.pathname === '/conta/lgpd-remocao'
+    || url.pathname === '/conta/salvos'
+    || url.pathname === '/conta/material'
+    || url.pathname === '/conta/materiais'
+  ) {
     return handleConta(req, env, deps);
   }
   if (url.pathname === '/material' || url.pathname === '/material/download') {

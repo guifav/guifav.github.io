@@ -1435,18 +1435,26 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, l
   assert.equal(list.attrs['aria-label'], 'Conta');
   assert.equal(s.body.findAll((e) => e.attrs.id === 'guifav-auth-menu').length, 1);
   assert.equal(s.body.findAll((e) => e.attrs.role === 'menu').length, 1);
-  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem', 'menuitem', 'menuitem', 'separator', 'menuitem']);
-  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 4);
+  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem', 'menuitem', 'menuitem', 'menuitem', 'menuitem', 'separator', 'menuitem']);
+  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 6);
   const minhaConta = list.children[0];
   const artigosSalvos = list.children[1];
-  const editarPerfil = list.children[2];
-  const sair = list.children[4];
+  const cursos = list.children[2];
+  const materiais = list.children[3];
+  const editarPerfil = list.children[4];
+  const sair = list.children[6];
   assert.equal(minhaConta.tag, 'a');
   assert.equal(minhaConta.attrs.href, '/conta/');
   assert.equal(minhaConta.textContent, 'Minha conta');
   assert.equal(artigosSalvos.tag, 'a');
   assert.equal(artigosSalvos.attrs.href, '/conta/#salvos');
   assert.equal(artigosSalvos.textContent, 'Artigos salvos');
+  assert.equal(cursos.tag, 'a');
+  assert.equal(cursos.attrs.href, '/conta/#cursos');
+  assert.equal(cursos.textContent, 'Cursos');
+  assert.equal(materiais.tag, 'a');
+  assert.equal(materiais.attrs.href, '/conta/#materiais');
+  assert.equal(materiais.textContent, 'Materiais e ferramentas');
   assert.equal(editarPerfil.tag, 'a');
   assert.equal(editarPerfil.attrs.href, '/conta/#perfil');
   assert.equal(editarPerfil.textContent, 'Editar perfil');
@@ -1459,13 +1467,17 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, l
   // Teclas com o menu fechado não fazem nada.
   assert.equal(s.keydown('ArrowDown'), false);
 
-  // Abrir foca o primeiro item; setas, Home e End percorrem os 4 itens pulando o separador.
+  // Abrir foca o primeiro item; setas, Home e End percorrem os 6 itens pulando o separador.
   await s.click(btn);
   assert.equal(menu.hidden, false);
   assert.equal(btn.attrs['aria-expanded'], 'true');
   assert.equal(s.activeElement(), minhaConta, 'abrir menu foca o primeiro item');
   assert.equal(s.keydown('ArrowDown'), true);
   assert.equal(s.activeElement(), artigosSalvos);
+  assert.equal(s.keydown('ArrowDown'), true);
+  assert.equal(s.activeElement(), cursos);
+  assert.equal(s.keydown('ArrowDown'), true);
+  assert.equal(s.activeElement(), materiais);
   assert.equal(s.keydown('ArrowDown'), true);
   assert.equal(s.activeElement(), editarPerfil);
   assert.equal(s.keydown('ArrowDown'), true);
@@ -1486,15 +1498,12 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, l
   assert.equal(s.activeElement(), btn);
 
   // Clique em link do menu fecha o menu.
-  await s.click(btn);
-  assert.equal(menu.hidden, false);
-  await s.click(artigosSalvos);
-  assert.equal(menu.hidden, true);
-
-  await s.click(btn);
-  assert.equal(menu.hidden, false);
-  await s.click(editarPerfil);
-  assert.equal(menu.hidden, true);
+  for (const link of [artigosSalvos, cursos, materiais, editarPerfil]) {
+    await s.click(btn);
+    assert.equal(menu.hidden, false);
+    await s.click(link);
+    assert.equal(menu.hidden, true);
+  }
 
   // Clique fora fecha o menu.
   await s.click(btn);

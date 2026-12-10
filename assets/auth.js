@@ -117,6 +117,8 @@
   var menuNameEl = null;
   var accountLink = null;
   var savedLink = null;
+  var coursesLink = null;
+  var materialsLink = null;
   var profileLink = null;
   var signOutBtn = null;
 
@@ -512,6 +514,8 @@
     var items = [];
     if (accountLink) items.push(accountLink);
     if (savedLink) items.push(savedLink);
+    if (coursesLink) items.push(coursesLink);
+    if (materialsLink) items.push(materialsLink);
     if (profileLink) items.push(profileLink);
     if (signOutBtn) items.push(signOutBtn);
     return items;
@@ -773,6 +777,14 @@
       savedLink = el('a', { href: '/conta/#salvos', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       savedLink.textContent = 'Artigos salvos';
       savedLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      coursesLink = el('a', { href: '/conta/#cursos', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      coursesLink.textContent = 'Cursos';
+      coursesLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      materialsLink = el('a', { href: '/conta/#materiais', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      materialsLink.textContent = 'Materiais e ferramentas';
+      materialsLink.addEventListener('click', function () { setMenuOpen(false); });
 
       profileLink = el('a', { href: '/conta/#perfil', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       profileLink.textContent = 'Editar perfil';

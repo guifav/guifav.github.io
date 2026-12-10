@@ -1,5 +1,6 @@
-// Testes do /assets/conta.js (issue #284, cortes 1 e 3): restauração de sessão, GET|PUT /conta/perfil,
-// modal LGPD e aba Artigos salvos (GET|PUT|DELETE /conta/salvos + /blog/catalogo.json, filtros, lido/não lido e Desfazer).
+// Testes do /assets/conta.js (issue #284, cortes 1, 3 e 4): restauração de sessão, GET|PUT /conta/perfil,
+// modal LGPD, aba Início (faixa perfil incompleto, progresso Sutskever 30, RSS do Radar, 3 últimos salvos),
+// aba Artigos salvos, aba Cursos e aba Materiais e ferramentas (GET /conta/materiais + POST /conta/material).
 // Roda num contexto vm com DOM mínimo, window.guifavAuthGate falso e fetch interceptado, como auth.test.ts e curso.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,10 +8,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const CONTA_SRC = readFileSync(new URL('../../assets/conta.js', import.meta.url), 'utf8');
+const CONTA_HTML = readFileSync(new URL('../../conta/index.html', import.meta.url), 'utf8');
 const PERFIL_URL = 'https://insights.guifav.dev/conta/perfil';
 const LGPD_URL = 'https://insights.guifav.dev/conta/lgpd-remocao';
 const SALVOS_URL = 'https://insights.guifav.dev/conta/salvos';
+const CURSO_URL = 'https://insights.guifav.dev/curso/progresso?curso=sutskever-30';
+const MATERIAL_URL = 'https://insights.guifav.dev/conta/material';
+const MATERIAIS_URL = 'https://insights.guifav.dev/conta/materiais';
 const CATALOGO_URL = '/blog/catalogo.json';
+const RADAR_RSS_URL = '/radar/rss.xml';
 
 class El {
   tag: string;
@@ -89,14 +95,86 @@ class El {
   }
 }
 
+class Storage {
+  m = new Map<string, string>();
+  getItem(k: string) {
+    return this.m.has(k) ? this.m.get(k)! : null;
+  }
+  setItem(k: string, v: string) {
+    this.m.set(k, String(v));
+  }
+  removeItem(k: string) {
+    this.m.delete(k);
+  }
+}
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+// DOMParser XML leve para testes de /radar/rss.xml: parseia elementos, respeita prefixos (ex.: content:encoded)
+// e devolve <parsererror> quando o XML está malformado.
+class FakeXmlNode {
+  nodeType = 1;
+  nodeName: string;
+  tagName: string;
+  textContent: string;
+  childNodes: FakeXmlNode[] = [];
+  constructor(name: string, text = '') {
+    this.nodeName = name;
+    this.tagName = name;
+    this.textContent = text;
+  }
+  getElementsByTagName(name: string): FakeXmlNode[] {
+    const out: FakeXmlNode[] = [];
+    const target = name.toLowerCase();
+    const walk = (n: FakeXmlNode) => {
+      for (const c of n.childNodes) {
+        if (c.nodeName.toLowerCase() === target) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+}
+
+class FakeDOMParser {
+  parseFromString(text: string, _mime: string) {
+    const root = new FakeXmlNode('#document');
+    if (typeof text !== 'string' || !text.includes('<rss') || !text.includes('</rss>')) {
+      root.childNodes.push(new FakeXmlNode('parsererror', 'XML inválido'));
+      return root;
+    }
+    const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/g;
+    let m: RegExpExecArray | null;
+    while ((m = itemRe.exec(text)) !== null) {
+      const itemNode = new FakeXmlNode('item');
+      const inner = m[1];
+      const tagRe = /<([A-Za-z][A-Za-z0-9:_-]*)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g;
+      let tm: RegExpExecArray | null;
+      while ((tm = tagRe.exec(inner)) !== null) {
+        itemNode.childNodes.push(new FakeXmlNode(tm[1], unescapeXml(tm[2])));
+      }
+      root.childNodes.push(itemNode);
+    }
+    return root;
+  }
+}
+
 const flush = async () => {
-  for (let i = 0; i < 6; i++) await new Promise<void>((r) => setTimeout(r, 0));
+  for (let i = 0; i < 8; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
 
 type SavedEntry = { slug: string; read: boolean; saved_at: string; updated_at: string };
 type CatEntry = { caminho: string; titulo: string; data: string; slug: string; resumo: string; temas: string[]; leituraMin: number };
 type FetchInit = { method?: string; headers?: Record<string, string>; body?: string };
-type FetchResp = { ok: boolean; status: number; json: () => Promise<unknown> };
+type FetchResp = { ok: boolean; status: number; json?: () => Promise<unknown>; text?: () => Promise<string> };
 
 const SAMPLE_CATALOGO: CatEntry[] = [
   {
@@ -128,6 +206,35 @@ const SAMPLE_CATALOGO: CatEntry[] = [
   },
 ];
 
+const SAMPLE_RADAR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>AI Intelligence Radar</title>
+    <item>
+      <title>vLLM corrige vazamento, Claude Code aperta regras: AI Intelligence Radar, 9 de dezembro de 2026</title>
+      <link>https://guifav.dev/radar/2026-12-09/</link>
+      <pubDate>Wed, 09 Dec 2026 10:00:00 +0000</pubDate>
+      <description>Resumo da edição de hoje.</description>
+      <content:encoded>&lt;script&gt;alert('xss')&lt;/script&gt;&lt;p&gt;Conteúdo longo ignorado&lt;/p&gt;</content:encoded>
+    </item>
+    <item>
+      <title>Edição anterior que não deve aparecer</title>
+      <link>https://guifav.dev/radar/2026-12-08/</link>
+      <pubDate>Tue, 08 Dec 2026 10:00:00 +0000</pubDate>
+      <description>Resumo antigo.</description>
+    </item>
+  </channel>
+</rss>`;
+
+interface ProfileMock {
+  email: string;
+  name: string;
+  role: string;
+  company: string;
+  company_website: string;
+  updated_at: string | null;
+}
+
 interface SetupOpts {
   hasGate?: boolean;
   omitSignOut?: boolean;
@@ -136,13 +243,23 @@ interface SetupOpts {
   uid?: string | null;
   firstName?: string | null;
   token?: string | null;
+  idTokenFn?: () => Promise<string | null>;
   readyFn?: () => Promise<boolean>;
   requireFn?: () => Promise<boolean>;
   signOutFn?: () => Promise<void>;
   fetchFn?: (url: string, init?: FetchInit) => Promise<FetchResp>;
   hash?: string;
+  profile?: Partial<ProfileMock>;
   initialSalvos?: SavedEntry[];
   catalogo?: CatEntry[];
+  cursoProgresso?: { inscrito: boolean; aulas: number[] };
+  radarXml?: string;
+  downloads?: Record<string, string>;
+  session?: Storage;
+  local?: Storage;
+  cookie?: string;
+  guifavOrigin?: unknown;
+  guifavGaIds?: () => { ga_cid: string; ga_sid: string };
 }
 
 function setupConta(opts: SetupOpts = {}) {
@@ -176,6 +293,25 @@ function setupConta(opts: SetupOpts = {}) {
     'conta-entrar-status': new El('p', { id: 'conta-entrar-status' }, onFocus),
     'conta-saudacao': new El('h1', { id: 'conta-saudacao' }, onFocus),
     'conta-email': new El('p', { id: 'conta-email' }, onFocus),
+
+    // Início
+    'p-inicio': new El('section', { id: 'p-inicio', class: 'conta-panel' }, onFocus),
+    'inicio-perfil-nota': new El('p', { id: 'inicio-perfil-nota' }, onFocus),
+    'inicio-perfil-nota-msg': new El('span', { id: 'inicio-perfil-nota-msg' }, onFocus),
+    'inicio-perfil-agora-nao': new El('button', { id: 'inicio-perfil-agora-nao' }, onFocus),
+    'inicio-curso-carregando': new El('p', { id: 'inicio-curso-carregando' }, onFocus),
+    'inicio-curso-lista': new El('ul', { id: 'inicio-curso-lista' }, onFocus),
+    'inicio-curso-vazio': new El('p', { id: 'inicio-curso-vazio' }, onFocus),
+    'inicio-curso-erro': new El('p', { id: 'inicio-curso-erro' }, onFocus),
+    'inicio-radar-carregando': new El('p', { id: 'inicio-radar-carregando' }, onFocus),
+    'inicio-radar-lista': new El('ul', { id: 'inicio-radar-lista' }, onFocus),
+    'inicio-radar-erro': new El('p', { id: 'inicio-radar-erro' }, onFocus),
+    'inicio-salvos-carregando': new El('p', { id: 'inicio-salvos-carregando' }, onFocus),
+    'inicio-salvos-lista': new El('ul', { id: 'inicio-salvos-lista' }, onFocus),
+    'inicio-salvos-vazio': new El('p', { id: 'inicio-salvos-vazio' }, onFocus),
+    'inicio-salvos-erro': new El('p', { id: 'inicio-salvos-erro' }, onFocus),
+
+    // Artigos salvos
     'p-salvos': new El('section', { id: 'p-salvos', class: 'conta-panel' }, onFocus),
     'salvos-erro-load': new El('div', { id: 'salvos-erro-load' }, onFocus),
     'salvos-erro-msg': new El('span', { id: 'salvos-erro-msg' }, onFocus),
@@ -188,6 +324,28 @@ function setupConta(opts: SetupOpts = {}) {
     'salvos-lista': new El('ul', { id: 'salvos-lista' }, onFocus),
     'salvos-vazio-filtro': new El('p', { id: 'salvos-vazio-filtro' }, onFocus),
     'salvos-vazio': new El('p', { id: 'salvos-vazio' }, onFocus),
+
+    // Cursos
+    'p-cursos': new El('section', { id: 'p-cursos', class: 'conta-panel' }, onFocus),
+    'curso-sutskever-prog': new El('div', { id: 'curso-sutskever-prog' }, onFocus),
+    'curso-sutskever-bar': new El('i', { id: 'curso-sutskever-bar' }, onFocus),
+    'curso-sutskever-texto': new El('div', { id: 'curso-sutskever-texto' }, onFocus),
+    'curso-sutskever-cta': new El('a', { id: 'curso-sutskever-cta', href: '/cursos/sutskever-30/', class: 'conta-btn' }, onFocus),
+
+    // Materiais e ferramentas
+    'p-materiais': new El('section', { id: 'p-materiais', class: 'conta-panel' }, onFocus),
+    'materiais-email': new El('strong', { id: 'materiais-email' }, onFocus),
+    'mat-badge-livro-desbloqueando-a-inteligencia-artificial': new El('span', { id: 'mat-badge-livro-desbloqueando-a-inteligencia-artificial' }, onFocus),
+    'mat-btn-livro-desbloqueando-a-inteligencia-artificial': new El('button', { id: 'mat-btn-livro-desbloqueando-a-inteligencia-artificial', 'data-label': 'Receber link por email' }, onFocus),
+    'mat-status-livro-desbloqueando-a-inteligencia-artificial': new El('span', { id: 'mat-status-livro-desbloqueando-a-inteligencia-artificial' }, onFocus),
+    'mat-badge-planilha-custos-ia': new El('span', { id: 'mat-badge-planilha-custos-ia' }, onFocus),
+    'mat-btn-planilha-custos-ia': new El('button', { id: 'mat-btn-planilha-custos-ia', 'data-label': 'Receber link por email' }, onFocus),
+    'mat-status-planilha-custos-ia': new El('span', { id: 'mat-status-planilha-custos-ia' }, onFocus),
+    'mat-badge-mapa-decisao-ia': new El('span', { id: 'mat-badge-mapa-decisao-ia' }, onFocus),
+    'mat-btn-mapa-decisao-ia': new El('button', { id: 'mat-btn-mapa-decisao-ia', 'data-label': 'Receber links por email' }, onFocus),
+    'mat-status-mapa-decisao-ia': new El('span', { id: 'mat-status-mapa-decisao-ia' }, onFocus),
+
+    // Perfil e dados
     'p-perfil': new El('section', { id: 'p-perfil', class: 'conta-panel' }, onFocus),
     'perfil-erro-load': new El('div', { id: 'perfil-erro-load' }, onFocus),
     'perfil-erro-msg': new El('span', { id: 'perfil-erro-msg' }, onFocus),
@@ -216,30 +374,43 @@ function setupConta(opts: SetupOpts = {}) {
   els['conta-toast'].appendChild(els['conta-toast-msg']);
   els['conta-toast'].appendChild(els['conta-toast-undo']);
 
-  els['conta-fora'].hidden = true;
-  els['conta-logado'].hidden = true;
-  els['conta-entrar-status'].hidden = true;
-  els['p-perfil'].hidden = true;
-  els['salvos-erro-load'].hidden = true;
-  els['salvos-carregando'].hidden = true;
-  els['salvos-filtros'].hidden = true;
-  els['salvos-lista'].hidden = true;
-  els['salvos-vazio-filtro'].hidden = true;
-  els['salvos-vazio'].hidden = true;
-  els['perfil-erro-load'].hidden = true;
+  for (const id of [
+    'conta-fora', 'conta-logado', 'conta-entrar-status',
+    'inicio-perfil-nota', 'inicio-curso-lista', 'inicio-curso-vazio', 'inicio-curso-erro',
+    'inicio-radar-lista', 'inicio-radar-erro',
+    'inicio-salvos-lista', 'inicio-salvos-vazio', 'inicio-salvos-erro',
+    'p-salvos', 'salvos-erro-load', 'salvos-carregando', 'salvos-filtros', 'salvos-lista', 'salvos-vazio-filtro', 'salvos-vazio',
+    'p-cursos', 'curso-sutskever-prog',
+    'p-materiais',
+    'mat-badge-livro-desbloqueando-a-inteligencia-artificial', 'mat-status-livro-desbloqueando-a-inteligencia-artificial',
+    'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
+    'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
+    'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
+  ]) {
+    els[id].hidden = true;
+  }
   els['perfil-salvar'].disabled = true;
-  els['lgpd-modal'].hidden = true;
-  els['lgpd-modal-status'].hidden = true;
-  els['conta-toast'].hidden = true;
-  els['conta-toast-undo'].hidden = true;
 
-  const tabSalvos = new El('a', { href: '#salvos', 'data-tab': 'salvos', 'aria-current': 'page' }, onFocus);
+  const tabInicio = new El('a', { href: '#inicio', 'data-tab': 'inicio', 'aria-current': 'page' }, onFocus);
+  const tabSalvos = new El('a', { href: '#salvos', 'data-tab': 'salvos' }, onFocus);
+  const tabCursos = new El('a', { href: '#cursos', 'data-tab': 'cursos' }, onFocus);
+  const tabMateriais = new El('a', { href: '#materiais', 'data-tab': 'materiais' }, onFocus);
   const tabPerfil = new El('a', { href: '#perfil', 'data-tab': 'perfil' }, onFocus);
 
   const docHandlers: Record<string, Array<(e: unknown) => void>> = {};
   const winHandlers: Record<string, Array<(e: unknown) => void>> = {};
   const timers: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
   let nextTimerId = 1;
+
+  const profileData: ProfileMock = {
+    email: 'ana@horizonte.com.br',
+    name: 'Ana Mendes',
+    role: 'Head de Dados',
+    company: 'Horizonte',
+    company_website: 'horizonte.com.br',
+    updated_at: '2026-12-10T03:00:00.000Z',
+    ...(opts.profile ?? {}),
+  };
 
   const state = {
     logged: opts.logged ?? false,
@@ -251,22 +422,14 @@ function setupConta(opts: SetupOpts = {}) {
     salvos: (opts.initialSalvos ?? []).map((x) => ({ ...x })),
   };
 
+  const session = opts.session ?? new Storage();
+  const local = opts.local ?? new Storage();
+
   const fetchCalls: Array<{ url: string; init?: FetchInit }> = [];
   const defaultFetch = async (url: string, init?: FetchInit): Promise<FetchResp> => {
     const method = init?.method ?? 'GET';
     if (url === PERFIL_URL && method === 'GET') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          email: 'ana@horizonte.com.br',
-          name: 'Ana Mendes',
-          role: 'Head de Dados',
-          company: 'Horizonte',
-          company_website: 'horizonte.com.br',
-          updated_at: '2026-12-10T03:00:00.000Z',
-        }),
-      };
+      return { ok: true, status: 200, json: async () => ({ ...profileData }) };
     }
     if (url === PERFIL_URL && method === 'PUT') {
       const b = JSON.parse(init?.body ?? '{}') as Record<string, string>;
@@ -274,7 +437,7 @@ function setupConta(opts: SetupOpts = {}) {
         ok: true,
         status: 200,
         json: async () => ({
-          email: 'ana@horizonte.com.br',
+          email: profileData.email,
           name: (b.name ?? '').trim(),
           role: (b.role ?? '').trim(),
           company: (b.company ?? '').trim(),
@@ -294,18 +457,33 @@ function setupConta(opts: SetupOpts = {}) {
       };
     }
     if (url === CATALOGO_URL && method === 'GET') {
+      return { ok: true, status: 200, json: async () => ({ posts: opts.catalogo ?? SAMPLE_CATALOGO }) };
+    }
+    if (url === RADAR_RSS_URL && method === 'GET') {
+      return { ok: true, status: 200, text: async () => opts.radarXml ?? SAMPLE_RADAR_XML };
+    }
+    if (url === CURSO_URL && method === 'GET') {
+      return { ok: true, status: 200, json: async () => (opts.cursoProgresso ?? { inscrito: false, aulas: [] }) };
+    }
+    if (url === MATERIAIS_URL && method === 'GET') {
+      return { ok: true, status: 200, json: async () => ({ downloads: opts.downloads ?? {} }) };
+    }
+    if (url === MATERIAL_URL && method === 'POST') {
+      const b = JSON.parse(init?.body ?? '{}') as { material?: string };
+      const plural = b.material === 'mapa-decisao-ia';
       return {
         ok: true,
         status: 200,
-        json: async () => ({ posts: opts.catalogo ?? SAMPLE_CATALOGO }),
+        json: async () => ({
+          ok: true,
+          mensagem: plural
+            ? `Enviamos os links para ${profileData.email}. Eles valem por 7 dias.`
+            : `Enviamos o link para ${profileData.email}. Ele vale por 7 dias.`,
+        }),
       };
     }
     if (url === SALVOS_URL && method === 'GET') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ salvos: state.salvos.map((x) => ({ ...x })) }),
-      };
+      return { ok: true, status: 200, json: async () => ({ salvos: state.salvos.map((x) => ({ ...x })) }) };
     }
     if (url === SALVOS_URL && method === 'PUT') {
       const b = JSON.parse(init?.body ?? '{}') as { slug: string; read?: boolean };
@@ -333,7 +511,7 @@ function setupConta(opts: SetupOpts = {}) {
       logged: () => state.logged,
       uid: () => (state.logged ? state.uid : null),
       firstName: () => (state.logged ? state.firstName : null),
-      idToken: async () => (state.logged ? state.token : null),
+      idToken: opts.idTokenFn ?? (async () => (state.logged ? state.token : null)),
       ready: opts.readyFn ?? (async () => state.logged),
       require: async () => {
         state.requireCalls += 1;
@@ -357,10 +535,9 @@ function setupConta(opts: SetupOpts = {}) {
   };
 
   const locationObj = { hash: opts.hash ?? '' };
-  const bodyEl = new El('body', {}, onFocus);
   const ctx: Record<string, unknown> = {
     document: {
-      body: bodyEl,
+      cookie: opts.cookie ?? '',
       getElementById: (id: string) => els[id] ?? null,
       createElement: (tag: string) => new El(tag, {}, onFocus),
       querySelector: (sel: string) => {
@@ -368,8 +545,8 @@ function setupConta(opts: SetupOpts = {}) {
         return null;
       },
       querySelectorAll: (sel: string) => {
-        if (sel === '.conta-panel') return [els['p-salvos'], els['p-perfil']];
-        if (sel === '.conta-tabs a[data-tab]') return [tabSalvos, tabPerfil];
+        if (sel === '.conta-panel') return [els['p-inicio'], els['p-salvos'], els['p-cursos'], els['p-materiais'], els['p-perfil']];
+        if (sel === '.conta-tabs a[data-tab]') return [tabInicio, tabSalvos, tabCursos, tabMateriais, tabPerfil];
         return [];
       },
       addEventListener: (type: string, fn: (e: unknown) => void) => {
@@ -380,6 +557,10 @@ function setupConta(opts: SetupOpts = {}) {
       },
     },
     location: locationObj,
+    sessionStorage: session,
+    localStorage: local,
+    DOMParser: FakeDOMParser,
+    URL,
     addEventListener: (type: string, fn: (e: unknown) => void) => {
       (winHandlers[type] ??= []).push(fn);
     },
@@ -402,15 +583,19 @@ function setupConta(opts: SetupOpts = {}) {
     Promise,
   };
   if (opts.hasGate !== false) ctx.guifavAuthGate = makeGate();
+  if (opts.guifavOrigin) ctx.guifavOrigin = opts.guifavOrigin;
+  if (opts.guifavGaIds) ctx.guifavGaIds = opts.guifavGaIds;
   ctx.window = ctx;
 
   vm.runInContext(CONTA_SRC, vm.createContext(ctx));
 
   return {
     els,
-    tabs: { salvos: tabSalvos, perfil: tabPerfil },
+    tabs: { inicio: tabInicio, salvos: tabSalvos, cursos: tabCursos, materiais: tabMateriais, perfil: tabPerfil },
     location: locationObj,
     state,
+    session,
+    local,
     fetchCalls,
     timers,
     activeElement: () => activeEl,
@@ -430,6 +615,19 @@ function setupConta(opts: SetupOpts = {}) {
     },
   };
 }
+
+test('segurança e estrutura estática de /conta/: sem innerHTML em conta.js, 5 abas ativas sem Emails e Radar, links reais e GIF direto', () => {
+  assert.ok(!CONTA_SRC.includes('innerHTML'), 'conta.js nunca deve usar innerHTML');
+  assert.ok(!CONTA_HTML.includes('data-tab="emails"'), 'aba Emails e Radar fica fora até o Corte 5');
+  assert.ok(!CONTA_HTML.includes('role="switch"'), 'interruptor rápido do Radar fica fora até o Corte 5');
+  assert.ok(CONTA_HTML.includes('href="/assets/ciclo-dados-ia.gif" download data-ga-download="ciclo-dados-ia.gif"'));
+  assert.ok(CONTA_HTML.includes('href="https://talkwithdata.ai"'));
+  assert.ok(CONTA_HTML.includes('href="https://ia-caramelo.com"'));
+  assert.ok(CONTA_HTML.includes('href="/ferramentas/llm-ranking/"'));
+  assert.ok(CONTA_HTML.includes('href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html"'));
+  assert.ok(CONTA_HTML.includes('href="/cursos/chatgpt-no-dia-a-dia"'));
+  assert.ok(CONTA_HTML.includes('href="/cursos/matematica-e-estatistica-para-ia/"'));
+});
 
 test('sem guifavAuthGate (ex.: prévia local), sai do carregamento no timeout e mostra estado deslogado', () => {
   const s = setupConta({ hasGate: false });
@@ -467,14 +665,12 @@ test('estado deslogado: ready() false mostra Entrar com Google; clique chama req
   assert.equal(s.els['conta-logado'].hidden, true);
   assert.equal(s.fetchCalls.length, 0);
 
-  // Popup fechado: mostra aviso e reabilita botão.
   s.els['conta-entrar'].dispatch('click');
   await flush();
   assert.equal(s.state.requireCalls, 1);
   assert.equal(s.els['conta-entrar'].disabled, false);
   assert.match(s.els['conta-entrar-status'].textContent, /não foi concluído/);
 
-  // Login concluído: carrega perfil autenticado.
   ok = true;
   s.els['conta-entrar'].dispatch('click');
   await flush();
@@ -483,7 +679,7 @@ test('estado deslogado: ready() false mostra Entrar com Google; clique chama req
   assert.equal(s.els['conta-email'].textContent, 'ana@horizonte.com.br');
 });
 
-test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar /conta/salvos; PUT salva e normaliza', async () => {
+test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar outras abas; PUT salva e normaliza', async () => {
   const s = setupConta({ logged: true, uid: 'UidAna', token: 'tok-ana', hash: '#perfil' });
   await flush();
 
@@ -495,11 +691,13 @@ test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar /co
   assert.equal(s.els['conta-carregando'].hidden, true);
   assert.equal(s.els['conta-logado'].hidden, false);
   assert.equal(s.els['p-perfil'].hidden, false);
+  assert.equal(s.els['p-inicio'].hidden, true);
   assert.equal(s.els['p-salvos'].hidden, true);
   assert.equal(s.tabs.perfil.getAttribute('aria-current'), 'page');
-  assert.equal(s.tabs.salvos.getAttribute('aria-current'), null);
+  assert.equal(s.tabs.inicio.getAttribute('aria-current'), null);
   assert.equal(s.els['conta-saudacao'].textContent, 'Olá, Ana');
   assert.equal(s.els['conta-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(s.els['materiais-email'].textContent, 'ana@horizonte.com.br');
   assert.equal(s.els['f-email'].value, 'ana@horizonte.com.br');
   assert.equal(s.els['lgpd-modal-email'].textContent, 'ana@horizonte.com.br');
   assert.equal(s.els['f-nome'].value, 'Ana Mendes');
@@ -508,7 +706,6 @@ test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar /co
   assert.equal(s.els['f-site'].value, 'horizonte.com.br');
   assert.equal(s.els['perfil-salvar'].disabled, false);
 
-  // Editar e salvar.
   s.els['f-nome'].value = 'Beatriz Lima';
   s.els['f-cargo'].value = 'CTO';
   s.els['f-emp'].value = 'Nova Tech';
@@ -554,14 +751,12 @@ test('falha em GET /conta/perfil bloqueia salvar até recarregar com sucesso; PU
   assert.equal(s.els['perfil-erro-load'].hidden, false);
   assert.equal(s.els['perfil-salvar'].disabled, true, 'não pode sobrescrever perfil se GET falhou');
 
-  // Tentar novamente com sucesso destrava o form.
   failGet = false;
   s.els['perfil-recarregar'].dispatch('click');
   await flush();
   assert.equal(s.els['perfil-erro-load'].hidden, true);
   assert.equal(s.els['perfil-salvar'].disabled, false);
 
-  // Erro 400 no PUT mostra mensagem em PT-BR vinda do servidor.
   failPut = true;
   s.els['f-site'].value = 'localhost';
   s.els['perfil-form'].dispatch('submit');
@@ -570,7 +765,7 @@ test('falha em GET /conta/perfil bloqueia salvar até recarregar com sucesso; PU
   assert.match(s.els['perfil-status'].attrs.class, /is-err/);
 });
 
-test('Sair limpa dados pessoais e salvos do DOM; resposta atrasada de conta anterior é descartada', async () => {
+test('Sair limpa dados pessoais, salvos, cursos e materiais do DOM; resposta atrasada de conta anterior é descartada', async () => {
   let resolveSlowGet: ((v: FetchResp) => void) | null = null;
   let callIdx = 0;
   const s = setupConta({
@@ -590,20 +785,18 @@ test('Sair limpa dados pessoais e salvos do DOM; resposta atrasada de conta ante
           json: async () => ({ email: 'conta-b@x.com', name: 'Bruno', role: '', company: '', company_website: '', updated_at: null }),
         };
       }
-      return { ok: true, status: 200, json: async () => ({ salvos: [], posts: [] }) };
+      return { ok: true, status: 200, json: async () => ({ salvos: [], posts: [], downloads: {}, inscrito: false, aulas: [] }) };
     },
   });
   await flush();
   assert.ok(resolveSlowGet, 'GET de UidA em andamento');
 
-  // Troca para UidB antes do GET de UidA voltar.
   s.state.uid = 'UidB';
   s.state.token = 'tok-B';
   s.emitWin('guifav-auth-change');
   await flush();
   assert.equal(s.els['conta-email'].textContent, 'conta-b@x.com');
 
-  // Resposta tardia de UidA não sobrescreve UidB.
   resolveSlowGet!({
     ok: true,
     status: 200,
@@ -612,17 +805,18 @@ test('Sair limpa dados pessoais e salvos do DOM; resposta atrasada de conta ante
   await flush();
   assert.equal(s.els['conta-email'].textContent, 'conta-b@x.com');
 
-  // Clicar Sair chama gate.signOut() e limpa tudo do DOM.
   s.els['conta-sair'].dispatch('click');
   await flush();
   assert.equal(s.state.signOutCalls, 1);
   assert.equal(s.els['conta-fora'].hidden, false);
   assert.equal(s.els['conta-logado'].hidden, true);
   assert.equal(s.els['conta-email'].textContent, '');
+  assert.equal(s.els['materiais-email'].textContent, '');
   assert.equal(s.els['f-email'].value, '');
   assert.equal(s.els['f-nome'].value, '');
   assert.equal(s.els['lgpd-modal-email'].textContent, '');
   assert.equal(s.els['salvos-lista'].children.length, 0);
+  assert.equal(s.els['inicio-curso-lista'].children.length, 0);
 });
 
 test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 429 (trava 24 h) e 502', async () => {
@@ -645,7 +839,6 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   });
   await flush();
 
-  // Abrir foca Cancelar e aplica inert + aria-hidden ao fundo; Tab circula; Escape fecha e restaura fundo + foco.
   s.els['lgpd-abrir'].focus();
   s.els['lgpd-abrir'].dispatch('click');
   assert.equal(s.els['lgpd-modal'].hidden, false);
@@ -664,13 +857,11 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), null);
   assert.equal(s.activeElement(), s.els['lgpd-abrir']);
 
-  // Clique no backdrop fecha.
   s.els['lgpd-abrir'].dispatch('click');
   assert.equal(s.els['lgpd-modal'].hidden, false);
   s.els['lgpd-modal'].dispatch('click', { target: s.els['lgpd-modal'] });
   assert.equal(s.els['lgpd-modal'].hidden, true);
 
-  // 429 (trava 24 h): mantém modal aberto com erro claro.
   lgpdResp = {
     ok: false,
     status: 429,
@@ -683,7 +874,6 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   assert.equal(s.els['lgpd-modal-status'].hidden, false);
   assert.match(s.els['lgpd-modal-status'].textContent, /24 horas/);
 
-  // 502: mantém modal aberto com erro.
   lgpdResp = {
     ok: false,
     status: 502,
@@ -694,7 +884,6 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   assert.equal(s.els['lgpd-modal'].hidden, false);
   assert.match(s.els['lgpd-modal-status'].textContent, /Não foi possível/);
 
-  // 200: fecha modal, restaura foco e mostra toast.
   lgpdResp = {
     ok: true,
     status: 200,
@@ -772,10 +961,557 @@ test('fallback do botão Sair sem gate.signOut (cache antigo de auth.js): aciona
   assert.match(s2.els['conta-toast-msg'].textContent, /menu da conta/);
 });
 
+test('aba Início (padrão sem hash): faixa de perfil incompleto + Agora não em sessionStorage + progresso Sutskever 30 + Radar RSS + 3 últimos salvos', async () => {
+  const session = new Storage();
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    session,
+    profile: { role: '', company: '' },
+    cursoProgresso: { inscrito: true, aulas: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+    initialSalvos: [
+      { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
+      { slug: 'rag-contexto-longo-ou-text-to-sql-teste-80-contratos', read: false, saved_at: '2026-12-03T10:00:00.000Z', updated_at: '2026-12-03T10:00:00.000Z' },
+      { slug: 'post-quarto-mais-antigo', read: false, saved_at: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-01T10:00:00.000Z' },
+    ],
+  });
+  await flush();
+
+  // Sem hash abre #inicio por padrão.
+  assert.equal(s.els['p-inicio'].hidden, false);
+  assert.equal(s.els['p-salvos'].hidden, true);
+  assert.equal(s.els['p-cursos'].hidden, true);
+  assert.equal(s.els['p-materiais'].hidden, true);
+  assert.equal(s.els['p-perfil'].hidden, true);
+  assert.equal(s.tabs.inicio.getAttribute('aria-current'), 'page');
+
+  // Faixa de perfil incompleto: faltam cargo e empresa.
+  assert.equal(s.els['inicio-perfil-nota'].hidden, false);
+  assert.equal(s.els['inicio-perfil-nota-msg'].textContent, 'Seu perfil está incompleto: falta cargo e empresa.');
+
+  // Clicar "Agora não" esconde e grava na sessionStorage.
+  s.els['inicio-perfil-agora-nao'].dispatch('click');
+  assert.equal(s.els['inicio-perfil-nota'].hidden, true);
+  assert.equal(session.getItem('guifav_conta_perfil_nota_dispensada'), '1');
+
+  // Ao recarregar na mesma sessão, faixa segue escondida.
+  const sSameSession = setupConta({ logged: true, uid: 'UidAna', session, profile: { role: '', company: '' } });
+  await flush();
+  assert.equal(sSameSession.els['inicio-perfil-nota'].hidden, true);
+
+  // Só cargo faltando / só empresa faltando / completo.
+  const sOnlyRole = setupConta({ logged: true, uid: 'UidAna', profile: { role: '', company: 'Horizonte' } });
+  await flush();
+  assert.equal(sOnlyRole.els['inicio-perfil-nota-msg'].textContent, 'Seu perfil está incompleto: falta cargo.');
+
+  const sOnlyComp = setupConta({ logged: true, uid: 'UidAna', profile: { role: 'CTO', company: '' } });
+  await flush();
+  assert.equal(sOnlyComp.els['inicio-perfil-nota-msg'].textContent, 'Seu perfil está incompleto: falta empresa.');
+
+  // Salvar perfil completo esconde a faixa automaticamente.
+  sOnlyComp.els['f-emp'].value = 'Horizonte';
+  sOnlyComp.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.equal(sOnlyComp.els['inicio-perfil-nota'].hidden, true);
+
+  // Bloco Continuar estudando: 11 de 30 -> próxima Aula 12, Order Matters.
+  assert.equal(s.els['inicio-curso-lista'].hidden, false);
+  assert.equal(s.els['inicio-curso-vazio'].hidden, true);
+  const cursoRow = s.els['inicio-curso-lista'].children[0];
+  assert.match(cursoRow.textContent, /Sutskever 30/);
+  assert.match(cursoRow.textContent, /Próxima: Aula 12, Order Matters · 11 de 30 aulas/);
+  const cursoBar = cursoRow.findAll((e) => e.tag === 'i')[0];
+  assert.equal(cursoBar.getAttribute('style'), 'width:37%');
+  const cursoCta = cursoRow.findAll((e) => e.tag === 'a')[0];
+  assert.equal(cursoCta.getAttribute('href'), '/cursos/sutskever-30/12-order-matters/');
+  assert.equal(cursoCta.textContent, 'Continuar');
+
+  // Bloco Radar: primeiro item do RSS com data PT-BR, título, link validado e description; ignora content:encoded e segundo item.
+  assert.equal(s.els['inicio-radar-lista'].hidden, false);
+  assert.equal(s.els['inicio-radar-erro'].hidden, true);
+  const radarRow = s.els['inicio-radar-lista'].children[0];
+  assert.match(radarRow.textContent, /9 de dezembro de 2026/);
+  assert.match(radarRow.textContent, /Resumo da edição de hoje\./);
+  assert.ok(!radarRow.textContent.includes('Conteúdo longo ignorado'), 'nunca deve ler content:encoded');
+  assert.ok(!radarRow.textContent.includes('Edição anterior'));
+  const radarLink = radarRow.findAll((e) => e.tag === 'a')[0];
+  assert.equal(radarLink.getAttribute('href'), 'https://guifav.dev/radar/2026-12-09/');
+
+  // Bloco Salvos recentemente: mostra exatamente os 3 últimos de 4 salvos.
+  assert.equal(s.els['inicio-salvos-lista'].hidden, false);
+  assert.equal(s.els['inicio-salvos-lista'].children.length, 3);
+  assert.deepEqual(
+    s.els['inicio-salvos-lista'].children.map((li) => li.getAttribute('data-slug')),
+    [
+      'mcp-ou-aplicacao-dados-da-empresa-na-ia',
+      'quanto-custa-rodar-ia-sobre-dados-da-empresa',
+      'rag-contexto-longo-ou-text-to-sql-teste-80-contratos',
+    ],
+  );
+
+  // Trocar de #inicio para #salvos e #cursos reaproveita cache sem repetir GET.
+  const cursoGetsBefore = s.fetchCalls.filter((c) => c.url === CURSO_URL).length;
+  const salvosGetsBefore = s.fetchCalls.filter((c) => c.url === SALVOS_URL).length;
+  s.location.hash = '#salvos';
+  s.emitWin('hashchange');
+  s.location.hash = '#cursos';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === CURSO_URL).length, cursoGetsBefore);
+  assert.equal(s.fetchCalls.filter((c) => c.url === SALVOS_URL).length, salvosGetsBefore);
+});
+
+test('aba Início: Radar rejeita link malicioso / traversal, mantém HTML como texto e faz fallback em erro ou XML inválido', async () => {
+  for (const badLink of [
+    'javascript:alert(1)',
+    'https://evil.example/radar/2026-12-09/',
+    'http://guifav.dev/radar/2026-12-09/',
+    '//evil.example/radar/2026-12-09/',
+    'https://guifav.dev/radar/../../admin/',
+  ]) {
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+      <title>Edição &lt;b&gt;Segura&lt;/b&gt;</title>
+      <link>${badLink}</link>
+      <pubDate>Wed, 09 Dec 2026 10:00:00 +0000</pubDate>
+      <description>&lt;img src=x onerror=alert(1)&gt;</description>
+      <content:encoded>&lt;script&gt;evil()&lt;/script&gt;</content:encoded>
+    </item></channel></rss>`;
+    const s = setupConta({ logged: true, uid: 'UidAna', radarXml: xml });
+    await flush();
+    const link = s.els['inicio-radar-lista'].findAll((e) => e.tag === 'a')[0];
+    assert.equal(link.getAttribute('href'), '/radar/', `deve rejeitar ${badLink}`);
+    assert.equal(link.textContent, 'Edição <b>Segura</b>');
+    assert.match(s.els['inicio-radar-lista'].textContent, /<img src=x onerror=alert\(1\)>/);
+    assert.ok(!s.els['inicio-radar-lista'].textContent.includes('evil()'));
+  }
+
+  // XML inválido -> fallback discreto.
+  const sInvalid = setupConta({ logged: true, uid: 'UidAna', radarXml: '<html>nao e xml</html>' });
+  await flush();
+  assert.equal(sInvalid.els['inicio-radar-lista'].hidden, true);
+  assert.equal(sInvalid.els['inicio-radar-erro'].hidden, false);
+
+  // Erro de rede no RSS -> fallback discreto sem quebrar o resto da aba.
+  const sFail = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    fetchFn: async (url) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) throw new Error('offline');
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      return { ok: false, status: 500 };
+    },
+  });
+  await flush();
+  assert.equal(sFail.els['inicio-radar-erro'].hidden, false);
+  assert.equal(sFail.els['inicio-curso-vazio'].hidden, false);
+  assert.equal(sFail.els['inicio-salvos-vazio'].hidden, false);
+});
+
+test('aba Cursos (#cursos): 0 aulas mostra Começar sem barra; 11 aulas mostra Continuar + barra 37%; 30 aulas mostra Rever curso', async () => {
+  // 0 aulas
+  const s0 = setupConta({ logged: true, uid: 'UidAna', hash: '#cursos', cursoProgresso: { inscrito: false, aulas: [] } });
+  await flush();
+  assert.equal(s0.els['p-cursos'].hidden, false);
+  assert.equal(s0.els['curso-sutskever-prog'].hidden, true);
+  assert.equal(s0.els['curso-sutskever-cta'].textContent, 'Começar');
+  assert.equal(s0.els['curso-sutskever-cta'].getAttribute('href'), '/cursos/sutskever-30/');
+  assert.equal(s0.els['curso-sutskever-cta'].getAttribute('class'), 'conta-btn');
+
+  // 11 aulas
+  const s11 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#cursos',
+    cursoProgresso: { inscrito: true, aulas: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+  });
+  await flush();
+  assert.equal(s11.els['curso-sutskever-prog'].hidden, false);
+  assert.equal(s11.els['curso-sutskever-bar'].getAttribute('style'), 'width:37%');
+  assert.equal(s11.els['curso-sutskever-texto'].textContent, '11 de 30 aulas');
+  assert.equal(s11.els['curso-sutskever-cta'].textContent, 'Continuar');
+  assert.equal(s11.els['curso-sutskever-cta'].getAttribute('href'), '/cursos/sutskever-30/12-order-matters/');
+  assert.equal(s11.els['curso-sutskever-cta'].getAttribute('class'), 'conta-btn btn-primary');
+
+  // 30 aulas (concluído)
+  const all30 = Array.from({ length: 30 }, (_, i) => i + 1);
+  const s30 = setupConta({ logged: true, uid: 'UidAna', hash: '#cursos', cursoProgresso: { inscrito: true, aulas: all30 } });
+  await flush();
+  assert.equal(s30.els['curso-sutskever-bar'].getAttribute('style'), 'width:100%');
+  assert.match(s30.els['curso-sutskever-texto'].textContent, /Curso concluído · 30 de 30 aulas/);
+  assert.equal(s30.els['curso-sutskever-cta'].textContent, 'Rever curso');
+  assert.equal(s30.els['curso-sutskever-cta'].getAttribute('href'), '/cursos/sutskever-30/');
+});
+
+test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia ga_cid/ga_sid só com consentimento, move foco para status e trata erro', async () => {
+  // 1) Com consentimento granted + cookies GA4 + origem em sessionStorage.
+  const localGranted = new Storage();
+  localGranted.setItem('consent-v1', JSON.stringify({ v: 'granted', t: Date.now() - 1000 }));
+  const sessionOrig = new Storage();
+  sessionOrig.setItem('site_origin_v1', JSON.stringify({
+    canal: 'social',
+    fonte: 'linkedin',
+    utm_source: 'linkedin',
+    utm_medium: 'social',
+    utm_campaign: 'c4',
+    entrada: '/blog/post-1/',
+  }));
+
+  const s1 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    local: localGranted,
+    session: sessionOrig,
+    cookie: '_ga=GA1.1.1234567890.1700000000; _ga_K7Y87QNCX8=GS2.1.s1765000123$o1',
+    downloads: {
+      'livro-desbloqueando-a-inteligencia-artificial': '2026-11-26T10:00:00.000Z',
+      'mapa-decisao-ia': '2026-12-02T14:00:00.000Z',
+    },
+  });
+  await flush();
+
+  assert.equal(s1.els['p-materiais'].hidden, false);
+  assert.equal(s1.els['materiais-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(s1.els['mat-badge-livro-desbloqueando-a-inteligencia-artificial'].hidden, false);
+  assert.equal(s1.els['mat-badge-livro-desbloqueando-a-inteligencia-artificial'].textContent, ' · baixado em 26 nov');
+  assert.equal(s1.els['mat-badge-planilha-custos-ia'].hidden, true);
+  assert.equal(s1.els['mat-badge-mapa-decisao-ia'].hidden, false);
+  assert.equal(s1.els['mat-badge-mapa-decisao-ia'].textContent, ' · baixado em 2 dez');
+
+  // Clique em Receber link por email (Planilha) com foco no botão.
+  s1.els['mat-btn-planilha-custos-ia'].focus();
+  assert.equal(s1.activeElement(), s1.els['mat-btn-planilha-custos-ia']);
+  s1.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+
+  const postCall = s1.fetchCalls.find((c) => c.url === MATERIAL_URL && c.init?.method === 'POST');
+  assert.ok(postCall);
+  assert.deepEqual(JSON.parse(postCall!.init?.body ?? '{}'), {
+    material: 'planilha-custos-ia',
+    ga_cid: '1234567890.1700000000',
+    ga_sid: '1765000123',
+    canal: 'social',
+    fonte: 'linkedin',
+    utm_source: 'linkedin',
+    utm_medium: 'social',
+    utm_campaign: 'c4',
+    entrada: '/blog/post-1/',
+  });
+  assert.equal(s1.els['mat-btn-planilha-custos-ia'].hidden, true);
+  assert.equal(s1.els['mat-status-planilha-custos-ia'].hidden, false);
+  assert.equal(s1.els['mat-status-planilha-custos-ia'].getAttribute('tabindex'), '-1');
+  assert.equal(s1.activeElement(), s1.els['mat-status-planilha-custos-ia'], 'foco deve migrar do botão oculto para o status visível');
+  assert.match(s1.els['mat-status-planilha-custos-ia'].attrs.class, /is-ok/);
+  assert.equal(s1.els['mat-status-planilha-custos-ia'].textContent, 'Enviamos o link para ana@horizonte.com.br. Ele vale por 7 dias.');
+
+  // 2) Sem consentimento: NÃO envia ga_cid nem ga_sid mesmo com cookies presentes!
+  const s2 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    cookie: '_ga=GA1.1.1234567890.1700000000; _ga_K7Y87QNCX8=GS2.1.s1765000123$o1',
+  });
+  await flush();
+  s2.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].dispatch('click');
+  await flush();
+  const postNoConsent = s2.fetchCalls.find((c) => c.url === MATERIAL_URL && c.init?.method === 'POST');
+  assert.deepEqual(JSON.parse(postNoConsent!.init?.body ?? '{}'), {
+    material: 'livro-desbloqueando-a-inteligencia-artificial',
+  });
+
+  // 3) Erro 429 em POST /conta/material: reabilita botão e mostra erro.
+  const sErr = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === MATERIAL_URL && init?.method === 'POST') {
+        return { ok: false, status: 429, json: async () => ({ ok: false, erro: 'Muitas requisições. Tente novamente em instantes.' }) };
+      }
+      return { ok: false, status: 500 };
+    },
+  });
+  await flush();
+  sErr.els['mat-btn-mapa-decisao-ia'].dispatch('click');
+  await flush();
+  assert.equal(sErr.els['mat-btn-mapa-decisao-ia'].hidden, false);
+  assert.equal(sErr.els['mat-btn-mapa-decisao-ia'].disabled, false);
+  assert.equal(sErr.els['mat-btn-mapa-decisao-ia'].textContent, 'Receber links por email');
+  assert.equal(sErr.els['mat-status-mapa-decisao-ia'].hidden, false);
+  assert.match(sErr.els['mat-status-mapa-decisao-ia'].attrs.class, /is-err/);
+  assert.match(sErr.els['mat-status-mapa-decisao-ia'].textContent, /Muitas requisições/);
+});
+
+test('POST /conta/material: corrida de revogação de consent-v1 durante idToken() pendente não envia ga_cid nem ga_sid', async () => {
+  const local = new Storage();
+  local.setItem('consent-v1', JSON.stringify({ v: 'granted', t: Date.now() - 1000 }));
+  let tokenCalls = 0;
+  let resolveMaterialToken!: (t: string | null) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    local,
+    cookie: '_ga=GA1.1.1234567890.1700000000; _ga_K7Y87QNCX8=GS2.1.s1765000123$o1',
+    idTokenFn: () => {
+      tokenCalls += 1;
+      // Chamadas 1 (GET /conta/perfil) e 2 (GET /conta/materiais) resolvem na hora; chamada 3 (POST /conta/material) fica pendente.
+      if (tokenCalls <= 2) return Promise.resolve('jwt-valido');
+      return new Promise((resolve) => { resolveMaterialToken = resolve; });
+    },
+  });
+  await flush();
+
+  // Clique com consent-v1 granted; idToken() fica pendente.
+  s.els['mat-btn-planilha-custos-ia'].focus();
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+  assert.ok(resolveMaterialToken, 'idToken() do POST /conta/material deve estar pendente');
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAL_URL).length, 0);
+
+  // Usuário revoga consent-v1 antes de idToken() resolver.
+  local.setItem('consent-v1', JSON.stringify({ v: 'denied', t: Date.now() }));
+  resolveMaterialToken('jwt-valido');
+  await flush();
+
+  const postCall = s.fetchCalls.find((c) => c.url === MATERIAL_URL && c.init?.method === 'POST');
+  assert.ok(postCall);
+  const sentBody = JSON.parse(postCall!.init?.body ?? '{}') as Record<string, unknown>;
+  assert.equal(sentBody.material, 'planilha-custos-ia');
+  assert.equal('ga_cid' in sentBody, false, 'ga_cid não pode ser enviado após revogação de consent-v1');
+  assert.equal('ga_sid' in sentBody, false, 'ga_sid não pode ser enviado após revogação de consent-v1');
+  assert.equal(s.activeElement(), s.els['mat-status-planilha-custos-ia']);
+});
+
+test('aba Materiais (corrida A -> B com mesmo material): .finally atrasado de A não limpa materiaisBusy de B nem altera UI de B', async () => {
+  let resolvePostA!: (v: FetchResp) => void;
+  let resolvePostB!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: isA ? 'a@x.com' : 'b@x.com',
+            name: isA ? 'Ana' : 'Bruno',
+            role: '',
+            company: '',
+            company_website: '',
+            updated_at: null,
+          }),
+        };
+      }
+      if (url === MATERIAIS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      }
+      if (url === MATERIAL_URL && m === 'POST') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolvePostA = r; });
+        return new Promise<FetchResp>((r) => { resolvePostB = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+
+  // Conta A dispara envio pendente da planilha.
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+  assert.ok(resolvePostA, 'POST /conta/material de A em andamento');
+
+  // Troca para Conta B e dispara envio pendente do mesmo material.
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['materiais-email'].textContent, 'b@x.com');
+  assert.equal(s.els['mat-btn-planilha-custos-ia'].disabled, false);
+
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+  assert.ok(resolvePostB, 'POST /conta/material de B em andamento');
+
+  // Resposta tardia de A conclui e roda o .finally de A: NÃO pode liberar materiaisBusy de B nem ocultar botão de B.
+  resolvePostA({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, mensagem: 'Enviamos o link para a@x.com. Ele vale por 7 dias.' }),
+  });
+  await flush();
+  assert.equal(s.els['mat-btn-planilha-custos-ia'].hidden, false);
+  assert.equal(s.els['mat-status-planilha-custos-ia'].hidden, true);
+
+  // Segundo clique enquanto B ainda está em andamento deve continuar bloqueado por materiaisBusy de B.
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+  assert.equal(
+    s.fetchCalls.filter((c) => c.url === MATERIAL_URL && c.init?.method === 'POST' && c.init?.headers?.Authorization === 'Bearer tok-B').length,
+    1,
+    'materiaisBusy de B não pode ter sido limpo pelo .finally atrasado de A',
+  );
+
+  // Conclui o POST de B: agora exibe confirmação com email de B.
+  resolvePostB({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, mensagem: 'Enviamos o link para b@x.com. Ele vale por 7 dias.' }),
+  });
+  await flush();
+  assert.equal(s.els['mat-btn-planilha-custos-ia'].hidden, true);
+  assert.equal(s.els['mat-status-planilha-custos-ia'].textContent, 'Enviamos o link para b@x.com. Ele vale por 7 dias.');
+});
+
+test('retry de loadProfile() não invalida loadCursoProgresso(), loadMateriais() nem POST /conta/material; troca A -> B descarta cargas tardias de A', async () => {
+  let perfilCall = 0;
+  let resolveCursoA!: (v: FetchResp) => void;
+  let resolveMatA!: (v: FetchResp) => void;
+  let resolvePostMatA!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#cursos',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return { ok: true, status: 200, json: async () => ({ email: 'b@x.com', name: 'Bruno', role: '', company: '', company_website: '', updated_at: null }) };
+        }
+        perfilCall += 1;
+        if (perfilCall === 1) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        return { ok: true, status: 200, json: async () => ({ email: 'a@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === CURSO_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+        }
+        return new Promise<FetchResp>((r) => { resolveCursoA = r; });
+      }
+      if (url === MATERIAIS_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+        }
+        return new Promise<FetchResp>((r) => { resolveMatA = r; });
+      }
+      if (url === MATERIAL_URL && m === 'POST') {
+        return new Promise<FetchResp>((r) => { resolvePostMatA = r; });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Perfil inicial falhou, mas loadCursoProgresso() foi disparado na aba #cursos.
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+  assert.ok(resolveCursoA, 'GET /curso/progresso pendente');
+
+  // Retry de loadProfile() enquanto GET /curso/progresso ainda está pendente.
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['perfil-erro-load'].hidden, true);
+  assert.equal(s.els['conta-email'].textContent, 'a@x.com');
+
+  // GET /curso/progresso resolve após retry de perfil: não pode ser descartado.
+  resolveCursoA({ ok: true, status: 200, json: async () => ({ inscrito: true, aulas: [1, 2, 3] }) });
+  await flush();
+  assert.equal(s.els['curso-sutskever-prog'].hidden, false);
+  assert.equal(s.els['curso-sutskever-texto'].textContent, '3 de 30 aulas');
+
+  // Muda para #materiais (GET /conta/materiais pendente), inicia POST /conta/material pendente e dispara retry de perfil.
+  s.location.hash = '#materiais';
+  s.emitWin('hashchange');
+  await flush();
+  assert.ok(resolveMatA, 'GET /conta/materiais pendente');
+
+  s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].dispatch('click');
+  await flush();
+  assert.ok(resolvePostMatA, 'POST /conta/material pendente');
+
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+
+  // GET /conta/materiais e POST /conta/material resolvem após retry de perfil: ambos são aplicados.
+  resolveMatA({ ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-03T10:00:00.000Z' } }) });
+  resolvePostMatA({ ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para a@x.com. Ele vale por 7 dias.' }) });
+  await flush();
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].hidden, false);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].textContent, ' · baixado em 3 dez');
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].hidden, true);
+  assert.equal(s.els['mat-status-livro-desbloqueando-a-inteligencia-artificial'].textContent, 'Enviamos o link para a@x.com. Ele vale por 7 dias.');
+
+  // Segunda cena: troca A -> B com GET /curso/progresso e GET /conta/materiais pendentes de A -> respostas tardias de A são descartadas.
+  let resolveSlowCursoA!: (v: FetchResp) => void;
+  let resolveSlowMatA!: (v: FetchResp) => void;
+  const sRace = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#cursos',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        return { ok: true, status: 200, json: async () => ({ email: isA ? 'a@x.com' : 'b@x.com', name: isA ? 'Ana' : 'Bruno', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === CURSO_URL && m === 'GET') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolveSlowCursoA = r; });
+        return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      }
+      if (url === MATERIAIS_URL && m === 'GET') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolveSlowMatA = r; });
+        return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.ok(resolveSlowCursoA, 'GET /curso/progresso de A pendente');
+  sRace.location.hash = '#materiais';
+  sRace.emitWin('hashchange');
+  await flush();
+  assert.ok(resolveSlowMatA, 'GET /conta/materiais de A pendente');
+
+  sRace.state.uid = 'UidB';
+  sRace.state.token = 'tok-B';
+  sRace.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(sRace.els['conta-email'].textContent, 'b@x.com');
+
+  resolveSlowCursoA({ ok: true, status: 200, json: async () => ({ inscrito: true, aulas: [1, 2, 3, 4, 5] }) });
+  resolveSlowMatA({ ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-03T10:00:00.000Z' } }) });
+  await flush();
+
+  assert.equal(sRace.els['curso-sutskever-prog'].hidden, true, 'progresso atrasado de A não pode aparecer em B');
+  assert.equal(sRace.els['mat-badge-planilha-custos-ia'].hidden, true, 'histórico atrasado de A não pode aparecer em B');
+});
+
 test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/status e usa fallback para slug fora do catálogo', async () => {
   const s = setupConta({
     logged: true,
     uid: 'UidAna',
+    hash: '#salvos',
     initialSalvos: [
       { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
       { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: true, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-06T10:00:00.000Z' },
@@ -785,7 +1521,6 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
   });
   await flush();
 
-  // Sem hash, abre Artigos salvos por padrão.
   assert.equal(s.els['p-salvos'].hidden, false);
   assert.equal(s.els['p-perfil'].hidden, true);
   assert.equal(s.tabs.salvos.getAttribute('aria-current'), 'page');
@@ -795,7 +1530,6 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
   assert.equal(s.els['salvos-lista'].hidden, false);
   assert.equal(s.els['salvos-lista'].children.length, 4);
 
-  // Verifica link, metadados e fallback seguro do slug ausente do catálogo.
   const firstRow = s.els['salvos-lista'].children[0];
   const firstLink = firstRow.findAll((e) => e.tag === 'a')[0];
   assert.equal(firstLink.getAttribute('href'), '/blog/mcp-ou-aplicacao-dados-da-empresa-na-ia/');
@@ -811,7 +1545,6 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
   assert.equal(fallbackLink.getAttribute('href'), '/blog/post-antigo-sem-catalogo/');
   assert.equal(fallbackLink.textContent, 'Post antigo sem catalogo');
 
-  // Busca sem acento casa com título e resumo.
   s.els['salvos-busca'].value = 'aplicacao';
   s.els['salvos-busca'].dispatch('input');
   assert.deepEqual(
@@ -819,13 +1552,11 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
     ['mcp-ou-aplicacao-dados-da-empresa-na-ia'],
   );
 
-  // Busca sem resultado exibe mensagem de filtro vazio.
   s.els['salvos-busca'].value = 'termo-inexistente-xyz';
   s.els['salvos-busca'].dispatch('input');
   assert.equal(s.els['salvos-lista'].hidden, true);
   assert.equal(s.els['salvos-vazio-filtro'].hidden, false);
 
-  // Limpa busca e filtra por tema secundário (post com 2 temas aparece em ambos).
   s.els['salvos-busca'].value = '';
   s.els['salvos-tema'].value = 'agentes-de-ia';
   s.els['salvos-tema'].dispatch('change');
@@ -834,7 +1565,6 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
     ['mcp-ou-aplicacao-dados-da-empresa-na-ia'],
   );
 
-  // Tema "Outros" pega posts sem tema publicado e slugs fora do catálogo.
   s.els['salvos-tema'].value = 'outros';
   s.els['salvos-tema'].dispatch('change');
   assert.deepEqual(
@@ -842,7 +1572,6 @@ test('aba Artigos salvos: carrega salvos + catálogo, filtra por busca/tema/stat
     ['rag-contexto-longo-ou-text-to-sql-teste-80-contratos', 'post-antigo-sem-catalogo'],
   );
 
-  // Filtro por status: Lidos ("1") e Para ler ("0").
   s.els['salvos-tema'].value = '';
   s.els['salvos-status'].value = '1';
   s.els['salvos-status'].dispatch('change');
@@ -860,13 +1589,13 @@ test('aba Artigos salvos: alternar lido/não lido, remover com Desfazer (preserv
   const s = setupConta({
     logged: true,
     uid: 'UidAna',
+    hash: '#salvos',
     initialSalvos: [
       { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
     ],
   });
   await flush();
 
-  // Marcar como lido -> PUT /conta/salvos com read: true.
   let toggleBtn = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
   assert.equal(toggleBtn.textContent, 'Marcar como lido');
   toggleBtn.dispatch('click');
@@ -882,7 +1611,6 @@ test('aba Artigos salvos: alternar lido/não lido, remover com Desfazer (preserv
   assert.equal(toggleBtn.textContent, 'Marcar como não lido');
   assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-read'), '1');
 
-  // Remover o único artigo salvo -> DELETE + estado vazio + toast com botão Desfazer.
   const rmBtn = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
   rmBtn.dispatch('click');
   await flush();
@@ -896,7 +1624,6 @@ test('aba Artigos salvos: alternar lido/não lido, remover com Desfazer (preserv
   assert.equal(s.els['conta-toast-msg'].textContent, 'Artigo removido.');
   assert.equal(s.els['conta-toast-undo'].hidden, false);
 
-  // Clicar Desfazer -> refaz PUT /conta/salvos com read: true e restaura o artigo na lista!
   s.els['conta-toast-undo'].dispatch('click');
   await flush();
 
@@ -919,6 +1646,7 @@ test('aba Artigos salvos: estado vazio inicial e recuperação de erro via Tenta
   const s = setupConta({
     logged: true,
     uid: 'UidAna',
+    hash: '#salvos',
     fetchFn: async (url, init) => {
       if (url === PERFIL_URL) {
         return {
@@ -944,7 +1672,6 @@ test('aba Artigos salvos: estado vazio inicial e recuperação de erro via Tenta
   assert.equal(s.els['salvos-erro-msg'].textContent, 'Falha ao ler salvos.');
   assert.equal(catCalls, 1);
 
-  // Recarregar recupera com estado vazio e reaproveita catálogo cacheado.
   failSalvos = false;
   s.els['salvos-recarregar'].dispatch('click');
   await flush();
@@ -954,7 +1681,6 @@ test('aba Artigos salvos: estado vazio inicial e recuperação de erro via Tenta
   assert.equal(s.els['salvos-filtros'].hidden, true);
   assert.equal(catCalls, 1, 'catálogo permanece cacheado em memória na página');
 
-  // Trocar para #perfil e voltar para #salvos não repete GET /conta/salvos.
   const salvosGetsBefore = s.fetchCalls.filter((c) => c.url === SALVOS_URL && (c.init?.method ?? 'GET') === 'GET').length;
   s.location.hash = '#perfil';
   s.emitWin('hashchange');
@@ -970,6 +1696,7 @@ test('aba Artigos salvos (teclado/foco): alternar lido/não lido preserva o foco
   const s = setupConta({
     logged: true,
     uid: 'UidAna',
+    hash: '#salvos',
     initialSalvos: [
       { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
       { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
@@ -1005,6 +1732,7 @@ test('aba Artigos salvos (teclado/foco): Remover foca Desfazer, pausa timer sob 
   const s = setupConta({
     logged: true,
     uid: 'UidAna',
+    hash: '#salvos',
     initialSalvos: [
       { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
       { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: true, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
@@ -1065,6 +1793,7 @@ test('aba Artigos salvos (corrida A -> B com mesmo slug): .finally atrasado de A
     logged: true,
     uid: 'UidA',
     token: 'tok-A',
+    hash: '#salvos',
     fetchFn: async (url, init) => {
       const m = init?.method ?? 'GET';
       const auth = init?.headers?.Authorization ?? '';
@@ -1183,6 +1912,7 @@ test('retry de loadProfile() não invalida loadSalvos() nem mutação de salvos 
     logged: true,
     uid: 'UidAna',
     token: 'tok-ana',
+    hash: '#salvos',
     fetchFn: async (url, init) => {
       const m = init?.method ?? 'GET';
       if (url === PERFIL_URL && m === 'GET') {
@@ -1217,7 +1947,7 @@ test('retry de loadProfile() não invalida loadSalvos() nem mutação de salvos 
   });
   await flush();
 
-  // Perfil inicial falhou, showProfileError() exibiu #conta-logado e disparou loadSalvos() na aba padrão #salvos.
+  // Perfil inicial falhou, showProfileError() exibiu #conta-logado e disparou loadSalvos() na aba #salvos.
   assert.equal(s.els['perfil-erro-load'].hidden, false);
   assert.equal(s.els['salvos-carregando'].hidden, false);
   assert.ok(resolveSalvosGet, 'GET /conta/salvos em andamento');
@@ -1286,6 +2016,7 @@ test('retry de loadSalvos() não invalida loadProfile() pendente; troca de conta
     logged: true,
     uid: 'UidA',
     token: 'tok-A',
+    hash: '#salvos',
     fetchFn: async (url, init) => {
       const m = init?.method ?? 'GET';
       const auth = init?.headers?.Authorization ?? '';
