@@ -79,6 +79,9 @@
   var lastFocus = null;
   var toastTimer = null;
   var toastUndoAction = null;
+  var toastOnExpire = null;
+  var toastDurationMs = TOAST_MS;
+  var toastPaused = false;
 
   var salvosSeq = 0;
   var salvosLoadedUid = null;
@@ -92,27 +95,68 @@
     if (el) el.hidden = Boolean(hide);
   }
 
-  function hideToast() {
-    toastUndoAction = null;
+  function toastContains(node) {
+    if (!toastEl || !node) return false;
+    if (node === toastEl || node === toastUndoBtn || node === toastMsgEl) return true;
+    return typeof toastEl.contains === 'function' ? toastEl.contains(node) : false;
+  }
+
+  function toastHasFocus() {
+    return Boolean(toastEl && !toastEl.hidden && toastContains(d.activeElement));
+  }
+
+  function clearToastTimer() {
     if (toastTimer) {
       clearTimeout(toastTimer);
       toastTimer = null;
     }
+  }
+
+  function startToastTimer() {
+    clearToastTimer();
+    if (!toastEl || toastEl.hidden || toastPaused) return;
+    toastTimer = setTimeout(function () {
+      var hadFocus = toastHasFocus();
+      var expireCb = toastOnExpire;
+      hideToast();
+      if (hadFocus && typeof expireCb === 'function') expireCb();
+    }, toastDurationMs);
+  }
+
+  function pauseToastTimer() {
+    toastPaused = true;
+    clearToastTimer();
+  }
+
+  function resumeToastTimer() {
+    toastPaused = false;
+    if (toastEl && !toastEl.hidden) startToastTimer();
+  }
+
+  function hideToast() {
+    toastUndoAction = null;
+    toastOnExpire = null;
+    toastPaused = false;
+    clearToastTimer();
     if (toastUndoBtn) toastUndoBtn.hidden = true;
     if (toastEl) toastEl.hidden = true;
   }
 
-  function showToast(msg, onUndo) {
+  function showToast(msg, onUndo, opts) {
     if (!toastEl || !msg) return;
     if (toastMsgEl) toastMsgEl.textContent = msg;
     else toastEl.textContent = msg;
     toastUndoAction = typeof onUndo === 'function' ? onUndo : null;
+    toastOnExpire = opts && typeof opts.onExpire === 'function' ? opts.onExpire : null;
+    toastDurationMs = toastUndoAction ? UNDO_TOAST_MS : TOAST_MS;
+    toastPaused = false;
     if (toastUndoBtn) toastUndoBtn.hidden = !toastUndoAction;
     toastEl.hidden = false;
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      hideToast();
-    }, toastUndoAction ? UNDO_TOAST_MS : TOAST_MS);
+    if (toastUndoAction && opts && opts.focusUndo && toastUndoBtn && typeof toastUndoBtn.focus === 'function') {
+      toastUndoBtn.focus();
+    }
+    if (toastHasFocus()) pauseToastTimer();
+    else startToastTimer();
   }
 
   function setSaveStatus(msg, kind) {
@@ -548,14 +592,112 @@
     });
   }
 
+  function getSalvosRows() {
+    if (!salvosListEl) return [];
+    if (salvosListEl.children) return salvosListEl.children;
+    return [];
+  }
+
+  function findSalvoRow(slug) {
+    var rows = getSalvosRows();
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && typeof rows[i].getAttribute === 'function' && rows[i].getAttribute('data-slug') === slug) {
+        return { row: rows[i], index: i };
+      }
+    }
+    return null;
+  }
+
+  function collectNodes(root, out) {
+    if (!root) return out;
+    out.push(root);
+    var kids = root.children || [];
+    for (var i = 0; i < kids.length; i++) collectNodes(kids[i], out);
+    return out;
+  }
+
+  function findRowControl(row, action) {
+    var nodes = collectNodes(row, []);
+    var link = null;
+    var firstEnabledBtn = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (!n || typeof n.getAttribute !== 'function') continue;
+      if (action && n.getAttribute('data-action') === action && !n.disabled) return n;
+      if (!firstEnabledBtn && n.getAttribute('data-action') && !n.disabled) firstEnabledBtn = n;
+      if (!link && n.getAttribute('href')) link = n;
+    }
+    return firstEnabledBtn || link;
+  }
+
+  function setRowBusyInPlace(slug, isBusy) {
+    var found = findSalvoRow(slug);
+    if (!found) return;
+    var nodes = collectNodes(found.row, []);
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n && typeof n.getAttribute === 'function' && n.getAttribute('data-action')) {
+        n.disabled = Boolean(isBusy);
+      }
+    }
+  }
+
+  function rowContainsActive(row) {
+    var active = d.activeElement;
+    if (!row || !active) return false;
+    var nodes = collectNodes(row, []);
+    return nodes.indexOf(active) >= 0;
+  }
+
+  function focusSavedControl(slug, action) {
+    var found = findSalvoRow(slug);
+    if (!found) return false;
+    var target = findRowControl(found.row, action);
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+      return true;
+    }
+    return false;
+  }
+
+  function focusAfterRemoval(prevIndex) {
+    var rows = getSalvosRows();
+    if (rows.length > 0 && salvosListEl && !salvosListEl.hidden) {
+      var idx = prevIndex < rows.length ? prevIndex : rows.length - 1;
+      if (idx < 0) idx = 0;
+      var target = findRowControl(rows[idx], 'toggle-read');
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+        return;
+      }
+    }
+    if (salvosSearchEl && salvosFiltersEl && !salvosFiltersEl.hidden && typeof salvosSearchEl.focus === 'function') {
+      salvosSearchEl.focus();
+      return;
+    }
+    if (salvosEmptyEl && !salvosEmptyEl.hidden) {
+      var emptyNodes = collectNodes(salvosEmptyEl, []);
+      for (var i = 0; i < emptyNodes.length; i++) {
+        if (emptyNodes[i] && typeof emptyNodes[i].getAttribute === 'function' && emptyNodes[i].getAttribute('href') && typeof emptyNodes[i].focus === 'function') {
+          emptyNodes[i].focus();
+          return;
+        }
+      }
+    }
+    if (salvosSearchEl && typeof salvosSearchEl.focus === 'function') salvosSearchEl.focus();
+  }
+
   function toggleSalvoRead(item) {
     if (!item || salvosBusy[item.slug] || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
     var sessionSeq = loadSeq;
     var nextRead = !item.read;
+    var foundBefore = findSalvoRow(item.slug);
+    var prevIndex = foundBefore ? foundBefore.index : 0;
+    var hadFocus = Boolean(foundBefore && rowContainsActive(foundBefore.row));
     salvosBusy[item.slug] = true;
-    renderSalvos();
+    setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
       if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
@@ -600,15 +742,24 @@
       showToast('Não foi possível atualizar o artigo agora.');
     }).finally(function () {
       delete salvosBusy[item.slug];
-      if (sessionSeq === loadSeq && gate && gate.logged()) renderSalvos();
+      if (sessionSeq === loadSeq && gate && gate.logged()) {
+        var activeBefore = d.activeElement;
+        var currentFound = findSalvoRow(item.slug);
+        var focusOnRowOrLost = !activeBefore || activeBefore === d.body || Boolean(currentFound && rowContainsActive(currentFound.row));
+        renderSalvos();
+        if (hadFocus && focusOnRowOrLost) {
+          if (!focusSavedControl(item.slug, 'toggle-read')) focusAfterRemoval(prevIndex);
+        }
+      }
     });
   }
 
-  function restoreSalvo(removed, sessionSeq, uid) {
+  function restoreSalvo(removed, sessionSeq, uid, prevIndex) {
     if (!removed || sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
     if (salvosBusy[removed.slug]) return;
 
+    var restoredOk = false;
     salvosBusy[removed.slug] = true;
     Promise.resolve(gate.idToken()).then(function (token) {
       if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
@@ -644,6 +795,7 @@
             }
             if (!exists) salvosItems.push(restored);
             salvosItems = sortSalvos(salvosItems);
+            restoredOk = true;
             showToast('Artigo restaurado.');
             return;
           }
@@ -658,7 +810,14 @@
       showToast('Não foi possível desfazer a remoção agora.');
     }).finally(function () {
       delete salvosBusy[removed.slug];
-      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) renderSalvos();
+      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+        renderSalvos();
+        if (restoredOk) {
+          if (!focusSavedControl(removed.slug, 'toggle-read')) focusAfterRemoval(prevIndex);
+        } else {
+          focusAfterRemoval(prevIndex);
+        }
+      }
     });
   }
 
@@ -668,6 +827,10 @@
 
     var sessionSeq = loadSeq;
     var uid = loadedUid;
+    var foundBefore = findSalvoRow(item.slug);
+    var prevIndex = foundBefore ? foundBefore.index : 0;
+    var hadFocus = Boolean(foundBefore && rowContainsActive(foundBefore.row));
+    var removedOk = false;
     var snapshot = {
       slug: item.slug,
       read: Boolean(item.read),
@@ -675,7 +838,7 @@
       updated_at: item.updated_at
     };
     salvosBusy[item.slug] = true;
-    renderSalvos();
+    setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
       if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
@@ -692,9 +855,7 @@
           if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
           if (res && res.ok) {
             salvosItems = salvosItems.filter(function (x) { return x.slug !== item.slug; });
-            showToast('Artigo removido.', function () {
-              restoreSalvo(snapshot, sessionSeq, uid);
-            });
+            removedOk = true;
             return;
           }
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
@@ -708,7 +869,23 @@
       showToast('Não foi possível remover o artigo agora.');
     }).finally(function () {
       delete salvosBusy[item.slug];
-      if (sessionSeq === loadSeq && gate && gate.logged()) renderSalvos();
+      if (sessionSeq === loadSeq && gate && gate.logged()) {
+        renderSalvos();
+        if (removedOk) {
+          showToast('Artigo removido.', function () {
+            restoreSalvo(snapshot, sessionSeq, uid, prevIndex);
+          }, {
+            focusUndo: true,
+            onExpire: function () {
+              if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+                focusAfterRemoval(prevIndex);
+              }
+            }
+          });
+        } else if (hadFocus) {
+          focusSavedControl(item.slug, 'remove');
+        }
+      }
     });
   }
 
@@ -990,6 +1167,19 @@
       hideToast();
       if (typeof fn === 'function') fn();
     });
+    toastUndoBtn.addEventListener('focus', pauseToastTimer);
+    toastUndoBtn.addEventListener('blur', function (e) {
+      var next = e && e.relatedTarget;
+      if (!toastContains(next)) resumeToastTimer();
+    });
+  }
+
+  if (toastEl) {
+    toastEl.addEventListener('focusin', pauseToastTimer);
+    toastEl.addEventListener('focusout', function (e) {
+      var next = e && e.relatedTarget;
+      if (!toastContains(next)) resumeToastTimer();
+    });
   }
 
   if (formEl) formEl.addEventListener('submit', onSubmitProfile);
@@ -1022,7 +1212,15 @@
   }
 
   d.addEventListener('keydown', function (e) {
-    if (!e || !lgpdModal || lgpdModal.hidden) return;
+    if (!e) return;
+    if ((!lgpdModal || lgpdModal.hidden) && e.key === 'Escape' && toastEl && !toastEl.hidden && toastHasFocus()) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      var expireCb = toastOnExpire;
+      hideToast();
+      if (typeof expireCb === 'function') expireCb();
+      return;
+    }
+    if (!lgpdModal || lgpdModal.hidden) return;
     if (e.key === 'Escape') {
       if (typeof e.preventDefault === 'function') e.preventDefault();
       closeModal(true);

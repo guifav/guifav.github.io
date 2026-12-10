@@ -394,3 +394,185 @@ test('logout reseta botão para "Salvar artigo" e resposta atrasada de conta ant
   assert.equal(s.btn.textContent, 'Salvar artigo');
   assert.equal(s.btn.getAttribute('aria-pressed'), 'false');
 });
+
+test('troca de conta A -> B durante DELETE ou PUT pendente descarta resposta de A e dispara GET de B', async () => {
+  // 1) Troca A -> B durante DELETE pendente (A tinha salvo; B também tem salvo).
+  let resolveDelA!: (r: FetchResp) => void;
+  let bSaved = true;
+  const s1 = setupSave({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (_url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (m === 'GET' && auth === 'Bearer tok-A') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            salvos: [{ slug: 'memoria-agentes-solucao-definitiva', read: false, saved_at: '2026-12-10T04:00:00.000Z', updated_at: '2026-12-10T04:00:00.000Z' }],
+          }),
+        };
+      }
+      if (m === 'DELETE' && auth === 'Bearer tok-A') {
+        return new Promise<FetchResp>((r) => { resolveDelA = r; });
+      }
+      if (m === 'GET' && auth === 'Bearer tok-B') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            salvos: bSaved
+              ? [{ slug: 'memoria-agentes-solucao-definitiva', read: false, saved_at: '2026-12-10T04:00:00.000Z', updated_at: '2026-12-10T04:00:00.000Z' }]
+              : [],
+          }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+  assert.equal(s1.btn.textContent, 'Salvo');
+
+  // Inicia DELETE na conta A.
+  s1.btn.dispatch('click');
+  await flush();
+  assert.equal(s1.btn.disabled, true);
+  assert.equal(s1.fetchCalls.filter((c) => c.init?.method === 'DELETE').length, 1);
+
+  // Troca para conta B enquanto DELETE de A ainda está em andamento.
+  s1.state.uid = 'UidB';
+  s1.state.token = 'tok-B';
+  s1.emitWin('guifav-auth-change');
+  // Estado da conta A já é limpo imediatamente.
+  assert.equal(s1.btn.textContent, 'Salvar artigo');
+  assert.equal(s1.btn.getAttribute('aria-pressed'), 'false');
+
+  // DELETE atrasado de A conclui: deve ser descartado e disparar GET para B imediatamente.
+  resolveDelA({ ok: true, status: 200, json: async () => ({ ok: true, slug: 'memoria-agentes-solucao-definitiva' }) });
+  await flush();
+  assert.equal(s1.btn.disabled, false);
+  const getB = s1.fetchCalls.filter((c) => (c.init?.method ?? 'GET') === 'GET' && c.init?.headers?.Authorization === 'Bearer tok-B');
+  assert.equal(getB.length, 1, 'deve disparar GET /conta/salvos para conta B após reconciliação');
+  assert.equal(s1.btn.textContent, 'Salvo', 'botão reflete o estado real da conta B');
+  assert.equal(s1.btn.getAttribute('aria-pressed'), 'true');
+
+  // 2) Troca A -> B durante PUT pendente (A estava salvando; B NÃO tem o artigo salvo).
+  let resolvePutA!: (r: FetchResp) => void;
+  bSaved = false;
+  const s2 = setupSave({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (_url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (m === 'GET' && auth === 'Bearer tok-A') {
+        return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      }
+      if (m === 'PUT' && auth === 'Bearer tok-A') {
+        return new Promise<FetchResp>((r) => { resolvePutA = r; });
+      }
+      if (m === 'GET' && auth === 'Bearer tok-B') {
+        return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+  assert.equal(s2.btn.textContent, 'Salvar artigo');
+
+  s2.btn.dispatch('click');
+  await flush();
+  assert.equal(s2.btn.disabled, true);
+
+  s2.state.uid = 'UidB';
+  s2.state.token = 'tok-B';
+  s2.emitWin('guifav-auth-change');
+
+  // PUT atrasado de A retorna 200: NÃO pode marcar "Salvo" na conta B!
+  resolvePutA({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, salvo: { slug: 'memoria-agentes-solucao-definitiva', read: false } }),
+  });
+  await flush();
+  assert.equal(s2.btn.disabled, false);
+  const getB2 = s2.fetchCalls.filter((c) => (c.init?.method ?? 'GET') === 'GET' && c.init?.headers?.Authorization === 'Bearer tok-B');
+  assert.equal(getB2.length, 1);
+  assert.equal(s2.btn.textContent, 'Salvar artigo');
+  assert.equal(s2.btn.getAttribute('aria-pressed'), 'false');
+});
+
+test('logout durante PUT ou DELETE pendente reseta botão imediatamente e descarta resposta atrasada', async () => {
+  // 1) Logout durante PUT pendente.
+  let resolvePut!: (r: FetchResp) => void;
+  const sPut = setupSave({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (_url, init) => {
+      if ((init?.method ?? 'GET') === 'GET') return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      return new Promise<FetchResp>((r) => { resolvePut = r; });
+    },
+  });
+  await flush();
+
+  sPut.btn.dispatch('click');
+  await flush();
+  assert.equal(sPut.btn.disabled, true);
+
+  // Logout acontece antes do PUT responder.
+  sPut.state.logged = false;
+  sPut.state.uid = null;
+  sPut.emitWin('guifav-auth-change');
+  assert.equal(sPut.btn.textContent, 'Salvar artigo');
+  assert.equal(sPut.btn.getAttribute('aria-pressed'), 'false');
+
+  // Resposta atrasada 200 do PUT não pode marcar "Salvo" para visitante deslogado.
+  resolvePut({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+  assert.equal(sPut.btn.disabled, false);
+  assert.equal(sPut.btn.textContent, 'Salvar artigo');
+  assert.equal(sPut.btn.getAttribute('aria-pressed'), 'false');
+
+  // 2) Logout durante DELETE pendente (com erro atrasado 500 que não pode sujar tela deslogada).
+  let resolveDel!: (r: FetchResp) => void;
+  const sDel = setupSave({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (_url, init) => {
+      if ((init?.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            salvos: [{ slug: 'memoria-agentes-solucao-definitiva', read: false, saved_at: '2026-12-10T04:00:00.000Z', updated_at: '2026-12-10T04:00:00.000Z' }],
+          }),
+        };
+      }
+      return new Promise<FetchResp>((r) => { resolveDel = r; });
+    },
+  });
+  await flush();
+  assert.equal(sDel.btn.textContent, 'Salvo');
+
+  sDel.btn.dispatch('click');
+  await flush();
+  assert.equal(sDel.btn.disabled, true);
+
+  sDel.state.logged = false;
+  sDel.state.uid = null;
+  sDel.emitWin('guifav-auth-change');
+  assert.equal(sDel.btn.textContent, 'Salvar artigo');
+  assert.equal(sDel.btn.getAttribute('aria-pressed'), 'false');
+
+  resolveDel({ ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha' }) });
+  await flush();
+  assert.equal(sDel.btn.disabled, false);
+  assert.equal(sDel.btn.textContent, 'Salvar artigo');
+  assert.equal(sDel.btn.getAttribute('aria-pressed'), 'false');
+  assert.equal(sDel.msg.hidden, true, 'erro atrasado após logout não deve aparecer na tela deslogada');
+});

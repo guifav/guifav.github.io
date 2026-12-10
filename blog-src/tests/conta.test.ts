@@ -82,6 +82,11 @@ class El {
   focus() {
     this.onFocus?.(this);
   }
+  contains(node: El | null): boolean {
+    if (!node) return false;
+    if (node === this) return true;
+    return this.children.some((c) => c.contains(node));
+  }
 }
 
 const flush = async () => {
@@ -142,7 +147,24 @@ interface SetupOpts {
 
 function setupConta(opts: SetupOpts = {}) {
   let activeEl: El | null = null;
-  const onFocus = (el: El) => { activeEl = el; };
+  const onFocus = (el: El) => {
+    const prev = activeEl;
+    if (prev && prev !== el) {
+      prev.dispatch('blur', { relatedTarget: el });
+      let p = prev.parentNode;
+      while (p) {
+        p.dispatch('focusout', { relatedTarget: el });
+        p = p.parentNode;
+      }
+    }
+    activeEl = el;
+    el.dispatch('focus', { relatedTarget: prev });
+    let anc: El | null = el;
+    while (anc) {
+      anc.dispatch('focusin', { relatedTarget: prev });
+      anc = anc.parentNode;
+    }
+  };
 
   const els: Record<string, El> = {
     'conta-page': new El('div', { id: 'conta-page', class: 'container' }, onFocus),
@@ -335,8 +357,10 @@ function setupConta(opts: SetupOpts = {}) {
   };
 
   const locationObj = { hash: opts.hash ?? '' };
+  const bodyEl = new El('body', {}, onFocus);
   const ctx: Record<string, unknown> = {
     document: {
+      body: bodyEl,
       getElementById: (id: string) => els[id] ?? null,
       createElement: (tag: string) => new El(tag, {}, onFocus),
       querySelector: (sel: string) => {
@@ -940,4 +964,92 @@ test('aba Artigos salvos: estado vazio inicial e recuperação de erro via Tenta
   assert.equal(s.els['p-salvos'].hidden, false);
   const salvosGetsAfter = s.fetchCalls.filter((c) => c.url === SALVOS_URL && (c.init?.method ?? 'GET') === 'GET').length;
   assert.equal(salvosGetsAfter, salvosGetsBefore);
+});
+
+test('aba Artigos salvos (teclado/foco): alternar lido/não lido preserva o foco no botão do artigo', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    initialSalvos: [
+      { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
+    ],
+  });
+  await flush();
+
+  // Foca e aciona "Marcar como lido" no segundo artigo.
+  const secondToggle = s.els['salvos-lista'].children[1].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  secondToggle.focus();
+  assert.equal(s.activeElement(), secondToggle);
+  secondToggle.dispatch('click');
+  await flush();
+
+  // Após re-renderização, o foco deve estar no novo botão "Marcar como não lido" daquele mesmo slug.
+  const updatedSecondToggle = s.els['salvos-lista'].children[1].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(updatedSecondToggle.textContent, 'Marcar como não lido');
+  assert.equal(s.activeElement(), updatedSecondToggle, 'foco preservado no botão toggle-read do mesmo artigo');
+
+  // Com filtro "Para ler" ativo: marcar o primeiro artigo como lido o oculta da lista filtrada; foco vai para #salvos-busca.
+  s.els['salvos-status'].value = '0';
+  s.els['salvos-status'].dispatch('change');
+  assert.equal(s.els['salvos-lista'].children.length, 1);
+  const onlyToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  onlyToggle.focus();
+  onlyToggle.dispatch('click');
+  await flush();
+  assert.equal(s.els['salvos-lista'].hidden, true);
+  assert.equal(s.activeElement(), s.els['salvos-busca'], 'quando item sai da lista filtrada, foco vai para a busca');
+});
+
+test('aba Artigos salvos (teclado/foco): Remover foca Desfazer, pausa timer sob foco e Desfazer devolve foco ao artigo', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    initialSalvos: [
+      { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: true, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
+    ],
+  });
+  await flush();
+
+  // Remove o primeiro artigo pelo teclado.
+  const firstRm = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  firstRm.focus();
+  firstRm.dispatch('click');
+  await flush();
+
+  // Toast visível e foco movido para o botão "Desfazer".
+  assert.equal(s.els['conta-toast'].hidden, false);
+  assert.equal(s.els['conta-toast-undo'].hidden, false);
+  assert.equal(s.activeElement(), s.els['conta-toast-undo'], 'Remover move foco para o botão Desfazer');
+
+  // Timer de 6 s deve estar pausado (nenhum timer ativo de 6000 ms pendente enquanto Desfazer está focado).
+  const activeUndoTimers = s.timers.filter((t) => t.ms === 6000 && !t.cleared);
+  assert.equal(activeUndoTimers.length, 0, 'timer de auto-fechamento pausado enquanto Desfazer está focado');
+
+  // Ao perder foco (Tab para fora), timer de 6 s é armado; ao focar Desfazer de novo, pausa novamente.
+  s.els['salvos-busca'].focus();
+  const resumedTimers = s.timers.filter((t) => t.ms === 6000 && !t.cleared);
+  assert.equal(resumedTimers.length, 1, 'timer retomado ao perder foco do toast');
+  s.els['conta-toast-undo'].focus();
+  assert.equal(resumedTimers[0].cleared, true, 'timer pausado novamente ao focar Desfazer');
+
+  // Clicar Desfazer restaura o artigo e devolve o foco ao botão do artigo restaurado.
+  s.els['conta-toast-undo'].dispatch('click');
+  await flush();
+  assert.equal(s.els['salvos-lista'].children.length, 2);
+  const restoredToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), 'mcp-ou-aplicacao-dados-da-empresa-na-ia');
+  assert.equal(s.activeElement(), restoredToggle, 'Desfazer devolve o foco ao botão do artigo restaurado');
+
+  // Remover de novo e fechar o toast via Escape devolve foco para a próxima linha da lista.
+  const rmAgain = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  rmAgain.focus();
+  rmAgain.dispatch('click');
+  await flush();
+  assert.equal(s.activeElement(), s.els['conta-toast-undo']);
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['conta-toast'].hidden, true);
+  const nextRowToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(s.activeElement(), nextRowToggle, 'fechar toast sem desfazer move foco para a próxima linha da lista');
 });

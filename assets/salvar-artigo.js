@@ -20,6 +20,8 @@
   var saved = false;
   var busy = false;
   var loadedUid = null;
+  var activeMutUid = null;
+  var needsReconcile = false;
   var loadSeq = 0;
 
   function paint(isSaved) {
@@ -85,14 +87,25 @@
   function syncAuth() {
     var uid = currentUid();
     if (!uid) {
-      if (!busy) {
+      loadSeq += 1;
+      loadedUid = null;
+      paint(false);
+      setMsg('', '');
+      if (busy) needsReconcile = true;
+      return;
+    }
+    if (busy) {
+      // Troca de conta durante uma operação pendente: invalida sequência e estado da conta anterior
+      // imediatamente e agenda reconciliação (GET da nova conta) ao liberar o botão em finishBusy().
+      if (uid !== loadedUid && uid !== activeMutUid) {
         loadSeq += 1;
         loadedUid = null;
         paint(false);
+        setMsg('', '');
+        needsReconcile = true;
       }
       return;
     }
-    if (busy) return;
     setMsg('', '');
     if (uid !== loadedUid) {
       paint(false);
@@ -143,6 +156,8 @@
       paint(false);
       return Promise.resolve();
     }
+    activeMutUid = uid;
+    needsReconcile = false;
     var seq = ++loadSeq;
     return Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== loadSeq || currentUid() !== uid) return;
@@ -183,7 +198,7 @@
         });
       });
     }).catch(function () {
-      if (seq !== loadSeq) return;
+      if (seq !== loadSeq || currentUid() !== uid) return;
       setMsg(
         action === 'delete'
           ? 'Não foi possível remover agora. Tente novamente.'
@@ -194,13 +209,20 @@
   }
 
   function finishBusy() {
+    var prevMutUid = activeMutUid;
+    var shouldReconcile = needsReconcile || (prevMutUid !== null && currentUid() !== prevMutUid);
     busy = false;
+    activeMutUid = null;
+    needsReconcile = false;
     btn.disabled = false;
+    if (shouldReconcile) syncAuth();
   }
 
   btn.addEventListener('click', function () {
     if (busy) return;
     busy = true;
+    activeMutUid = null;
+    needsReconcile = false;
     btn.disabled = true;
     setMsg('', '');
 
