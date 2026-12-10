@@ -189,8 +189,9 @@ ACAO_DESDE = "2026-12-11"
 ACAO_MIN, ACAO_MAX = 20, 160
 # Pontuação de fim de frase em qualquer escrita: todo caractere cujo nome Unicode diz ponto final, exclamação,
 # interrogação, reticências ou interrobang (inclusive as formas de largura total e o ponto ideográfico).
+_FIM_DE_FRASE_NOME_RE = re.compile(r"FULL STOP|EXCLAMATION|QUESTION|ELLIPSIS|INTERROBANG")
 FIM_DE_FRASE = frozenset(c for c in map(chr, range(0x110000))
-                         if re.search(r"FULL STOP|EXCLAMATION|QUESTION|ELLIPSIS|INTERROBANG", unicodedata.name(c, "")))
+                         if (nome := unicodedata.name(c, "")) and _FIM_DE_FRASE_NOME_RE.search(nome))
 # Antes do ponto final da ação (no texto fora do código), a única pontuação de fim de frase aceita é o ponto ASCII entre
 # dois dígitos ASCII, o de número de versão (0.35.0, v2.1.340, Python 3.14). Arquivo, domínio e nome com ponto
 # (settings.json, llama.cpp, ASP.NET) vão entre crases. Regra fechada: "Atualize.depois", "Atualize.2 servidores" e

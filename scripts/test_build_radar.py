@@ -203,6 +203,8 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize\uff01Depois confira o resultado.", "uma frase só"),
                  ("Atualize\u3002Depois confira o resultado.", "uma frase só"),
                  ("Atualize\uff0eDepois confira o resultado.", "uma frase só"), ("Atualize\u061f Depois confira tudo.", "uma frase só"),
+                 ("Atualize\u203d Depois confira tudo.", "uma frase só"), ("Atualize a 2\uff013 agora mesmo.", "uma frase só"),
+                 ("Atualize a \u0663.\u0664 agora mesmo.", "uma frase só"),
                  ("Atualize\u2047 Depois confira tudo.", "uma frase só"), ("Atualize\u2048 Depois confira tudo.", "uma frase só"),
                  ("Atualize\u203c Depois confira tudo.", "emoji"),
                  ("Atualize\u00bfdepois confira tudo.", "uma frase só"), ("Atualize\u0589 Depois confira tudo.", "uma frase só"),
