@@ -182,6 +182,26 @@ CAMPOS_SINAL = {"titulo", "ancora", "entidades", "o_que_aconteceu", "o_que_signi
 CAMPOS_PARA_ENTENDER = {"titulo", "subtitulo", "paragrafos"}
 CAMPOS_METODO = {"fontes", "contagem", "limitacoes"}
 CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
+# A ação curta de cada sinal (`acao`), que o email da edição mostra depois de "O que fazer.": uma frase só, de
+# ACAO_MIN a ACAO_MAX caracteres. Obrigatória a partir da edição de ACAO_DESDE; antes dela o campo não existe (as edições
+# publicadas ficam como estão, e o email delas sai sem a linha).
+ACAO_DESDE = "2026-12-11"
+ACAO_MIN, ACAO_MAX = 20, 160
+# Pontuação de fim de frase em qualquer escrita: todo caractere cujo nome Unicode diz ponto final, exclamação,
+# interrogação, reticências ou interrobang (inclusive as formas de largura total e o ponto ideográfico).
+_FIM_DE_FRASE_NOME_RE = re.compile(r"FULL STOP|EXCLAMATION|QUESTION|ELLIPSIS|INTERROBANG")
+FIM_DE_FRASE = frozenset(c for c in map(chr, range(0x110000))
+                         if (nome := unicodedata.name(c, "")) and _FIM_DE_FRASE_NOME_RE.search(nome))
+# Antes do ponto final da ação (no texto fora do código), a única pontuação de fim de frase aceita é o ponto ASCII entre
+# dois dígitos ASCII, o de número de versão (0.35.0, v2.1.340, Python 3.14). Arquivo, domínio e nome com ponto
+# (settings.json, llama.cpp, ASP.NET) vão entre crases. Regra fechada: "Atualize.depois", "Atualize.2 servidores" e
+# "Atualize！Depois" não passam.
+PONTO_DE_VERSAO_RE = re.compile(r"(?<=[0-9])\.(?=[0-9])")
+
+
+def _outra_frase(texto: str) -> bool:
+    """Se `texto` (a ação fora do código, sem o ponto final) tem pontuação que abre outra frase."""
+    return any(c in FIM_DE_FRASE for c in PONTO_DE_VERSAO_RE.sub("", texto))
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
@@ -383,6 +403,26 @@ def _resumo(v: object, onde: str) -> str:
     return v
 
 
+def campos_sinal(data: str) -> set:
+    """Os campos de um sinal na edição do dia `data` (AAAA-MM-DD): `acao` entra a partir de ACAO_DESDE."""
+    return CAMPOS_SINAL | {"acao"} if data >= ACAO_DESDE else CAMPOS_SINAL
+
+
+def _acao(v: object, onde: str) -> str:
+    """A ação do sinal no email: uma frase só, de ACAO_MIN a ACAO_MAX caracteres, terminada em ponto final. Antes dele,
+    fora do código, nenhuma pontuação de fim de frase (FIM_DE_FRASE), salvo o ponto de número de versão (_outra_frase)."""
+    _texto(v, onde)
+    # O código pode ter qualquer pontuação (`../settings.json`, `v1.2.3`) e sai com um separador que não é dígito nem
+    # letra: ponto colado antes do código ("Atualize.`O servidor`") continua abrindo outra frase.
+    sem_codigo = CODE_RE.sub("\x00", v)
+    if not v.endswith(".") or _outra_frase(sem_codigo[:-1]):
+        raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências, exclamação nem interrogação; "
+                         "ponto no meio só entre dígitos (versão); arquivo, domínio e nome com ponto vão entre crases")
+    if not ACAO_MIN <= len(v) <= ACAO_MAX:
+        raise BuildError(f"{onde}: {len(v)} caracteres, esperado de {ACAO_MIN} a {ACAO_MAX} (a ação é uma linha do email)")
+    return v
+
+
 def _ancora(v: object, onde: str) -> str:
     """O id do sinal na página (link direto para ele): minúsculas, dígitos e hífens, de 3 a 60 caracteres."""
     if (not isinstance(v, str) or not ANCORA_RE.fullmatch(v) or not ANCORA_CHARS[0] <= len(v) <= ANCORA_CHARS[1]):
@@ -441,7 +481,9 @@ def validate(ed: object, nome_arquivo: str) -> dict:
     titulos, ancoras = set(), set()
     for i, s in enumerate(_lista(ed["sinais"], f"{w}: sinais"), 1):
         o = f"{w}: sinal {i}"
-        _chaves(s, CAMPOS_SINAL, o)
+        _chaves(s, campos_sinal(ed["data"]), o)
+        if "acao" in s:
+            _acao(s["acao"], f"{o}: acao")
         for k in CAMPOS_SINAL - {"por_que_importa", "fontes", "ancora", "entidades"}:
             _texto(s[k], f"{o}: {k}")
         if s["titulo"] in titulos:

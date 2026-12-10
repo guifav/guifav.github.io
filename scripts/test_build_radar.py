@@ -127,6 +127,104 @@ class ValidateTest(unittest.TestCase):
     def test_real_edition_is_valid(self):
         self.assertEqual(B.validate(ed(), "2026-12-05.json")["data"], "2026-12-05")
 
+    def ed_acao(self, **kw):
+        """Edição de B.ACAO_DESDE em diante: cada sinal traz a ação curta do email (`acao`)."""
+        e = ed(data=B.ACAO_DESDE, **kw)
+        for i, s in enumerate(e["sinais"], 1):
+            s["acao"] = f"Rodar o teste {i} numa tarefa real antes de adotar a versão."
+        return e
+
+    def test_acao_obrigatoria_a_partir_de_acao_desde(self):
+        self.assertEqual(B.ACAO_DESDE, "2026-12-11")
+        n = f"{B.ACAO_DESDE}.json"
+        self.assertEqual(B.validate(self.ed_acao(), n)["sinais"][0]["acao"],
+                         "Rodar o teste 1 numa tarefa real antes de adotar a versão.")
+        sem = self.ed_acao()
+        del sem["sinais"][1]["acao"]
+        self.bad(sem, "sinal 2: campos", nome=n)
+        # antes da data o campo não existe: as edições publicadas ficam como estão
+        antes = ed()
+        antes["sinais"][0]["acao"] = "Uma ação qualquer."
+        self.bad(antes, "sinal 1: campos")
+        dia_antes = ed(data="2026-12-10")
+        B.validate(dia_antes, "2026-12-10.json")
+        dia_antes["sinais"][0]["acao"] = "Uma ação qualquer."
+        self.bad(dia_antes, "sinal 1: campos", nome="2026-12-10.json")
+
+    def test_acao_fica_fora_da_pagina_e_do_rss(self):
+        """`acao` é só do email: nenhum arquivo que o gerador escreve (edição, arquivo, RSS) leva a frase."""
+        acao = "Frase única de ação que só o email mostra hoje."
+        e = self.ed_acao()
+        for s in e["sinais"]:
+            s["acao"] = acao
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / f"{B.ACAO_DESDE}.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+            pages = B.build(dados=Path(d))
+        self.assertIn(f"{B.ACAO_DESDE}/index.html", pages)
+        self.assertIn("rss.xml", pages)
+        for rel, conteudo in pages.items():
+            with self.subTest(rel=rel):
+                self.assertNotIn(acao, conteudo)
+                self.assertNotIn(html.escape(acao), conteudo)
+
+    def test_acao_uma_frase_curta(self):
+        n = f"{B.ACAO_DESDE}.json"
+        self.assertEqual(B.ACAO_MAX, 160)
+        self.assertEqual(B.ACAO_MIN, 20)
+        ok = ("A" * 19 + ".", "Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
+              "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
+              "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
+              "Migrar para `ASP.NET` 10 antes de subir.", "Usar o `settings.json` do host.", "Conferir `a.Bc` no código.",
+              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o `Node.js` 24.", "Compilar o `llama.cpp` na versão 1.2 antes.",
+              "Atualizar para o Python 3.14 antes de subir.", "Testar a 0.35.0 e a 2.61 em homologação.")
+        for v in ok:
+            with self.subTest(v=v):
+                e = self.ed_acao()
+                e["sinais"][0]["acao"] = v
+                B.validate(e, n)
+        ruins = (("A" * 160 + ".", "161 caracteres, esperado de 20 a 160"), ("Sem ponto final", "uma frase só"),
+                 ("Primeira frase. Segunda frase.", "uma frase só"), ("Pergunta? Resposta.", "uma frase só"),
+                 ("Uau! Mais uma.", "uma frase só"), ("Fim com reticências...", "uma frase só"),
+                 ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"), ("Reticências antes do ponto\u2026.", "uma frase só"),
+                 ("Fim..", "uma frase só"), ("Revisar a versão...depois de homologar.", "uma frase só"),
+                 ("Revisar as opções (versão 1, 2, etc...).", "uma frase só"),
+                 ('A nota diz "atualize." Depois teste.', "uma frase só"), ("Ler (antes de tudo.) Depois subir.", "uma frase só"),
+                 ("Isto acaba?\u201d Outra frase.", "uma frase só"), ("Fim!) Outra frase.", "uma frase só"),
+                 ("Atualize.Depois teste.", "uma frase só"), ("Atualize!Depois teste.", "uma frase só"),
+                 ("Atualize?Depois teste.", "uma frase só"), ('Diz "atualize."Depois teste.', "uma frase só"),
+                 ("Atualize.Ótimo teste.", "uma frase só"),
+                 ("Atualize.O servidor precisa reiniciar.", "uma frase só"), ("Atualize.A versão nova.", "uma frase só"),
+                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize.ótimo teste.", "uma frase só"),
+                 ("Atualize.depois teste.", "uma frase só"), ("Primeira frase.segunda frase.", "uma frase só"),
+                 ("Atualize.o servidor agora.", "uma frase só"), ("Usar o settings.json do host.", "vão entre crases"),
+                 ("Compilar o llama.cpp antes de subir.", "vão entre crases"), ("A" * 18 + ".", "19 caracteres, esperado de 20 a 160"),
+                 ("Atualize.2 servidores precisam reiniciar.", "uma frase só"),
+                 ("Atualize.2027 será o ano da migração.", "uma frase só"), ("Instalar a versão 2.`npm ci` roda depois.", "uma frase só"), ("Testar a versão 2. Depois subir.", "uma frase só"),
+                 ("Atualize\uff01Depois confira o resultado.", "uma frase só"),
+                 ("Atualize\u3002Depois confira o resultado.", "uma frase só"),
+                 ("Atualize\uff0eDepois confira o resultado.", "uma frase só"), ("Atualize\u061f Depois confira tudo.", "uma frase só"),
+                 ("Atualizar os servidores ainda hoje!", "uma frase só"), ("Atualizar os servidores ainda hoje?", "uma frase só"),
+                 ("Atualizar os servidores ainda hoje", "uma frase só"), ("Atualizar os servidores ainda hoje\u2026", "uma frase só"),
+                 ("Atualize\u203d Depois confira tudo.", "uma frase só"), ("Atualize a 2\uff013 agora mesmo.", "uma frase só"),
+                 ("Atualize a \u0663.\u0664 agora mesmo.", "uma frase só"),
+                 ("Atualize\u2047 Depois confira tudo.", "uma frase só"), ("Atualize\u2048 Depois confira tudo.", "uma frase só"),
+                 ("Atualize\u203c Depois confira tudo.", "emoji"),
+                 ("Atualize\u00bfdepois confira tudo.", "uma frase só"), ("Atualize\u0589 Depois confira tudo.", "uma frase só"),
+                 ("Primeira frase.`Segunda frase`.", "uma frase só"), ("Atualize.`O servidor` reinicia.", "uma frase só"),
+                 ("Fim.`x` de novo.", "uma frase só"), (".", "1 caracteres, esperado de 20 a 160"), ("Atualizar o host.", "17 caracteres, esperado de 20 a 160"), ("Atualize!O servidor cai.", "uma frase só"),
+                 ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),
+                 ("Atualize!.", "uma frase só"), ("Atualize?.", "uma frase só"), ("Por quê? Porque sim.", "uma frase só"),
+                 ("Migrar para ASP.NET 10 antes.", "vão entre crases"),
+                 ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
+                 ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
+                 ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))
+        for v, msg in ruins:
+            with self.subTest(v=v):
+                e = self.ed_acao()
+                e["sinais"][1]["acao"] = v
+                self.bad(e, msg, nome=n)
+                self.bad(e, "sinal 2: acao", nome=n)
+
     def test_file_name_and_date(self):
         self.bad(ed(), "se chama AAAA-MM-DD.json", nome="2026-12-05.md")
         self.bad(ed(), "diferente do nome do arquivo", nome="2026-12-06.json")

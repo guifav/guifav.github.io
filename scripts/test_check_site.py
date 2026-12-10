@@ -7589,8 +7589,11 @@ class RadarTest(unittest.TestCase):
             base = json.loads((self.dados / f"{self.D1}.json").read_text(encoding="utf-8"))
             datas = [f"2027-01-{i:02d}" for i in range(1, 32)] + [f"2027-02-{i:02d}" for i in range(1, 29)] + \
                 ["2027-03-01", "2027-03-02"]
+            # edições a partir de B.ACAO_DESDE trazem a ação curta de cada sinal (`acao`, só do email)
+            sinais = [dict(s, acao="Conferir a versão nova numa tarefa real antes de adotar.") for s in base["sinais"]]
             for x in datas:
-                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x, nome=f"Edição de teste do dia {x}"), ensure_ascii=False), encoding="utf-8")
+                self.assertGreaterEqual(x, self.B.ACAO_DESDE)
+                (dados / f"{x}.json").write_text(json.dumps(dict(base, data=x, nome=f"Edição de teste do dia {x}", sinais=sinais), ensure_ascii=False), encoding="utf-8")
             site = Path(self.tmp.name) / "s61"
             pages = {f"{C.RADAR_DIR}/{k}": v for k, v in self.B.build(dados=dados).items()}
             for rel, html in pages.items():
