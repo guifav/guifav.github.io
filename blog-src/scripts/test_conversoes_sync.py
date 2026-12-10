@@ -71,7 +71,7 @@ def hexid(n: int) -> str:
 class Fake:
     """D1 pela API da Cloudflare (SQLite com as migrações reais) e Twenty local (metadata GraphQL e REST), em memória."""
 
-    def __init__(self, people=(), schema=False, fail=None, listing=None, db_path=":memory:"):
+    def __init__(self, people=(), schema=False, fail=None, listing=None, db_path=":memory:", companies=()):
         self.db = sqlite3.connect(db_path)
         # Os mesmos limites do D1 de produção (medidos em 28/11): 5 termos num SELECT composto e 50 caracteres de padrão.
         self.db.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 5)
@@ -82,6 +82,7 @@ class Fake:
             with open(os.path.join(MIGRATIONS, name), encoding="utf-8") as fh:
                 self.db.executescript(fh.read())
         self.people = {p["id"]: copy.deepcopy(p) for p in people}
+        self.companies = {comp["id"]: copy.deepcopy(comp) for comp in companies}
         self.person_fields = {n: {"id": f"pf-{n}", "name": n, "type": t, "options": None}
                               for n, t in (("name", "FULL_NAME"), ("emails", "EMAILS"), ("company", "RELATION"))}
         self.conv_obj = None
@@ -129,6 +130,34 @@ class Fake:
             (uid, email.strip().lower(), linked_at),
         )
         self.db.commit()
+
+    def add_profile(
+        self,
+        email: str,
+        *,
+        name: str | None = None,
+        role: str | None = None,
+        company: str | None = None,
+        company_website: str | None = None,
+        updated_at: str = "2026-12-10T10:00:00.000Z",
+        crm_name: str | None = None,
+        crm_role: str | None = None,
+        crm_company_id: str | None = None,
+        crm_synced_at: str | None = None,
+    ):
+        self.db.execute(
+            "INSERT INTO user_profiles (email, name, role, company, company_website, updated_at, "
+            "crm_name, crm_role, crm_company_id, crm_synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role, "
+            "company = excluded.company, company_website = excluded.company_website, updated_at = excluded.updated_at",
+            (email.strip().lower(), name, role, company, company_website, updated_at,
+             crm_name, crm_role, crm_company_id, crm_synced_at),
+        )
+        self.db.commit()
+
+    def profile_row(self, email: str):
+        r = self.db.execute("SELECT * FROM user_profiles WHERE email = ?", (email.strip().lower(),)).fetchone()
+        return dict(r) if r else None
 
     # ---- transporte ----
     def __call__(self, method, url, headers, body):
@@ -200,12 +229,17 @@ class Fake:
                 edges.append(obj("obj-conv", self.conv_obj["nameSingular"], self.conv_obj["namePlural"], self.conv_fields))
             return 200, {"data": {"objects": {"edges": edges}}}
         q = dict(urllib.parse.parse_qsl(u.query))
-        if u.path in ("/rest/people", "/rest/siteConversions") and method == "GET":
+        if u.path in ("/rest/people", "/rest/companies", "/rest/siteConversions") and method == "GET":
             if u.path == "/rest/siteConversions":
                 assert self.conv_obj, "objeto inexistente"
                 if self.listing:
                     return self.listing(q)
-            store, key = (self.people, "people") if u.path == "/rest/people" else (self.convs, "siteConversions")
+            if u.path == "/rest/people":
+                store, key = self.people, "people"
+            elif u.path == "/rest/companies":
+                store, key = self.companies, "companies"
+            else:
+                store, key = self.convs, "siteConversions"
             items = sorted(store.values(), key=lambda p: p["id"])
             # Como o Twenty 2.32 (sonda ao vivo): sem filtro, a lixeira some da listagem; o filtro WITH_TRASH traz tudo.
             if q.get("filter") is None:
@@ -230,8 +264,29 @@ class Fake:
         if u.path.startswith("/rest/people/") and method == "PATCH":
             pid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             for k in data:
-                assert k in self.person_fields, f"campo inexistente {k}"
+                assert k in self.person_fields or k in ("jobTitle", "companyId"), f"campo inexistente {k}"
+            if "name" in data:
+                assert isinstance(data["name"], dict) and set(data["name"]) == {"firstName", "lastName"}, f"shape de name inválido: {data['name']}"
+                assert isinstance(data["name"]["firstName"], str) and isinstance(data["name"]["lastName"], str)
             self.people[pid].update(data)
+            return 200, {"data": {}}
+        if u.path == "/rest/companies" and method == "POST":
+            assert isinstance(data.get("name"), str) and data["name"].strip(), "nome de empresa obrigatório"
+            dn = data.get("domainName")
+            assert isinstance(dn, dict) and set(dn) == {"primaryLinkUrl", "primaryLinkLabel", "secondaryLinks"}, f"shape de domainName inválido: {dn}"
+            assert isinstance(dn["primaryLinkUrl"], str) and isinstance(dn["primaryLinkLabel"], str) and isinstance(dn["secondaryLinks"], list)
+            self.n += 1
+            cid = f"comp-{self.n:04d}"
+            self.companies[cid] = {"id": cid, "createdAt": f"2026-12-10T12:00:{self.n:02d}.000Z", **data}
+            return 201, {"data": {"createCompany": {"id": cid}}}
+        if u.path.startswith("/rest/companies/") and method == "PATCH":
+            cid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
+            assert cid in self.companies, f"empresa inexistente {cid}"
+            if "domainName" in data:
+                dn = data["domainName"]
+                assert isinstance(dn, dict) and set(dn) == {"primaryLinkUrl", "primaryLinkLabel", "secondaryLinks"}, f"shape de domainName inválido: {dn}"
+                assert isinstance(dn["primaryLinkUrl"], str) and isinstance(dn["primaryLinkLabel"], str) and isinstance(dn["secondaryLinks"], list)
+            self.companies[cid].update(data)
             return 200, {"data": {}}
         if u.path == "/rest/siteConversions" and method == "POST":
             assert self.conv_obj
@@ -261,6 +316,21 @@ class Fake:
 def person(pid, email, extra=(), created="2026-01-01T00:00:00.000Z", **fields):
     return {"id": pid, "createdAt": created, "name": {"firstName": "Nome", "lastName": "X"}, "jobTitle": "CTO",
             "emails": {"primaryEmail": email, "additionalEmails": list(extra)}, **fields}
+
+
+def bare_person(pid, email, extra=(), created="2026-01-01T00:00:00.000Z", **fields):
+    return {"id": pid, "createdAt": created, "name": {"firstName": "", "lastName": ""}, "jobTitle": "",
+            "companyId": None, "emails": {"primaryEmail": email, "additionalEmails": list(extra)}, **fields}
+
+
+def company(cid, name, domain_url="", *, label="", secondary=(), created="2026-01-01T00:00:00.000Z", **fields):
+    return {
+        "id": cid,
+        "createdAt": created,
+        "name": name,
+        "domainName": {"primaryLinkUrl": domain_url, "primaryLinkLabel": label, "secondaryLinks": list(secondary)},
+        **fields,
+    }
 
 
 def run(fake, apply=False):
@@ -2623,6 +2693,579 @@ class ContaForgetTest(unittest.TestCase):
         self.assertEqual(counts_app["pedidos_lgpd"], 1)
         self.assertEqual([r[0] for r in f.db.execute("SELECT email FROM user_profiles")], ["b@x.com"])
         self.assertEqual([r[0] for r in f.db.execute("SELECT email_hmac FROM lgpd_pedidos")], [h_b])
+
+
+class PerfilSyncTest(unittest.TestCase):
+    """Área logada /conta/ (issue #284, corte 2): sincronização de user_profiles com o Twenty."""
+
+    def test_normalize_domain_webmail_social_and_helpers(self):
+        # Domínios públicos válidos normalizados (sem esquema, www., porta, caminho, query, fragmento, barra final).
+        valid_cases = {
+            "https://www.Horizonte.com.br/sobre?a=1#topo": "horizonte.com.br",
+            "http://EMPRESA.COM.BR/": "empresa.com.br",
+            "www.empresa.com.br": "empresa.com.br",
+            "empresa.com.br:8443/contato": "empresa.com.br",
+            "https://empresa.com.br:443": "empresa.com.br",
+            "https://sub.empresa.com.br/a:b": "sub.empresa.com.br",
+            "www.com": "www.com",
+            "café.com.br": "xn--caf-dma.com.br",
+        }
+        for raw, expected in valid_cases.items():
+            with self.subTest(valid=raw):
+                self.assertEqual(S.normalize_domain(raw), expected)
+
+        # Entradas rejeitadas: vazias, espaços, controle, credenciais, esquemas não http(s), IPs, localhost/internos.
+        invalid_cases = (
+            None, "", "   ", "empresa .com.br", "empresa.com.br\n", "user:pass@empresa.com.br",
+            "https://user@empresa.com.br", "ftp://empresa.com.br", "javascript:alert(1)", "mailto:a@b.com",
+            "//empresa.com.br", "127.0.0.1", "http://192.168.0.1/admin", "http://[::1]/",
+            "localhost", "app.localhost", "intranet.local", "db.internal", "rede.corp",
+            "empresa.com.br.", "empresa.com.br:abc", "empresa.com.br:99999", "https://empresa.com.br:/",
+            "apenasumrotulo", "empresa.com\\path",
+        )
+        for raw in invalid_cases:
+            with self.subTest(invalid=raw):
+                self.assertIsNone(S.normalize_domain(raw))
+
+        # Webmails gratuitos (exatos, famílias wildcard e subdomínios).
+        for wm in (
+            "gmail.com", "mail.gmail.com", "googlemail.com", "outlook.com", "outlook.com.br",
+            "hotmail.com", "hotmail.com.br", "live.com", "msn.com", "yahoo.com", "yahoo.com.br",
+            "yahoo.co.uk", "mail.yahoo.com.br", "ymail.com", "icloud.com", "me.com", "mac.com",
+            "proton.me", "protonmail.com", "pm.me", "uol.com.br", "bol.com.br", "terra.com.br",
+            "ig.com.br", "globo.com", "globomail.com", "r7.com", "zipmail.com.br", "aol.com",
+            "zoho.com", "gmx.de", "gmx.com", "fastmail.fm", "tutanota.de", "tuta.io",
+        ):
+            with self.subTest(webmail=wm):
+                self.assertTrue(S.is_free_webmail_domain(wm))
+        for corp in ("horizonte.com.br", "live.horizonte.com.br", "me.horizonte.com", "notgmail.com", "acme.io"):
+            with self.subTest(not_webmail=corp):
+                self.assertFalse(S.is_free_webmail_domain(corp))
+
+        # Domínios genéricos de rede social ou perfil (incluindo subdomínios).
+        for soc in (
+            "linkedin.com", "br.linkedin.com", "instagram.com", "facebook.com", "m.facebook.com",
+            "github.com", "gist.github.com", "x.com", "twitter.com", "youtube.com", "tiktok.com",
+            "threads.net", "linktr.ee", "medium.com", "autor.substack.com", "notion.so", "time.notion.site",
+        ):
+            with self.subTest(social=soc):
+                self.assertTrue(S.is_social_profile_domain(soc))
+        for corp in ("horizonte.com.br", "mylinkedin.com", "xcorp.com"):
+            with self.subTest(not_social=corp):
+                self.assertFalse(S.is_social_profile_domain(corp))
+
+        # Nome completo -> {firstName, lastName} e normalização de nome de empresa.
+        self.assertEqual(S.split_full_name("Ana"), {"firstName": "Ana", "lastName": ""})
+        self.assertEqual(S.split_full_name("Ana Silva"), {"firstName": "Ana", "lastName": "Silva"})
+        self.assertEqual(S.split_full_name("  Ana   Maria   da Silva  "), {"firstName": "Ana", "lastName": "Maria da Silva"})
+        self.assertEqual(S.normalize_company_name("  Café  São   Paulo  "), "cafe sao paulo")
+        self.assertEqual(S.normalize_company_name("CAFÉ SÃO PAULO"), "cafe sao paulo")
+
+    def test_dry_run_vs_apply_idempotency_and_repopulate_cleared_crm_field(self):
+        f = Fake(people=[bare_person("p1", "ana@horizonte.com.br")])
+        f.add_profile("ana@horizonte.com.br", name="Ana Maria Silva", role="Diretora de Dados", company="Horizonte")
+
+        # 1) Simulação (padrão): conta sem escrever nada no Twenty nem no D1.
+        dry, out_dry = run(f, apply=False)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+        self.assertEqual((dry["perfis_lidos"], dry["perfis_a_atualizar"], dry["empresas_a_criar"]), (1, 1, 1))
+        self.assertIn("simulação", out_dry)
+        prof_dry = f.profile_row("ana@horizonte.com.br")
+        self.assertIsNone(prof_dry["crm_name"])
+        self.assertIsNone(prof_dry["crm_role"])
+        self.assertIsNone(prof_dry["crm_company_id"])
+        self.assertIsNone(prof_dry["crm_synced_at"])
+        self.assertEqual(f.companies, {})
+
+        # 2) --apply: cria Company, atualiza Person e grava snapshots no D1.
+        counts, out = run(f, apply=True)
+        self.assertEqual((counts["perfis_a_atualizar"], counts["empresas_a_criar"]), (1, 1))
+        self.assertIn("gravado", out)
+        (comp,) = f.companies.values()
+        self.assertEqual(comp["name"], "Horizonte")
+        self.assertEqual(comp["domainName"], {
+            "primaryLinkUrl": "https://horizonte.com.br",
+            "primaryLinkLabel": "",
+            "secondaryLinks": [],
+        })
+        p = f.people["p1"]
+        self.assertEqual(p["name"], {"firstName": "Ana", "lastName": "Maria Silva"})
+        self.assertEqual(p["jobTitle"], "Diretora de Dados")
+        self.assertEqual(p["companyId"], comp["id"])
+        prof = f.profile_row("ana@horizonte.com.br")
+        self.assertEqual(prof["crm_name"], "Ana Maria Silva")
+        self.assertEqual(prof["crm_role"], "Diretora de Dados")
+        self.assertEqual(prof["crm_company_id"], comp["id"])
+        self.assertRegex(prof["crm_synced_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+
+        # 3) Segunda rodada sem mudanças: totalmente idempotente (zero escritas no Twenty e no D1).
+        tw_before, d1_before = len(f.twenty_writes()), len(f.d1_writes())
+        counts2, _ = run(f, apply=True)
+        self.assertEqual(counts2["perfis_a_atualizar"], 0)
+        self.assertEqual(counts2["perfis_sem_mudanca"], 1)
+        self.assertEqual(len(f.twenty_writes()), tw_before)
+        self.assertEqual(len(f.d1_writes()), d1_before)
+
+        # 4) Se um campo no Twenty ficar vazio depois, a rodada seguinte volta a preenchê-lo.
+        f.people["p1"]["jobTitle"] = ""
+        counts3, _ = run(f, apply=True)
+        self.assertEqual(counts3["perfis_a_atualizar"], 1)
+        self.assertEqual(f.people["p1"]["jobTitle"], "Diretora de Dados")
+
+    def test_target_person_zero_trashed_ambiguous_primary_and_additional_email(self):
+        f = Fake(people=[
+            # 0 ativas para ausente@acme.com.br (ex.: conta com heating_optout)
+            # só na lixeira para lixeira@acme.com.br
+            bare_person("p-lixo", "lixeira@acme.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+            # 2 ativas para ambigua@acme.com.br (uma principal, uma adicional)
+            bare_person("p-amb-1", "ambigua@acme.com.br"),
+            bare_person("p-amb-2", "outra@acme.com.br", extra=["AMBIGUA@acme.com.br"]),
+            # 1 ativa por email principal + 1 na lixeira com mesmo email -> 1 ativa vence
+            bare_person("p-ok-pri", "pri@gmail.com"),
+            bare_person("p-ok-pri-lixo", "pri@gmail.com", deletedAt="2026-12-01T00:00:00.000Z"),
+            # 1 ativa apenas por additionalEmails
+            bare_person("p-ok-add", "principal@outro.com.br", extra=["Adicional@gmail.com"]),
+        ])
+        f.add_profile("ausente@acme.com.br", name="Sem Pessoa", company="Acme")
+        f.add_profile("lixeira@acme.com.br", name="Na Lixeira", company="Acme")
+        f.add_profile("ambigua@acme.com.br", name="Duas Pessoas", company="Acme")
+        f.add_profile("pri@gmail.com", name="Carla", role="PM")
+        f.add_profile("adicional@gmail.com", name="Daniel", role="Engenheiro")
+
+        counts, _ = run(f, apply=True)
+        self.assertEqual(counts["pessoa_ausente"], 2)
+        self.assertEqual(counts["pessoa_ambigua"], 1)
+        self.assertEqual(counts["perfis_a_atualizar"], 2)
+        # Nenhuma Pessoa nova foi criada pelo sync de perfil.
+        self.assertEqual(set(f.people), {"p-lixo", "p-amb-1", "p-amb-2", "p-ok-pri", "p-ok-pri-lixo", "p-ok-add"})
+        # Lixeira e ambíguas intocadas; snapshots não gravados.
+        self.assertEqual(f.people["p-lixo"]["name"], {"firstName": "", "lastName": ""})
+        self.assertEqual(f.people["p-amb-1"]["name"], {"firstName": "", "lastName": ""})
+        self.assertEqual(f.people["p-amb-2"]["name"], {"firstName": "", "lastName": ""})
+        self.assertIsNone(f.profile_row("ausente@acme.com.br")["crm_synced_at"])
+        self.assertIsNone(f.profile_row("ambigua@acme.com.br")["crm_synced_at"])
+        # Nenhuma empresa criada para quem teve pessoa ausente/ambígua.
+        self.assertEqual(f.companies, {})
+        # Pessoas elegíveis atualizadas (principal e adicional).
+        self.assertEqual(f.people["p-ok-pri"]["name"], {"firstName": "Carla", "lastName": ""})
+        self.assertEqual(f.people["p-ok-pri"]["jobTitle"], "PM")
+        self.assertEqual(f.people["p-ok-add"]["name"], {"firstName": "Daniel", "lastName": ""})
+        self.assertEqual(f.people["p-ok-add"]["jobTitle"], "Engenheiro")
+
+    def test_precedence_crm_vs_conta_edit_conflict_clear_and_no_orphan_company(self):
+        c_manual = company("c-manual", "Manual CRM", "https://manual.com.br")
+        f = Fake(
+            people=[bare_person("p1", "ana@gmail.com")],
+            companies=[c_manual],
+        )
+        # 1) Campos vazios no CRM são preenchidos.
+        f.add_profile(
+            "ana@gmail.com",
+            name="Ana Silva",
+            role="Gerente",
+            company="Horizonte",
+            company_website="horizonte.com.br",
+            updated_at="2026-12-10T10:00:00.000Z",
+        )
+        counts1, _ = run(f, apply=True)
+        self.assertEqual((counts1["perfis_a_atualizar"], counts1["conflito_perfil_crm"], counts1["empresas_a_criar"]), (1, 0, 1))
+        c_horizonte = next(c for c in f.companies.values() if c["name"] == "Horizonte")
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Silva"})
+        self.assertEqual(f.people["p1"]["jobTitle"], "Gerente")
+        self.assertEqual(f.people["p1"]["companyId"], c_horizonte["id"])
+
+        # 2) Usuário edita em /conta/ (inclusive trocando de empresa) enquanto CRM continua igual ao snapshot -> atualiza.
+        f.add_profile(
+            "ana@gmail.com",
+            name="Ana Paula Silva",
+            role="Diretora",
+            company="Nova Horizonte",
+            company_website="novahorizonte.com.br",
+            updated_at="2026-12-10T11:00:00.000Z",
+        )
+        counts2, _ = run(f, apply=True)
+        self.assertEqual((counts2["perfis_a_atualizar"], counts2["conflito_perfil_crm"], counts2["empresas_a_criar"]), (1, 0, 1))
+        c_nova_horizonte = next(c for c in f.companies.values() if c["name"] == "Nova Horizonte")
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Paula Silva"})
+        self.assertEqual(f.people["p1"]["jobTitle"], "Diretora")
+        self.assertEqual(f.people["p1"]["companyId"], c_nova_horizonte["id"])
+        self.assertEqual(f.profile_row("ana@gmail.com")["crm_name"], "Ana Paula Silva")
+        self.assertEqual(f.profile_row("ana@gmail.com")["crm_role"], "Diretora")
+        self.assertEqual(f.profile_row("ana@gmail.com")["crm_company_id"], c_nova_horizonte["id"])
+
+        # 3) Edição manual no CRM em jobTitle e companyId; usuário edita todos em /conta/.
+        #    CRM vence em jobTitle e companyId (sem criar Company órfã!), mas name sem conflito ainda atualiza!
+        f.people["p1"]["jobTitle"] = "VP (editado CRM)"
+        f.people["p1"]["companyId"] = "c-manual"
+        f.add_profile(
+            "ana@gmail.com",
+            name="Ana Costa",
+            role="CTO",
+            company="Empresa Nova Orfa",
+            company_website="orfa.com.br",
+            updated_at="2026-12-10T12:00:00.000Z",
+        )
+        counts3, _ = run(f, apply=True)
+        self.assertEqual(counts3["perfis_a_atualizar"], 1)
+        self.assertEqual(counts3["conflito_perfil_crm"], 2)  # jobTitle e companyId
+        self.assertEqual(counts3["empresas_a_criar"], 0)  # não cria Company órfã!
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Costa"})
+        self.assertEqual(f.people["p1"]["jobTitle"], "VP (editado CRM)")
+        self.assertEqual(f.people["p1"]["companyId"], "c-manual")
+        self.assertNotIn("Empresa Nova Orfa", [c["name"] for c in f.companies.values()])
+        # Snapshot atualizado só em name; crm_role e crm_company_id mantêm o snapshot anterior.
+        prof3 = f.profile_row("ana@gmail.com")
+        self.assertEqual(prof3["crm_name"], "Ana Costa")
+        self.assertEqual(prof3["crm_role"], "Diretora")
+        self.assertEqual(prof3["crm_company_id"], c_nova_horizonte["id"])
+
+        # 4) Usuário apaga todos os campos em /conta/ -> limpa só D1, NUNCA apaga no Twenty e preserva snapshots!
+        f.add_profile(
+            "ana@gmail.com",
+            name=None,
+            role=None,
+            company=None,
+            company_website=None,
+            updated_at="2026-12-10T13:00:00.000Z",
+        )
+        tw_before = len(f.twenty_writes())
+        counts4, _ = run(f, apply=True)
+        self.assertEqual(len(f.twenty_writes()), tw_before)
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Costa"})
+        self.assertEqual(f.people["p1"]["jobTitle"], "VP (editado CRM)")
+        self.assertEqual(f.people["p1"]["companyId"], "c-manual")
+        prof4 = f.profile_row("ana@gmail.com")
+        self.assertEqual(prof4["crm_name"], "Ana Costa")
+        self.assertEqual(prof4["crm_role"], "Diretora")
+        self.assertEqual(prof4["crm_company_id"], c_nova_horizonte["id"])
+
+        # 5) Como crm_name foi preservado mesmo após apagar em /conta/, preencher novo nome volta a atualizar!
+        f.add_profile("ana@gmail.com", name="Ana Beatriz", updated_at="2026-12-10T14:00:00.000Z")
+        counts5, _ = run(f, apply=True)
+        self.assertEqual(counts5["perfis_a_atualizar"], 1)
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Beatriz"})
+        self.assertEqual(f.profile_row("ana@gmail.com")["crm_name"], "Ana Beatriz")
+
+    def test_already_matching_crm_value_skips_patch_and_backfills_snapshot(self):
+        c1 = company("c1", "Horizonte", "https://horizonte.com.br")
+        f = Fake(
+            people=[bare_person("p1", "ana@horizonte.com.br", name={"firstName": "Ana", "lastName": "Silva"}, jobTitle="CTO", companyId="c1")],
+            companies=[c1],
+        )
+        f.add_profile("ana@horizonte.com.br", name="Ana Silva", role="CTO", company="Horizonte")
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["perfis_a_atualizar"], counts["perfis_sem_mudanca"], counts["conflito_perfil_crm"]), (0, 1, 0))
+        self.assertEqual(f.twenty_writes(), [])
+        prof = f.profile_row("ana@horizonte.com.br")
+        self.assertEqual((prof["crm_name"], prof["crm_role"], prof["crm_company_id"]), ("Ana Silva", "CTO", "c1"))
+        self.assertIsNotNone(prof["crm_synced_at"])
+
+    def test_company_website_vs_email_social_webmail_sem_dominio_and_sem_nome(self):
+        c_exist = company("c-exist", "Existente SA", "https://existente.com.br")
+        f = Fake(
+            people=[
+                bare_person("p-site", "p1@gmail.com"),
+                bare_person("p-soc", "p2@alpha.com.br"),
+                bare_person("p-sem-dom", "p3@uol.com.br"),
+                bare_person("p-soc-gmail", "p4@gmail.com"),
+                bare_person("p-sem-nome", "p5@beta.com.br"),
+                bare_person("p-sem-nome-match", "p6@existente.com.br"),
+            ],
+            companies=[c_exist],
+        )
+        # 1) Email pessoal + company_website válido -> cria e vincula.
+        f.add_profile("p1@gmail.com", company="Gamma Ltda", company_website="https://www.Gamma.com.br/sobre")
+        # 2) company_website de rede social -> ignora e cai no domínio do email (alpha.com.br).
+        f.add_profile("p2@alpha.com.br", company="Alpha Tech", company_website="https://br.linkedin.com/company/alpha")
+        # 3) Email pessoal + site vazio + empresa preenchida -> empresa_sem_dominio, não cria.
+        f.add_profile("p3@uol.com.br", company="Sem Site Ltda")
+        # 4) Email pessoal + site de rede social + empresa preenchida -> empresa_sem_dominio, não cria.
+        f.add_profile("p4@gmail.com", company="So Instagram", company_website="https://instagram.com/soinsta")
+        # 5) Domínio corporativo + empresa vazia + sem Company no Twenty -> empresa_sem_nome, não cria.
+        f.add_profile("p5@beta.com.br", name="Bruno")
+        # 6) Domínio corporativo + empresa vazia + Company com domínio já existe -> vincula!
+        f.add_profile("p6@existente.com.br", name="Clara")
+
+        counts, _ = run(f, apply=True)
+        self.assertEqual(counts["empresas_a_criar"], 2)
+        self.assertEqual(counts["empresa_sem_dominio"], 2)
+        self.assertEqual(counts["empresa_sem_nome"], 1)
+
+        by_name = {c["name"]: c for c in f.companies.values()}
+        self.assertEqual(set(by_name), {"Existente SA", "Gamma Ltda", "Alpha Tech"})
+        self.assertEqual(by_name["Gamma Ltda"]["domainName"]["primaryLinkUrl"], "https://gamma.com.br")
+        self.assertEqual(by_name["Alpha Tech"]["domainName"]["primaryLinkUrl"], "https://alpha.com.br")
+        self.assertEqual(f.people["p-site"]["companyId"], by_name["Gamma Ltda"]["id"])
+        self.assertEqual(f.people["p-soc"]["companyId"], by_name["Alpha Tech"]["id"])
+        self.assertIsNone(f.people["p-sem-dom"]["companyId"])
+        self.assertIsNone(f.people["p-soc-gmail"]["companyId"])
+        self.assertIsNone(f.people["p-sem-nome"]["companyId"])
+        self.assertEqual(f.people["p-sem-nome-match"]["companyId"], "c-exist")
+
+    def test_company_match_by_domain_normalization_tie_breaker_and_pagination(self):
+        # Match normalizado e empate pré-existente: vence a mais antiga por createdAt (com ms), depois id.
+        companies = [
+            company("c-new", "Horizonte Nova", "https://www.Horizonte.com.br/sobre", created="2026-01-01T00:00:00.900Z"),
+            company("c-old-b", "Horizonte Antiga B", "http://horizonte.com.br/", created="2026-01-01T00:00:00.100Z"),
+            company("c-old-a", "Horizonte Antiga A", "horizonte.com.br:443/contato", created="2026-01-01T00:00:00.100Z"),
+        ]
+        # Mais 210 empresas extras para forçar paginação de /rest/companies (PAGE = 200).
+        for i in range(210):
+            companies.append(company(f"c-pad-{i:04d}", f"Extra {i}", f"https://extra{i}.com.br"))
+        f = Fake(people=[bare_person("p1", "sigilo@gmail.com")], companies=companies)
+        f.add_profile("sigilo@gmail.com", name="Pessoa Secreta", company="Qualquer", company_website="horizonte.com.br")
+
+        counts, out = run(f, apply=True)
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        self.assertEqual(counts["empresa_empate_dominio"], 1)
+        self.assertEqual(f.people["p1"]["companyId"], "c-old-a")  # mesma createdAt mais antiga -> menor id
+        self.assertIn(S.EMPATE_DOMINIO_AVISO, out)
+        # Privacidade: nenhum email, nome de pessoa ou empresa/domínio aparece no log.
+        for secret in ("sigilo", "Pessoa Secreta", "Horizonte", "horizonte.com.br"):
+            self.assertNotIn(secret, out)
+        comp_gets = [q for m, p, _, q in f.calls if m == "GET" and p == "/rest/companies"]
+        self.assertEqual(len(comp_gets), 2)  # 213 empresas -> 2 páginas
+
+    def test_company_match_by_name_fills_domain_preserving_secondary_links_and_handles_conflict(self):
+        sec = [{"url": "https://blog.cafe.com.br", "label": "Blog"}]
+        f = Fake(
+            people=[
+                bare_person("p-fill", "ana@cafe.com.br"),
+                bare_person("p-conf", "bruno@outramarca.com.br"),
+                bare_person("p-tie", "carla@dupla.com.br"),
+            ],
+            companies=[
+                # Sem domínio, mas com primaryLinkLabel e secondaryLinks que devem ser preservados!
+                company("c-cafe", "Café São Paulo", "", label="Site oficial", secondary=sec, created="2026-01-02T00:00:00.000Z"),
+                # Já tem OUTRO domínio preenchido -> conflito de domínio, não pode duplicar nome!
+                company("c-conf", "Alfa Soluções", "https://alfasolucoes.com.br", created="2026-01-01T00:00:00.000Z"),
+                # Empate pré-existente por nome sem domínio -> vence mais antiga.
+                company("c-dup-new", "Dupla Tech", "", created="2026-02-01T00:00:00.000Z"),
+                company("c-dup-old", "dupla tech", "", created="2026-01-01T00:00:00.000Z"),
+            ],
+        )
+        f.add_profile("ana@cafe.com.br", company="  CAFE   sao paulo ")
+        f.add_profile("bruno@outramarca.com.br", company="alfa solucoes")
+        f.add_profile("carla@dupla.com.br", company="Dupla Tech")
+
+        counts, out = run(f, apply=True)
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        self.assertEqual(counts["empresas_a_atualizar"], 2)
+        self.assertEqual(counts["empresa_conflito_dominio"], 1)
+        self.assertEqual(counts["empresa_empate_nome"], 1)
+        self.assertIn(S.EMPATE_NOME_AVISO, out)
+
+        # Café São Paulo recebeu domainName preservando primaryLinkLabel e secondaryLinks.
+        self.assertEqual(f.people["p-fill"]["companyId"], "c-cafe")
+        self.assertEqual(f.companies["c-cafe"]["domainName"], {
+            "primaryLinkUrl": "https://cafe.com.br",
+            "primaryLinkLabel": "Site oficial",
+            "secondaryLinks": sec,
+        })
+        # Alfa Soluções NÃO foi duplicada nem alterada; Bruno não foi vinculado.
+        self.assertEqual([c["id"] for c in f.companies.values() if S.normalize_company_name(c["name"]) == "alfa solucoes"], ["c-conf"])
+        self.assertEqual(f.companies["c-conf"]["domainName"]["primaryLinkUrl"], "https://alfasolucoes.com.br")
+        self.assertIsNone(f.people["p-conf"]["companyId"])
+        # Empate por nome vinculou a mais antiga e preencheu o domínio dela.
+        self.assertEqual(f.people["p-tie"]["companyId"], "c-dup-old")
+        self.assertEqual(f.companies["c-dup-old"]["domainName"]["primaryLinkUrl"], "https://dupla.com.br")
+        self.assertEqual(f.companies["c-dup-new"]["domainName"]["primaryLinkUrl"], "")
+
+    def test_company_in_trash_by_domain_or_name_never_recreates_but_active_wins(self):
+        f = Fake(
+            people=[
+                bare_person("p-lixo-dom", "a@lixo-dom.com.br"),
+                bare_person("p-lixo-nome", "b@novo-dom.com.br"),
+                bare_person("p-ativa-vence", "c@ativa-e-lixo.com.br"),
+            ],
+            companies=[
+                company("c-trash-dom", "Qualquer", "https://lixo-dom.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-trash-name", "Empresa Apagada", "https://antigo.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-trash-dup", "Ativa e Lixo", "https://ativa-e-lixo.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-active-dup", "Ativa e Lixo", "https://ativa-e-lixo.com.br"),
+            ],
+        )
+        f.add_profile("a@lixo-dom.com.br", company="Lixo Dom")
+        f.add_profile("b@novo-dom.com.br", company="empresa apagada")
+        f.add_profile("c@ativa-e-lixo.com.br", company="Ativa e Lixo")
+
+        counts, _ = run(f, apply=True)
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        self.assertEqual(counts["empresa_na_lixeira"], 2)
+        self.assertIsNone(f.people["p-lixo-dom"]["companyId"])
+        self.assertIsNone(f.people["p-lixo-nome"]["companyId"])
+        self.assertEqual(f.people["p-ativa-vence"]["companyId"], "c-active-dup")
+
+    def test_two_users_same_company_in_same_run_reuse_company_without_duplicates(self):
+        f = Fake(
+            people=[
+                bare_person("p1", "ana@novaco.com.br"),
+                bare_person("p2", "bruno@novaco.com.br"),
+                bare_person("p3", "carla@outrodom.com.br"),
+                bare_person("p4", "diego@existente.com.br"),
+                bare_person("p5", "elena@existente.com.br"),
+            ],
+            companies=[
+                company("c-sem-dom", "Existente Co", ""),
+            ],
+        )
+        f.add_profile("ana@novaco.com.br", company="NovaCo", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("bruno@novaco.com.br", company="NovaCo", updated_at="2026-12-10T10:01:00.000Z")
+        # Carla tem o mesmo nome "NovaCo", mas outro domínio -> não deve duplicar!
+        f.add_profile("carla@outrodom.com.br", company="novaco", updated_at="2026-12-10T10:02:00.000Z")
+        # Diego e Elena casam com "Existente Co" sem domínio -> apenas 1 PATCH de domainName!
+        f.add_profile("diego@existente.com.br", company="Existente Co", updated_at="2026-12-10T10:03:00.000Z")
+        f.add_profile("elena@existente.com.br", company="Existente Co", updated_at="2026-12-10T10:04:00.000Z")
+
+        # Dry-run já dedupa na simulação: 1 empresa a criar e 1 a atualizar!
+        dry, _ = run(f, apply=False)
+        self.assertEqual((dry["empresas_a_criar"], dry["empresas_a_atualizar"], dry["empresa_conflito_dominio"]), (1, 1, 1))
+        self.assertEqual(f.twenty_writes(), [])
+
+        # --apply: cria 1 vez, atualiza domainName 1 vez e vincula todos os elegíveis.
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["empresas_a_criar"], counts["empresas_a_atualizar"], counts["empresa_conflito_dominio"]), (1, 1, 1))
+        post_comps = [c for c in f.calls if c[0] == "POST" and c[1] == "/rest/companies"]
+        patch_comps = [c for c in f.calls if c[0] == "PATCH" and c[1].startswith("/rest/companies/")]
+        self.assertEqual(len(post_comps), 1)
+        self.assertEqual(len(patch_comps), 1)
+        novaco = next(c for c in f.companies.values() if c["name"] == "NovaCo")
+        self.assertEqual(f.people["p1"]["companyId"], novaco["id"])
+        self.assertEqual(f.people["p2"]["companyId"], novaco["id"])
+        self.assertIsNone(f.people["p3"]["companyId"])
+        self.assertEqual(f.people["p4"]["companyId"], "c-sem-dom")
+        self.assertEqual(f.people["p5"]["companyId"], "c-sem-dom")
+
+    def test_site_login_and_profile_in_same_apply_run_sync_together(self):
+        f = Fake(schema=True)
+        f.add(1, "nova@horizonte.com.br", action="site_login", material=None, interests=())
+        f.add_profile("nova@horizonte.com.br", name="Fernanda Lima", role="Head de IA", company="Horizonte")
+
+        # Dry-run: pessoa ainda não existe, nada gravado.
+        dry, _ = run(f, apply=False)
+        self.assertEqual((dry["pessoas_a_criar"], dry["pessoa_ausente"]), (1, 1))
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+        # --apply: etapa de conversões cria a Pessoa; etapa de perfil a encontra e sincroniza na mesma rodada!
+        counts, _ = run(f, apply=True)
+        self.assertEqual((counts["pessoas_a_criar"], counts["pessoa_ausente"], counts["perfis_a_atualizar"], counts["empresas_a_criar"]),
+                         (1, 0, 1, 1))
+        (p,) = f.people.values()
+        (comp,) = f.companies.values()
+        self.assertEqual(p["name"], {"firstName": "Fernanda", "lastName": "Lima"})
+        self.assertEqual(p["jobTitle"], "Head de IA")
+        self.assertEqual(p["companyId"], comp["id"])
+        self.assertEqual(f.profile_row("nova@horizonte.com.br")["crm_company_id"], comp["id"])
+
+    def test_companies_read_failure_writes_nothing_and_output_never_leaks_pii(self):
+        f = Fake(
+            people=[bare_person("p1", "confidencial@horizonte.com.br")],
+            fail=lambda m, p, d: (500, {"errors": [{"message": "erro com confidencial@horizonte.com.br"}]})
+            if m == "GET" and p == "/rest/companies" else None,
+        )
+        f.add_profile("confidencial@horizonte.com.br", name="Maria Confidencial", role="CEO", company="Horizonte")
+        with self.assertRaises(S.SyncError) as cm:
+            run(f, apply=True)
+        self.assertNotIn("confidencial", str(cm.exception).lower())
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+        self.assertIsNone(f.profile_row("confidencial@horizonte.com.br")["crm_synced_at"])
+
+    def test_concurrent_profile_edit_preserves_pending_sync_timestamp(self):
+        # Se o usuário editar /conta/ entre o SELECT inicial e o UPDATE final do snapshot, os snapshots gravam o que foi
+        # enviado ao Twenty, mas crm_synced_at não avança sobre o novo updated_at para reprocessar na próxima rodada.
+        state = {"bumped": False}
+        f = Fake(people=[bare_person("p1", "ana@gmail.com")])
+        f.add_profile("ana@gmail.com", name="Ana Um", role="PM", updated_at="2026-12-10T10:00:00.000Z")
+
+        def bump_on_patch(method, path, data):
+            if not state["bumped"] and method == "PATCH" and path == "/rest/people/p1":
+                state["bumped"] = True
+                f.db.execute(
+                    "UPDATE user_profiles SET name = ?, updated_at = ? WHERE email = ?",
+                    ("Ana Dois", "2026-12-10T10:05:00.000Z", "ana@gmail.com"),
+                )
+                f.db.commit()
+            return None
+
+        f.fail = bump_on_patch
+        run(f, apply=True)
+        prof = f.profile_row("ana@gmail.com")
+        self.assertEqual(prof["crm_name"], "Ana Um")
+        self.assertIsNone(prof["crm_synced_at"])  # não avançou sobre o novo updated_at!
+
+        # Próxima rodada pega "Ana Dois" e atualiza (sem falso conflito, pois crm_name == "Ana Um"!).
+        counts2, _ = run(f, apply=True)
+        self.assertEqual((counts2["perfis_a_atualizar"], counts2["conflito_perfil_crm"]), (1, 0))
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "Ana", "lastName": "Dois"})
+        prof2 = f.profile_row("ana@gmail.com")
+        self.assertEqual(prof2["crm_name"], "Ana Dois")
+        self.assertIsNotNone(prof2["crm_synced_at"])
+
+    def test_malformed_profile_row_from_d1_is_counted_and_skipped(self):
+        # Validação defensiva contra linha adulterada vinda do D1.
+        self.assertIsNone(S.parse_profile_row({"email": "invalido", "updated_at": "2026-12-10T10:00:00.000Z"}))
+        self.assertIsNone(S.parse_profile_row({"email": "a@b.com", "updated_at": "ontem"}))
+        self.assertIsNone(S.parse_profile_row({"email": "a@b.com", "updated_at": "2026-12-10T10:00:00.000Z", "name": "x" * 201}))
+        self.assertIsNone(S.parse_profile_row({"email": "a@b.com", "updated_at": "2026-12-10T10:00:00.000Z", "company_website": "x" * 256}))
+        self.assertIsNone(S.parse_profile_row({"email": "a@b.com", "updated_at": "2026-12-10T10:00:00.000Z", "company_website": "horizonte.com.br\n"}))
+        ok = S.parse_profile_row({
+            "email": "ana@horizonte.com.br",
+            "name": "  Ana\tSilva  ",
+            "role": "CTO\x00",
+            "company": " Horizonte ",
+            "company_website": " https://horizonte.com.br ",
+            "updated_at": "2026-12-10T10:00:00.000Z",
+            "crm_name": None,
+            "crm_role": None,
+            "crm_company_id": "id invalido",
+            "crm_synced_at": None,
+        })
+        self.assertEqual(ok["name"], "Ana Silva")
+        self.assertEqual(ok["role"], "CTO")
+        self.assertEqual(ok["company"], "Horizonte")
+        self.assertEqual(ok["company_website"], "https://horizonte.com.br")
+        self.assertIsNone(ok["crm_company_id"])
+
+    def test_main_cli_syncs_profiles_under_lock_without_pii_in_stdout_or_stderr(self):
+        fd, lock_path = tempfile.mkstemp(prefix="conversoes-lock-perfil-")
+        os.close(fd)
+        self.addCleanup(os.unlink, lock_path)
+        f = Fake(
+            people=[
+                bare_person("p1", "sigilo.pessoa@horizonte.com.br"),
+                bare_person("p2", "conflito.pessoa@gmail.com", jobTitle="Manual"),
+            ],
+            companies=[
+                company("c1", "Horizonte", "https://horizonte.com.br", created="2026-01-01T00:00:00.000Z"),
+                company("c2", "Horizonte Dup", "https://www.horizonte.com.br", created="2026-02-01T00:00:00.000Z"),
+            ],
+        )
+        f.add_profile("sigilo.pessoa@horizonte.com.br", name="Fulano Sigiloso", role="CTO", company="Horizonte")
+        f.add_profile("conflito.pessoa@gmail.com", name="Beltrano Secreto", role="VP", company="Sem Dominio")
+
+        out, err = io.StringIO(), io.StringIO()
+        old = {k: os.environ.get(k) for k in [*ENV, "CONVERSOES_SYNC_LOCK"]}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = lock_path
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = S.main(["--apply"], transport=f, sleep=lambda s: None)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+        combined = out.getvalue() + err.getvalue()
+        self.assertEqual(rc, 0, combined)
+        self.assertIn("perfis_a_atualizar: 2", combined)
+        self.assertIn("conflito_perfil_crm: 1", combined)
+        self.assertIn("empresa_sem_dominio: 1", combined)
+        self.assertIn("empresa_empate_dominio: 1", combined)
+        self.assertIn(S.EMPATE_DOMINIO_AVISO, combined)
+        for pii in (
+            "@", "sigilo", "conflito.pessoa", "Fulano", "Sigiloso",
+            "Beltrano", "Secreto", "Horizonte", "horizonte.com.br", "Sem Dominio",
+        ):
+            self.assertNotIn(pii, combined)
 
 
 if __name__ == "__main__":
