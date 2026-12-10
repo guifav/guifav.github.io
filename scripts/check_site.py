@@ -1020,8 +1020,8 @@ def check_titles_and_groups(rel: str, html: str) -> list[str]:
 TRACK_PATH = "/assets/track.js"
 AUTH_PATH = "/assets/auth.js"
 GIS_CLIENT_URL = "accounts.google.com/gsi/client"
-NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html")
-NO_ONE_TAP_AUTH_PREFIXES = ("/privacidade", "/termos", "/404")
+NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html", ACCOUNT_PAGE)
+NO_ONE_TAP_AUTH_PREFIXES = ("/privacidade", "/termos", "/404", "/conta")
 CTA_LOCATIONS = ("hero", "projetos", "consultoria", "chamada-final", "consultoria-pagina", "como-contratar")  # as duas últimas: #136
 SIGNUP_PAGE = "blog/inscricao-confirmada/index.html"
 CONTACT_EMAIL = "contact@guifav.dev"
@@ -4440,7 +4440,7 @@ def check_ga_uid_snippet(rel: str, html: str) -> list[str]:
 
 
 def check_auth(site: Path) -> list[str]:
-    """#197 corte 2: track.js carrega auth.js com versão (?v= de 12 dígitos), snippet GA4 lê heating-uid-v1 antes do config, auth.js alterna consentimento de anúncios na sessão identificada, e 404, /privacidade/ e /termos/ ficam sem One Tap."""
+    """#197 corte 2 e #284: track.js carrega auth.js com versão (?v= de 12 dígitos), snippet GA4 lê heating-uid-v1 antes do config, auth.js alterna consentimento de anúncios na sessão identificada, e 404, /privacidade/, /termos/ e /conta/ ficam sem One Tap."""
     problems: list[str] = []
     track_file = site / "assets/track.js"
     auth_file = site / "assets/auth.js"

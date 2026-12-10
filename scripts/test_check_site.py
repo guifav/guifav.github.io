@@ -6446,7 +6446,7 @@ class PrioritySourcesTest(unittest.TestCase):
 
 
 class AuthCheckTest(unittest.TestCase):
-    """#197 corte 2: track.js carrega auth.js com versão ?v= de 12 dígitos e 404/privacidade/termos ficam sem One Tap."""
+    """#197 corte 2 e #284: track.js carrega auth.js com versão ?v= de 12 dígitos e 404/privacidade/termos/conta ficam sem One Tap."""
 
     REPO = Path(__file__).resolve().parent.parent
 
@@ -6467,12 +6467,12 @@ class AuthCheckTest(unittest.TestCase):
         self.w("assets/track.js", "var AUTH_SRC = '/assets/auth.js?v=202611271230';")
         self.w(
             "assets/auth.js",
-            "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404'];\n"
+            "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404', '/conta'];\n"
             "sendGtag('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });\n"
             "sendGtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' });\n",
         )
         self.w("404.html", "<!DOCTYPE html><html><body><h1>404</h1><script src='/assets/site.js?v=202611241500'></script></body></html>")
-        for rel in ("privacidade/index.html", "termos/index.html"):
+        for rel in ("privacidade/index.html", "termos/index.html", C.ACCOUNT_PAGE):
             self.w(rel, "<!DOCTYPE html><html><body><script src='/assets/track.js?v=202611271230'></script></body></html>")
 
     def test_valid_passes_and_main_wiring(self):
@@ -6498,10 +6498,21 @@ class AuthCheckTest(unittest.TestCase):
         self.w("assets/auth.js", "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos'];")
         got = C.check_auth(self.site)
         self.assertTrue(any("/404" in p for p in got), got)
+        self.assertTrue(any("/conta" in p for p in got), got)
         self.assertFalse(any("/prioridade" in p for p in got), got)
 
         self.valid_site()
-        self.w("assets/auth.js", "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404'];")
+        self.w(
+            "assets/auth.js",
+            "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404'];\n"
+            "sendGtag('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });\n"
+            "sendGtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' });\n",
+        )
+        got_conta = C.check_auth(self.site)
+        self.assertTrue(any("/conta" in p for p in got_conta), got_conta)
+
+        self.valid_site()
+        self.w("assets/auth.js", "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404', '/conta'];")
         got_ad = C.check_auth(self.site)
         self.assertTrue(any("negar ad_storage" in p for p in got_ad), got_ad)
         self.assertTrue(any("devolver ad_storage" in p for p in got_ad), got_ad)
@@ -6509,7 +6520,7 @@ class AuthCheckTest(unittest.TestCase):
         self.valid_site()
         self.w(
             "assets/auth.js",
-            "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404'];\n"
+            "var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404', '/conta'];\n"
             "// sendGtag('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });\n"
             "var x = \"sendGtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted'})\";\n",
         )
@@ -6521,7 +6532,7 @@ class AuthCheckTest(unittest.TestCase):
         self.w("404.html", "<!DOCTYPE html><html><body><script src='/assets/track.js?v=202611271230'></script></body></html>")
         self.assertTrue(any("404.html: página 404 não pode carregar" in p for p in C.check_auth(self.site)))
 
-        for rel in ("404.html", "privacidade/index.html", "termos/index.html"):
+        for rel in ("404.html", "privacidade/index.html", "termos/index.html", C.ACCOUNT_PAGE):
             with self.subTest(rel=rel):
                 self.valid_site()
                 self.w(rel, "<!DOCTYPE html><html><body><script src='https://accounts.google.com/gsi/client'></script></body></html>")
@@ -6571,14 +6582,15 @@ class AuthCheckTest(unittest.TestCase):
                 got = C.check_ga_uid_snippet("index.html", f"<html><head>{ga_tag}<script>{js}</script></head></html>")
                 self.assertEqual(len(got), 1, (name, got))
 
-        # Todas as 105 páginas HTML raiz (15 escritas à mão, as 31 do curso Sutskever 30, #221, e as 59 do curso
-        # Matemática e Estatística para IA, #246) e Base.astro do repositório precisam passar na verificação exata.
+        # Todas as 106 páginas HTML raiz (16 escritas à mão, incluindo /conta/, as 31 do curso Sutskever 30, #221,
+        # e as 59 do curso Matemática e Estatística para IA, #246) e Base.astro do repositório precisam passar na verificação exata.
         root_pages = (
             "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
             *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
             C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES,
+            C.ACCOUNT_PAGE,
         )
-        self.assertEqual(len(root_pages), 105)
+        self.assertEqual(len(root_pages), 106)
         for rel in root_pages:
             with self.subTest(rel=rel):
                 self.assertEqual(C.check_ga_uid_snippet(rel, (self.REPO / rel).read_text(encoding="utf-8")), [])
@@ -6596,6 +6608,7 @@ class AuthCheckTest(unittest.TestCase):
                 "index.html", "portfolio/index.html", C.CONSULTING_PAGE,
                 *sorted(C.MATERIAL_PAGES), *sorted(C.TOOLS_PAGES),
                 C.COURSES_PAGE, C.MATERIALS_INDEX_PAGE, *C.sutskever_pages(), *C.msai_pages(), *C.LEGAL_PAGES,
+                C.ACCOUNT_PAGE,
             ):
                 dst = site / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
