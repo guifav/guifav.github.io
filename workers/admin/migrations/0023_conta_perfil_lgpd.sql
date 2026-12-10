@@ -45,7 +45,10 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 -- Trava de 1 pedido de remoção LGPD a cada 24 horas por titular (issue #284, corte 1).
 -- Não guarda o email em claro: só o HMAC-SHA256 (64 caracteres hexadecimais minúsculos) de `lgpd-pedido-v1\n` + email
 -- normalizado com FORGET_HMAC_KEY (prefixo próprio, mesmo segredo de `forgotten`, `heating_optout` e `email_bloqueado`).
--- Gravada em POST /conta/lgpd-remocao somente após o envio do alerta pelo Resend responder 2xx.
+-- Em POST /conta/lgpd-remocao, o Worker executa primeiro uma reserva condicional atômica
+-- (`INSERT ... ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em WHERE lgpd_pedidos.pedido_em <= ?`)
+-- antes de chamar o Resend, mantém o registro quando o Resend responde 2xx e executa rollback condicional
+-- (`DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?`) se o envio ao Resend falhar.
 -- Remoção: `blog-src/scripts/conversoes_sync.py --forget --apply` apaga a linha pelo `email_hmac`.
 CREATE TABLE IF NOT EXISTS lgpd_pedidos (
   email_hmac TEXT PRIMARY KEY NOT NULL

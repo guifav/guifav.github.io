@@ -358,7 +358,7 @@ async function handlePostLgpdRemocao(
       headers: {
         authorization: `Bearer ${env.RESEND_API_KEY}`,
         'content-type': 'application/json',
-        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${nowMs}`,
+        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${nowIso.slice(0, 10)}`,
       },
       body: JSON.stringify({
         from,

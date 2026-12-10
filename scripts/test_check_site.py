@@ -7829,6 +7829,45 @@ class AccountPageTest(unittest.TestCase):
         self.assertEqual(C.contrast_problems([site_css, conta_css]), [])
         self.assertIn("conta", C.PRIVACY_ANCHORS)
 
+    def test_account_css_focus_accessibility_and_contrast(self):
+        """Regressão: inputs em assets/conta.css não removem outline e usam --hl-text com contraste >= 3:1 nos dois temas."""
+        site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
+        conta_css = (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8")
+        clean_conta = re.sub(r"/\*.*?\*/", "", conta_css, flags=re.S)
+
+        # Nenhuma regra de foco pode remover o contorno com outline: none ou outline: 0.
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", clean_conta):
+            if ":focus" in sel:
+                self.assertIsNone(
+                    re.search(r"\boutline\s*:\s*(?:none|0(?:px)?)\b", body, flags=re.I),
+                    f"regra de foco remove outline: {sel.strip()}",
+                )
+
+        # Inputs usam :focus-visible com outline e border-color em var(--hl-text).
+        focus_rules = [
+            body for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", clean_conta)
+            if ".conta-form input:focus-visible" in sel
+        ]
+        self.assertTrue(focus_rules, "falta regra .conta-form input:focus-visible em assets/conta.css")
+        combined = " ".join(focus_rules)
+        self.assertRegex(combined, r"outline\s*:[^;]*var\(--hl-text\)")
+        self.assertRegex(combined, r"border-color\s*:\s*var\(--hl-text\)")
+
+        # Contraste calculado de --hl-text sobre --bg-card >= 3.0 nos temas claro e escuro.
+        def parse_tokens(block_re: str) -> dict[str, str]:
+            m = re.search(block_re, site_css)
+            self.assertIsNotNone(m, block_re)
+            return dict(re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;}\n]+)", m.group(1)))
+
+        light = parse_tokens(r":root\{([^}]*)\}")
+        dark = {**light, **parse_tokens(r'\[data-theme="dark"\]\{([^}]*)\}')}
+        for name, toks in (("claro", light), ("escuro", dark)):
+            fg = C.css_color("var(--hl-text)", toks)
+            bg = C.css_color("var(--bg-card)", toks)
+            self.assertIsNotNone(fg, name)
+            self.assertIsNotNone(bg, name)
+            self.assertGreaterEqual(C.contrast_ratio(fg, bg), 3.0, f"contraste do foco em tema {name}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

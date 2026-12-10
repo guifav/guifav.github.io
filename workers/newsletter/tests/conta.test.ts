@@ -466,10 +466,10 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.equal(j1.ok, true);
   assert.match(j1.mensagem, /15 dias/);
 
-  // Resend recebeu o alerta com remetente próprio, Idempotency-Key, destino CONTACT_FORWARD_TO e instruções operacionais.
+  // Resend recebeu o alerta com remetente próprio, Idempotency-Key por dia UTC, destino CONTACT_FORWARD_TO e instruções operacionais.
   assert.equal(s.resendCalls.length, 1);
   const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
-  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${NOW}`);
+  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${NOW_ISO.slice(0, 10)}`);
   const sent = s.resendCalls[0].body;
   assert.equal(sent.from, tomlVar('CONTA_FROM'));
   assert.deepEqual(sent.to, [DESTINO]);
@@ -497,14 +497,15 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.match(j2.erro, /24 horas/);
   assert.equal(s.resendCalls.length, 1, 'não pode chamar Resend sob trava de 24 h');
 
-  // Exatamente 24 h depois (LGPD_COOLDOWN_MS) -> permite novo pedido e atualiza pedido_em.
+  // Exatamente 24 h depois (LGPD_COOLDOWN_MS) -> permite novo pedido, atualiza pedido_em e usa nova Idempotency-Key.
   const t24 = NOW + LGPD_COOLDOWN_MS;
   s.setNow(t24);
   const tok24h = await token({}, Math.floor(t24 / 1000));
   const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok24h }));
   assert.equal(r3.status, 200);
   assert.equal(s.resendCalls.length, 2);
-  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${t24}`);
+  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${new Date(t24).toISOString().slice(0, 10)}`);
+  assert.notEqual(s.resendCalls[1].headers['Idempotency-Key'], s.resendCalls[0].headers['Idempotency-Key']);
   assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t24).toISOString() }]);
 });
 
@@ -540,7 +541,7 @@ test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento
   assert.equal(s.lgpd().length, 1);
 });
 
-test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 502, libera trava no D1 e retry imediato retorna 200', async () => {
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollback, retry com relógio avançado reutiliza Idempotency-Key e após 24 h gera nova chave', async () => {
   const tok = await token();
 
   for (const mode of ['http500', 'network'] as const) {
@@ -552,7 +553,7 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 5
           if (mode === 'network') throw new Error('falha de rede ao enviar para leitor@exemplo.com');
           return new Response('erro', { status: 500 });
         }
-        return new Response(JSON.stringify({ id: 'em_retry' }), {
+        return new Response(JSON.stringify({ id: `em_retry_${attempt}` }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -566,11 +567,31 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 5
     assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-    // Retry imediato no mesmo instante funciona porque o rollback liberou a trava.
+    // Retry 5 s depois (relógio avançou no mesmo dia UTC): funciona e reutiliza a MESMA Idempotency-Key.
+    const tRetry = NOW + 5_000;
+    s.setNow(tRetry);
     const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
     assert.equal(rOk.status, 200);
     assert.equal(s.resendCalls.length, 2);
+    assert.equal(
+      s.resendCalls[1].headers['Idempotency-Key'],
+      s.resendCalls[0].headers['Idempotency-Key'],
+      'retry após erro de rede/500 no mesmo dia UTC deve reutilizar a mesma Idempotency-Key',
+    );
     assert.equal(s.lgpd().length, 1);
+
+    // Nova tentativa após LGPD_COOLDOWN_MS (24 h depois): dia UTC avança e envia Idempotency-Key diferente.
+    const tNextDay = tRetry + LGPD_COOLDOWN_MS;
+    s.setNow(tNextDay);
+    const tokNextDay = await token({}, Math.floor(tNextDay / 1000));
+    const rNext = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokNextDay }));
+    assert.equal(rNext.status, 200);
+    assert.equal(s.resendCalls.length, 3);
+    assert.notEqual(
+      s.resendCalls[2].headers['Idempotency-Key'],
+      s.resendCalls[1].headers['Idempotency-Key'],
+      'após 24 h a Idempotency-Key deve mudar',
+    );
   }
 });
 
