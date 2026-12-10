@@ -192,7 +192,7 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize?Depois teste.", "uma frase só"), ('Diz "atualize."Depois teste.', "uma frase só"),
                  ("Atualize.Ótimo teste.", "uma frase só"),
                  ("Atualize.O servidor precisa reiniciar.", "uma frase só"), ("Atualize.A versão nova.", "uma frase só"),
-                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize!O servidor cai.", "uma frase só"),
+                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize.ótimo teste.", "uma frase só"), ("Atualize!O servidor cai.", "uma frase só"),
                  ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),
                  ("Atualize!.", "uma frase só"), ("Atualize?.", "uma frase só"), ("Por quê? Porque sim.", "uma frase só"),
                  ("Migrar para ASP.NET 10 antes.", "sigla com ponto vai entre crases"),

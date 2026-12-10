@@ -189,8 +189,9 @@ ACAO_DESDE = "2026-12-11"
 ACAO_MAX = 160
 # Pontuação que abre outra frase antes do ponto final da ação (o texto fora do código, sem o ponto final): qualquer
 # exclamação, interrogação ou reticências, e o ponto que não vem antes de dígito ou de minúscula. Ponto no meio só em
-# versão (0.35.0, v2.1.340) e arquivo (settings.json, Node.js); sigla com ponto (ASP.NET) vai entre crases.
-OUTRA_FRASE_RE = re.compile(r"[!?\u2026]|\.(?![0-9a-zß-öø-ÿ])")
+# versão (0.35.0, v2.1.340) e arquivo (settings.json, Node.js), sempre antes de dígito ou letra ASCII minúscula; sigla
+# com ponto (ASP.NET) vai entre crases.
+OUTRA_FRASE_RE = re.compile(r"[!?\u2026]|\.(?![0-9a-z])")
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
