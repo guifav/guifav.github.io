@@ -631,14 +631,13 @@ async function applyPutContaEmails(
   const proof = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
   if (proof.status === 'error') return temporaryError(502, 'atualizar', h);
 
-  const bothTopics: Array<{ id: string; subscription: TopicSubscription }> = [
-    { id: env.TOPIC_ID, subscription: nextEi },
-    { id: env.RADAR_TOPIC_ID, subscription: nextRadar },
-  ];
-
   const properties = { site_confirmed_at: new Date(nowMs).toISOString() };
   let writeRes: WriteResult;
   if (!activeInSeg) {
+    const bothTopics: Array<{ id: string; subscription: TopicSubscription }> = [
+      { id: env.TOPIC_ID, subscription: nextEi },
+      { id: env.RADAR_TOPIC_ID, subscription: nextRadar },
+    ];
     writeRes = await upsertActiveContact(
       email,
       contact.exists ? contact.id : null,
@@ -649,10 +648,14 @@ async function applyPutContaEmails(
       headers,
     );
   } else {
-    // Grava `site_confirmed_at` antes de ligar o tópico para proteger contatos vindos do Substack
-    // contra reversão em `import_subscribers.py --sync` (nunca executa no caminho no-op).
+    // Em contato já ativo no segmento, envia somente os tópicos em transição para opt_in (nunca opt_out obsoleto
+    // no outro tópico, evitando sobrescrever ativação concorrente em outro isolate). Grava `site_confirmed_at`
+    // antes de ligar o tópico para proteger contatos vindos do Substack contra reversão em `--sync`.
+    const activatingTopics: Array<{ id: string; subscription: TopicSubscription }> = [];
+    if (turnedOnEi) activatingTopics.push({ id: env.TOPIC_ID, subscription: 'opt_in' });
+    if (turnedOnRadar) activatingTopics.push({ id: env.RADAR_TOPIC_ID, subscription: 'opt_in' });
     const contactRes = await patchContact(email, { unsubscribed: false, properties }, deps, headers);
-    writeRes = contactRes.ok ? await patchTopics(contact.id, bothTopics, deps, headers) : contactRes;
+    writeRes = contactRes.ok ? await patchTopics(contact.id, activatingTopics, deps, headers) : contactRes;
   }
 
   if (!writeRes.ok) {
@@ -679,6 +682,9 @@ async function applyPutContaEmails(
       }
       if (confirmed.state === 'inativo' && proof.status === 'inserted') {
         await rollbackConsentProof(env.DB, proof.id);
+      } else if (confirmed.state === 'indeterminado' && proof.status === 'duplicate') {
+        // Garante que a prova siga no D1 caso outro isolate tenha feito rollback enquanto o PATCH pode ter sido aplicado.
+        await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
       }
     }
     return temporaryError(writeRes.status, 'atualizar', h);

@@ -68,7 +68,7 @@ interface SetupOpts {
   patchContactStatus?: number;
   patchTopicsStatus?: number | (() => number | undefined);
   throwOnPatchTopics?: () => 'before' | 'after' | false;
-  onPatchTopics?: (state: { ei: TopicSub; radar: TopicSub; exists: boolean; unsubscribed: boolean; segments: string[]; props: Record<string, string> }) => void;
+  onPatchTopics?: (state: { ei: TopicSub; radar: TopicSub; exists: boolean; unsubscribed: boolean; segments: string[]; props: Record<string, string> }) => void | Promise<void>;
   addSegStatus?: number;
   throwOnAddSeg?: boolean;
   throwOn?: string;
@@ -207,7 +207,7 @@ function setup(opts: SetupOpts = {}) {
     // PATCH /contacts/{id}/topics
     if (url === `https://api.resend.com/contacts/${state.id}/topics` && method === 'PATCH') {
       if (!Array.isArray(body)) return Response.json({ name: 'validation_error' }, { status: 422 });
-      opts.onPatchTopics?.(state);
+      await opts.onPatchTopics?.(state);
       const throwMode = opts.throwOnPatchTopics?.() ?? false;
       if (throwMode === 'before') throw new TypeError('rede caiu antes do PATCH /topics para leitor@exemplo.com');
       const pStatus = typeof opts.patchTopicsStatus === 'function' ? opts.patchTopicsStatus() : opts.patchTopicsStatus;
@@ -1115,27 +1115,51 @@ test('PUT /conta/emails: confirmActivatedInResend indeterminado preserva prova, 
   assert.ok(!sSubstack.calls.slice(callsBeforeNoop).some((c) => c.method === 'PATCH' || c.method === 'POST'));
   assert.equal(sSubstack.conversions().length, 1);
 
-  // 3a) Concorrência no mesmo isolate (Promise.all): chamada A falha no Resend (500) e chamada B sucede (200)
-  // -> withEmailLock serializa as mutações; resultado final tem Radar ativo no Resend e 1 prova preservada no D1.
+  // 3a) Concorrência no mesmo isolate (prova real de withEmailLock com gate adiado):
+  // Retém a 1ª chamada dentro de PATCH /topics, dispara a 2ª para o mesmo email e comprova que a 2ª fica
+  // bloqueada antes de qualquer fetch/mutação até a 1ª liberar o gate (1ª falha 500 -> rollback -> 502; 2ª sucede 200).
   let patchCount = 0;
+  let markFirstEntered!: () => void;
+  const firstEntered = new Promise<void>((resolve) => {
+    markFirstEntered = resolve;
+  });
+  let releaseFirstGate!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirstGate = resolve;
+  });
   const sRaceSame = setup({
     contact: 'active',
     segments: ['seg-1'],
     ei: 'opt_in',
     radar: 'opt_out',
-    patchTopicsStatus: () => {
+    onPatchTopics: async () => {
       patchCount += 1;
-      return patchCount === 1 ? 500 : 200;
+      if (patchCount === 1) {
+        markFirstEntered();
+        await firstGate;
+      }
     },
+    patchTopicsStatus: () => (patchCount === 1 ? 500 : 200),
   });
   let resSame: [Response, Response] = [] as unknown as [Response, Response];
   await capturaErros(async () => {
-    resSame = await Promise.all([
-      sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) })),
-      sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) })),
-    ]);
+    const pFirst = sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+    await firstEntered;
+    const callsWhileFirstHeld = sRaceSame.calls.length;
+
+    const pSecond = sRaceSame.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(
+      sRaceSame.calls.length,
+      callsWhileFirstHeld,
+      'withEmailLock deve impedir a 2ª chamada no mesmo email de entrar no fetch enquanto a 1ª segura o lock',
+    );
+
+    releaseFirstGate();
+    resSame = await Promise.all([pFirst, pSecond]);
   });
-  assert.deepEqual(resSame.map((r) => r.status).sort(), [200, 502]);
+  assert.deepEqual(resSame.map((r) => r.status), [502, 200]);
   assert.equal(sRaceSame.state.radar, 'opt_in');
   assert.equal(sRaceSame.conversions().length, 1);
   assert.equal(sRaceSame.conversions()[0].id, await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10'));
@@ -1193,6 +1217,79 @@ test('PUT /conta/emails: confirmActivatedInResend indeterminado preserva prova, 
   assert.equal(sRaceDupRollback.state.radar, 'opt_in');
   assert.equal(sRaceDupRollback.conversions().length, 1, 'garantia pós-sucesso em duplicate regrava prova apagada por rollback concorrente');
   assert.equal(sRaceDupRollback.conversions()[0].id, idRaceC);
+
+  // 3d) Concorrência entre isolates: duplicate no Passo 1 + outro isolate apaga prova no rollback + PATCH aplicado
+  // com queda de rede + GET de confirmação falha ('indeterminado') -> regrava a prova no D1 e devolve 502;
+  // retry seguinte vira no-op 200 com a prova preservada!
+  let failGetIndetDup = false;
+  let throwIndetDup: 'before' | 'after' | false = 'after';
+  let dbRefD: ReturnType<typeof setup>['db'];
+  const sDupIndet = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    onPatchTopics: () => {
+      // Outro isolate apagou a prova no rollback durante o PATCH e o GET de confirmação vai falhar
+      dbRefD.prepare('DELETE FROM conversions WHERE id = ?').run(idRaceC);
+      if (throwIndetDup === 'after') failGetIndetDup = true;
+    },
+    throwOnPatchTopics: () => throwIndetDup,
+    contactGetStatus: () => (failGetIndetDup ? 500 : undefined),
+  });
+  dbRefD = sDupIndet.db;
+  sDupIndet.db.prepare(
+    `INSERT INTO conversions (id, email, action, material, interests, occurred_at, verified)
+     VALUES (?, ?, 'newsletter_confirm', NULL, ?, ?, 1)`,
+  ).run(idRaceC, 'leitor@exemplo.com', JSON.stringify([INTERESSES.AI_RADAR]), new Date(NOW).toISOString());
+
+  await capturaErros(async () => {
+    const rDupIndet = await sDupIndet.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(rDupIndet.status, 502);
+  });
+  assert.equal(sDupIndet.state.radar, 'opt_in');
+  assert.equal(sDupIndet.conversions().length, 1, 'duplicate + indeterminado deve regravar prova apagada por rollback concorrente');
+  assert.equal(sDupIndet.conversions()[0].id, idRaceC);
+
+  failGetIndetDup = false;
+  throwIndetDup = false;
+  const callsBeforeDupRetry = sDupIndet.calls.length;
+  const rDupIndetRetry = await sDupIndet.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rDupIndetRetry.status, 200);
+  assert.equal(sDupIndet.conversions().length, 1);
+  assert.ok(!sDupIndet.calls.slice(callsBeforeDupRetry).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  // 4) activeInSeg envia somente os tópicos em transição para opt_in (nunca opt_out obsoleto no outro tópico):
+  // Contato activeInSeg com ambos opt_out -> chamada EI lê ambos opt_out -> outro isolate liga Radar antes do PATCH
+  // -> chamada EI envia somente [{ id: 'topic-1', subscription: 'opt_in' }] -> ambos permanecem opt_in no Resend!
+  const sPartialPatch = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_out',
+    onPatchTopics: (st) => {
+      st.radar = 'opt_in'; // simula outro isolate ativando Radar entre a leitura e o PATCH de EI
+    },
+  });
+  const rPartial = await sPartialPatch.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rPartial.status, 200);
+  const patchEiCall = sPartialPatch.calls.find((c) => c.url.endsWith('/topics') && c.method === 'PATCH');
+  assert.ok(patchEiCall);
+  assert.deepEqual(patchEiCall!.body, [{ id: 'topic-1', subscription: 'opt_in' }]);
+  assert.equal(sPartialPatch.state.ei, 'opt_in');
+  assert.equal(sPartialPatch.state.radar, 'opt_in', 'PATCH de EI em activeInSeg não pode sobrescrever Radar ativado concorrentemente');
 });
 
 // ---------------------------------------------------------------- PUT desligar
