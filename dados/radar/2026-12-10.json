@@ -1,0 +1,109 @@
+{
+ "schema": 2,
+ "data": "2026-12-10",
+ "nome": "Claude Code isola logins, SDK muda ferramentas",
+ "resumo": "O Claude Code 2.1.341 tira os logins salvos do alcance do sandbox; o SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas.",
+ "abertura": "Duas versões da Anthropic publicadas em 9 de dezembro de 2026 mudam o que um agente alcança e como ele usa ferramentas. O Claude Code 2.1.341 deixa de dar aos comandos do sandbox acesso, por padrão, aos logins salvos de SSH, de nuvem e semelhantes, e corrige sessões que começavam no modo automático quando a configuração pedia o manual. O SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas, uma política de permissão por ferramenta própria nos Managed Agents e a correção de um erro 403 no Bedrock com credenciais temporárias da AWS. Para quem decide, o Claude Code pede um teste dos comandos que usam logins salvos antes de distribuir a versão, e o SDK pede atualização onde o Bedrock é chamado com credenciais temporárias.",
+ "sinais": [
+  {
+   "titulo": "Claude Code 2.1.341 tira os logins salvos do sandbox e corrige o modo inicial das sessões",
+   "ancora": "claude-code-2-1-341",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "sandbox",
+    "configurações gerenciadas"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.1.341 do Claude Code no fim da tarde de 9 de dezembro de 2026, no horário de Brasília, menos de um dia depois da 2.1.340. A mudança de segurança mais ampla está no sandbox: os comandos que rodam nele deixam de ler, por padrão, logins salvos de SSH, de nuvem e semelhantes; um login específico volta a ser liberado com `sandbox.filesystem.allowRead`, e todos, com `sandbox.credentials.preset` definido como `\"none\"`. No Claude Desktop, esse bloqueio fica suspenso, exceto com a telemetria desligada ou em provedores de terceiros em que as configurações do próprio Claude Code ligam o sandbox. A versão também corrige duas falhas de configuração gerenciada: sessões começavam no modo automático quando `\"defaultMode\": \"default\"` estava no primeiro nível das configurações gerenciadas ou do usuário, e agora começam no modo manual; e regras de MDM e do `managed-settings.json`, exceto `cleanupPeriodDays`, eram ignoradas quando as configurações do servidor não tinham nada válido, e agora podem impedir o início, como no caso de `sandbox.failIfUnavailable`. Desligar o modo automático para a organização passa a valer também para sessões já abertas, logo depois que elas voltam a entrar nesse modo. O `claude -p` passa a parar antes de continuar uma sessão de outra conta ou de outra chave de API, numa mudança em implantação gradual que `--allow-account-switch` ou `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` contornam. Para gateways que exigem um token de curta duração, entra a configuração `customHeadersHelper`, um comando que acrescenta cabeçalhos HTTP aos pedidos ao modelo. No runner próprio (self-hosted runner), um wrapper de `git` precisa permitir comandos novos, como `symbolic-ref`, `for-each-ref`, `version` e `fetch` para `refs/worktree/`, e, com a mudança no início de sessões com listas muito longas de ferramentas, um script que embrulha o runner precisa repassar `--session-args-file`, `--sdk-url` e `CLAUDE_CONFIG_DIR` e iniciar esta versão ou uma mais nova.",
+   "o_que_significa": "Para quem governa o Claude Code por configurações gerenciadas, a versão fecha duas situações em que a política declarada não valia sem aviso: sessões que deviam começar no modo manual começavam no automático, e regras de MDM e do `managed-settings.json` podiam ser ignoradas. A mudança no sandbox reduz o que um comando executado pelo agente consegue ler da máquina, mas pode fazer falhar, no sandbox, comandos que dependem de um login salvo, como um acesso por SSH ou a uma conta de nuvem, até que esse login seja liberado.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem roda no sandbox comandos que usam uma chave SSH ou credenciais de nuvem salvas pode vê-los falhar depois da atualização, e a saída é liberar só o login necessário com `sandbox.filesystem.allowRead`."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "um comando executado pelo agente no sandbox deixa de ler por padrão os logins salvos na máquina, o que diminui o que um erro ou uma instrução maliciosa consegue levar; no Claude Desktop, porém, o bloqueio está suspenso, salvo com a telemetria desligada ou em provedores de terceiros em que as configurações do próprio Claude Code ligam o sandbox."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "organizações que declararam `\"defaultMode\": \"default\"` no primeiro nível das configurações tinham sessões começando no modo automático, e regras de MDM podiam ser ignoradas quando as configurações do servidor não tinham nada válido; vale revisar o que rodou nessas condições e conferir os wrappers dos runners próprios antes de atualizar."
+    }
+   ],
+   "segmento": "Empresas que usam o Claude Code com sandbox, configurações gerenciadas ou runner próprio, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas. As notas não dizem desde qual versão as sessões começavam no modo automático nem quais arquivos de login o sandbox passa a esconder.",
+   "o_que_fazer": "Antes de distribuir a versão, testar no sandbox os comandos que usam logins salvos e liberar só os necessários com `sandbox.filesystem.allowRead`, deixando `sandbox.credentials.preset` como `\"none\"` apenas onde liberar todos for uma decisão consciente. Quem declara `\"defaultMode\": \"default\"` no primeiro nível das configurações deve atualizar e revisar o que rodou recentemente nas sessões que começaram no modo automático. Em runners próprios, ajustar o wrapper de `git` para os comandos novos e o script que embrulha o runner para repassar `--session-args-file`, `--sdk-url` e `CLAUDE_CONFIG_DIR`. Automações com `claude -p` que continuam sessões de outra conta ou chave de API precisam de `--allow-account-switch`.",
+   "o_que_monitorar": "Quando o bloqueio dos logins salvos passa a valer no Claude Desktop, se a Anthropic diz desde qual versão o `\"defaultMode\": \"default\"` abria sessões no modo automático e o fim da implantação gradual da mudança no `claude -p`.",
+   "fontes": [
+    {
+     "nome": "Claude Code v2.1.341",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.341"
+    }
+   ]
+  },
+  {
+   "titulo": "SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas e corrige falha no Bedrock",
+   "ancora": "anthropic-sdk-python-2-19-0",
+   "entidades": [
+    "Anthropic",
+    "SDK Python",
+    "Managed Agents",
+    "Amazon Bedrock"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.19.0 do SDK Python na tarde de 9 de dezembro de 2026, no horário de Brasília. A API ganha ferramentas assíncronas: o resultado de uma ferramenta passa a ter um campo `status`, e entram a ferramenta `wait_20261101` e a capacidade `capabilities.async_tools`. Nos Managed Agents, sessões e implantações ganham `async_tools`, e as ferramentas próprias (custom tools) ganham uma política de permissão, `permission_policy`. A Admin API passa a ter conectores, pedidos de conector e bloqueios desses pedidos (Connectors, Connector Requests e Connector Request Blocks) e permite ler e substituir a lista de IPs permitidos. Entram também códigos de erro ligados a conformidade, como `inference_geo_required` nas mensagens, `baa_confirmation_required` na criação e na atualização de workspaces e `compliance_api_in_use` na atualização das configurações de conformidade, e um ligado ao faturamento vinculado, `linked_billing_required`. Entre as correções, os clientes `AnthropicBedrock`, `AnthropicBedrockMantle` e `AnthropicAWS` podiam assinar um pedido com chave de acesso, chave secreta e token de sessão de renovações diferentes de credenciais temporárias da AWS, o que a AWS recusa com erro 403; com um papel assumido cujas credenciais duram 15 minutos (`duration_seconds = 900`), todo pedido falhava assim, e agora cada pedido é assinado com um único instantâneo das credenciais. Muda também o tempo limite do streaming: sem um `timeout` definido por quem usa o SDK, um stream que passa 5 minutos sem enviar nada passa a levantar `anthropic.APITimeoutError`, quando antes levava 10 minutos; abrir o stream continua com 10 minutos, e o `DefaultAioHttpClient` não muda. E respostas que viram `[]`, `0` ou `False` passam a sair assim em `parsed_output`, em vez de `None`.",
+   "o_que_significa": "A versão acrescenta à API um estado no resultado das ferramentas e uma ferramenta de espera e, nos Managed Agents, uma política de permissão presa a cada ferramenta própria. As notas listam os campos, mas não descrevem o ciclo de vida de uma chamada assíncrona nem o formato da política, que precisam ser lidos na documentação da API antes de qualquer uso. Para quem já usa o SDK, as mudanças com efeito imediato são a correção do 403 no Bedrock, o tempo limite menor de streams silenciosos e o novo retorno de `parsed_output`.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem chama o Claude pelo Bedrock com um papel assumido de credenciais de 15 minutos tinha todos os pedidos recusados com 403, e a correção chega com a atualização do SDK."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "a política de permissão por ferramenta própria nos Managed Agents e a leitura e a troca da lista de IPs permitidos pela Admin API dão pontos de controle que podem ser definidos por código."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "códigos de erro como `inference_geo_required`, `baa_confirmation_required` e `linked_billing_required` fazem exigências de conformidade e de faturamento aparecerem como erros com nome próprio, que o sistema pode tratar um a um."
+    }
+   ],
+   "segmento": "Empresas que usam o SDK Python da Anthropic, em especial pelo Bedrock ou com Managed Agents, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas. As notas não descrevem o ciclo de vida das ferramentas assíncronas nem o formato de `permission_policy`.",
+   "o_que_fazer": "Atualizar o SDK onde o Bedrock é chamado com credenciais temporárias da AWS, em especial com papéis de 15 minutos. Antes de atualizar, procurar streams que podem passar mais de 5 minutos sem enviar nada e definir para eles um `timeout` próprio, e revisar o código que trata `parsed_output` igual a `None` como falha, porque respostas que viram `[]`, `0` ou `False` passam a chegar com esses valores. Quem usa Managed Agents pode testar `async_tools` e `permission_policy` numa sessão de teste, com a documentação da API ao lado, antes de levar regras de permissão para lá.",
+   "o_que_monitorar": "A documentação das ferramentas assíncronas e de `permission_policy`, se o Claude Code passa a usar esses recursos e se os SDKs da Anthropic em outras linguagens recebem as mesmas mudanças.",
+   "fontes": [
+    {
+     "nome": "SDK Python da Anthropic v2.19.0",
+     "url": "https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.19.0"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Por que tirar os logins salvos do alcance de um agente",
+  "subtitulo": "O que um sandbox limita e por que as credenciais ficam de fora.",
+  "paragrafos": [
+   "Um agente de código roda comandos na máquina de quem o usa: testes, builds, chamadas a ferramentas. Um sandbox limita o que esses comandos podem fazer, como os arquivos que podem ler e gravar e os endereços de rede que podem alcançar, para que um comando errado, ou induzido por um texto malicioso que o agente leu, não tenha o mesmo alcance que a pessoa.",
+   "Os logins salvos são o caso mais sensível. Chaves SSH e credenciais de nuvem costumam ficar em arquivos na pasta do usuário, legíveis por qualquer programa que rode com esse usuário. Se um comando no sandbox pode ler esses arquivos e alcançar a rede, ele pode copiar a credencial para fora, e a credencial continua valendo fora da máquina, muitas vezes com permissões amplas.",
+   "Por isso o desenho mais seguro é negar a leitura por padrão e liberar caso a caso, que é o que o Claude Code 2.1.341 passa a fazer: `sandbox.filesystem.allowRead` libera um login específico, e `sandbox.credentials.preset` como `\"none\"` libera todos. O custo é operacional: comandos que dependiam de um login salvo falham até que ele seja liberado, e as notas não listam quais arquivos o sandbox passa a esconder."
+  ]
+ },
+ "ruido": [
+  "Mais pré-lançamentos do Codex CLI, da alpha.2 à alpha.5 da 0.177.0, com notas de uma linha, e builds contínuos do llama.cpp, sem mudança material para quem usa.",
+  "O TRL 1.20.0 passa a ocultar segredos, como o `HF_TOKEN`, nas respostas geradas no treino que registra em log, e que antes podiam chegar ao console, ao W&B e ao Hub, e aceita o vLLM 0.35, com ganhos de velocidade medidos só pelo próprio projeto.",
+  "Pré-lançamentos do TensorRT-LLM, a 1.4.0rc6, e do Haystack, a 3.6.0-rc1, ainda sem versão estável."
+ ],
+ "metodo": {
+  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 9 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 93 repositórios de infraestrutura e ferramentas de IA, que trouxe 33 releases fora da coleta. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
+  "contagem": {
+   "brutos": 1287,
+   "novos": 227,
+   "candidatos": 9,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 9 de dezembro de 2026, blogs oficiais, YouTube e X voltaram vazios, então a cobertura desse período se limita a GitHub, arXiv e Hugging Face; na coleta da manhã, essas fontes trouxeram itens, mas nenhum artefato datado do período.",
+   "As notas do Claude Code não dizem desde qual versão as sessões começavam no modo automático, e as do SDK não descrevem o ciclo de vida das ferramentas assíncronas."
+  ]
+ },
+ "correcoes": []
+}
