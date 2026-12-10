@@ -3469,6 +3469,100 @@ class PerfilSyncTest(unittest.TestCase):
             run(g, apply=True)
         self.assertEqual((g.twenty_writes(), g.d1_writes()), ([], []))
 
+    def test_fresh_reread_company_on_domain_match_handles_domain_change_trash_and_404(self):
+        # Rodada 2 do Kimi (P1): match por domínio também faz GET /rest/companies/{cid} fresco antes de gravar
+        # Person.companyId, abortando vínculo se o domínio mudou, a empresa foi para a lixeira ou sumiu (404).
+        f = Fake(
+            people=[
+                bare_person("p-dom", "a@alfa.com.br"),
+                bare_person("p-trash", "b@beta.com.br"),
+                bare_person("p-404", "c@gama.com.br"),
+                bare_person("p-partial", "d@delta.com.br"),
+            ],
+            companies=[
+                company("c-dom", "Alfa", "https://alfa.com.br"),
+                company("c-trash", "Beta", "https://beta.com.br"),
+                company("c-404", "Gama", "https://gama.com.br"),
+                company("c-partial", "Delta", "https://delta.com.br"),
+            ],
+        )
+        f.add_profile("a@alfa.com.br", company="Alfa", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("b@beta.com.br", company="Beta", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("c@gama.com.br", company="Gama", updated_at="2026-12-10T10:02:00.000Z")
+        f.add_profile("d@delta.com.br", name="Paula Dias", company="Delta", updated_at="2026-12-10T10:03:00.000Z")
+
+        state = {"mutated": False}
+
+        def mutate_companies(method, path, data):
+            if not state["mutated"] and method == "GET" and path == "/rest/people/p-dom":
+                state["mutated"] = True
+                f.companies["c-dom"]["domainName"]["primaryLinkUrl"] = "https://outro-alfa.com.br"
+                f.companies["c-trash"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                del f.companies["c-404"]
+                f.companies["c-partial"]["domainName"]["primaryLinkUrl"] = "https://outro-delta.com.br"
+            return None
+
+        f.fail = mutate_companies
+        counts, _ = run(f, apply=True)
+
+        # p-dom, p-trash e p-404 tinham apenas companyId no patch -> nenhum PATCH enviado nem snapshot gravado.
+        for pid, em in (("p-dom", "a@alfa.com.br"), ("p-trash", "b@beta.com.br"), ("p-404", "c@gama.com.br")):
+            self.assertIsNone(f.people[pid]["companyId"], pid)
+            self.assertNotIn(("PATCH", f"/rest/people/{pid}"), f.twenty_writes())
+            self.assertIsNone(f.profile_row(em)["crm_company_id"], em)
+            self.assertIsNone(f.profile_row(em)["crm_synced_at"], em)
+
+        # p-partial: companyId abortado, mas name atualizou normalmente!
+        self.assertEqual(f.people["p-partial"]["name"], {"firstName": "Paula", "lastName": "Dias"})
+        self.assertIsNone(f.people["p-partial"]["companyId"])
+        prof_partial = f.profile_row("d@delta.com.br")
+        self.assertEqual(prof_partial["crm_name"], "Paula Dias")
+        self.assertIsNone(prof_partial["crm_company_id"])
+
+        self.assertEqual(counts["empresa_conflito_dominio"], 2)  # c-dom e c-partial
+        self.assertEqual(counts["empresa_na_lixeira"], 1)  # c-trash
+        self.assertEqual(counts["empresa_ausente"], 1)  # c-404
+        self.assertEqual(counts["perfis_a_atualizar"], 1)  # só p-partial
+        self.assertEqual(counts["perfis_sem_mudanca"], 3)  # p-dom, p-trash, p-404
+
+    def test_fresh_reread_is_fail_closed_on_malformed_200_responses(self):
+        # Rodada 2 do Kimi (P2): _read_record_by_id só retorna None em HTTP 404; resposta 200 malformada ou com
+        # registro nulo/id divergente levanta SyncError (fail-closed) sem gravar nada.
+        malformed_person = (
+            ("data vazio", {"data": {}}),
+            ("person null", {"data": {"person": None}}),
+            ("data null", {"data": None}),
+            ("id divergente", {"data": {"person": {"id": "outro"}}}),
+        )
+        for label, body in malformed_person:
+            with self.subTest(person=label):
+                f = Fake(
+                    people=[bare_person("p1", "ana@gmail.com")],
+                    fail=lambda m, p, d, b=body: (200, b) if m == "GET" and p == "/rest/people/p1" else None,
+                )
+                f.add_profile("ana@gmail.com", name="Ana")
+                with self.assertRaisesRegex(S.SyncError, "leitura de person inválida"):
+                    run(f, apply=True)
+                self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+        malformed_company = (
+            ("data vazio", {"data": {}}),
+            ("company null", {"data": {"company": None}}),
+            ("id divergente", {"data": {"company": {"id": "outra"}}}),
+        )
+        for mode, comp_domain in (("match por nome", ""), ("match por dominio", "https://alfa.com.br")):
+            for label, body in malformed_company:
+                with self.subTest(mode=mode, company=label):
+                    f = Fake(
+                        people=[bare_person("p1", "ana@alfa.com.br")],
+                        companies=[company("c1", "Alfa", comp_domain)],
+                        fail=lambda m, p, d, b=body: (200, b) if m == "GET" and p == "/rest/companies/c1" else None,
+                    )
+                    f.add_profile("ana@alfa.com.br", company="Alfa")
+                    with self.assertRaisesRegex(S.SyncError, "leitura de company inválida"):
+                        run(f, apply=True)
+                    self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()
