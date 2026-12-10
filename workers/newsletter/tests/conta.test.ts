@@ -38,6 +38,7 @@ async function token(over: Record<string, unknown> = {}, nowSec = NOW_SEC): Prom
 
 interface ResendCall {
   url: string;
+  headers: Record<string, string>;
   body: Record<string, unknown>;
 }
 
@@ -49,6 +50,7 @@ function setup(opts: {
   contaFrom?: string;
   resendStatus?: number;
   resendThrows?: boolean;
+  resendHandler?: (call: ResendCall) => Promise<Response>;
   d1Falha?: RegExp;
   now?: () => number;
 } = {}) {
@@ -69,7 +71,16 @@ function setup(opts: {
     }
     if (url === 'https://api.resend.com/emails') {
       const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-      resendCalls.push({ url, body: parsed });
+      const rawHeaders = init?.headers ?? {};
+      const headers: Record<string, string> = {};
+      if (rawHeaders instanceof Headers) {
+        rawHeaders.forEach((v, k) => { headers[k] = v; });
+      } else if (!Array.isArray(rawHeaders)) {
+        for (const [k, v] of Object.entries(rawHeaders)) headers[k] = String(v);
+      }
+      const call: ResendCall = { url, headers, body: parsed };
+      resendCalls.push(call);
+      if (opts.resendHandler) return opts.resendHandler(call);
       if (opts.resendThrows) throw new Error('falha de rede ao enviar para leitor@exemplo.com');
       const status = opts.resendStatus ?? 200;
       return new Response(JSON.stringify({ id: 'em_123' }), {
@@ -455,8 +466,10 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.equal(j1.ok, true);
   assert.match(j1.mensagem, /15 dias/);
 
-  // Resend recebeu o alerta com remetente próprio, destino CONTACT_FORWARD_TO e instruções operacionais.
+  // Resend recebeu o alerta com remetente próprio, Idempotency-Key, destino CONTACT_FORWARD_TO e instruções operacionais.
   assert.equal(s.resendCalls.length, 1);
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${NOW}`);
   const sent = s.resendCalls[0].body;
   assert.equal(sent.from, tomlVar('CONTA_FROM'));
   assert.deepEqual(sent.to, [DESTINO]);
@@ -470,42 +483,94 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.equal(s.profiles().length, 1);
 
   // lgpd_pedidos guarda apenas HMAC + data, nunca email em claro.
-  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
   assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: NOW_ISO }]);
   assert.ok(!JSON.stringify(s.lgpd()).includes('@'));
 
-  // Repetição 23h59m59s depois -> 429 sem chamar Resend.
-  s.setNow(NOW + LGPD_COOLDOWN_MS - 1000);
-  const tok23h = await token({}, Math.floor((NOW + LGPD_COOLDOWN_MS - 1000) / 1000));
-  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok23h }));
+  // Fronteira exata de 24 h: 1 ms antes (LGPD_COOLDOWN_MS - 1) -> 429 sem chamar Resend.
+  const tMinus1 = NOW + LGPD_COOLDOWN_MS - 1;
+  s.setNow(tMinus1);
+  const tokMinus1 = await token({}, Math.floor(tMinus1 / 1000));
+  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMinus1 }));
   assert.equal(r2.status, 429);
   const j2 = (await r2.json()) as { ok: boolean; erro: string };
   assert.equal(j2.ok, false);
   assert.match(j2.erro, /24 horas/);
   assert.equal(s.resendCalls.length, 1, 'não pode chamar Resend sob trava de 24 h');
 
-  // Exatamente 24h depois -> permite novo pedido e atualiza pedido_em.
+  // Exatamente 24 h depois (LGPD_COOLDOWN_MS) -> permite novo pedido e atualiza pedido_em.
   const t24 = NOW + LGPD_COOLDOWN_MS;
   s.setNow(t24);
   const tok24h = await token({}, Math.floor(t24 / 1000));
   const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok24h }));
   assert.equal(r3.status, 200);
   assert.equal(s.resendCalls.length, 2);
+  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${t24}`);
   assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t24).toISOString() }]);
 });
 
-test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 502 SEM gravar trava e sem vazar email no log', async () => {
+test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento resultam em 1x 200, 1x 429 e 1 envio', async () => {
+  let releaseResend!: () => void;
+  const resendGate = new Promise<void>((resolve) => { releaseResend = resolve; });
+  let resendStarted!: () => void;
+  const startedPromise = new Promise<void>((resolve) => { resendStarted = resolve; });
+
+  const s = setup({
+    resendHandler: async () => {
+      resendStarted();
+      await resendGate;
+      return new Response(JSON.stringify({ id: 'em_conc' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
   const tok = await token();
 
-  for (const opts of [{ resendStatus: 500 }, { resendThrows: true }]) {
-    const s = setup(opts);
-    const logs = await capturaErros(async () => {
-      const r = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-      assert.equal(r.status, 502);
+  // Primeira chamada reserva no D1 e pausa aguardando o Resend.
+  const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  await startedPromise;
+  // Segunda chamada concorrente enquanto a primeira ainda espera o Resend -> barra no D1 com 429.
+  const p2 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  const r2 = await p2;
+  releaseResend();
+  const r1 = await p1;
+
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 429]);
+  assert.equal(s.resendCalls.length, 1);
+  assert.equal(s.lgpd().length, 1);
+});
+
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 502, libera trava no D1 e retry imediato retorna 200', async () => {
+  const tok = await token();
+
+  for (const mode of ['http500', 'network'] as const) {
+    let attempt = 0;
+    const s = setup({
+      resendHandler: async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          if (mode === 'network') throw new Error('falha de rede ao enviar para leitor@exemplo.com');
+          return new Response('erro', { status: 500 });
+        }
+        return new Response(JSON.stringify({ id: 'em_retry' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
     });
-    assert.deepEqual(s.lgpd(), [], 'falha no Resend não pode travar o titular por 24 h');
+    const logs = await capturaErros(async () => {
+      const rFail = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(rFail.status, 502);
+    });
+    assert.deepEqual(s.lgpd(), [], 'falha no Resend deve fazer rollback da reserva no D1');
     assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+    // Retry imediato no mesmo instante funciona porque o rollback liberou a trava.
+    const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(rOk.status, 200);
+    assert.equal(s.resendCalls.length, 2);
+    assert.equal(s.lgpd().length, 1);
   }
 });
 
@@ -543,14 +608,23 @@ test('falhas de D1 em /conta/perfil e /conta/lgpd-remocao nunca vazam email nos 
   });
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-  // Falha ao gravar lgpd_pedidos depois que o Resend respondeu 200: loga sem email e responde 200 pois o alerta já saiu.
-  const sLgpdWrite = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
+  // Falha de escrita no D1 na reserva: responde 500 ANTES de chamar o Resend, sem vazar email no log.
+  const sLgpdReserve = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
   logs = await capturaErros(async () => {
-    const r = await sLgpdWrite.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-    assert.equal(r.status, 200);
+    const r = await sLgpdReserve.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r.status, 500);
   });
-  assert.equal(sLgpdWrite.resendCalls.length, 1);
-  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao trava não gravada:')), logs.join('|'));
+  assert.equal(sLgpdReserve.resendCalls.length, 0, 'não chama Resend se a reserva no D1 falhou');
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao reserva falhou:')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  // Falha no rollback do D1 após erro do Resend: responde 502 e loga erro sanitizado sem email.
+  const sLgpdRollback = setup({ resendStatus: 500, d1Falha: /DELETE FROM lgpd_pedidos/ });
+  logs = await capturaErros(async () => {
+    const r = await sLgpdRollback.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r.status, 502);
+  });
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao rollback falhou:')), logs.join('|'));
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 });
 

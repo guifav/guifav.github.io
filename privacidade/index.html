@@ -119,7 +119,7 @@
           <h2 id="conta">Área logada (Minha conta)</h2>
           <p>Em <a href="/conta/">guifav.dev/conta/</a>, quem entra com a conta Google do site pode preencher dados opcionais de perfil: nome, cargo, empresa e site da empresa. O email exibido ali vem da conta Google usada no login e não é editável.</p>
           <p>Esses dados ficam guardados num banco de dados no Cloudflare para uso na área logada e futura organização dos contatos no meu CRM. Você pode editar ou apagar qualquer campo do perfil quando quiser. A base legal é o seu consentimento (Lei 13.709/2018, art. 7º, I), dado ao preencher e salvar o perfil.</p>
-          <p><strong>Pedido de remoção pela conta.</strong> Além do email <a href="mailto:contact@guifav.dev">contact@guifav.dev</a>, você pode pedir a remoção dos seus dados diretamente em <a href="/conta/#perfil">guifav.dev/conta/#perfil</a>. Ao confirmar, um alerta é enviado para mim para que eu execute a remoção completa em até 15 dias, apagando o perfil, o histórico ligado ao seu email (pedidos e downloads de materiais, confirmações, registros de engajamento e vínculo de sessão) no Cloudflare e no CRM, mantendo no Cloudflare apenas a marca de 8 dias para invalidar links antigos. O progresso nos cursos segue o tratamento separado descrito em <a href="#cursos">Cursos</a>.</p>
+          <p><strong>Pedido de remoção pela conta.</strong> Além do email <a href="mailto:contact@guifav.dev">contact@guifav.dev</a>, você pode pedir a remoção dos seus dados diretamente em <a href="/conta/#perfil">guifav.dev/conta/#perfil</a>. Ao confirmar, um alerta é enviado para mim para que eu execute a remoção completa em até 15 dias, apagando o perfil, o histórico ligado ao seu email (pedidos e downloads de materiais, confirmações, registros de engajamento e vínculo de sessão) no Cloudflare e no CRM. Depois da remoção, permanecem no Cloudflare apenas duas marcas calculadas por código irreversível a partir do seu email (nunca o endereço em claro): uma marca de 8 dias para invalidar links assinados antigos e uma marca permanente de oposição para não voltar a registrar engajamento nem calcular prioridade de contato. O progresso nos cursos segue o tratamento separado descrito em <a href="#cursos">Cursos</a>.</p>
           <p>Para evitar envios repetidos, o site limita a um pedido de remoção a cada 24 horas por conta. Esse controle guarda no Cloudflare apenas um código irreversível calculado a partir do seu email (nunca o endereço em claro) e a data e a hora do pedido, e esse código também é apagado quando a remoção é concluída.</p>
 
           <h2 id="quem-processa">Quem processa</h2>
@@ -189,7 +189,7 @@
     </footer>
   </div>
   <script src="/assets/site.js?v=202611301500"></script>
-  <script src="/assets/track.js?v=202612092100"></script>
+  <script src="/assets/track.js?v=202612100010"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
 <body>
-  <div class="container">
+  <div class="container" id="conta-page">
     <nav aria-label="Principal">
       <a href="/" class="nav-name">Guilherme Favaron</a>
       <div class="nav-links">
@@ -118,22 +118,6 @@
           </div>
         </section>
       </div>
-
-      <div class="conta-modal" id="lgpd-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lgpd-modal-titulo" data-clarity-mask="true">
-        <div class="conta-modal-box">
-          <h2 id="lgpd-modal-titulo">Pedir a remoção dos seus dados</h2>
-          <p>Vamos apagar seu perfil e o histórico ligado a <strong id="lgpd-modal-email"></strong>, e tirar o email das listas.</p>
-          <p>Guardamos só um código irreversível do email, para impedir novos envios e o uso de links antigos. O progresso nos cursos é tratado à parte, conforme a política de privacidade.</p>
-          <p>Você recebe a confirmação por email em até 15 dias.</p>
-          <p class="conta-erro conta-modal-status" id="lgpd-modal-status" role="alert" hidden></p>
-          <div class="conta-modal-acts">
-            <button class="btn" id="lgpd-cancelar" type="button">Cancelar</button>
-            <button class="btn btn-primary" id="lgpd-confirmar" type="button">Pedir remoção</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="conta-toast" id="conta-toast" hidden role="status" aria-live="polite"></div>
     </main>
 
     <footer class="ft">
@@ -174,8 +158,25 @@
       <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
     </footer>
   </div>
+
+  <div class="conta-modal" id="lgpd-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lgpd-modal-titulo" data-clarity-mask="true">
+    <div class="conta-modal-box" id="lgpd-modal-box" tabindex="-1">
+      <h2 id="lgpd-modal-titulo">Pedir a remoção dos seus dados</h2>
+      <p>Vamos apagar seu perfil e o histórico ligado a <strong id="lgpd-modal-email"></strong>, e tirar o email das listas.</p>
+      <p>Depois da remoção, permanecem no Cloudflare apenas duas marcas por código irreversível do email (sem o endereço em claro): uma de 8 dias, para invalidar links assinados antigos, e outra permanente, para não voltar a registrar engajamento nem prioridade de contato. O progresso nos cursos é tratado à parte, conforme a política de privacidade.</p>
+      <p>Você recebe a confirmação por email em até 15 dias.</p>
+      <p class="conta-erro conta-modal-status" id="lgpd-modal-status" role="alert" hidden></p>
+      <div class="conta-modal-acts">
+        <button class="btn" id="lgpd-cancelar" type="button">Cancelar</button>
+        <button class="btn btn-primary" id="lgpd-confirmar" type="button">Pedir remoção</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="conta-toast" id="conta-toast" hidden role="status" aria-live="polite"></div>
+
   <script src="/assets/site.js?v=202611301500"></script>
-  <script src="/assets/track.js?v=202612092100"></script>
+  <script src="/assets/track.js?v=202612100010"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
   <script src="/assets/conta.js?v=202612100010"></script>
 </body>

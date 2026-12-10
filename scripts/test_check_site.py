@@ -7733,6 +7733,7 @@ class AccountPageTest(unittest.TestCase):
     def valid_html(self, *, robots: str = "noindex, nofollow", title: str = C.ACCOUNT_TITLE,
                    group: str = "conta", main_mask: str = ' data-clarity-mask="true"',
                    form_mask: str = ' data-clarity-mask="true"',
+                   dialog_mask: str = ' data-clarity-mask="true"',
                    css: str = "/assets/conta.css?v=202612100010",
                    js: str = "/assets/conta.js?v=202612100010") -> str:
         return (
@@ -7745,6 +7746,7 @@ class AccountPageTest(unittest.TestCase):
             f"<script>gtag('config','G-K7Y87QNCX8',{{content_group:'{group}'}});</script>"
             f'</head><body>'
             f'<main id="conta-main"{main_mask}><form id="perfil-form"{form_mask}></form></main>'
+            f'<div role="dialog"{dialog_mask}></div>'
             f'<script src="{js}"></script></body></html>'
         )
 
@@ -7788,6 +7790,10 @@ class AccountPageTest(unittest.TestCase):
         self.seed_valid()
         self.w(C.ACCOUNT_PAGE, self.valid_html(form_mask=""))
         self.assertTrue(any("<form>" in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(dialog_mask=""))
+        self.assertTrue(any('role="dialog"' in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
 
         self.seed_valid()
         self.w(C.ACCOUNT_PAGE, self.valid_html(css="/assets/conta.css"))

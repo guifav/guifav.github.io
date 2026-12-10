@@ -320,36 +320,46 @@ async function handlePostLgpdRemocao(
 
   const nowMs = deps.now();
   const nowIso = new Date(nowMs).toISOString();
+  const cutoffIso = new Date(nowMs - LGPD_COOLDOWN_MS).toISOString();
   const emailHmac = await lgpdPedidoHmac(email, env.FORGET_HMAC_KEY);
 
+  // Reserva atômica condicional no D1 ANTES do Resend: impede corrida entre pedidos simultâneos e garante
+  // que uma falha do D1 nunca deixa o email enviado sem trava gravada.
+  let changes: number | undefined;
   try {
-    const existing = await env.DB
-      .prepare('SELECT pedido_em FROM lgpd_pedidos WHERE email_hmac = ?')
-      .bind(emailHmac)
-      .first<{ pedido_em: unknown }>();
-    if (existing) {
-      const prevMs = typeof existing.pedido_em === 'string' ? Date.parse(existing.pedido_em) : Number.NaN;
-      if (!Number.isFinite(prevMs)) {
-        console.error('conta/lgpd-remocao registro inválido');
-        return json(500, { ok: false, erro: 'Falha ao verificar o pedido.' }, h);
-      }
-      if (nowMs - prevMs < LGPD_COOLDOWN_MS) {
-        return json(429, {
-          ok: false,
-          erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
-        }, h);
-      }
-    }
+    const res = await env.DB
+      .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
+        VALUES (?, ?)
+        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
+        WHERE lgpd_pedidos.pedido_em <= ?`)
+      .bind(emailHmac, nowIso, cutoffIso)
+      .run();
+    changes = res?.meta?.changes;
   } catch (e) {
-    console.error(`conta/lgpd-remocao não lido: ${motivo(e)}`);
+    console.error(`conta/lgpd-remocao reserva falhou: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+  if (typeof changes !== 'number') {
+    console.error('conta/lgpd-remocao sem contagem de linhas do D1');
+    return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+  if (changes === 0) {
+    return json(429, {
+      ok: false,
+      erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
+    }, h);
   }
 
   const mail = lgpdAlertEmail(email, nowIso);
+  let sentOk = false;
   try {
     const res = await deps.fetch(RESEND_EMAILS_URL, {
       method: 'POST',
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'content-type': 'application/json',
+        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${nowMs}`,
+      },
       body: JSON.stringify({
         from,
         to: [destino],
@@ -358,31 +368,28 @@ async function handlePostLgpdRemocao(
         text: mail.text,
       }),
     });
-    if (!res.ok) {
+    if (res.ok) {
+      sentOk = true;
+    } else {
       console.error(`conta/lgpd-remocao envio falhou: HTTP ${res.status}`);
-      return json(502, {
-        ok: false,
-        erro: 'Não foi possível enviar seu pedido agora. Tente novamente em alguns minutos ou escreva para contact@guifav.dev.',
-      }, h);
     }
   } catch (e) {
     console.error(`conta/lgpd-remocao envio falhou: ${motivo(e)}`);
+  }
+
+  if (!sentOk) {
+    try {
+      await env.DB
+        .prepare('DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?')
+        .bind(emailHmac, nowIso)
+        .run();
+    } catch (e) {
+      console.error(`conta/lgpd-remocao rollback falhou: ${motivo(e)}`);
+    }
     return json(502, {
       ok: false,
       erro: 'Não foi possível enviar seu pedido agora. Tente novamente em alguns minutos ou escreva para contact@guifav.dev.',
     }, h);
-  }
-
-  try {
-    await env.DB
-      .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
-        VALUES (?, ?)
-        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em`)
-      .bind(emailHmac, nowIso)
-      .run();
-  } catch (e) {
-    // O alerta já foi entregue ao Resend: loga a falha da trava sem o email e confirma o envio ao titular.
-    console.error(`conta/lgpd-remocao trava não gravada: ${motivo(e)}`);
   }
 
   return json(200, {

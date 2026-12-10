@@ -14,8 +14,10 @@ class El {
   attrs: Record<string, string> = {};
   hidden = false;
   disabled = false;
+  inert = false;
   value = '';
   textContent = '';
+  clicked = 0;
   handlers: Record<string, Array<(e: unknown) => void>> = {};
   onFocus?: (el: El) => void;
   constructor(tag: string, attrs: Record<string, string> = {}, onFocus?: (el: El) => void) {
@@ -38,6 +40,10 @@ class El {
   dispatch(type: string, ev: Record<string, unknown> = {}) {
     for (const fn of this.handlers[type] ?? []) fn({ target: this, preventDefault: () => {}, ...ev });
   }
+  click() {
+    this.clicked += 1;
+    this.dispatch('click');
+  }
   focus() {
     this.onFocus?.(this);
   }
@@ -47,6 +53,8 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
 interface SetupOpts {
   hasGate?: boolean;
+  omitSignOut?: boolean;
+  menuSignOutBtn?: El | null;
   logged?: boolean;
   uid?: string | null;
   firstName?: string | null;
@@ -63,6 +71,7 @@ function setupConta(opts: SetupOpts = {}) {
   const onFocus = (el: El) => { activeEl = el; };
 
   const els: Record<string, El> = {
+    'conta-page': new El('div', { id: 'conta-page', class: 'container' }, onFocus),
     'conta-main': new El('main', { id: 'conta-main', 'data-clarity-mask': 'true' }, onFocus),
     'conta-carregando': new El('div', { id: 'conta-carregando' }, onFocus),
     'conta-fora': new El('div', { id: 'conta-fora' }, onFocus),
@@ -86,6 +95,7 @@ function setupConta(opts: SetupOpts = {}) {
     'conta-sair': new El('button', { id: 'conta-sair' }, onFocus),
     'lgpd-abrir': new El('button', { id: 'lgpd-abrir' }, onFocus),
     'lgpd-modal': new El('div', { id: 'lgpd-modal' }, onFocus),
+    'lgpd-modal-box': new El('div', { id: 'lgpd-modal-box', tabindex: '-1' }, onFocus),
     'lgpd-modal-email': new El('strong', { id: 'lgpd-modal-email' }, onFocus),
     'lgpd-modal-status': new El('p', { id: 'lgpd-modal-status' }, onFocus),
     'lgpd-cancelar': new El('button', { id: 'lgpd-cancelar' }, onFocus),
@@ -162,32 +172,41 @@ function setupConta(opts: SetupOpts = {}) {
     return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'erro' }) };
   };
 
-  const makeGate = () => ({
-    logged: () => state.logged,
-    uid: () => (state.logged ? state.uid : null),
-    firstName: () => (state.logged ? state.firstName : null),
-    idToken: async () => (state.logged ? state.token : null),
-    ready: opts.readyFn ?? (async () => state.logged),
-    require: async () => {
-      state.requireCalls += 1;
-      if (opts.requireFn) return opts.requireFn();
-      state.logged = true;
-      state.uid = state.uid ?? 'Uid1';
-      state.firstName = state.firstName ?? 'Ana';
-      return true;
-    },
-    signOut: async () => {
-      state.signOutCalls += 1;
-      if (opts.signOutFn) return opts.signOutFn();
-      state.logged = false;
-      state.uid = null;
-      for (const fn of winHandlers['guifav-auth-change'] ?? []) fn({});
-    },
-  });
+  const makeGate = () => {
+    const g: Record<string, unknown> = {
+      logged: () => state.logged,
+      uid: () => (state.logged ? state.uid : null),
+      firstName: () => (state.logged ? state.firstName : null),
+      idToken: async () => (state.logged ? state.token : null),
+      ready: opts.readyFn ?? (async () => state.logged),
+      require: async () => {
+        state.requireCalls += 1;
+        if (opts.requireFn) return opts.requireFn();
+        state.logged = true;
+        state.uid = state.uid ?? 'Uid1';
+        state.firstName = state.firstName ?? 'Ana';
+        return true;
+      },
+    };
+    if (!opts.omitSignOut) {
+      g.signOut = async () => {
+        state.signOutCalls += 1;
+        if (opts.signOutFn) return opts.signOutFn();
+        state.logged = false;
+        state.uid = null;
+        for (const fn of winHandlers['guifav-auth-change'] ?? []) fn({});
+      };
+    }
+    return g;
+  };
 
   const ctx: Record<string, unknown> = {
     document: {
       getElementById: (id: string) => els[id] ?? null,
+      querySelector: (sel: string) => {
+        if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
+        return null;
+      },
       querySelectorAll: (sel: string) => {
         if (sel === '.conta-panel') return [els['p-perfil']];
         if (sel === '.conta-tabs a[data-tab]') return [tabPerfil];
@@ -458,10 +477,12 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   await flush();
   await flush();
 
-  // Abrir foca Cancelar; Tab circula; Escape fecha e restaura foco em Pedir remoção.
+  // Abrir foca Cancelar e aplica inert + aria-hidden ao fundo; Tab circula; Escape fecha e restaura fundo + foco.
   s.els['lgpd-abrir'].focus();
   s.els['lgpd-abrir'].dispatch('click');
   assert.equal(s.els['lgpd-modal'].hidden, false);
+  assert.equal(s.els['conta-page'].inert, true);
+  assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), 'true');
   assert.equal(s.activeElement(), s.els['lgpd-cancelar']);
 
   assert.equal(s.keydown('Tab', { shiftKey: true }), true);
@@ -471,6 +492,8 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
 
   assert.equal(s.keydown('Escape'), true);
   assert.equal(s.els['lgpd-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), null);
   assert.equal(s.activeElement(), s.els['lgpd-abrir']);
 
   // Clique no backdrop fecha.
@@ -515,7 +538,80 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   await flush();
   await flush();
   assert.equal(s.els['lgpd-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), null);
   assert.equal(s.activeElement(), s.els['lgpd-abrir']);
   assert.equal(s.els['conta-toast'].hidden, false);
   assert.match(s.els['conta-toast'].textContent, /15 dias/);
+});
+
+test('modal LGPD durante envio pendente: aria-busy, foco preso no modal em Tab/Shift+Tab e Escape bloqueado', async () => {
+  let resolvePost!: (v: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === LGPD_URL && init?.method === 'POST') {
+        return new Promise((r) => { resolvePost = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+  await flush();
+
+  s.els['lgpd-abrir'].focus();
+  s.els['lgpd-abrir'].dispatch('click');
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+
+  // Requisição pendente: botões desabilitados, aria-busy="true", foco na caixa do modal.
+  assert.equal(s.els['lgpd-modal'].getAttribute('aria-busy'), 'true');
+  assert.equal(s.els['lgpd-cancelar'].disabled, true);
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.equal(s.activeElement(), s.els['lgpd-modal-box']);
+
+  // Tab e Shift+Tab chamam preventDefault() e mantêm foco na caixa do modal.
+  assert.equal(s.keydown('Tab', { shiftKey: false }), true);
+  assert.equal(s.activeElement(), s.els['lgpd-modal-box']);
+  assert.equal(s.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(s.activeElement(), s.els['lgpd-modal-box']);
+
+  // Escape não fecha enquanto enviando.
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['lgpd-modal'].hidden, false);
+
+  // Ao concluir com 200: limpa aria-busy e inert, fecha modal e restaura foco.
+  resolvePost({ ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Pedido recebido.' }) });
+  await flush();
+  await flush();
+  assert.equal(s.els['lgpd-modal'].hidden, true);
+  assert.equal(s.els['lgpd-modal'].getAttribute('aria-busy'), null);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.activeElement(), s.els['lgpd-abrir']);
+});
+
+test('fallback do botão Sair sem gate.signOut (cache antigo de auth.js): aciona menu do cabeçalho ou avisa o usuário', async () => {
+  // 1. Sem gate.signOut, mas com botão Sair no menu do cabeçalho.
+  const menuBtn = new El('button', { role: 'menuitem' });
+  const s1 = setupConta({ logged: true, uid: 'Uid1', omitSignOut: true, menuSignOutBtn: menuBtn });
+  await flush();
+  await flush();
+  s1.els['conta-sair'].dispatch('click');
+  assert.equal(menuBtn.clicked, 1);
+
+  // 2. Sem gate.signOut e sem botão no menu: exibe toast informativo, nunca falha em silêncio.
+  const s2 = setupConta({ logged: true, uid: 'Uid1', omitSignOut: true, menuSignOutBtn: null });
+  await flush();
+  await flush();
+  s2.els['conta-sair'].dispatch('click');
+  assert.equal(s2.els['conta-toast'].hidden, false);
+  assert.match(s2.els['conta-toast'].textContent, /menu da conta/);
 });

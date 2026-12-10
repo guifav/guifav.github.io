@@ -13,6 +13,7 @@
   var mainEl = d.getElementById('conta-main');
   if (!mainEl) return;
 
+  var pageEl = d.getElementById('conta-page');
   var loadingEl = d.getElementById('conta-carregando');
   var outEl = d.getElementById('conta-fora');
   var loggedEl = d.getElementById('conta-logado');
@@ -34,6 +35,7 @@
   var signOutBtn = d.getElementById('conta-sair');
   var lgpdOpenBtn = d.getElementById('lgpd-abrir');
   var lgpdModal = d.getElementById('lgpd-modal');
+  var lgpdModalBox = d.getElementById('lgpd-modal-box');
   var lgpdModalEmail = d.getElementById('lgpd-modal-email');
   var lgpdModalStatus = d.getElementById('lgpd-modal-status');
   var lgpdCancelBtn = d.getElementById('lgpd-cancelar');
@@ -134,10 +136,19 @@
     setHidden(loadErrEl, true);
   }
 
+  function setBackgroundInert(on) {
+    if (!pageEl) return;
+    pageEl.inert = Boolean(on);
+    if (on) pageEl.setAttribute('aria-hidden', 'true');
+    else pageEl.removeAttribute('aria-hidden');
+  }
+
   function closeModal(restoreFocus) {
     if (sendingLgpd) return;
     if (lgpdModal && !lgpdModal.hidden) {
       lgpdModal.hidden = true;
+      lgpdModal.removeAttribute('aria-busy');
+      setBackgroundInert(false);
       setModalStatus('');
       if (restoreFocus !== false) {
         var target = lastFocus || lgpdOpenBtn;
@@ -153,8 +164,11 @@
     if (!lgpdModal || !gate || !gate.logged()) return;
     lastFocus = d.activeElement || lgpdOpenBtn;
     setModalStatus('');
+    lgpdModal.removeAttribute('aria-busy');
     lgpdModal.hidden = false;
+    setBackgroundInert(true);
     if (lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') lgpdCancelBtn.focus();
+    else if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
   }
 
   function showOutState() {
@@ -332,8 +346,10 @@
 
     var seq = loadSeq;
     sendingLgpd = true;
+    if (lgpdModal) lgpdModal.setAttribute('aria-busy', 'true');
     if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = true;
     if (lgpdCancelBtn) lgpdCancelBtn.disabled = true;
+    if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
     setModalStatus('');
 
     Promise.resolve(gate.idToken()).then(function (token) {
@@ -354,6 +370,7 @@
               ? data.mensagem
               : 'Pedido recebido. Você receberá a confirmação por email em até 15 dias.';
             sendingLgpd = false;
+            if (lgpdModal) lgpdModal.removeAttribute('aria-busy');
             if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
             if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
             closeModal(true);
@@ -373,8 +390,12 @@
       setModalStatus('Não foi possível enviar seu pedido agora. Tente novamente ou escreva para contact@guifav.dev.');
     }).finally(function () {
       sendingLgpd = false;
+      if (lgpdModal) lgpdModal.removeAttribute('aria-busy');
       if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
       if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
+      if (lgpdModal && !lgpdModal.hidden && lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') {
+        lgpdCancelBtn.focus();
+      }
     });
   }
 
@@ -426,7 +447,18 @@
 
   if (signOutBtn) {
     signOutBtn.addEventListener('click', function () {
-      if (gate && typeof gate.signOut === 'function') gate.signOut();
+      if (gate && typeof gate.signOut === 'function') {
+        gate.signOut();
+        return;
+      }
+      var menuSignOut = typeof d.querySelector === 'function'
+        ? d.querySelector('#guifav-auth-menu button[role="menuitem"]')
+        : null;
+      if (menuSignOut && typeof menuSignOut.click === 'function') {
+        menuSignOut.click();
+        return;
+      }
+      showToast('Use o menu da conta no topo da página para sair.');
     });
   }
 
@@ -449,9 +481,21 @@
       var focusables = [];
       if (lgpdCancelBtn && !lgpdCancelBtn.disabled) focusables.push(lgpdCancelBtn);
       if (lgpdConfirmBtn && !lgpdConfirmBtn.disabled) focusables.push(lgpdConfirmBtn);
-      if (focusables.length < 2) return;
+      if (focusables.length === 0) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
+        return;
+      }
+      if (focusables.length === 1) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof focusables[0].focus === 'function') focusables[0].focus();
+        return;
+      }
       var active = d.activeElement;
-      if (e.shiftKey && active === focusables[0]) {
+      if (focusables.indexOf(active) < 0) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        (e.shiftKey ? focusables[focusables.length - 1] : focusables[0]).focus();
+      } else if (e.shiftKey && active === focusables[0]) {
         if (typeof e.preventDefault === 'function') e.preventDefault();
         focusables[focusables.length - 1].focus();
       } else if (!e.shiftKey && active === focusables[focusables.length - 1]) {
