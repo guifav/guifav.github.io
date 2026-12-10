@@ -7917,6 +7917,23 @@ class AccountPageTest(unittest.TestCase):
                         f"{sel}: contraste {ratio:.2f}:1 (< 3.0) de {color_expr} sobre {bg_tok} no tema {theme_name}",
                     )
 
+    def test_privacy_policy_documents_logged_in_emails_materials_and_saved(self):
+        priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<h2 id="conta">', priv)
+        for trecho in (
+            "Artigos salvos.",
+            "Emails e Radar pela área logada.",
+            "sem novo link de confirmação por email",
+            "Os formulários públicos do blog e do Radar continuam exigindo confirmação por link no email.",
+            "como prova do seu consentimento",
+            "Ao ligar o Radar pela primeira vez, os Expert Insights ligam junto",
+            "Materiais pela conta.",
+            "sem preencher formulário nem teste antirrobô",
+            "validade de 7 dias dos links",
+        ):
+            self.assertIn(trecho, priv)
+        self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

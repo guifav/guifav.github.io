@@ -1,0 +1,870 @@
+// Testes das preferências de email da área logada /conta/ (issue #284, corte 5):
+//   GET /conta/emails  leitura ao vivo no Resend (bloqueado, 404, unsubscribed, segmento, tópicos paginados, 502/503)
+//   PUT /conta/emails  Decisões 1 e 2, proteção contra tópico dormente, prova de consentimento HEX64, opt_out por tópico
+// Rodar em workers/newsletter/: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { handle, type Env } from '../src/index.ts';
+import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
+import { CONTA_BODY_MAX } from '../src/conta.ts';
+import { contaNewsletterConfirmId } from '../src/conta-emails.ts';
+import { INTERESSES } from '../src/materiais.ts';
+import { bloqueadoHmac } from '../src/bloqueio.ts';
+import { d1, rows, capturaErros } from './d1.ts';
+
+const NOW = Date.UTC(2026, 11, 10, 5, 0, 0);
+const NOW_SEC = Math.floor(NOW / 1000);
+const FORGET_KEY = 'chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789';
+const TOML = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf-8');
+const tomlVar = (k: string) => TOML.match(new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm'))![1];
+const enc = new TextEncoder();
+const b64urlJson = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf-8').toString('base64url');
+
+const pair = await crypto.subtle.generateKey(
+  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+  true, ['sign', 'verify'],
+);
+const pub = await crypto.subtle.exportKey('jwk', pair.publicKey);
+const JWK = { kty: pub.kty, n: pub.n, e: pub.e, alg: 'RS256', use: 'sig', kid: 'kid-emails' };
+
+async function token(over: Record<string, unknown> = {}, nowSec = NOW_SEC): Promise<string> {
+  const payload = {
+    iss: FIREBASE_ISSUER, aud: FIREBASE_PROJECT_ID, sub: 'UidEmails123', iat: nowSec - 60, exp: nowSec + 3600,
+    email: 'Leitor@Exemplo.com', email_verified: true, firebase: { tenant: FIREBASE_TENANT_ID, sign_in_provider: 'google.com' },
+    ...over,
+  };
+  const input = `${b64urlJson({ alg: 'RS256', typ: 'JWT', kid: JWK.kid })}.${b64urlJson(payload)}`;
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, enc.encode(input)));
+  return `${input}.${Buffer.from(sig).toString('base64url')}`;
+}
+
+type TopicSub = 'opt_in' | 'opt_out' | null;
+type Call = { url: string; method: string; body: any };
+
+interface SetupOpts {
+  contact?: 'none' | 'active' | 'unsubscribed';
+  segments?: string[];
+  ei?: TopicSub;
+  radar?: TopicSub;
+  extraTopics?: Array<{ id: string; subscription: 'opt_in' | 'opt_out' }>;
+  topicsPageSize?: number;
+  rlConta?: boolean;
+  resendKey?: string;
+  forgetKey?: string;
+  segmentId?: string;
+  topicId?: string;
+  radarTopicId?: string | undefined;
+  contactGetStatus?: number;
+  contactGetBadJson?: boolean;
+  segmentsStatus?: number;
+  topicsStatus?: number;
+  topicsBadJson?: boolean;
+  topicsBadSub?: boolean;
+  topicsRepeatCursor?: boolean;
+  createStatus?: number;
+  patchContactStatus?: number;
+  patchTopicsStatus?: number;
+  addSegStatus?: number;
+  throwOn?: string;
+  d1Falha?: RegExp;
+  d1Pendura?: RegExp;
+  forgetTimeoutMs?: number;
+  now?: number;
+}
+
+function setup(opts: SetupOpts = {}) {
+  resetJwksCache();
+  const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com', opts.d1Pendura);
+  const calls: Call[] = [];
+  const rl: string[] = [];
+  let clock = opts.now ?? NOW;
+
+  const exists = Boolean(opts.contact && opts.contact !== 'none');
+  const state = {
+    exists,
+    id: 'c1',
+    unsubscribed: opts.contact === 'unsubscribed',
+    segments: [...(opts.segments ?? (opts.contact === 'active' ? ['seg-1'] : []))],
+    ei: ('ei' in opts ? opts.ei : (exists ? 'opt_in' : null)) as TopicSub,
+    radar: ('radar' in opts ? opts.radar : (exists ? 'opt_out' : null)) as TopicSub,
+    props: {} as Record<string, string>,
+  };
+
+  const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const method = init?.method ?? 'GET';
+    if (url === JWKS_URL) {
+      return new Response(JSON.stringify({ keys: [JWK] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+      });
+    }
+    let body: any = init?.body;
+    if (typeof body === 'string' && (body.startsWith('{') || body.startsWith('['))) body = JSON.parse(body);
+    calls.push({ url, method, body });
+
+    if (opts.throwOn && url.includes(opts.throwOn)) {
+      throw new TypeError('falha de rede para leitor@exemplo.com');
+    }
+
+    // POST /contacts (upsert)
+    if (url === 'https://api.resend.com/contacts' && method === 'POST') {
+      if (opts.createStatus) return Response.json({ name: 'error' }, { status: opts.createStatus });
+      state.exists = true;
+      if (typeof body.unsubscribed === 'boolean') state.unsubscribed = body.unsubscribed;
+      for (const s of body.segments ?? []) {
+        if (s?.id && !state.segments.includes(s.id)) state.segments.push(s.id);
+      }
+      Object.assign(state.props, body.properties ?? {});
+      for (const t of body.topics ?? []) {
+        if (t.id === 'topic-1') state.ei = t.subscription;
+        if (t.id === 'topic-radar') state.radar = t.subscription;
+      }
+      return Response.json({ object: 'contact', id: state.id }, { status: 201 });
+    }
+
+    // GET /contacts/{id}/segments
+    if (url.startsWith(`https://api.resend.com/contacts/${state.id}/segments?`) && method === 'GET') {
+      if (opts.segmentsStatus) return Response.json({ name: 'error' }, { status: opts.segmentsStatus });
+      const q = new URL(url).searchParams;
+      const limit = Number(q.get('limit') ?? 100);
+      const after = q.get('after');
+      const start = after ? state.segments.indexOf(after) + 1 : 0;
+      const page = state.segments.slice(start, start + limit);
+      return Response.json({
+        object: 'list',
+        has_more: start + limit < state.segments.length,
+        data: page.map((id) => ({ id, name: id })),
+      });
+    }
+
+    // POST /contacts/{id}/segments/{segId}
+    if (url.startsWith(`https://api.resend.com/contacts/${state.id}/segments/`) && method === 'POST') {
+      const segId = url.split('/').pop()!;
+      const st = opts.addSegStatus ?? 201;
+      if (st < 300 && !state.segments.includes(segId)) state.segments.push(segId);
+      return st < 300 ? Response.json({ id: segId }, { status: st }) : Response.json({ name: 'conflict' }, { status: st });
+    }
+
+    // GET /contacts/{id}/topics
+    if (url.startsWith(`https://api.resend.com/contacts/${state.id}/topics?`) && method === 'GET') {
+      if (opts.topicsStatus) return Response.json({ name: 'error' }, { status: opts.topicsStatus });
+      if (opts.topicsBadJson) return new Response('<html>bad</html>', { status: 200, headers: { 'content-type': 'application/json' } });
+      if (opts.topicsBadSub) {
+        return Response.json({ object: 'list', has_more: false, data: [{ id: 'topic-1', subscription: 'invalido' }] });
+      }
+      const list: Array<{ id: string; subscription: string }> = [...(opts.extraTopics ?? [])];
+      if (state.ei !== null) list.push({ id: 'topic-1', subscription: state.ei });
+      if (state.radar !== null) list.push({ id: 'topic-radar', subscription: state.radar });
+
+      if (opts.topicsRepeatCursor) {
+        return Response.json({ object: 'list', has_more: true, data: [{ id: 't-other', subscription: 'opt_out' }] });
+      }
+      const q = new URL(url).searchParams;
+      const pageSize = opts.topicsPageSize ?? Number(q.get('limit') ?? 100);
+      const after = q.get('after');
+      const start = after ? list.findIndex((x) => x.id === after) + 1 : 0;
+      const page = list.slice(start, start + pageSize);
+      return Response.json({
+        object: 'list',
+        has_more: start + pageSize < list.length,
+        data: page,
+      });
+    }
+
+    // PATCH /contacts/{id}/topics
+    if (url === `https://api.resend.com/contacts/${state.id}/topics` && method === 'PATCH') {
+      if (!Array.isArray(body)) return Response.json({ name: 'validation_error' }, { status: 422 });
+      const st = opts.patchTopicsStatus ?? 200;
+      if (st < 300) {
+        for (const t of body) {
+          if (t.id === 'topic-1') state.ei = t.subscription;
+          if (t.id === 'topic-radar') state.radar = t.subscription;
+        }
+      }
+      return st < 300 ? Response.json({ object: 'contact_topics', id: state.id }) : Response.json({ name: 'error' }, { status: st });
+    }
+
+    // GET /contacts/{email}
+    if (url.startsWith('https://api.resend.com/contacts/') && method === 'GET') {
+      if (opts.contactGetStatus) return Response.json({ name: 'error' }, { status: opts.contactGetStatus });
+      if (opts.contactGetBadJson) return new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } });
+      if (!state.exists) return Response.json({ name: 'not_found' }, { status: 404 });
+      return Response.json({ id: state.id, email: 'leitor@exemplo.com', unsubscribed: state.unsubscribed });
+    }
+
+    // PATCH /contacts/{email}
+    if (url.startsWith('https://api.resend.com/contacts/') && method === 'PATCH') {
+      const st = opts.patchContactStatus ?? 200;
+      if (st < 300) {
+        if (typeof body.unsubscribed === 'boolean') state.unsubscribed = body.unsubscribed;
+        Object.assign(state.props, body.properties ?? {});
+      }
+      return st < 300 ? Response.json({ id: state.id }) : Response.json({ name: 'error' }, { status: st });
+    }
+
+    return new Response('inesperado', { status: 500 });
+  };
+
+  const env: Env = {
+    RESEND_API_KEY: 'resendKey' in opts ? (opts.resendKey as string) : 're_teste',
+    TURNSTILE_SECRET: 'ts_teste',
+    CONFIRM_SECRET: FORGET_KEY,
+    FORGET_HMAC_KEY: 'forgetKey' in opts ? (opts.forgetKey as string) : FORGET_KEY,
+    FROM: tomlVar('FROM'),
+    MATERIAL_FROM: tomlVar('MATERIAL_FROM'),
+    REPLY_TO: tomlVar('REPLY_TO'),
+    CONTA_FROM: tomlVar('CONTA_FROM'),
+    SEGMENT_ID: 'segmentId' in opts ? (opts.segmentId as string) : 'seg-1',
+    TOPIC_ID: 'topicId' in opts ? (opts.topicId as string) : 'topic-1',
+    RADAR_TOPIC_ID: 'radarTopicId' in opts ? opts.radarTopicId : 'topic-radar',
+    RADAR_FROM: tomlVar('RADAR_FROM'),
+    SITE_ORIGIN: tomlVar('SITE_ORIGIN'),
+    BLOG_URL: tomlVar('BLOG_URL'),
+    WORKER_URL: tomlVar('WORKER_URL'),
+    TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
+    RL_EMAIL: { limit: async () => ({ success: true }) },
+    RL_IP: { limit: async () => ({ success: true }) },
+    RL_CURSO: { limit: async () => ({ success: true }) },
+    RL_CONTA: { limit: async ({ key }) => (rl.push(key), { success: opts.rlConta ?? true }) },
+    DB: base,
+    GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
+  };
+
+  const run = (req: Request) =>
+    handle(req, env, {
+      fetch: fetchFn as typeof fetch,
+      now: () => clock,
+      waitUntil: () => {},
+      forgetTimeoutMs: opts.forgetTimeoutMs,
+    });
+
+  return {
+    run,
+    env,
+    db: base.raw,
+    calls,
+    rl,
+    state,
+    setNow: (ms: number) => { clock = ms; },
+    conversions: () => rows(base.raw, 'conversions'),
+    bloquear: async (email = 'leitor@exemplo.com') => {
+      const hmac = await bloqueadoHmac(email, FORGET_KEY);
+      base.raw.prepare('INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, ?)').run(hmac, new Date(NOW).toISOString());
+    },
+  };
+}
+
+function makeReq(o: {
+  method?: string;
+  origin?: string | null;
+  tok?: string | null;
+  body?: string | Uint8Array;
+  contentType?: string | null;
+  ip?: string;
+} = {}) {
+  const headers: Record<string, string> = {};
+  if (o.origin !== null) headers.origin = o.origin ?? 'https://guifav.dev';
+  if (o.tok) headers.authorization = `Bearer ${o.tok}`;
+  if (o.ip) headers['cf-connecting-ip'] = o.ip;
+  if (o.contentType !== null && o.contentType !== undefined) {
+    headers['content-type'] = o.contentType;
+  } else if (o.contentType === undefined && o.method === 'PUT' && o.body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+  return new Request('https://insights.guifav.dev/conta/emails', { method: o.method ?? 'GET', headers, body: o.body });
+}
+
+// ---------------------------------------------------------------- GET /conta/emails
+
+test('GET /conta/emails: 404, unsubscribed:true e fora do segmento devolvem ambos false sem inventar estado', async () => {
+  const tok = await token();
+
+  // Contato ausente (404)
+  const s404 = setup({ contact: 'none' });
+  const r404 = await s404.run(makeReq({ tok }));
+  assert.equal(r404.status, 200);
+  assert.equal(r404.headers.get('cache-control'), 'no-store');
+  assert.equal(r404.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+  assert.deepEqual(await r404.json(), { expert_insights: false, radar: false, bloqueado: false });
+  assert.equal(s404.calls.length, 1, '404 não precisa chamar /segments nem /topics');
+
+  // Contato unsubscribed:true mesmo com tópicos opt_in dormentes
+  const sUns = setup({ contact: 'unsubscribed', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_in' });
+  const rUns = await sUns.run(makeReq({ tok }));
+  assert.equal(rUns.status, 200);
+  assert.deepEqual(await rUns.json(), { expert_insights: false, radar: false, bloqueado: false });
+  assert.equal(sUns.calls.length, 1, 'unsubscribed:true não precisa chamar /segments nem /topics');
+
+  // Contato fora do SEGMENT_ID mesmo com tópicos opt_in dormentes
+  const sOut = setup({ contact: 'active', segments: ['seg-outro'], ei: 'opt_in', radar: 'opt_in' });
+  const rOut = await sOut.run(makeReq({ tok }));
+  assert.equal(rOut.status, 200);
+  assert.deepEqual(await rOut.json(), { expert_insights: false, radar: false, bloqueado: false });
+  assert.ok(!sOut.calls.some((c) => c.url.includes('/topics')), 'fora do segmento não precisa chamar /topics');
+});
+
+test('GET /conta/emails: ativo no segmento devolve combinações exatas de tópicos e pagina /topics', async () => {
+  const tok = await token();
+
+  const combos: Array<[TopicSub, TopicSub, boolean, boolean]> = [
+    ['opt_in', 'opt_in', true, true],
+    ['opt_in', 'opt_out', true, false],
+    ['opt_out', 'opt_in', false, true],
+    ['opt_out', 'opt_out', false, false],
+    [null, null, false, false],
+  ];
+  for (const [ei, radar, expEi, expRadar] of combos) {
+    const s = setup({ contact: 'active', segments: ['seg-1'], ei, radar });
+    const r = await s.run(makeReq({ tok }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { expert_insights: expEi, radar: expRadar, bloqueado: false });
+  }
+
+  // Paginação de /topics em 3 páginas (t-a, t-b na p1; topic-1 na p2; topic-radar na p3)
+  const sPag = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_in',
+    extraTopics: [
+      { id: 't-a', subscription: 'opt_out' },
+      { id: 't-b', subscription: 'opt_out' },
+    ],
+    topicsPageSize: 2,
+  });
+  const rPag = await sPag.run(makeReq({ tok }));
+  assert.equal(rPag.status, 200);
+  assert.deepEqual(await rPag.json(), { expert_insights: true, radar: true, bloqueado: false });
+  const topicGets = sPag.calls.filter((c) => c.url.includes('/topics?'));
+  assert.equal(topicGets.length, 2);
+  assert.match(topicGets[1].url, /after=t-b/);
+});
+
+test('GET /conta/emails: email_bloqueado devolve bloqueado:true sem chamar Resend; erros/429 devolvem 502/503 sem inventar estado nem vazar email', async () => {
+  const tok = await token();
+
+  // Bloqueado
+  const sBloq = setup({ contact: 'active', ei: 'opt_in', radar: 'opt_in' });
+  await sBloq.bloquear();
+  const rBloq = await sBloq.run(makeReq({ tok }));
+  assert.equal(rBloq.status, 200);
+  assert.deepEqual(await rBloq.json(), { expert_insights: false, radar: false, bloqueado: true });
+  assert.equal(sBloq.calls.length, 0, 'email bloqueado não chama Resend');
+
+  // Erro na consulta de email_bloqueado -> 502 sem chamar Resend e sem email no log
+  const sD1Err = setup({ d1Falha: /email_bloqueado/ });
+  let logs = await capturaErros(async () => {
+    const r = await sD1Err.run(makeReq({ tok }));
+    assert.equal(r.status, 502);
+  });
+  assert.equal(sD1Err.calls.length, 0);
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  // Falhas no Resend: 429 -> 503; 500/rede/JSON inválido/cursor inválido -> 502
+  const casos: Array<[string, SetupOpts, number]> = [
+    ['contato 429', { contact: 'active', contactGetStatus: 429 }, 503],
+    ['contato 500', { contact: 'active', contactGetStatus: 500 }, 502],
+    ['contato json inválido', { contact: 'active', contactGetBadJson: true }, 502],
+    ['contato rede', { contact: 'active', throwOn: '/contacts/' }, 502],
+    ['segments 429', { contact: 'active', segmentsStatus: 429 }, 502],
+    ['segments 500', { contact: 'active', segmentsStatus: 500 }, 502],
+    ['topics 429', { contact: 'active', topicsStatus: 429 }, 503],
+    ['topics 500', { contact: 'active', topicsStatus: 500 }, 502],
+    ['topics json inválido', { contact: 'active', topicsBadJson: true }, 502],
+    ['topics subscription inválida', { contact: 'active', topicsBadSub: true }, 502],
+    ['topics cursor repetido', { contact: 'active', ei: null, radar: null, topicsRepeatCursor: true }, 502],
+  ];
+  for (const [nome, opts, expectedStatus] of casos) {
+    const s = setup(opts);
+    logs = await capturaErros(async () => {
+      const r = await s.run(makeReq({ tok }));
+      assert.equal(r.status, expectedStatus, nome);
+    });
+    assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), `${nome}: ${logs.join('|')}`);
+  }
+});
+
+// ---------------------------------------------------------------- PUT ligar expert_insights
+
+test('PUT /conta/emails ligar expert_insights: contato 404 grava ambos os tópicos explicitamente e registra conversão HEX64 com origem', async () => {
+  const tok = await token();
+  const s = setup({ contact: 'none' });
+  const r = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({
+      email: 'outro@evil.example', // ignorado: email sempre do token
+      lista: 'expert_insights',
+      ativo: true,
+      canal: 'social',
+      fonte: 'linkedin',
+      utm_source: 'linkedin',
+      utm_medium: 'social',
+      utm_campaign: 'c5',
+      entrada: '/conta/',
+    }),
+  }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: false,
+    expert_insights_ligado_junto: false,
+  });
+
+  const post = s.calls.find((c) => c.url === 'https://api.resend.com/contacts' && c.method === 'POST');
+  assert.ok(post);
+  assert.equal(post!.body.email, 'leitor@exemplo.com');
+  assert.equal(post!.body.unsubscribed, false);
+  assert.deepEqual(post!.body.segments, [{ id: 'seg-1' }]);
+  assert.equal(post!.body.properties.site_confirmed_at, new Date(NOW).toISOString());
+  assert.deepEqual(post!.body.topics, [
+    { id: 'topic-1', subscription: 'opt_in' },
+    { id: 'topic-radar', subscription: 'opt_out' },
+  ]);
+  assert.equal(s.state.ei, 'opt_in');
+  assert.equal(s.state.radar, 'opt_out');
+
+  const convs = s.conversions();
+  assert.equal(convs.length, 1);
+  const expectedId = await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights'], '2026-12-10');
+  assert.match(expectedId, /^[0-9a-f]{64}$/);
+  assert.equal(convs[0].id, expectedId);
+  assert.equal(convs[0].email, 'leitor@exemplo.com');
+  assert.equal(convs[0].action, 'newsletter_confirm');
+  assert.equal(convs[0].material, null);
+  assert.deepEqual(JSON.parse(convs[0].interests), [INTERESSES.EXPERT_INSIGHTS]);
+  assert.equal(convs[0].verified, 1);
+  assert.equal(convs[0].origin_channel, 'social');
+  assert.equal(convs[0].origin_source, 'linkedin');
+  assert.equal(convs[0].utm_campaign, 'c5');
+  assert.equal(convs[0].landing_path, '/conta/');
+});
+
+test('PUT /conta/emails ligar expert_insights: NUNCA ressuscita RADAR_TOPIC_ID opt_in dormente atrás de unsubscribed:true ou fora do segmento', async () => {
+  const tok = await token();
+
+  // Caso 1: unsubscribed:true com RADAR_TOPIC_ID: opt_in dormente
+  const sUns = setup({ contact: 'unsubscribed', segments: ['seg-1'], ei: 'opt_out', radar: 'opt_in' });
+  const rUns = await sUns.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rUns.status, 200);
+  assert.deepEqual(await rUns.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: false,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sUns.state.unsubscribed, false);
+  assert.equal(sUns.state.ei, 'opt_in');
+  assert.equal(sUns.state.radar, 'opt_out', 'Radar dormente DEVE ser sobrescrito para opt_out');
+  assert.deepEqual(JSON.parse(sUns.conversions()[0].interests), [INTERESSES.EXPERT_INSIGHTS]);
+
+  // Caso 2: fora do SEGMENT_ID com RADAR_TOPIC_ID: opt_in dormente
+  const sOut = setup({ contact: 'active', segments: ['seg-outro'], ei: 'opt_out', radar: 'opt_in' });
+  const rOut = await sOut.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rOut.status, 200);
+  assert.deepEqual(await rOut.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: false,
+    expert_insights_ligado_junto: false,
+  });
+  assert.ok(sOut.state.segments.includes('seg-1'));
+  assert.equal(sOut.state.ei, 'opt_in');
+  assert.equal(sOut.state.radar, 'opt_out', 'Radar dormente fora do segmento DEVE ser sobrescrito para opt_out');
+  assert.deepEqual(JSON.parse(sOut.conversions()[0].interests), [INTERESSES.EXPERT_INSIGHTS]);
+
+  // Caso 3: contato já ativo no segmento com Radar ligado -> mantém Radar ligado!
+  const sActive = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_out', radar: 'opt_in' });
+  const rActive = await sActive.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rActive.status, 200);
+  assert.deepEqual(await rActive.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sActive.state.ei, 'opt_in');
+  assert.equal(sActive.state.radar, 'opt_in');
+  assert.deepEqual(JSON.parse(sActive.conversions()[0].interests), [INTERESSES.EXPERT_INSIGHTS]);
+});
+
+test('PUT /conta/emails: fallback 409 no POST /contacts aplica PATCH /topics ANTES de PATCH unsubscribed:false e verifica inSegment', async () => {
+  const tok = await token();
+
+  // Fallback bem-sucedido (POST /contacts -> 409, POST /segments -> 409 mas já está no segmento)
+  const sOk = setup({
+    contact: 'unsubscribed',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_in',
+    createStatus: 409,
+    addSegStatus: 409,
+  });
+  const rOk = await sOk.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rOk.status, 200);
+  assert.equal(sOk.state.unsubscribed, false);
+  assert.equal(sOk.state.ei, 'opt_in');
+  assert.equal(sOk.state.radar, 'opt_out');
+  const idxPatchTopics = sOk.calls.findIndex((c) => c.url.endsWith('/topics') && c.method === 'PATCH');
+  const idxPatchContact = sOk.calls.findIndex((c) => c.url.includes('leitor@exemplo.com') && c.method === 'PATCH');
+  assert.ok(idxPatchTopics >= 0 && idxPatchContact > idxPatchTopics, 'PATCH /topics deve vir antes de remover unsubscribed:true');
+
+  // Se PATCH /topics falhar no fallback, unsubscribed:true permanece intacto e responde 502 sem conversão!
+  const sFail = setup({
+    contact: 'unsubscribed',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_in',
+    createStatus: 409,
+    patchTopicsStatus: 500,
+  });
+  await capturaErros(async () => {
+    const rFail = await sFail.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+    }));
+    assert.equal(rFail.status, 502);
+  });
+  assert.equal(sFail.state.unsubscribed, true, 'contato permanece unsubscribed se PATCH /topics falhou');
+  assert.deepEqual(sFail.conversions(), []);
+});
+
+// ---------------------------------------------------------------- PUT ligar radar (Decisão 2) + idempotência + bloqueio
+
+test('PUT /conta/emails ligar radar (Decisão 2): contato 404 liga Expert Insights junto; quem tinha opt_out em EI continua fora', async () => {
+  const tok = await token();
+
+  // Contato novo (404) -> liga ambos (expert_insights_ligado_junto: true) e grava ambos os interesses
+  const sNew = setup({ contact: 'none' });
+  const rNew = await sNew.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rNew.status, 200);
+  assert.deepEqual(await rNew.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: true,
+    expert_insights_ligado_junto: true,
+  });
+  assert.equal(sNew.state.ei, 'opt_in');
+  assert.equal(sNew.state.radar, 'opt_in');
+  const convNew = sNew.conversions();
+  assert.equal(convNew.length, 1);
+  assert.equal(
+    convNew[0].id,
+    await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights', 'radar'], '2026-12-10'),
+  );
+  assert.deepEqual(JSON.parse(convNew[0].interests), [INTERESSES.EXPERT_INSIGHTS, INTERESSES.AI_RADAR]);
+
+  // Contato ativo que já desligou Expert Insights (opt_out) -> liga SOMENTE Radar!
+  const sOptOut = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_out', radar: 'opt_out' });
+  const rOptOut = await sOptOut.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rOptOut.status, 200);
+  assert.deepEqual(await rOptOut.json(), {
+    ok: true,
+    expert_insights: false,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sOptOut.state.ei, 'opt_out');
+  assert.equal(sOptOut.state.radar, 'opt_in');
+  const convOptOut = sOptOut.conversions();
+  assert.equal(convOptOut.length, 1);
+  assert.equal(
+    convOptOut[0].id,
+    await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10'),
+  );
+  assert.deepEqual(JSON.parse(convOptOut[0].interests), [INTERESSES.AI_RADAR]);
+
+  // Contato unsubscribed:true que já desligou Expert Insights (opt_out) -> reativa mantendo EI opt_out
+  const sUnsOptOut = setup({ contact: 'unsubscribed', segments: ['seg-1'], ei: 'opt_out', radar: 'opt_out' });
+  const rUnsOptOut = await sUnsOptOut.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rUnsOptOut.status, 200);
+  assert.deepEqual(await rUnsOptOut.json(), {
+    ok: true,
+    expert_insights: false,
+    radar: true,
+    expert_insights_ligado_junto: false,
+  });
+  assert.equal(sUnsOptOut.state.unsubscribed, false);
+  assert.equal(sUnsOptOut.state.ei, 'opt_out');
+  assert.equal(sUnsOptOut.state.radar, 'opt_in');
+
+  // Contato unsubscribed:true que nunca desligou Expert Insights (null) -> liga ambos
+  const sUnsNull = setup({ contact: 'unsubscribed', segments: ['seg-1'], ei: null, radar: 'opt_out' });
+  const rUnsNull = await sUnsNull.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rUnsNull.status, 200);
+  assert.deepEqual(await rUnsNull.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: true,
+    expert_insights_ligado_junto: true,
+  });
+  assert.equal(sUnsNull.state.ei, 'opt_in');
+  assert.equal(sUnsNull.state.radar, 'opt_in');
+});
+
+test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já ligado não duplica; mesmo dia UTC deduplica e dia seguinte cria nova prova', async () => {
+  const tok = await token();
+
+  // Bloqueado -> 403 sem chamar Resend nem gravar conversão
+  const sBloq = setup({ contact: 'none' });
+  await sBloq.bloquear();
+  const rBloq = await sBloq.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rBloq.status, 403);
+  const jBloq = (await rBloq.json()) as { ok: boolean; bloqueado: boolean; erro: string };
+  assert.equal(jBloq.ok, false);
+  assert.equal(jBloq.bloqueado, true);
+  assert.match(jBloq.erro, /contact@guifav\.dev/);
+  assert.equal(sBloq.calls.length, 0);
+  assert.deepEqual(sBloq.conversions(), []);
+
+  // Alternar liga -> ligar de novo -> desliga -> liga no mesmo dia UTC vs dia UTC seguinte
+  const s = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_out' });
+
+  // 1) Ligar EI já ligado -> não escreve nem grava conversão
+  const rAlready = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(rAlready.status, 200);
+  assert.deepEqual(await rAlready.json(), {
+    ok: true,
+    expert_insights: true,
+    radar: false,
+    expert_insights_ligado_junto: false,
+  });
+  assert.deepEqual(s.conversions(), []);
+  assert.ok(!s.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  // 2) Ligar Radar no dia 2026-12-10 -> grava 1 conversão
+  const rOn1 = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rOn1.status, 200);
+  assert.equal(s.conversions().length, 1);
+
+  // 3) Desligar Radar -> não grava conversão
+  const rOff = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: false }),
+  }));
+  assert.equal(rOff.status, 200);
+  assert.equal(s.conversions().length, 1);
+
+  // 4) Religar Radar no MESMO dia UTC (2 horas depois) -> mesmo HEX64 -> ON CONFLICT DO NOTHING -> continua 1 conversão
+  const laterSameDay = NOW + 2 * 3600 * 1000;
+  s.setNow(laterSameDay);
+  const tokSameDay = await token({}, Math.floor(laterSameDay / 1000));
+  const rOn2 = await s.run(makeReq({
+    method: 'PUT',
+    tok: tokSameDay,
+    body: JSON.stringify({ lista: 'radar', ativo: true }),
+  }));
+  assert.equal(rOn2.status, 200);
+  assert.equal(s.conversions().length, 1);
+
+  // 5) Desligar e religar no DIA UTC SEGUINTE (2026-12-11) -> novo HEX64 -> 2 conversões
+  const nextDay = Date.UTC(2026, 11, 11, 10, 0, 0);
+  s.setNow(nextDay);
+  const tokNextDay = await token({}, Math.floor(nextDay / 1000));
+  await s.run(makeReq({ method: 'PUT', tok: tokNextDay, body: JSON.stringify({ lista: 'radar', ativo: false }) }));
+  const rOn3 = await s.run(makeReq({ method: 'PUT', tok: tokNextDay, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rOn3.status, 200);
+  const convs = s.conversions();
+  assert.equal(convs.length, 2);
+  assert.notEqual(convs[0].id, convs[1].id);
+  assert.equal(convs[1].id, await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-11'));
+});
+
+// ---------------------------------------------------------------- PUT desligar
+
+test('PUT /conta/emails desligar: usa apenas PATCH /topics com opt_out no tópico alvo (NUNCA unsubscribed:true), preserva outro tópico e não grava conversão', async () => {
+  const tok = await token();
+
+  // Desliga Radar mantendo Expert Insights ligado
+  const s = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_in' });
+  const r1 = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'radar', ativo: false }),
+  }));
+  assert.equal(r1.status, 200);
+  assert.deepEqual(await r1.json(), { ok: true, expert_insights: true, radar: false });
+  assert.equal(s.state.unsubscribed, false);
+  assert.equal(s.state.ei, 'opt_in');
+  assert.equal(s.state.radar, 'opt_out');
+  const patch1 = s.calls.filter((c) => c.method === 'PATCH');
+  assert.equal(patch1.length, 1);
+  assert.equal(patch1[0].url, 'https://api.resend.com/contacts/c1/topics');
+  assert.deepEqual(patch1[0].body, [{ id: 'topic-radar', subscription: 'opt_out' }]);
+  assert.deepEqual(s.conversions(), []);
+
+  // Desliga Expert Insights em seguida: ainda nunca envia unsubscribed:true
+  const r2 = await s.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: false }),
+  }));
+  assert.equal(r2.status, 200);
+  assert.deepEqual(await r2.json(), { ok: true, expert_insights: false, radar: false });
+  assert.equal(s.state.unsubscribed, false);
+  assert.equal(s.state.ei, 'opt_out');
+  assert.ok(!s.calls.some((c) => c.body && c.body.unsubscribed === true), 'nunca deve enviar unsubscribed:true');
+  assert.deepEqual(s.conversions(), []);
+
+  // Contato 404 ou unsubscribed:true ou fora do segmento ao desligar -> 200 idempotente sem PATCH
+  for (const opts of [
+    { contact: 'none' as const },
+    { contact: 'unsubscribed' as const, segments: ['seg-1'], ei: 'opt_in' as const, radar: 'opt_in' as const },
+    { contact: 'active' as const, segments: ['seg-outro'], ei: 'opt_in' as const, radar: 'opt_in' as const },
+  ]) {
+    const sIdem = setup(opts);
+    const rIdem = await sIdem.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: false }),
+    }));
+    assert.equal(rIdem.status, 200);
+    assert.deepEqual(await rIdem.json(), { ok: true, expert_insights: false, radar: false });
+    assert.ok(!sIdem.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
+  }
+});
+
+// ---------------------------------------------------------------- Segurança, validação e configuração
+
+test('/conta/emails: CORS, OPTIONS, 405, 413, 429 RL_CONTA, 401 auth, 400 validação e 500 sem configuração', async () => {
+  const s = setup({ contact: 'none' });
+  const tok = await token();
+
+  // OPTIONS preflight
+  const pre = await s.run(makeReq({ method: 'OPTIONS' }));
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+  assert.equal((await s.run(makeReq({ method: 'OPTIONS', origin: 'https://evil.example' }))).status, 403);
+
+  // 403 origem inválida
+  assert.equal((await s.run(makeReq({ tok, origin: 'https://evil.example' }))).status, 403);
+  assert.equal((await s.run(makeReq({ tok, origin: null }))).status, 403);
+
+  // 405 método inválido
+  for (const method of ['POST', 'DELETE']) {
+    const r405 = await s.run(makeReq({ method, tok }));
+    assert.equal(r405.status, 405);
+    assert.equal(r405.headers.get('allow'), 'GET, PUT, OPTIONS');
+  }
+
+  // 413 corpo > CONTA_BODY_MAX
+  const big = JSON.stringify({ lista: 'radar', ativo: true, extra: 'a'.repeat(CONTA_BODY_MAX) });
+  assert.equal((await s.run(makeReq({ method: 'PUT', tok, body: big }))).status, 413);
+
+  // 429 RL_CONTA
+  const sLim = setup({ rlConta: false });
+  const r429 = await sLim.run(makeReq({ tok, ip: '203.0.113.99' }));
+  assert.equal(r429.status, 429);
+  assert.deepEqual(sLim.rl, ['203.0.113.99']);
+
+  // 401 auth (sem token, inválido, tenant errado, email não verificado, expirado)
+  for (const badTok of [
+    null,
+    'abc.def.ghi',
+    await token({ firebase: { tenant: 'outro' } }),
+    await token({ email_verified: false }),
+    await token({ exp: NOW_SEC - 10 }),
+  ]) {
+    const logs = await capturaErros(async () => {
+      assert.equal((await s.run(makeReq({ tok: badTok }))).status, 401);
+      assert.equal((await s.run(makeReq({ method: 'PUT', tok: badTok, body: JSON.stringify({ lista: 'radar', ativo: true }) }))).status, 401);
+    });
+    assert.ok(logs.every((l) => !l.includes('@')), logs.join('|'));
+  }
+
+  // 400 validações de corpo
+  assert.equal((await s.run(makeReq({ method: 'PUT', tok, contentType: 'text/plain', body: '{}' }))).status, 400);
+  assert.equal((await s.run(makeReq({ method: 'PUT', tok, body: '{ruim' }))).status, 400);
+  assert.equal((await s.run(makeReq({ method: 'PUT', tok, body: '[]' }))).status, 400);
+  for (const bad of [
+    {},
+    { lista: 'outra', ativo: true },
+    { lista: 'radar', ativo: 'true' },
+    { lista: 'radar', ativo: 1 },
+    { lista: 'expert_insights' },
+  ]) {
+    assert.equal((await s.run(makeReq({ method: 'PUT', tok, body: JSON.stringify(bad) }))).status, 400, JSON.stringify(bad));
+  }
+
+  // 500 configuração obrigatória ausente
+  for (const cfg of [
+    { resendKey: '' },
+    { segmentId: '' },
+    { topicId: '' },
+    { radarTopicId: undefined },
+    { forgetKey: 'curta' },
+  ]) {
+    const sCfg = setup(cfg);
+    await capturaErros(async () => {
+      assert.equal((await sCfg.run(makeReq({ tok }))).status, 500);
+      assert.equal((await sCfg.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }))).status, 500);
+    });
+    assert.equal(sCfg.calls.length, 0);
+  }
+
+  // Falha/429 do Resend durante escrita em PUT -> 502/503 sem gravar conversão nem vazar email nos logs
+  for (const [nome, opts, expectedStatus] of [
+    ['POST /contacts 429', { contact: 'none' as const, createStatus: 429 }, 503],
+    ['POST /contacts 500', { contact: 'none' as const, createStatus: 500 }, 502],
+    ['PATCH /topics 429', { contact: 'active' as const, segments: ['seg-1'], ei: 'opt_in' as const, radar: 'opt_out' as const, patchTopicsStatus: 429 }, 503],
+    ['PATCH /topics 500', { contact: 'active' as const, segments: ['seg-1'], ei: 'opt_in' as const, radar: 'opt_out' as const, patchTopicsStatus: 500 }, 502],
+    ['checkBloqueado D1 erro', { contact: 'none' as const, d1Falha: /email_bloqueado/ }, 502],
+  ] as const) {
+    const sErr = setup(opts);
+    const logs = await capturaErros(async () => {
+      const r = await sErr.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+      assert.equal(r.status, expectedStatus, nome);
+    });
+    assert.deepEqual(sErr.conversions(), [], `${nome}: não pode gravar conversão em erro`);
+    assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), `${nome}: ${logs.join('|')}`);
+  }
+});

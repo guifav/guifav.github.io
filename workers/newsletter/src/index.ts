@@ -13,6 +13,7 @@
 //   GET|PUT|DELETE /conta/salvos  artigos salvos da área logada /conta/ (ID token -> saved_articles, #284 corte 3)
 //   POST /conta/material          envio de material por email via conta (ID token -> enviarMaterial, #284 corte 4)
 //   GET  /conta/materiais         histórico de downloads comprovados do titular (ID token -> conversions, #284 corte 4)
+//   GET|PUT /conta/emails         preferências de Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
@@ -33,8 +34,9 @@ import { handleIdentidade } from './identidade.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
 import { handleConta } from './conta.ts';
 import { enviarMaterial } from './material-envio.ts';
+import { RESEND_API as RESEND, contactPath, inSegment } from './resend-contacts.ts';
 
-export { normalizeEmail };
+export { normalizeEmail, contactPath, inSegment };
 
 export interface RateLimit {
   limit(o: { key: string }): Promise<{ success: boolean }>;
@@ -115,15 +117,11 @@ export interface Deps {
 }
 
 const MAX_BODY = 8192;
-const RESEND = 'https://api.resend.com';
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 const redirect = (location: string) => new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } });
 const plain = (status: number, body: string, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...extra } });
-
-/** Caminho do contato na API do Resend: o email, com o @ literal como na documentação. */
-export const contactPath = (email: string) => `${RESEND}/contacts/${encodeURIComponent(email).replace('%40', '@')}`;
 
 /** As páginas da inscrição: as do blog (Expert Insights) ou as da seção da lista própria. */
 function paginas(env: Env, lista: Lista | null) {
@@ -243,27 +241,6 @@ async function confirm(url: URL, env: Env, deps: Deps): Promise<Response> {
       acao: 'newsletter_confirm', email, material: null, interesses, nowMs, verified: true, origem }))());
   }
   return res;
-}
-
-// Páginas de 100 (o máximo do Resend); o teto evita laço sem fim se a API repetir o cursor.
-const SEGMENT_PAGE = 100;
-const SEGMENT_MAX_PAGES = 20;
-
-async function inSegment(id: string, env: Env, deps: Deps, headers: Record<string, string>): Promise<boolean | null> {
-  let after = '';
-  for (let i = 0; i < SEGMENT_MAX_PAGES; i++) {
-    const q = new URLSearchParams({ limit: String(SEGMENT_PAGE) });
-    if (after) q.set('after', after);
-    const res = await deps.fetch(`${RESEND}/contacts/${encodeURIComponent(id)}/segments?${q}`, { headers });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { data?: Array<{ id?: unknown }>; has_more?: unknown };
-    if (!Array.isArray(body.data)) return null;
-    if (body.data.some((x) => x?.id === env.SEGMENT_ID)) return true;
-    const last = body.data.at(-1)?.id;
-    if (body.has_more !== true || typeof last !== 'string' || !last || last === after) return false;
-    after = last;
-  }
-  return null;
 }
 
 async function enroll(email: string, env: Env, deps: Deps, lista: Lista | null = null): Promise<Response> {
@@ -424,6 +401,7 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     || url.pathname === '/conta/salvos'
     || url.pathname === '/conta/material'
     || url.pathname === '/conta/materiais'
+    || url.pathname === '/conta/emails'
   ) {
     return handleConta(req, env, deps);
   }

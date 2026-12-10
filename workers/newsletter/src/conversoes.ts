@@ -48,7 +48,7 @@ export async function requestId(material: string, email: string, exp: number): P
   return sha256Hex(`material_request\n${material}\n${email}\n${exp}`);
 }
 
-async function sha256Hex(s: string): Promise<string> {
+export async function sha256Hex(s: string): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
   return [...h].map((b) => b.toString(16).padStart(2, '0')).join('');
 }

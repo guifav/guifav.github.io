@@ -1,10 +1,11 @@
-// Área logada /conta/ (issue #284, cortes 1, 3 e 4):
+// Área logada /conta/ (issue #284, cortes 1, 3, 4 e 5):
 //   GET  /conta/perfil        lê o perfil opcional do email do ID token em `user_profiles` (D1)
 //   PUT  /conta/perfil        valida e salva o perfil em `user_profiles` (preservando colunas `crm_*`)
 //   POST /conta/lgpd-remocao  envia alerta operacional ao Gui via Resend (trava de 1 pedido por 24 h em `lgpd_pedidos`)
 //   GET|PUT|DELETE /conta/salvos  lista, salva/atualiza estado de leitura e remove artigos salvos em `saved_articles` (D1)
 //   POST /conta/material      envia material por email usando o mesmo fluxo de POST /material (sem Turnstile, #284 corte 4)
 //   GET  /conta/materiais     devolve o último download comprovado por material do email do token (#284 corte 4)
+//   GET|PUT /conta/emails     lê e atualiza Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
 //
 // Regras de segurança comuns a todas as rotas `/conta/*`:
 // - CORS restrito a `env.SITE_ORIGIN` (sem credenciais/cookies); `cache-control: no-store` em todas as respostas.
@@ -20,6 +21,7 @@ import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
 import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 import { handleGetContaMateriais, handlePostContaMaterial, type MaterialEnvioDeps, type MaterialEnvioEnv } from './material-envio.ts';
+import { handleGetContaEmails, handlePutContaEmails, type ContaEmailsDeps, type ContaEmailsEnv } from './conta-emails.ts';
 
 export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
@@ -36,13 +38,13 @@ const TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
 const IPV4_OR_NUM_RE = /^\d+(?:\.\d+)*$/;
 const PRIVATE_HOST_SUFFIX_RE = /\.(?:localhost|local|internal|localdomain|arpa|lan|home|intranet|corp)$/;
 
-export interface ContaEnv extends MaterialEnvioEnv {
+export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv {
   CONTACT_FORWARD_TO?: string;
   CONTA_FROM?: string;
   RL_CONTA: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
-export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps {}
+export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps {}
 
 export interface ProfileData {
   email: string;
@@ -437,6 +439,9 @@ export async function handleConta(
   if (pathname === '/conta/materiais' && req.method !== 'GET') {
     return plain(405, 'método não permitido', { allow: 'GET, OPTIONS' });
   }
+  if (pathname === '/conta/emails' && req.method !== 'GET' && req.method !== 'PUT') {
+    return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
+  }
 
   if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
   const h = cors(env.SITE_ORIGIN);
@@ -480,6 +485,10 @@ export async function handleConta(
   }
   if (pathname === '/conta/materiais') {
     return handleGetContaMateriais(v.email, env.DB, h);
+  }
+  if (pathname === '/conta/emails') {
+    if (req.method === 'GET') return handleGetContaEmails(v.email, env, deps, h);
+    return handlePutContaEmails(req, rawBody, v.email, env, deps, h);
   }
   return handlePostLgpdRemocao(rawBody, v.email, env, deps, h);
 }

@@ -53,7 +53,7 @@ function json(status: number, data: unknown, extra: Record<string, string> = {})
   });
 }
 
-function parseJsonObject(
+export function parseJsonObject(
   req: Request,
   rawBody: Uint8Array,
   h: Record<string, string>,
@@ -80,7 +80,7 @@ function parseJsonObject(
   return { ok: true, obj: parsed as Record<string, unknown> };
 }
 
-function parseOrigemJson(obj: Record<string, unknown>): Origem {
+export function parseOrigemJson(obj: Record<string, unknown>): Origem {
   const params = new URLSearchParams();
   const setStr = (param: string, ...keys: string[]) => {
     for (const k of keys) {
