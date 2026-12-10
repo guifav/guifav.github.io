@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="O Claude Code 2.1.341 tira os logins salvos do alcance do sandbox; o SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas."/>
+  <title>Claude Code isola logins, SDK muda ferramentas | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Claude Code isola logins, SDK muda ferramentas | Guilherme Favaron">
+  <meta property="og:description" content="O Claude Code 2.1.341 tira os logins salvos do alcance do sandbox; o SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-10/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-10T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-10T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Claude Code isola logins, SDK muda ferramentas | Guilherme Favaron"/>
+  <meta name="twitter:description" content="O Claude Code 2.1.341 tira os logins salvos do alcance do sandbox; o SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-10/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-10T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-10/#edicao","headline":"Claude Code isola logins, SDK muda ferramentas: AI Intelligence Radar, 10 de dezembro de 2026","description":"O Claude Code 2.1.341 tira os logins salvos do alcance do sandbox; o SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas.","url":"https://guifav.dev/radar/2026-12-10/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-10/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-10/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-10T07:00:00-03:00","dateModified":"2026-12-10T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/anthropics/claude-code/releases/tag/v2.1.341","https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.19.0"],"about":[{"@type":"Thing","name":"Claude Code"},{"@type":"Thing","name":"Anthropic"},{"@type":"Thing","name":"sandbox"},{"@type":"Thing","name":"configurações gerenciadas"},{"@type":"Thing","name":"SDK Python"},{"@type":"Thing","name":"Managed Agents"},{"@type":"Thing","name":"Amazon Bedrock"}],"keywords":"Claude Code, Anthropic, sandbox, configurações gerenciadas, SDK Python, Managed Agents, Amazon Bedrock"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-10/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Claude Code isola logins, SDK muda ferramentas","item":"https://guifav.dev/radar/2026-12-10/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Claude Code isola logins, SDK muda ferramentas</div>
+      <article>
+        <h1>Claude Code isola logins, SDK muda ferramentas</h1>
+        <p class="meta"><time datetime="2026-12-10">10 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Duas versões da Anthropic publicadas em 9 de dezembro de 2026 mudam o que um agente alcança e como ele usa ferramentas. O Claude Code 2.1.341 deixa de dar aos comandos do sandbox acesso, por padrão, aos logins salvos de SSH, de nuvem e semelhantes, e corrige sessões que começavam no modo automático quando a configuração pedia o manual. O SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas, uma política de permissão por ferramenta nos Managed Agents e a correção de um erro 403 no Bedrock com credenciais temporárias da AWS. Para quem decide, o Claude Code pede um teste dos comandos que usam logins salvos antes de distribuir a versão, e o SDK pede atualização onde o Bedrock é chamado com credenciais temporárias.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="claude-code-2-1-341">
+            <h3>1. Claude Code 2.1.341 tira os logins salvos do sandbox e corrige o modo inicial das sessões</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou a versão 2.1.341 do Claude Code no fim da tarde de 9 de dezembro de 2026, no horário de Brasília, menos de um dia depois da 2.1.340. A mudança de segurança mais ampla está no sandbox: os comandos que rodam nele deixam de ler, por padrão, logins salvos de SSH, de nuvem e semelhantes; um login específico volta a ser liberado com <code>sandbox.filesystem.allowRead</code>, e todos, com <code>sandbox.credentials.preset</code> definido como <code>&quot;none&quot;</code>. No Claude Desktop, esse bloqueio fica suspenso, exceto com a telemetria desligada ou em provedores de terceiros em que as configurações do próprio Claude Code ligam o sandbox. A versão também corrige duas falhas de configuração gerenciada: sessões começavam no modo automático quando <code>&quot;defaultMode&quot;: &quot;default&quot;</code> estava no primeiro nível das configurações gerenciadas ou do usuário, e agora começam no modo manual; e regras de MDM e do <code>managed-settings.json</code>, exceto <code>cleanupPeriodDays</code>, eram ignoradas quando as configurações do servidor não tinham nada válido, e agora podem impedir o início, como no caso de <code>sandbox.failIfUnavailable</code>. Desligar o modo automático para a organização passa a valer também para sessões já abertas, logo depois que elas voltam a entrar nesse modo. O <code>claude -p</code> passa a parar antes de continuar uma sessão de outra conta ou de outra chave de API, numa mudança em implantação gradual que <code>--allow-account-switch</code> ou <code>CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1</code> contornam. Para gateways que exigem um token de curta duração, entra a configuração <code>customHeadersHelper</code>, um comando que acrescenta cabeçalhos HTTP aos pedidos ao modelo. No runner próprio (self-hosted runner), um wrapper de <code>git</code> precisa permitir comandos novos, como <code>symbolic-ref</code>, <code>for-each-ref</code>, <code>version</code> e buscas em <code>refs/worktree/</code>, e, com a mudança no início de sessões com listas muito longas de ferramentas, um script que embrulha o runner precisa repassar <code>--session-args-file</code>, <code>--sdk-url</code> e <code>CLAUDE_CONFIG_DIR</code> e iniciar esta versão ou uma mais nova.</p>
+            <p><strong>O que isso significa.</strong> Para quem governa o Claude Code por configurações gerenciadas, a versão fecha duas situações em que a política declarada não valia sem aviso: sessões que deviam começar no modo manual começavam no automático, e regras de MDM e do <code>managed-settings.json</code> podiam ser ignoradas. A mudança no sandbox reduz o que um comando executado pelo agente consegue ler da máquina, mas pode fazer falhar, no sandbox, comandos que dependem de um login salvo, como um acesso por SSH ou a uma conta de nuvem, até que esse login seja liberado.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem roda no sandbox comandos que usam uma chave SSH ou credenciais de nuvem salvas pode vê-los falhar depois da atualização, e a saída é liberar só o login necessário com <code>sandbox.filesystem.allowRead</code>.</li><li><strong>Empresa média e B2B com dado sensível:</strong> um comando executado pelo agente no sandbox deixa de ler por padrão os logins salvos na máquina, o que diminui o que um erro ou uma instrução maliciosa consegue levar; no Claude Desktop, porém, o bloqueio está suspenso, salvo com a telemetria desligada ou em provedores de terceiros que ligam o sandbox.</li><li><strong>Empresa grande e B2B2C:</strong> organizações que declararam <code>&quot;defaultMode&quot;: &quot;default&quot;</code> no primeiro nível das configurações tinham sessões começando no modo automático, e regras de MDM podiam ser ignoradas quando as configurações do servidor não tinham nada válido; vale revisar o que rodou nessas condições e conferir os wrappers dos runners próprios antes de atualizar.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Empresas que usam o Claude Code com sandbox, configurações gerenciadas ou runner próprio, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto às mudanças: a versão e as notas são públicas. As notas não dizem desde qual versão as sessões começavam no modo automático nem quais arquivos de login o sandbox passa a esconder.</p>
+            <p><strong>O que fazer.</strong> Antes de distribuir a versão, testar no sandbox os comandos que usam logins salvos e liberar só os necessários com <code>sandbox.filesystem.allowRead</code>, deixando <code>sandbox.credentials.preset</code> como <code>&quot;none&quot;</code> apenas onde liberar todos for uma decisão consciente. Quem declara <code>&quot;defaultMode&quot;: &quot;default&quot;</code> no primeiro nível das configurações deve atualizar e revisar o que rodou recentemente nas sessões que começaram no modo automático. Em runners próprios, ajustar o wrapper de <code>git</code> para os comandos novos e o script que embrulha o runner para repassar <code>--session-args-file</code>, <code>--sdk-url</code> e <code>CLAUDE_CONFIG_DIR</code>. Automações com <code>claude -p</code> que continuam sessões de outra conta ou chave de API precisam de <code>--allow-account-switch</code>.</p>
+            <p><strong>O que monitorar.</strong> Quando o bloqueio dos logins salvos passa a valer no Claude Desktop, se a Anthropic diz desde qual versão o <code>&quot;defaultMode&quot;: &quot;default&quot;</code> abria sessões no modo automático e o fim da implantação gradual da mudança no <code>claude -p</code>.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.341" target="_blank" rel="noopener">Claude Code v2.1.341</a></p>
+          </div>
+          <div class="sinal" id="anthropic-sdk-python-2-19-0">
+            <h3>2. SDK Python da Anthropic 2.19.0 traz ferramentas assíncronas e corrige falha no Bedrock</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou a versão 2.19.0 do SDK Python na tarde de 9 de dezembro de 2026, no horário de Brasília. A API ganha ferramentas assíncronas: o resultado de uma ferramenta passa a ter um campo <code>status</code>, e entram a ferramenta <code>wait_20261101</code> e a capacidade <code>capabilities.async_tools</code>. Nos Managed Agents, sessões e implantações ganham <code>async_tools</code>, e as ferramentas próprias (custom tools) ganham uma política de permissão, <code>permission_policy</code>. A Admin API passa a ter conectores, pedidos de conector e bloqueios desses pedidos (Connectors, Connector Requests e Connector Request Blocks) e permite ler e substituir a lista de IPs permitidos. Entram também códigos de erro ligados a conformidade, como <code>inference_geo_required</code> nas mensagens, <code>baa_confirmation_required</code> na criação e na atualização de workspaces e <code>linked_billing_required</code>. Entre as correções, os clientes <code>AnthropicBedrock</code>, <code>AnthropicBedrockMantle</code> e <code>AnthropicAWS</code> podiam assinar um pedido com chave de acesso, chave secreta e token de sessão de renovações diferentes de credenciais temporárias da AWS, o que a AWS recusa com erro 403; com um papel assumido cujas credenciais duram 15 minutos (<code>duration_seconds = 900</code>), todo pedido falhava assim, e agora cada pedido é assinado com um único instantâneo das credenciais. Muda também o tempo limite do streaming: sem um <code>timeout</code> definido por quem usa o SDK, um stream que passa 5 minutos sem enviar nada passa a levantar <code>anthropic.APITimeoutError</code>, quando antes levava 10 minutos; abrir o stream continua com 10 minutos, e o <code>DefaultAioHttpClient</code> não muda. E respostas que viram <code>[]</code>, <code>0</code> ou <code>False</code> passam a sair assim em <code>parsed_output</code>, em vez de <code>None</code>.</p>
+            <p><strong>O que isso significa.</strong> A versão acrescenta à API um estado no resultado das ferramentas e uma ferramenta de espera e, nos Managed Agents, uma política de permissão presa a cada ferramenta própria. As notas listam os campos, mas não descrevem o ciclo de vida de uma chamada assíncrona nem o formato da política, que precisam ser lidos na documentação da API antes de qualquer uso. Para quem já usa o SDK, as mudanças com efeito imediato são a correção do 403 no Bedrock, o tempo limite menor de streams silenciosos e o novo retorno de <code>parsed_output</code>.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem chama o Claude pelo Bedrock com um papel assumido de credenciais de 15 minutos tinha todos os pedidos recusados com 403, e a correção chega com a atualização do SDK.</li><li><strong>Empresa média e B2B com dado sensível:</strong> a política de permissão por ferramenta nos Managed Agents e a leitura e a troca da lista de IPs permitidos pela Admin API dão pontos de controle que podem ser definidos por código.</li><li><strong>Empresa grande e B2B2C:</strong> códigos de erro como <code>inference_geo_required</code>, <code>baa_confirmation_required</code> e <code>linked_billing_required</code> fazem exigências de conformidade aparecerem como erros com nome próprio, que o sistema pode tratar um a um.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Empresas que usam o SDK Python da Anthropic, em especial pelo Bedrock ou com Managed Agents, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto às mudanças: a versão e as notas são públicas. As notas não descrevem o ciclo de vida das ferramentas assíncronas nem o formato de <code>permission_policy</code>.</p>
+            <p><strong>O que fazer.</strong> Atualizar o SDK onde o Bedrock é chamado com credenciais temporárias da AWS, em especial com papéis de 15 minutos. Antes de atualizar, procurar streams que podem passar mais de 5 minutos sem enviar nada e definir para eles um <code>timeout</code> próprio, e revisar o código que trata <code>parsed_output</code> igual a <code>None</code> como falha, porque respostas que viram <code>[]</code>, <code>0</code> ou <code>False</code> passam a chegar com esses valores. Quem usa Managed Agents pode testar <code>async_tools</code> e <code>permission_policy</code> numa sessão de teste, com a documentação da API ao lado, antes de levar regras de permissão para lá.</p>
+            <p><strong>O que monitorar.</strong> A documentação das ferramentas assíncronas e de <code>permission_policy</code>, se o Claude Code passa a usar esses recursos e se os SDKs da Anthropic em outras linguagens recebem as mesmas mudanças.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.19.0" target="_blank" rel="noopener">SDK Python da Anthropic v2.19.0</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Por que tirar os logins salvos do alcance de um agente</h2>
+          <p class="sub">O que um sandbox limita e por que as credenciais ficam de fora.</p>
+          <p>Um agente de código roda comandos na máquina de quem o usa: testes, builds, chamadas a ferramentas. Um sandbox limita o que esses comandos podem fazer, como os arquivos que podem ler e gravar e os endereços de rede que podem alcançar, para que um comando errado, ou induzido por um texto malicioso que o agente leu, não tenha o mesmo alcance que a pessoa.</p><p>Os logins salvos são o caso mais sensível. Chaves SSH e credenciais de nuvem costumam ficar em arquivos na pasta do usuário, legíveis por qualquer programa que rode com esse usuário. Se um comando no sandbox pode ler esses arquivos e alcançar a rede, ele pode copiar a credencial para fora, e a credencial continua valendo fora da máquina, muitas vezes com permissões amplas.</p><p>Por isso o desenho mais seguro é negar a leitura por padrão e liberar caso a caso, que é o que o Claude Code 2.1.341 passa a fazer: <code>sandbox.filesystem.allowRead</code> libera um login específico, e <code>sandbox.credentials.preset</code> como <code>&quot;none&quot;</code> libera todos. O custo é operacional: comandos que dependiam de um login salvo falham até que ele seja liberado, e as notas não listam quais arquivos o sandbox passa a esconder.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Mais pré-lançamentos do Codex CLI, da alpha.2 à alpha.5 da 0.177.0, com notas de uma linha, e builds contínuos do llama.cpp, sem mudança material para quem usa.</li><li>O TRL 1.20.0 passa a ocultar segredos, como o <code>HF_TOKEN</code>, nas respostas geradas no treino que registra em log, e que antes podiam chegar ao console, ao W&amp;B e ao Hub, e aceita o vLLM 0.35, com ganhos de velocidade medidos só pelo próprio projeto.</li><li>Pré-lançamentos do TensorRT-LLM, a 1.4.0rc6, e do Haystack, a 3.6.0-rc1, ainda sem versão estável.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na manhã e na noite de 9 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 93 repositórios de infraestrutura e ferramentas de IA, que trouxe 33 releases fora da coleta. Na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.</li><li>1287 itens brutos, 227 novos depois de remover repetidos, 9 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da noite de 9 de dezembro de 2026, blogs oficiais, YouTube e X voltaram vazios, então a cobertura desse período se limita a GitHub, arXiv e Hugging Face; na coleta da manhã, essas fontes trouxeram itens, mas nenhum artefato datado do período.</li><li>Limitação: As notas do Claude Code não dizem desde qual versão as sessões começavam no modo automático, e as do SDK não descrevem o ciclo de vida das ferramentas assíncronas.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-09/"><small>&#8592; Edição anterior, 9 de dezembro de 2026</small>vLLM corrige vazamento, Claude Code aperta regras</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612092100"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
