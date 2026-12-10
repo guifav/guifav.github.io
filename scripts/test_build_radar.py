@@ -175,7 +175,8 @@ class ValidateTest(unittest.TestCase):
               "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
               "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
               "Migrar para `ASP.NET` 10 antes de subir.", "Usar o `settings.json` do host.", "Conferir `a.Bc` no código.",
-              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o `Node.js` 24.", "Compilar o `llama.cpp` na versão 1.2 antes.")
+              "Conferir `Fim! Outra? Frase.` no log.", "Subir a v2.1.340 com o `Node.js` 24.", "Compilar o `llama.cpp` na versão 1.2 antes.",
+              "Atualizar para o Python 3.14 antes de subir.", "Testar a 0.35.0 e a 2.61 em homologação.")
         for v in ok:
             with self.subTest(v=v):
                 e = self.ed_acao()
@@ -197,6 +198,14 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize.depois teste.", "uma frase só"), ("Primeira frase.segunda frase.", "uma frase só"),
                  ("Atualize.o servidor agora.", "uma frase só"), ("Usar o settings.json do host.", "vão entre crases"),
                  ("Compilar o llama.cpp antes de subir.", "vão entre crases"), ("A" * 18 + ".", "19 caracteres, esperado de 20 a 160"),
+                 ("Atualize.2 servidores precisam reiniciar.", "uma frase só"),
+                 ("Atualize.2027 será o ano da migração.", "uma frase só"), ("Testar a versão 2. Depois subir.", "uma frase só"),
+                 ("Atualize\uff01Depois confira o resultado.", "uma frase só"),
+                 ("Atualize\u3002Depois confira o resultado.", "uma frase só"),
+                 ("Atualize\uff0eDepois confira o resultado.", "uma frase só"), ("Atualize\u061f Depois confira tudo.", "uma frase só"),
+                 ("Atualize\u2047 Depois confira tudo.", "uma frase só"), ("Atualize\u2048 Depois confira tudo.", "uma frase só"),
+                 ("Atualize\u203c Depois confira tudo.", "emoji"),
+                 ("Atualize\u00bfdepois confira tudo.", "uma frase só"), ("Atualize\u0589 Depois confira tudo.", "uma frase só"),
                  ("Primeira frase.`Segunda frase`.", "uma frase só"), ("Atualize.`O servidor` reinicia.", "uma frase só"),
                  ("Fim.`x` de novo.", "uma frase só"), (".", "1 caracteres, esperado de 20 a 160"), ("Atualizar o host.", "17 caracteres, esperado de 20 a 160"), ("Atualize!O servidor cai.", "uma frase só"),
                  ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),

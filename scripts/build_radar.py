@@ -187,11 +187,20 @@ CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
 # publicadas ficam como estão, e o email delas sai sem a linha).
 ACAO_DESDE = "2026-12-11"
 ACAO_MIN, ACAO_MAX = 20, 160
-# Pontuação que abre outra frase antes do ponto final da ação (o texto fora do código, sem o ponto final): qualquer
-# exclamação, interrogação ou reticências, e todo ponto que não vem antes de dígito. Ponto no meio só em número de
-# versão (0.35.0, v2.1.340); arquivo, domínio e nome com ponto (settings.json, llama.cpp, ASP.NET) vão entre crases.
-# Regra fechada: "Atualize.depois" e "Atualize.o servidor" não passam.
-OUTRA_FRASE_RE = re.compile(r"[!?\u2026]|\.(?![0-9])")
+# Pontuação de fim de frase em qualquer escrita: todo caractere cujo nome Unicode diz ponto final, exclamação,
+# interrogação, reticências ou interrobang (inclusive as formas de largura total e o ponto ideográfico).
+FIM_DE_FRASE = frozenset(c for c in map(chr, range(0x110000))
+                         if re.search(r"FULL STOP|EXCLAMATION|QUESTION|ELLIPSIS|INTERROBANG", unicodedata.name(c, "")))
+# Antes do ponto final da ação (no texto fora do código), a única pontuação de fim de frase aceita é o ponto ASCII entre
+# dois dígitos ASCII, o de número de versão (0.35.0, v2.1.340, Python 3.14). Arquivo, domínio e nome com ponto
+# (settings.json, llama.cpp, ASP.NET) vão entre crases. Regra fechada: "Atualize.depois", "Atualize.2 servidores" e
+# "Atualize！Depois" não passam.
+PONTO_DE_VERSAO_RE = re.compile(r"(?<=[0-9])\.(?=[0-9])")
+
+
+def _outra_frase(texto: str) -> bool:
+    """Se `texto` (a ação fora do código, sem o ponto final) tem pontuação que abre outra frase."""
+    return any(c in FIM_DE_FRASE for c in PONTO_DE_VERSAO_RE.sub("", texto))
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
@@ -400,14 +409,14 @@ def campos_sinal(data: str) -> set:
 
 def _acao(v: object, onde: str) -> str:
     """A ação do sinal no email: uma frase só, de ACAO_MIN a ACAO_MAX caracteres, terminada em ponto final. Antes dele,
-    fora do código, não há exclamação, interrogação nem reticências, e todo ponto vem antes de dígito (OUTRA_FRASE_RE)."""
+    fora do código, nenhuma pontuação de fim de frase (FIM_DE_FRASE), salvo o ponto de número de versão (_outra_frase)."""
     _texto(v, onde)
     # O código pode ter qualquer pontuação (`../settings.json`, `v1.2.3`) e sai com um separador que não é dígito nem
     # letra: ponto colado antes do código ("Atualize.`O servidor`") continua abrindo outra frase.
     sem_codigo = CODE_RE.sub("\x00", v)
-    if not v.endswith(".") or OUTRA_FRASE_RE.search(sem_codigo[:-1]):
+    if not v.endswith(".") or _outra_frase(sem_codigo[:-1]):
         raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências, exclamação nem interrogação; "
-                         "ponto no meio só em número de versão; arquivo, domínio e nome com ponto vão entre crases")
+                         "ponto no meio só entre dígitos (versão); arquivo, domínio e nome com ponto vão entre crases")
     if not ACAO_MIN <= len(v) <= ACAO_MAX:
         raise BuildError(f"{onde}: {len(v)} caracteres, esperado de {ACAO_MIN} a {ACAO_MAX} (a ação é uma linha do email)")
     return v
