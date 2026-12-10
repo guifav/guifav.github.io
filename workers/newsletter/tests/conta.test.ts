@@ -1,0 +1,591 @@
+// Testes da área logada /conta/ (issue #284, corte 1): migração 0023, GET|PUT /conta/perfil e POST /conta/lgpd-remocao.
+// Rodar em workers/newsletter/: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { handle, type Env } from '../src/index.ts';
+import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
+import { CONTA_BODY_MAX, LGPD_COOLDOWN_MS, PROFILE_TEXT_MAX, normalizeCompanyWebsite } from '../src/conta.ts';
+import { lgpdPedidoHmac } from '../src/forget.ts';
+import { d1, rows, capturaErros } from './d1.ts';
+
+const NOW = Date.UTC(2026, 11, 10, 3, 0, 0);
+const NOW_SEC = Math.floor(NOW / 1000);
+const NOW_ISO = new Date(NOW).toISOString();
+const FORGET_KEY = 'chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789';
+const DESTINO = 'destino-lgpd@guifav.dev';
+const TOML = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf-8');
+const tomlVar = (k: string) => TOML.match(new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm'))![1];
+const enc = new TextEncoder();
+const b64urlJson = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf-8').toString('base64url');
+
+const pair = await crypto.subtle.generateKey(
+  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+  true, ['sign', 'verify']);
+const pub = await crypto.subtle.exportKey('jwk', pair.publicKey);
+const JWK = { kty: pub.kty, n: pub.n, e: pub.e, alg: 'RS256', use: 'sig', kid: 'kid-conta' };
+
+async function token(over: Record<string, unknown> = {}, nowSec = NOW_SEC): Promise<string> {
+  const payload = {
+    iss: FIREBASE_ISSUER, aud: FIREBASE_PROJECT_ID, sub: 'UidConta123', iat: nowSec - 60, exp: nowSec + 3600,
+    email: 'Leitor@Exemplo.com', email_verified: true, firebase: { tenant: FIREBASE_TENANT_ID, sign_in_provider: 'google.com' },
+    ...over,
+  };
+  const input = `${b64urlJson({ alg: 'RS256', typ: 'JWT', kid: JWK.kid })}.${b64urlJson(payload)}`;
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, enc.encode(input)));
+  return `${input}.${Buffer.from(sig).toString('base64url')}`;
+}
+
+interface ResendCall {
+  url: string;
+  body: Record<string, unknown>;
+}
+
+function setup(opts: {
+  rlConta?: boolean;
+  forgetKey?: string;
+  resendKey?: string;
+  forwardTo?: string | undefined;
+  contaFrom?: string;
+  resendStatus?: number;
+  resendThrows?: boolean;
+  d1Falha?: RegExp;
+  now?: () => number;
+} = {}) {
+  resetJwksCache();
+  const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
+  const rl: string[] = [];
+  const resendCalls: ResendCall[] = [];
+  let nowVal = NOW;
+  const nowFn = opts.now ?? (() => nowVal);
+
+  const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === JWKS_URL) {
+      return new Response(JSON.stringify({ keys: [JWK] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+      });
+    }
+    if (url === 'https://api.resend.com/emails') {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      resendCalls.push({ url, body: parsed });
+      if (opts.resendThrows) throw new Error('falha de rede ao enviar para leitor@exemplo.com');
+      const status = opts.resendStatus ?? 200;
+      return new Response(JSON.stringify({ id: 'em_123' }), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('inesperado', { status: 500 });
+  };
+
+  const env: Env = {
+    RESEND_API_KEY: 'resendKey' in opts ? (opts.resendKey as string) : 're_teste',
+    TURNSTILE_SECRET: 'ts_teste',
+    CONFIRM_SECRET: FORGET_KEY,
+    FORGET_HMAC_KEY: 'forgetKey' in opts ? (opts.forgetKey as string) : FORGET_KEY,
+    CONTACT_FORWARD_TO: 'forwardTo' in opts ? opts.forwardTo : DESTINO,
+    FROM: tomlVar('FROM'),
+    MATERIAL_FROM: tomlVar('MATERIAL_FROM'),
+    REPLY_TO: tomlVar('REPLY_TO'),
+    CONTA_FROM: opts.contaFrom ?? tomlVar('CONTA_FROM'),
+    SEGMENT_ID: 'seg-1',
+    TOPIC_ID: 'topic-1',
+    SITE_ORIGIN: tomlVar('SITE_ORIGIN'),
+    BLOG_URL: tomlVar('BLOG_URL'),
+    WORKER_URL: tomlVar('WORKER_URL'),
+    TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
+    HEATING_REMETENTES_SITE: tomlVar('HEATING_REMETENTES_SITE'),
+    HEATING_CURSOS: tomlVar('HEATING_CURSOS'),
+    RL_EMAIL: { limit: async () => ({ success: true }) },
+    RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: true }) },
+    RL_CURSO: { limit: async ({ key }) => (rl.push('curso:' + key), { success: true }) },
+    RL_CONTA: { limit: async ({ key }) => (rl.push(key), { success: opts.rlConta ?? true }) },
+    DB: base,
+    GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
+  };
+
+  const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: nowFn, waitUntil: () => {} });
+  return {
+    run,
+    env,
+    db: base.raw,
+    rl,
+    resendCalls,
+    setNow: (ms: number) => { nowVal = ms; },
+    profiles: () => rows(base.raw, 'user_profiles'),
+    lgpd: () => rows(base.raw, 'lgpd_pedidos'),
+  };
+}
+
+function req(
+  path: '/conta/perfil' | '/conta/lgpd-remocao',
+  o: {
+    method?: string;
+    origin?: string | null;
+    tok?: string | null;
+    body?: string | Uint8Array;
+    contentType?: string | null;
+    ip?: string;
+  } = {},
+) {
+  const headers: Record<string, string> = {};
+  if (o.origin !== null) headers.origin = o.origin ?? 'https://guifav.dev';
+  if (o.tok) headers.authorization = `Bearer ${o.tok}`;
+  if (o.ip) headers['cf-connecting-ip'] = o.ip;
+  if (o.contentType !== null && o.contentType !== undefined) {
+    headers['content-type'] = o.contentType;
+  } else if (o.contentType === undefined && (o.method === 'PUT' || o.method === 'POST') && o.body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+  return new Request(`https://insights.guifav.dev${path}`, { method: o.method ?? 'GET', headers, body: o.body });
+}
+
+test('migração 0023: user_profiles e lgpd_pedidos validam formatos e tamanhos nos CHECKs', () => {
+  const s = setup();
+  const insProf = (v: unknown[]) =>
+    s.db.prepare('INSERT INTO user_profiles (email, name, role, company, company_website, updated_at, crm_name, crm_role, crm_company_id, crm_synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(...(v as never[]));
+  insProf(['a@x.com', 'Ana', 'CTO', 'Horizonte', 'horizonte.com.br', NOW_ISO, 'Ana', 'CTO', 'cmp-123', NOW_ISO]);
+
+  for (const [motivo, v] of [
+    ['email com maiúscula', ['A@x.com', null, null, null, null, NOW_ISO, null, null, null, null]],
+    ['name acima de 200', ['b@x.com', 'a'.repeat(201), null, null, null, NOW_ISO, null, null, null, null]],
+    ['role acima de 200', ['b@x.com', null, 'a'.repeat(201), null, null, NOW_ISO, null, null, null, null]],
+    ['company acima de 200', ['b@x.com', null, null, 'a'.repeat(201), null, NOW_ISO, null, null, null, null]],
+    ['company_website acima de 255', ['b@x.com', null, null, null, 'a'.repeat(256), NOW_ISO, null, null, null, null]],
+    ['updated_at sem milissegundos', ['b@x.com', null, null, null, null, '2026-12-10T03:00:00Z', null, null, null, null]],
+    ['crm_company_id com caractere inválido', ['b@x.com', null, null, null, null, NOW_ISO, null, null, 'cmp/1', null]],
+    ['crm_synced_at inválido', ['b@x.com', null, null, null, null, NOW_ISO, null, null, null, '2026-12-10']],
+  ] as const) {
+    assert.throws(() => insProf([...v]), /CHECK constraint failed/, motivo);
+  }
+
+  const insLgpd = (v: unknown[]) =>
+    s.db.prepare('INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)').run(...(v as never[]));
+  insLgpd(['a'.repeat(64), NOW_ISO]);
+  for (const [motivo, v] of [
+    ['hmac curto', ['a'.repeat(63), NOW_ISO]],
+    ['hmac com maiúscula', ['A' + 'a'.repeat(63), NOW_ISO]],
+    ['hmac com email em claro', ['leitor@exemplo.com', NOW_ISO]],
+    ['pedido_em fora do padrão', ['b'.repeat(64), '2026-12-10T03:00:00Z']],
+  ] as const) {
+    assert.throws(() => insLgpd([...v]), /CHECK constraint failed/, motivo);
+  }
+});
+
+test('wrangler.toml: RL_CONTA (2104, 60/60) e CONTA_FROM fora de HEATING_REMETENTES_SITE e HEATING_CURSOS', async () => {
+  assert.match(TOML, /\[\[ratelimits\]\]\nname = "RL_CONTA"\nnamespace_id = "2104"\nsimple = \{ limit = 60, period = 60 \}/);
+  assert.equal((TOML.match(/namespace_id = "2104"/g) ?? []).length, 1);
+
+  const contaFrom = tomlVar('CONTA_FROM');
+  const addrMatch = /<([^>]+)>/.exec(contaFrom);
+  assert.ok(addrMatch, 'CONTA_FROM precisa conter endereço entre <>');
+  const contaAddr = addrMatch[1].toLowerCase();
+  assert.equal(contaAddr, 'conta@guifav.dev');
+
+  const siteSenders = tomlVar('HEATING_REMETENTES_SITE').toLowerCase().split(',').map((x) => x.trim());
+  assert.ok(!siteSenders.includes(contaAddr), 'CONTA_FROM não pode estar em HEATING_REMETENTES_SITE');
+
+  const courseSenders = tomlVar('HEATING_CURSOS').toLowerCase().split(',').map((x) => `${x.trim()}@guifav.dev`);
+  assert.ok(!courseSenders.includes(contaAddr), 'CONTA_FROM não pode coincidir com remetente de curso');
+
+  // Vetor determinístico igual ao `conversoes_sync.lgpd_pedido_hmac('leitor@exemplo.com', FORGET_KEY)`.
+  assert.equal(
+    await lgpdPedidoHmac('Leitor@Exemplo.com', FORGET_KEY),
+    '37d7b9fda2b039c8b44bdddef5ff37e5ca97159bcda7d669bebb944f393a0b1c',
+  );
+});
+
+test('CORS, OPTIONS preflight, métodos inválidos (405 + Allow), RL_CONTA (429) e corpo > 4 KiB (413)', async () => {
+  const s = setup();
+  const tok = await token();
+
+  for (const path of ['/conta/perfil', '/conta/lgpd-remocao'] as const) {
+    const pre = await s.run(req(path, { method: 'OPTIONS' }));
+    assert.equal(pre.status, 204, path);
+    assert.equal(pre.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+    assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST');
+    assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
+    assert.equal(pre.headers.get('access-control-max-age'), '600');
+    assert.equal(pre.headers.get('cache-control'), 'no-store');
+
+    assert.equal((await s.run(req(path, { method: 'OPTIONS', origin: 'https://evil.example' }))).status, 403);
+    assert.equal((await s.run(req(path, { method: 'OPTIONS', origin: null }))).status, 403);
+  }
+
+  // Origem inválida em GET/PUT/POST -> 403 sem CORS.
+  const badOrigin = await s.run(req('/conta/perfil', { method: 'GET', tok, origin: 'https://evil.example' }));
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.headers.get('access-control-allow-origin'), null);
+  assert.equal((await s.run(req('/conta/perfil', { method: 'GET', tok, origin: null }))).status, 403);
+  assert.equal((await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok, origin: null }))).status, 403);
+
+  // Métodos inválidos -> 405 com Allow.
+  const postPerfil = await s.run(req('/conta/perfil', { method: 'POST', tok, body: '{}' }));
+  assert.equal(postPerfil.status, 405);
+  assert.equal(postPerfil.headers.get('allow'), 'GET, PUT, OPTIONS');
+
+  const getLgpd = await s.run(req('/conta/lgpd-remocao', { method: 'GET', tok }));
+  assert.equal(getLgpd.status, 405);
+  assert.equal(getLgpd.headers.get('allow'), 'POST, OPTIONS');
+
+  // Corpo acima de CONTA_BODY_MAX -> 413 em PUT e POST.
+  const big = JSON.stringify({ name: 'a'.repeat(CONTA_BODY_MAX) });
+  assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok, body: big }))).status, 413);
+  assert.equal((await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok, body: big }))).status, 413);
+
+  // Rate limit próprio RL_CONTA (nunca RL_IP nem RL_CURSO).
+  const lim = setup({ rlConta: false });
+  const r429 = await lim.run(req('/conta/perfil', { method: 'GET', tok, ip: '203.0.113.42' }));
+  assert.equal(r429.status, 429);
+  assert.equal(r429.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(lim.rl, ['203.0.113.42']);
+});
+
+test('auth: sem token, inválido, tenant errado, email não verificado ou expirado -> 401 em todas as rotas', async () => {
+  const s = setup();
+  const ruins: Array<string | null> = [
+    null,
+    'abc.def.ghi',
+    await token({ firebase: { tenant: 'outro-tenant' } }),
+    await token({ email_verified: false }),
+    await token({ exp: NOW_SEC - 1 }),
+    await token({ aud: 'outro-projeto' }),
+  ];
+  for (const t of ruins) {
+    const logs = await capturaErros(async () => {
+      assert.equal((await s.run(req('/conta/perfil', { method: 'GET', tok: t }))).status, 401);
+      assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok: t, body: JSON.stringify({ name: 'Ana' }) }))).status, 401);
+      assert.equal((await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: t }))).status, 401);
+    });
+    assert.ok(logs.every((l) => l.startsWith('conta recusada: ') && !l.includes('@')), logs.join('|'));
+  }
+  assert.deepEqual(s.profiles(), []);
+  assert.deepEqual(s.lgpd(), []);
+  assert.equal(s.resendCalls.length, 0);
+});
+
+test('GET /conta/perfil vazio e preenchido, isolado por email do token', async () => {
+  const s = setup();
+  const tokA = await token({ email: 'Ana@Horizonte.com.br' });
+  const tokB = await token({ sub: 'UidOutro', email: 'bruno@exemplo.com' });
+
+  const rEmpty = await s.run(req('/conta/perfil', { method: 'GET', tok: tokA }));
+  assert.equal(rEmpty.status, 200);
+  assert.equal(rEmpty.headers.get('cache-control'), 'no-store');
+  assert.equal(rEmpty.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+  assert.deepEqual(await rEmpty.json(), {
+    email: 'ana@horizonte.com.br',
+    name: '',
+    role: '',
+    company: '',
+    company_website: '',
+    updated_at: null,
+  });
+
+  const put = await s.run(req('/conta/perfil', {
+    method: 'PUT',
+    tok: tokA,
+    body: JSON.stringify({
+      email: 'bruno@exemplo.com', // ignorado: email sempre vem do token
+      name: '  Ana\tMendes \n ',
+      role: 'Head de Dados',
+      company: 'Construtora Horizonte',
+      company_website: 'https://www.Horizonte.com.br/sobre?ref=1',
+    }),
+  }));
+  assert.equal(put.status, 200);
+  assert.deepEqual(await put.json(), {
+    email: 'ana@horizonte.com.br',
+    name: 'Ana Mendes',
+    role: 'Head de Dados',
+    company: 'Construtora Horizonte',
+    company_website: 'horizonte.com.br',
+    updated_at: NOW_ISO,
+  });
+
+  // Bruno continua vendo o próprio perfil vazio.
+  const rB = await s.run(req('/conta/perfil', { method: 'GET', tok: tokB }));
+  assert.equal(rB.status, 200);
+  assert.deepEqual(await rB.json(), {
+    email: 'bruno@exemplo.com',
+    name: '',
+    role: '',
+    company: '',
+    company_website: '',
+    updated_at: null,
+  });
+
+  // Ana lê o que salvou.
+  const rA = await s.run(req('/conta/perfil', { method: 'GET', tok: tokA }));
+  assert.deepEqual(await rA.json(), {
+    email: 'ana@horizonte.com.br',
+    name: 'Ana Mendes',
+    role: 'Head de Dados',
+    company: 'Construtora Horizonte',
+    company_website: 'horizonte.com.br',
+    updated_at: NOW_ISO,
+  });
+});
+
+test('PUT /conta/perfil preserva colunas crm_* no upsert e limpa campos vazios', async () => {
+  const s = setup();
+  const tok = await token();
+  const crmAt = '2026-12-09T12:00:00.000Z';
+  s.db.prepare(
+    `INSERT INTO user_profiles (email, name, role, company, company_website, updated_at, crm_name, crm_role, crm_company_id, crm_synced_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run('leitor@exemplo.com', 'Antigo', 'Dev', 'Velha', 'velha.com', crmAt, 'Antigo', 'Dev', 'cmp-abc-1', crmAt);
+
+  const res = await s.run(req('/conta/perfil', {
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ name: 'Novo Nome', role: '   ', company: 'Nova', company_website: '' }),
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    email: 'leitor@exemplo.com',
+    name: 'Novo Nome',
+    role: '',
+    company: 'Nova',
+    company_website: '',
+    updated_at: NOW_ISO,
+  });
+
+  const saved = s.profiles();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, 'Novo Nome');
+  assert.equal(saved[0].role, null);
+  assert.equal(saved[0].company_website, null);
+  // Snapshot CRM preservado intacto!
+  assert.equal(saved[0].crm_name, 'Antigo');
+  assert.equal(saved[0].crm_role, 'Dev');
+  assert.equal(saved[0].crm_company_id, 'cmp-abc-1');
+  assert.equal(saved[0].crm_synced_at, crmAt);
+});
+
+test('PUT /conta/perfil: validação de content-type, UTF-8, JSON, tipos, limites e company_website', async () => {
+  const s = setup();
+  const tok = await token();
+
+  // Content-type errado, UTF-8 inválido, JSON inválido, array/primitivo.
+  assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok, contentType: 'text/plain', body: '{}' }))).status, 400);
+  assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok, contentType: 'application/json', body: new Uint8Array([0xff, 0xfe]) }))).status, 400);
+  assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok, body: '{quebrado' }))).status, 400);
+  assert.equal((await s.run(req('/conta/perfil', { method: 'PUT', tok, body: '[]' }))).status, 400);
+
+  // Campos não string ou acima do limite.
+  for (const body of [
+    { name: 123 },
+    { role: null },
+    { company: ['x'] },
+    { company_website: true },
+    { name: 'a'.repeat(PROFILE_TEXT_MAX + 1) },
+    { role: 'b'.repeat(PROFILE_TEXT_MAX + 1) },
+    { company: 'c'.repeat(PROFILE_TEXT_MAX + 1) },
+  ]) {
+    const r = await s.run(req('/conta/perfil', { method: 'PUT', tok, body: JSON.stringify(body) }));
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+
+  // Sites válidos.
+  for (const [entrada, esperado] of [
+    ['', null],
+    ['   ', null],
+    ['horizonte.com.br', 'horizonte.com.br'],
+    ['https://Horizonte.com.br', 'horizonte.com.br'],
+    ['http://www.horizonte.com.br/contato?a=1#b', 'horizonte.com.br'],
+    ['sub.empresa-ai.io', 'sub.empresa-ai.io'],
+    ['www.com', 'www.com'],
+  ] as const) {
+    assert.deepEqual(normalizeCompanyWebsite(entrada), { ok: true, value: esperado }, entrada);
+  }
+
+  // Sites inválidos ou perigosos -> 400 com mensagem clara em PT-BR.
+  for (const ruim of [
+    'localhost',
+    'http://localhost',
+    'sub.localhost',
+    'servico.local',
+    'api.internal',
+    '127.0.0.1',
+    'http://192.168.1.10',
+    'http://10.0.0.1/painel',
+    'http://[::1]',
+    'http://2130706433',
+    'http://0x7f000001',
+    'javascript:alert(1)',
+    'data:text/html,<script>1</script>',
+    'ftp://empresa.com',
+    'http:empresa.com',
+    '//empresa.com',
+    'https://user:pass@empresa.com',
+    'https://empresa.com:8080',
+    'https://empresa.com\\evil',
+    'empresa com espaco.com',
+    'empresa.com\nfoo',
+    'semponto',
+    'empresa.123',
+    'a'.repeat(256) + '.com',
+  ]) {
+    assert.deepEqual(normalizeCompanyWebsite(ruim), { ok: false }, ruim);
+    const r = await s.run(req('/conta/perfil', { method: 'PUT', tok, body: JSON.stringify({ company_website: ruim }) }));
+    assert.equal(r.status, 400, ruim);
+    const j = (await r.json()) as { ok: boolean; erro: string };
+    assert.equal(j.ok, false);
+    assert.match(j.erro, /site público válido/i);
+  }
+
+  assert.deepEqual(s.profiles(), []);
+});
+
+test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem email em claro, bloqueia repetição < 24 h e libera >= 24 h', async () => {
+  const s = setup();
+  const tok = await token();
+
+  // Pré-popula perfil para provar que o Worker NÃO apaga dados.
+  await s.run(req('/conta/perfil', { method: 'PUT', tok, body: JSON.stringify({ name: 'Ana Mendes' }) }));
+
+  const r1 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('cache-control'), 'no-store');
+  const j1 = (await r1.json()) as { ok: boolean; mensagem: string };
+  assert.equal(j1.ok, true);
+  assert.match(j1.mensagem, /15 dias/);
+
+  // Resend recebeu o alerta com remetente próprio, destino CONTACT_FORWARD_TO e instruções operacionais.
+  assert.equal(s.resendCalls.length, 1);
+  const sent = s.resendCalls[0].body;
+  assert.equal(sent.from, tomlVar('CONTA_FROM'));
+  assert.deepEqual(sent.to, [DESTINO]);
+  assert.match(String(sent.text), /leitor@exemplo\.com/);
+  assert.match(String(sent.text), /--forget --apply/);
+  assert.match(String(sent.text), /--forget-curso/);
+  assert.match(String(sent.text), new RegExp(NOW_ISO.replace('.', '\\.')));
+  assert.match(String(sent.html), /leitor@exemplo\.com/);
+
+  // Perfil continua intacto (exclusão é só pelo --forget).
+  assert.equal(s.profiles().length, 1);
+
+  // lgpd_pedidos guarda apenas HMAC + data, nunca email em claro.
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: NOW_ISO }]);
+  assert.ok(!JSON.stringify(s.lgpd()).includes('@'));
+
+  // Repetição 23h59m59s depois -> 429 sem chamar Resend.
+  s.setNow(NOW + LGPD_COOLDOWN_MS - 1000);
+  const tok23h = await token({}, Math.floor((NOW + LGPD_COOLDOWN_MS - 1000) / 1000));
+  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok23h }));
+  assert.equal(r2.status, 429);
+  const j2 = (await r2.json()) as { ok: boolean; erro: string };
+  assert.equal(j2.ok, false);
+  assert.match(j2.erro, /24 horas/);
+  assert.equal(s.resendCalls.length, 1, 'não pode chamar Resend sob trava de 24 h');
+
+  // Exatamente 24h depois -> permite novo pedido e atualiza pedido_em.
+  const t24 = NOW + LGPD_COOLDOWN_MS;
+  s.setNow(t24);
+  const tok24h = await token({}, Math.floor(t24 / 1000));
+  const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok24h }));
+  assert.equal(r3.status, 200);
+  assert.equal(s.resendCalls.length, 2);
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t24).toISOString() }]);
+});
+
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 502 SEM gravar trava e sem vazar email no log', async () => {
+  const tok = await token();
+
+  for (const opts of [{ resendStatus: 500 }, { resendThrows: true }]) {
+    const s = setup(opts);
+    const logs = await capturaErros(async () => {
+      const r = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(r.status, 502);
+    });
+    assert.deepEqual(s.lgpd(), [], 'falha no Resend não pode travar o titular por 24 h');
+    assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
+    assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+  }
+});
+
+test('POST /conta/lgpd-remocao: falta de configuração (CONTACT_FORWARD_TO, FORGET_HMAC_KEY ou RESEND_API_KEY) responde 500 sem chamar Resend', async () => {
+  const tok = await token();
+  for (const opts of [
+    { forwardTo: undefined },
+    { forwardTo: 'nao-e-email' },
+    { forgetKey: 'curta' },
+    { resendKey: '' },
+  ]) {
+    const s = setup(opts);
+    const logs = await capturaErros(async () => {
+      const r = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(r.status, 500);
+    });
+    assert.equal(s.resendCalls.length, 0);
+    assert.deepEqual(s.lgpd(), []);
+    assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+  }
+});
+
+test('falhas de D1 em /conta/perfil e /conta/lgpd-remocao nunca vazam email nos logs', async () => {
+  const tok = await token();
+
+  const sRead = setup({ d1Falha: /SELECT .* user_profiles/ });
+  let logs = await capturaErros(async () => {
+    assert.equal((await sRead.run(req('/conta/perfil', { method: 'GET', tok }))).status, 500);
+  });
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  const sWrite = setup({ d1Falha: /INSERT INTO user_profiles/ });
+  logs = await capturaErros(async () => {
+    assert.equal((await sWrite.run(req('/conta/perfil', { method: 'PUT', tok, body: JSON.stringify({ name: 'Ana' }) }))).status, 500);
+  });
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  // Falha ao gravar lgpd_pedidos depois que o Resend respondeu 200: loga sem email e responde 200 pois o alerta já saiu.
+  const sLgpdWrite = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
+  logs = await capturaErros(async () => {
+    const r = await sLgpdWrite.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r.status, 200);
+  });
+  assert.equal(sLgpdWrite.resendCalls.length, 1);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao trava não gravada:')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+});
+
+test('webhook de heating ignora eventos do remetente CONTA_FROM (conta@guifav.dev)', async () => {
+  const secretRaw = Buffer.from('segredo-svix-teste-conta-32bytes!');
+  const svixSecret = `whsec_${secretRaw.toString('base64')}`;
+  const s = setup();
+  s.env.RESEND_HEATING_WEBHOOK_SECRET = svixSecret;
+
+  const payload = JSON.stringify({
+    type: 'email.delivered',
+    created_at: NOW_ISO,
+    data: {
+      email_id: 'em_lgpd_1',
+      from: tomlVar('CONTA_FROM'),
+      to: [DESTINO],
+    },
+  });
+  const svixId = 'msg_conta_test_1';
+  const svixTs = String(NOW_SEC);
+  const key = await crypto.subtle.importKey('raw', secretRaw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sigBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`${svixId}.${svixTs}.${payload}`)));
+  const svixSig = `v1,${Buffer.from(sigBytes).toString('base64')}`;
+
+  const r = await s.run(new Request('https://insights.guifav.dev/resend/webhook', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'svix-id': svixId,
+      'svix-timestamp': svixTs,
+      'svix-signature': svixSig,
+    },
+    body: payload,
+  }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { ok: true, ignorado: 'remetente_desconhecido' });
+  assert.deepEqual(rows(s.db, 'engagement_events'), []);
+});

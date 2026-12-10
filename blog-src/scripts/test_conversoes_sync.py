@@ -770,10 +770,10 @@ class ForgetTest(unittest.TestCase):
         self.assertEqual(f.db.execute("SELECT count(*) FROM conversions WHERE email = 'a@x.com'").fetchone()[0], 0)
         self.assertEqual(f.people["p1"], before)  # Pessoa e campos site* como estavam
         self.assertNotIn("DELETE", [m for m, p, d, _ in f.calls if p.startswith("/rest/people")])
-        # a ordem (r1): o Twenty pelos ids do D1, a releitura e só então o D1 (conversions, engagement_events e heating de site)
+        # a ordem (r1): o Twenty pelos ids do D1, a releitura e só então o D1 (conversions, engagement_events, heating de site, user_profiles e lgpd_pedidos)
         seq = [("d1" if p.endswith("/query") else "tw") for m, p, d, _ in f.calls
                if (p.endswith("/query") and d["sql"].startswith("DELETE")) or m == "DELETE"]
-        self.assertEqual(seq, ["tw", "tw", "d1", "d1", "d1"])
+        self.assertEqual(seq, ["tw", "tw", "d1", "d1", "d1", "d1", "d1"])
         self.assertIn(FORGET := S.FORGET_MARK, out)
         self.assertTrue(FORGET)
         counts, _ = run(f, apply=True)
@@ -1155,7 +1155,10 @@ class CliTest(unittest.TestCase):
         f.add(1, "a@x.com")
         self.assertEqual(self.cli(f, "--apply")[0], 0)
         self.assertEqual(self.cli(f, "--forget", "--apply", stdin="a@x.com\n")[0], 0)
-        self.assertEqual(seen, [("UPDATE", "preso"), ("DELETE", "preso"), ("DELETE", "preso"), ("DELETE", "preso")])
+        self.assertEqual(
+            seen,
+            [("UPDATE", "preso"), ("DELETE", "preso"), ("DELETE", "preso"), ("DELETE", "preso"), ("DELETE", "preso"), ("DELETE", "preso")],
+        )
 
     def test_twenty_sync_d1_without_params_keeps_the_old_payload(self):
         seen = []
@@ -2566,6 +2569,60 @@ class ForgetGooglePurgeTest(unittest.TestCase):
         run_delete("20261126", "UidA", [("ps_mix", 1001)])
         self.assertEqual([r["id"] for r in db.execute("SELECT id FROM events ORDER BY id")], ["e4", "e5", "e8"])
         db.close()
+
+
+class ContaForgetTest(unittest.TestCase):
+    """Área logada /conta/ (issue #284, corte 1): --forget apaga user_profiles e lgpd_pedidos do titular."""
+
+    def test_lgpd_pedido_hmac_matches_worker_vector_and_validates_inputs(self):
+        # Mesmo vetor testado em workers/newsletter/tests/conta.test.ts com FORGET_KEY.
+        key = "chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789"
+        self.assertEqual(
+            S.lgpd_pedido_hmac("  Leitor@Exemplo.com ", key),
+            "37d7b9fda2b039c8b44bdddef5ff37e5ca97159bcda7d669bebb944f393a0b1c",
+        )
+        # Chave é usada literalmente (sem strip): espaços nas pontas mudam o HMAC.
+        self.assertNotEqual(
+            S.lgpd_pedido_hmac("leitor@exemplo.com", " " + key),
+            S.lgpd_pedido_hmac("leitor@exemplo.com", key),
+        )
+        with self.assertRaisesRegex(S.SyncError, "FORGET_HMAC_KEY"):
+            S.lgpd_pedido_hmac("leitor@exemplo.com", "curta")
+        with self.assertRaisesRegex(S.SyncError, "email inválido"):
+            S.lgpd_pedido_hmac("invalido", key)
+
+    def test_forget_simulation_counts_without_deleting_and_apply_deletes_only_target_email(self):
+        f = Fake(people=[person("p1", "a@x.com"), person("p2", "b@x.com")])
+        key = "chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789"
+        now_iso = "2026-12-10T03:00:00.000Z"
+        f.db.execute(
+            "INSERT INTO user_profiles (email, name, role, company, company_website, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("a@x.com", "Ana", "CTO", "Horizonte", "horizonte.com.br", now_iso),
+        )
+        f.db.execute(
+            "INSERT INTO user_profiles (email, name, role, company, company_website, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("b@x.com", "Bruno", "VP", "Outra", "outra.com.br", now_iso),
+        )
+        h_a = S.lgpd_pedido_hmac("a@x.com", key)
+        h_b = S.lgpd_pedido_hmac("b@x.com", key)
+        f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (h_a, now_iso))
+        f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (h_b, now_iso))
+        f.db.commit()
+
+        # Simulação: conta mas não apaga nada.
+        counts_sim, out_sim = forget(f, "A@x.com ", apply=False, forget_key=key)
+        self.assertEqual(counts_sim["perfis_conta"], 1)
+        self.assertEqual(counts_sim["pedidos_lgpd"], 1)
+        self.assertIn("simulação", out_sim)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM user_profiles").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM lgpd_pedidos").fetchone()[0], 2)
+
+        # --apply: apaga apenas a@x.com em user_profiles e lgpd_pedidos; b@x.com permanece intacto.
+        counts_app, _ = forget(f, "a@x.com", apply=True, forget_key=key)
+        self.assertEqual(counts_app["perfis_conta"], 1)
+        self.assertEqual(counts_app["pedidos_lgpd"], 1)
+        self.assertEqual([r[0] for r in f.db.execute("SELECT email FROM user_profiles")], ["b@x.com"])
+        self.assertEqual([r[0] for r in f.db.execute("SELECT email_hmac FROM lgpd_pedidos")], [h_b])
 
 
 if __name__ == "__main__":

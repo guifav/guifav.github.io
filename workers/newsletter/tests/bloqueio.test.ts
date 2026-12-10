@@ -43,7 +43,7 @@ function setup(opts: { falha?: RegExp; pendura?: RegExp; timeoutMs?: number } = 
     FROM: tomlVar('FROM'), MATERIAL_FROM: tomlVar('MATERIAL_FROM'), REPLY_TO: tomlVar('REPLY_TO'), SEGMENT_ID: 'seg-1', TOPIC_ID: 'topic-1',
     SITE_ORIGIN: tomlVar('SITE_ORIGIN'), BLOG_URL: tomlVar('BLOG_URL'), WORKER_URL: tomlVar('WORKER_URL'),
     TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
-    RL_EMAIL: { limit: async () => ({ success: true }) }, RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) },
+    RL_EMAIL: { limit: async () => ({ success: true }) }, RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) }, RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   } as Env;
   const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, file: async () => null,

@@ -70,6 +70,7 @@ function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; ent
     RL_EMAIL: { limit: async () => ({ success: true }) },
     RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: true }) },
     RL_CURSO: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) },
+    RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
   const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: () => {} });

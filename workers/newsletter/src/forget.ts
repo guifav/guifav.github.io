@@ -8,6 +8,7 @@ import { motivo, type D1Like } from './conversoes.ts';
 const enc = new TextEncoder();
 const FORGET_PREFIX = 'forget-v1\n';
 const HEATING_OPTOUT_PREFIX = 'heating-optout-v1\n';
+const LGPD_PEDIDO_PREFIX = 'lgpd-pedido-v1\n';
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** Prazo máximo para consultar a tabela `forgotten` no D1 (issue #134): um D1 que não responde nunca segura a requisição sem limite. */
@@ -30,6 +31,11 @@ export function forgetHmac(email: string, secret: string): Promise<string> {
 /** HMAC-SHA256 em hexadecimal minúsculo de `heating-optout-v1\n` + email normalizado (épico #197, oposição ao heating). */
 export function heatingOptoutHmac(email: string, secret: string): Promise<string> {
   return emailHmac(HEATING_OPTOUT_PREFIX, email, secret);
+}
+
+/** HMAC-SHA256 em hexadecimal minúsculo de `lgpd-pedido-v1\n` + email normalizado (issue #284, trava de 24 h em lgpd_pedidos). */
+export function lgpdPedidoHmac(email: string, secret: string): Promise<string> {
+  return emailHmac(LGPD_PEDIDO_PREFIX, email, secret);
 }
 
 export type ForgetStatus = 'ok' | 'forgotten' | 'error';

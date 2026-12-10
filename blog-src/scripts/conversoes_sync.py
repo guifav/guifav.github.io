@@ -215,10 +215,11 @@ TWENTY_PERSON_ID = re.compile(r"[0-9A-Za-z-]{1,64}")  # o CHECK de twenty_person
 MAX_LABEL = 120
 MARK_CHUNK = 50  # ids por UPDATE no D1 (até 52 parâmetros com synced_at e twenty_person_id; limite de 100 do D1)
 FORGET_MARK = "conversões apagadas"
-# Marcador mínimo de remoção (issue #134) e oposição ao heating (épico #197): mesmos prefixos e piso de chave do Worker
-# (workers/newsletter/src/forget.ts).
+# Marcador mínimo de remoção (issue #134), oposição ao heating (épico #197) e trava de pedido LGPD (issue #284):
+# mesmos prefixos e piso de chave do Worker (workers/newsletter/src/forget.ts).
 FORGET_PREFIX = "forget-v1\n"
 HEATING_OPTOUT_PREFIX = "heating-optout-v1\n"
+LGPD_PEDIDO_PREFIX = "lgpd-pedido-v1\n"
 MIN_FORGET_KEY = 32
 # Retenção dos marcadores em dias (issue #134): precisa cobrir o maior TTL dos links assinados (`TTL_MS` e
 # `MATERIAL_TTL_MS` em `workers/newsletter/src/token.ts`) mais 1 dia de folga. Ao alterar um TTL, atualize junto este
@@ -304,6 +305,16 @@ def heating_optout_hmac(email: str, key: str) -> str:
     if not valid_email(norm):
         raise SyncError("email inválido na entrada")
     return hmac.new(key.encode("utf-8"), (HEATING_OPTOUT_PREFIX + norm).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def lgpd_pedido_hmac(email: str, key: str) -> str:
+    """HMAC-SHA256 em hex minúsculo de `lgpd-pedido-v1\\n` + email normalizado (issue #284), igual ao Worker."""
+    if not isinstance(key, str) or len(key) < MIN_FORGET_KEY:
+        raise SyncError("FORGET_HMAC_KEY ausente ou curta demais")
+    norm = email.strip().lower() if isinstance(email, str) else ""
+    if not valid_email(norm):
+        raise SyncError("email inválido na entrada")
+    return hmac.new(key.encode("utf-8"), (LGPD_PEDIDO_PREFIX + norm).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _upsert_forget_mark(c: TS.Clients, email_hmac: str) -> None:
@@ -1344,6 +1355,7 @@ def forget(
     email = email.strip().lower()
     email_hmac = forget_hmac(email, key)  # valida chave e email antes de qualquer leitura ou escrita
     optout_hmac = heating_optout_hmac(email, key)
+    lgpd_hmac = lgpd_pedido_hmac(email, key)
     counts: Counter = Counter()
     if apply:
         # 1) Marcadores no D1 logo após validar chave e email, antes de qualquer leitura do D1 ou do Twenty (#134, #197):
@@ -1358,6 +1370,8 @@ def forget(
     site_events = int(c.d1("SELECT count(*) AS n FROM engagement_events WHERE context = 'site' AND email = ?", [email])[0]["n"])
     heating_rows = c.d1("SELECT twenty_person_id FROM heating WHERE context = 'site' AND email = ?", [email])
     site_heating = len(heating_rows)
+    profile_rows = int(c.d1("SELECT count(*) AS n FROM user_profiles WHERE email = ?", [email])[0]["n"])
+    lgpd_rows = int(c.d1("SELECT count(*) AS n FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])[0]["n"])
     raw_identities = c.d1("SELECT uid FROM site_identities WHERE email = ?", [email])
     site_uids = sorted({r["uid"] for r in raw_identities if _full(SITE_UID_RE, r.get("uid"))})
     ref_pids = {
@@ -1385,6 +1399,8 @@ def forget(
     counts["d1_linhas"], counts["conversoes_no_crm"], counts["pessoas_mantidas"] = len(ids), len(convs), len(persons)
     counts["eventos_site"], counts["heating_site"], counts["pessoas_heating_limpas"] = site_events, site_heating, len(to_clear)
     counts["identidades_site"] = len(site_uids)
+    counts["perfis_conta"] = profile_rows
+    counts["pedidos_lgpd"] = lgpd_rows
     counts["marcadores_vencidos"] = expired_marks
     ga4_pendente = False
     bq_falhou = False
@@ -1409,6 +1425,12 @@ def forget(
         c.d1("DELETE FROM heating WHERE context = 'site' AND email = ?", [email])
         if c.d1("SELECT count(*) AS n FROM heating WHERE context = 'site' AND email = ?", [email])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem nota de site do email depois da remoção")
+        c.d1("DELETE FROM user_profiles WHERE email = ?", [email])
+        if c.d1("SELECT count(*) AS n FROM user_profiles WHERE email = ?", [email])[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem perfil da conta do email depois da remoção")
+        c.d1("DELETE FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])
+        if c.d1("SELECT count(*) AS n FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem pedido LGPD do email depois da remoção")
         # 4) Apaga `site_identities` (o trigger da 0014 enfileira os uids em `ga4_purge_queue`);
         #    quando há credencial GCP, processa a fila na hora; sem credencial (Mac), só enfileira e avisa.
         if raw_identities:

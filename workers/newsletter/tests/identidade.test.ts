@@ -143,7 +143,7 @@ function setup(opts: SetupOpts = {}) {
     WORKER_URL: tomlVar('WORKER_URL'),
     TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
     RL_EMAIL: { limit: async () => ({ success: true }) },
-    RL_IP: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) }, RL_CURSO: { limit: async () => ({ success: true }) },
+    RL_IP: { limit: async ({ key }) => (rl.push(key), { success: opts.rlIp ?? true }) }, RL_CURSO: { limit: async () => ({ success: true }) }, RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db,
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };

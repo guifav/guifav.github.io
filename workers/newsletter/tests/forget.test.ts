@@ -65,7 +65,7 @@ function setup(opts: { d1Falha?: RegExp; d1Pendura?: RegExp; forgetTimeoutMs?: n
     WORKER_URL: tomlVar('WORKER_URL'),
     TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
     RL_EMAIL: { limit: async () => ({ success: true }) },
-    RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) },
+    RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) }, RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db,
     MATERIAIS_R2: r2Bucket,
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
