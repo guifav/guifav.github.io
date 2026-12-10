@@ -19,6 +19,7 @@ import { MIN_SECRET } from './token.ts';
 
 const TOPICS_PAGE = 100;
 const TOPICS_MAX_PAGES = 20;
+const ISO_DAY_RE = /^(\d{4}-\d{2}-\d{2})T/;
 
 export type EmailLista = 'expert_insights' | 'radar';
 type TopicSubscription = 'opt_in' | 'opt_out';
@@ -89,8 +90,19 @@ export function contaNewsletterConfirmId(
 
 type ContactFetch =
   | { ok: true; exists: false }
-  | { ok: true; exists: true; id: string; unsubscribed: boolean }
+  | { ok: true; exists: true; id: string; unsubscribed: boolean; confirmedDayUtc: string | null }
   | { ok: false; status: 502 | 503 };
+
+function extractConfirmedDayUtc(properties: unknown): string | null {
+  if (!properties || typeof properties !== 'object') return null;
+  let v = (properties as Record<string, unknown>).site_confirmed_at;
+  if (v && typeof v === 'object' && 'value' in (v as object)) {
+    v = (v as { value: unknown }).value;
+  }
+  if (typeof v !== 'string') return null;
+  const m = ISO_DAY_RE.exec(v);
+  return m ? m[1] : null;
+}
 
 async function fetchContact(
   email: string,
@@ -113,9 +125,9 @@ async function fetchContact(
     console.error(`conta/emails contato falhou: HTTP ${res.status}`);
     return { ok: false, status: 502 };
   }
-  let body: { id?: unknown; unsubscribed?: unknown };
+  let body: { id?: unknown; unsubscribed?: unknown; properties?: unknown };
   try {
-    body = (await res.json()) as { id?: unknown; unsubscribed?: unknown };
+    body = (await res.json()) as { id?: unknown; unsubscribed?: unknown; properties?: unknown };
   } catch (e) {
     console.error(`conta/emails contato json inválido: ${motivo(e)}`);
     return { ok: false, status: 502 };
@@ -124,7 +136,13 @@ async function fetchContact(
     console.error('conta/emails contato formato inválido');
     return { ok: false, status: 502 };
   }
-  return { ok: true, exists: true, id: body.id, unsubscribed: body.unsubscribed };
+  return {
+    ok: true,
+    exists: true,
+    id: body.id,
+    unsubscribed: body.unsubscribed,
+    confirmedDayUtc: extractConfirmedDayUtc(body.properties),
+  };
 }
 
 async function safeInSegment(
@@ -335,20 +353,18 @@ async function upsertActiveContact(
   return member === true ? { ok: true } : { ok: false, status: 502 };
 }
 
-async function hasConsentProof(
+async function hasAnyConversionId(
   db: D1Like,
-  email: string,
-  interesseId: string,
+  ids: readonly string[],
 ): Promise<'yes' | 'no' | 'error'> {
   try {
-    const row = await db
-      .prepare(
-        `SELECT 1 AS n FROM conversions
-         WHERE email = ? AND action = 'newsletter_confirm' AND verified = 1 AND interests LIKE ?
-         LIMIT 1`,
-      )
-      .bind(email, `%${interesseId}%`)
-      .first<{ n: unknown }>();
+    const sql = ids.length === 1
+      ? 'SELECT 1 AS n FROM conversions WHERE id = ? LIMIT 1'
+      : 'SELECT 1 AS n FROM conversions WHERE id IN (?, ?) LIMIT 1';
+    const stmt = ids.length === 1
+      ? db.prepare(sql).bind(ids[0])
+      : db.prepare(sql).bind(ids[0], ids[1]);
+    const row = await stmt.first<{ n: unknown }>();
     return row ? 'yes' : 'no';
   } catch (e) {
     console.error(`conta/emails prova não lida: ${motivo(e)}`);
@@ -362,9 +378,9 @@ async function recordConsentProof(
   topicos: readonly EmailLista[],
   interesses: Interesse[],
   nowMs: number,
+  dayUtc: string,
   origem: Origem,
 ): Promise<boolean> {
-  const dayUtc = new Date(nowMs).toISOString().slice(0, 10);
   const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
   const payload = {
     id,
@@ -543,40 +559,45 @@ export async function handlePutContaEmails(
   const turnedOnRadar = !wasRadarActive && nextRadar === 'opt_in';
 
   const nowMs = deps.now();
+  const currentDayUtc = new Date(nowMs).toISOString().slice(0, 10);
 
   if (activeInSeg && !turnedOnEi && !turnedOnRadar) {
-    // Tópico(s) já ativos no Resend: verifica no D1 se já existe prova comprovada de consentimento.
-    // Se faltar (por exemplo, D1 falhou após o Resend aceitar numa tentativa anterior), grava a prova faltante.
-    const missingTopicos: EmailLista[] = [];
-    const missingInteresses: Interesse[] = [];
+    // Tópico(s) já ativos no Resend: confere a existência da prova exata pelo id HEX64 determinístico
+    // para o dia da confirmação (site_confirmed_at do Resend, ou hoje em fallback). Nunca usa LIKE por interesse,
+    // para que uma prova antiga de outra combinação/dia não mascare uma falha de INSERT de uma nova ativação.
+    const proofDay = contact.confirmedDayUtc ?? currentDayUtc;
+    let checkIds: string[];
+    let fallbackTopicos: EmailLista[];
+    let fallbackInteresses: Interesse[];
 
-    if (lista === 'expert_insights') {
-      const hasEi = await hasConsentProof(env.DB, email, INTERESSES.EXPERT_INSIGHTS.id);
-      if (hasEi === 'error') return temporaryError(502, 'atualizar', h);
-      if (hasEi === 'no') {
-        missingTopicos.push('expert_insights');
-        missingInteresses.push(INTERESSES.EXPERT_INSIGHTS);
-      }
+    if (lista === 'radar' && !wasEiActive) {
+      checkIds = [await contaNewsletterConfirmId(email, ['radar'], proofDay)];
+      fallbackTopicos = ['radar'];
+      fallbackInteresses = [INTERESSES.AI_RADAR];
+    } else if (lista === 'expert_insights' && !wasRadarActive) {
+      checkIds = [await contaNewsletterConfirmId(email, ['expert_insights'], proofDay)];
+      fallbackTopicos = ['expert_insights'];
+      fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS];
     } else {
-      if (wasEiActive) {
-        const hasEi = await hasConsentProof(env.DB, email, INTERESSES.EXPERT_INSIGHTS.id);
-        if (hasEi === 'error') return temporaryError(502, 'atualizar', h);
-        if (hasEi === 'no') {
-          missingTopicos.push('expert_insights');
-          missingInteresses.push(INTERESSES.EXPERT_INSIGHTS);
-        }
-      }
-      const hasRadar = await hasConsentProof(env.DB, email, INTERESSES.AI_RADAR.id);
-      if (hasRadar === 'error') return temporaryError(502, 'atualizar', h);
-      if (hasRadar === 'no') {
-        missingTopicos.push('radar');
-        missingInteresses.push(INTERESSES.AI_RADAR);
+      // Ambos ativos no Resend: aceita tanto a prova individual do tópico pedido quanto a prova combinada do mesmo dia.
+      checkIds = [
+        await contaNewsletterConfirmId(email, [lista], proofDay),
+        await contaNewsletterConfirmId(email, ['expert_insights', 'radar'], proofDay),
+      ];
+      if (lista === 'radar') {
+        fallbackTopicos = ['expert_insights', 'radar'];
+        fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS, INTERESSES.AI_RADAR];
+      } else {
+        fallbackTopicos = ['expert_insights'];
+        fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS];
       }
     }
 
-    if (missingTopicos.length > 0) {
+    const found = await hasAnyConversionId(env.DB, checkIds);
+    if (found === 'error') return temporaryError(502, 'atualizar', h);
+    if (found === 'no') {
       const origem = parseOrigemJson(obj);
-      const recorded = await recordConsentProof(env.DB, email, missingTopicos, missingInteresses, nowMs, origem);
+      const recorded = await recordConsentProof(env.DB, email, fallbackTopicos, fallbackInteresses, nowMs, proofDay, origem);
       if (!recorded) return temporaryError(502, 'atualizar', h);
     }
 
@@ -623,7 +644,7 @@ export async function handlePutContaEmails(
       interesses.push(INTERESSES.AI_RADAR);
     }
     const origem = parseOrigemJson(obj);
-    const recorded = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, origem);
+    const recorded = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, currentDayUtc, origem);
     if (!recorded) return temporaryError(502, 'atualizar', h);
   }
 

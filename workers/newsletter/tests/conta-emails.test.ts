@@ -47,6 +47,8 @@ interface SetupOpts {
   segments?: string[];
   ei?: TopicSub;
   radar?: TopicSub;
+  props?: Record<string, string>;
+  flatProps?: boolean;
   extraTopics?: Array<{ id: string; subscription: 'opt_in' | 'opt_out' }>;
   topicsPageSize?: number;
   rlConta?: boolean;
@@ -112,7 +114,7 @@ function setup(opts: SetupOpts = {}) {
     segments: [...(opts.segments ?? (opts.contact === 'active' ? ['seg-1'] : []))],
     ei: ('ei' in opts ? opts.ei : (exists ? 'opt_in' : null)) as TopicSub,
     radar: ('radar' in opts ? opts.radar : (exists ? 'opt_out' : null)) as TopicSub,
-    props: {} as Record<string, string>,
+    props: { ...(opts.props ?? {}) } as Record<string, string>,
   };
 
   const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
@@ -216,7 +218,11 @@ function setup(opts: SetupOpts = {}) {
       if (opts.contactGetStatus) return Response.json({ name: 'error' }, { status: opts.contactGetStatus });
       if (opts.contactGetBadJson) return new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } });
       if (!state.exists) return Response.json({ name: 'not_found' }, { status: 404 });
-      return Response.json({ id: state.id, email: 'leitor@exemplo.com', unsubscribed: state.unsubscribed });
+      const properties: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(state.props)) {
+        properties[k] = opts.flatProps ? v : { type: 'string', value: v };
+      }
+      return Response.json({ id: state.id, email: 'leitor@exemplo.com', unsubscribed: state.unsubscribed, properties });
     }
 
     // PATCH /contacts/{email}
@@ -727,9 +733,16 @@ test('PUT /conta/emails ligar: bloqueado responde 403 transparente; ligar já li
   assert.equal(sBloq.calls.length, 0);
   assert.deepEqual(sBloq.conversions(), []);
 
-  // Alternar liga -> ligar de novo (com prova existente) -> desliga -> liga no mesmo dia UTC vs dia UTC seguinte
-  const s = setup({ contact: 'active', segments: ['seg-1'], ei: 'opt_in', radar: 'opt_out' });
-  // Pré-popula prova comprovada de EXPERT_INSIGHTS para testar no-op real quando já existe prova no D1
+  // Alternar liga -> ligar de novo (com prova existente no dia de site_confirmed_at) -> desliga -> liga no mesmo dia UTC vs dia UTC seguinte
+  const s = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    props: { site_confirmed_at: '2026-12-09T12:00:00.000Z' },
+    flatProps: true,
+  });
+  // Pré-popula prova comprovada de EXPERT_INSIGHTS para testar no-op real quando já existe prova exata no D1
   const eiProofId = await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights'], '2026-12-09');
   s.db.prepare(
     `INSERT INTO conversions (id, email, action, material, interests, occurred_at, verified)
@@ -901,6 +914,85 @@ test('PUT /conta/emails: falha de recordConversion faz retry imediato, responde 
     assert.equal(r.status, 502);
   });
   assert.ok(logsC.every((l) => !l.includes('leitor@exemplo.com')), logsC.join('|'));
+
+  // Caso D (Kimi r2 P1): prova antiga de ['expert_insights', 'radar'] NÃO mascara falha de INSERT ao religar só Radar!
+  // 1) Liga Radar em contato 404 -> grava prova combinada ['expert_insights', 'radar']
+  // 2) Desliga Expert Insights e desliga Radar
+  // 3) Religa só Radar com D1 falhando no INSERT -> 502 (Resend ativa Radar)
+  // 4) Retry de ligar Radar com D1 recuperado -> grava a nova prova exata com id de ['radar'] e retorna 200!
+  let failInsertD = false;
+  const sKimi = setup({
+    contact: 'none',
+    d1FailFn: (sql) => failInsertD && sql.includes('INSERT INTO conversions'),
+  });
+  const rD1 = await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rD1.status, 200);
+  const idBothDay1 = await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights', 'radar'], '2026-12-10');
+  assert.deepEqual(sKimi.conversions().map((c) => c.id), [idBothDay1]);
+
+  assert.equal((await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'expert_insights', ativo: false }) }))).status, 200);
+  assert.equal((await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: false }) }))).status, 200);
+
+  failInsertD = true;
+  await capturaErros(async () => {
+    const rD3 = await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+    assert.equal(rD3.status, 502);
+  });
+  assert.equal(sKimi.state.ei, 'opt_out');
+  assert.equal(sKimi.state.radar, 'opt_in');
+  assert.equal(sKimi.conversions().length, 1);
+
+  failInsertD = false;
+  const rD4 = await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rD4.status, 200);
+  const idRadarDay1 = await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10');
+  assert.deepEqual(sKimi.conversions().map((c) => c.id), [idBothDay1, idRadarDay1]);
+  assert.deepEqual(JSON.parse(sKimi.conversions()[1].interests), [INTERESSES.AI_RADAR]);
+
+  // Retry adicional com a prova exata já gravada -> no-op real
+  const rD5 = await sKimi.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rD5.status, 200);
+  assert.equal(sKimi.conversions().length, 2);
+
+  // Caso E (outro dia UTC com site_confirmed_at):
+  // 1) Dia 1 liga Radar -> grava prova do dia 1 (site_confirmed_at = dia 1)
+  // 2) Dia 2 chama ligar Radar já ativo -> confirmedDayUtc é dia 1 -> acha prova exata do dia 1 -> no-op 200 sem criar linha no dia 2
+  // 3) Dia 2 desliga e religa Radar com D1 falhando (site_confirmed_at atualizado para dia 2) -> 502
+  // 4) Retry no dia 2 com D1 recuperado -> grava prova exata do dia 2 e devolve 200!
+  let failInsertE = false;
+  const sDays = setup({
+    contact: 'none',
+    d1FailFn: (sql) => failInsertE && sql.includes('INSERT INTO conversions'),
+  });
+  const rE1 = await sDays.run(makeReq({ method: 'PUT', tok, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rE1.status, 200);
+  assert.equal(sDays.conversions().length, 1);
+  assert.equal(sDays.state.props.site_confirmed_at?.slice(0, 10), '2026-12-10');
+
+  const day2Ms = Date.UTC(2026, 11, 11, 14, 0, 0);
+  sDays.setNow(day2Ms);
+  const tokDay2 = await token({}, Math.floor(day2Ms / 1000));
+  const callsBeforeDay2 = sDays.calls.length;
+  const rE2 = await sDays.run(makeReq({ method: 'PUT', tok: tokDay2, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rE2.status, 200);
+  assert.equal(sDays.conversions().length, 1, 'no dia 2 já ativo: no-op real usando confirmedDayUtc do dia 1');
+  assert.ok(!sDays.calls.slice(callsBeforeDay2).some((c) => c.method === 'PATCH' || c.method === 'POST'));
+
+  assert.equal((await sDays.run(makeReq({ method: 'PUT', tok: tokDay2, body: JSON.stringify({ lista: 'radar', ativo: false }) }))).status, 200);
+  failInsertE = true;
+  await capturaErros(async () => {
+    const rE3 = await sDays.run(makeReq({ method: 'PUT', tok: tokDay2, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+    assert.equal(rE3.status, 502);
+  });
+  assert.equal(sDays.state.props.site_confirmed_at?.slice(0, 10), '2026-12-11', 'PATCH atualiza site_confirmed_at no dia 2');
+  assert.equal(sDays.conversions().length, 1);
+
+  failInsertE = false;
+  const rE4 = await sDays.run(makeReq({ method: 'PUT', tok: tokDay2, body: JSON.stringify({ lista: 'radar', ativo: true }) }));
+  assert.equal(rE4.status, 200);
+  assert.equal(sDays.conversions().length, 2);
+  const idDay2 = await contaNewsletterConfirmId('leitor@exemplo.com', ['expert_insights', 'radar'], '2026-12-11');
+  assert.equal(sDays.conversions()[1].id, idDay2);
 });
 
 // ---------------------------------------------------------------- PUT desligar
