@@ -199,7 +199,7 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize.o servidor agora.", "uma frase só"), ("Usar o settings.json do host.", "vão entre crases"),
                  ("Compilar o llama.cpp antes de subir.", "vão entre crases"), ("A" * 18 + ".", "19 caracteres, esperado de 20 a 160"),
                  ("Atualize.2 servidores precisam reiniciar.", "uma frase só"),
-                 ("Atualize.2027 será o ano da migração.", "uma frase só"), ("Testar a versão 2. Depois subir.", "uma frase só"),
+                 ("Atualize.2027 será o ano da migração.", "uma frase só"), ("Instalar a versão 2.`npm ci` roda depois.", "uma frase só"), ("Testar a versão 2. Depois subir.", "uma frase só"),
                  ("Atualize\uff01Depois confira o resultado.", "uma frase só"),
                  ("Atualize\u3002Depois confira o resultado.", "uma frase só"),
                  ("Atualize\uff0eDepois confira o resultado.", "uma frase só"), ("Atualize\u061f Depois confira tudo.", "uma frase só"),
