@@ -82,6 +82,9 @@ class Storage {
   setItem(k: string, v: string) {
     this.m.set(k, String(v));
   }
+  removeItem(k: string) {
+    this.m.delete(k);
+  }
 }
 
 const Blocked = {
@@ -96,8 +99,8 @@ const Blocked = {
 interface Opts {
   lang?: string;
   theme?: string;
-  gtag?: boolean;
-  signup?: boolean;
+  gtag?: boolean | ((...a: unknown[]) => void);
+  signup?: boolean | string;
   storage?: Storage | typeof Blocked;
   lead?: string; // data-material-id da página de enviado (issue #99)
   cookie?: string;
@@ -113,10 +116,15 @@ function setup(opts: Opts = {}) {
   const nav = new El('nav', {}, body);
   const main = new El('main', {}, body);
   const footer = new El('footer', {}, body);
-  if (opts.signup) new El('article', { 'data-ga-event': 'sign_up' }, main);
+  if (opts.signup) {
+    const attrs: Attrs = { 'data-ga-event': 'sign_up' };
+    if (typeof opts.signup === 'string') attrs['data-ga-method'] = opts.signup;
+    new El('article', attrs, main);
+  }
   if (opts.lead !== undefined) new El('header', { 'data-ga-event': 'generate_lead', 'data-material-id': opts.lead }, main);
   // Ouvintes do document com a fase: captura roda antes do alvo; borbulha, depois dele e dos ancestrais.
   const listeners: Record<string, { fn: (e: unknown) => void; capture: boolean }[]> = {};
+  const winListeners: Record<string, ((e: unknown) => void)[]> = {};
   const document = {
     documentElement: html,
     body,
@@ -131,6 +139,9 @@ function setup(opts: Opts = {}) {
     querySelector(sel: string) {
       return walk(html).find((e) => e.matches(sel)) ?? null;
     },
+    querySelectorAll(sel: string) {
+      return walk(html).filter((e) => e.matches(sel));
+    },
     getElementById(id: string) {
       return walk(html).find((e) => e.attrs.id === id) ?? null;
     },
@@ -141,12 +152,22 @@ function setup(opts: Opts = {}) {
     location: { href: opts.href ?? 'https://guifav.dev/portfolio/', origin: 'https://guifav.dev', host: 'guifav.dev', hostname: 'guifav.dev' },
     sessionStorage: opts.storage ?? new Storage(),
     localStorage: opts.local ?? new Storage(),
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      (winListeners[type] ??= []).push(fn);
+    },
     Date,
     JSON,
   };
   ctx.window = ctx;
   // Cópia por JSON: os objetos nascem em outro realm (vm), e o deepStrictEqual compara protótipos.
-  if (opts.gtag !== false) ctx.gtag = (...a: unknown[]) => calls.push(JSON.parse(JSON.stringify(a)));
+  if (typeof opts.gtag === 'function') {
+    ctx.gtag = (...a: unknown[]) => {
+      calls.push(JSON.parse(JSON.stringify(a)));
+      (opts.gtag as (...x: unknown[]) => void)(...a);
+    };
+  } else if (opts.gtag !== false) {
+    ctx.gtag = (...a: unknown[]) => calls.push(JSON.parse(JSON.stringify(a)));
+  }
   vm.runInContext(SRC, vm.createContext(ctx));
   // Despacho com as fases do DOM: captura no document, alvo e ancestrais (borbulha), borbulha no document.
   const fire = (type: string, target: El, extra: Record<string, unknown> = {}) => {
@@ -155,7 +176,11 @@ function setup(opts: Opts = {}) {
     for (let e: El | null = target; e; e = e.parent) for (const fn of e.handlers[type] ?? []) fn(ev);
     for (const l of listeners[type] ?? []) if (!l.capture) l.fn(ev);
   };
-  return { calls, html, body, nav, main, footer, fire, listeners, ctx };
+  const fireWin = (type: string, extra: Record<string, unknown> = {}) => {
+    const ev = { type, ...extra };
+    for (const fn of winListeners[type] ?? []) fn(ev);
+  };
+  return { calls, html, body, nav, main, footer, fire, fireWin, listeners, ctx };
 }
 
 const events = (calls: unknown[][]) => calls.filter((c) => c[0] === 'event');
@@ -318,13 +343,17 @@ test('clique do meio (auxclick) em CTA conta; botão direito e auxclick em botã
   assert.deepEqual(events(s.calls), [['event', 'schedule_click', { cta_location: 'hero', origin_channel: 'direto', transport_type: B }]]);
 });
 
-test('sign_up na página de inscrição confirmada, uma vez por sessão', () => {
+test('sign_up na página de inscrição confirmada, uma vez por sessão e por método, com origem', () => {
   const storage = new Storage();
-  const first = setup({ signup: true, storage });
-  assert.deepEqual(events(first.calls), [['event', 'sign_up', { method: 'expert-insights' }]]);
-  assert.equal(storage.getItem('ga_sign_up_sent'), '1');
+  const first = setup({ signup: true, storage, referrer: 'https://www.google.com/' });
+  assert.deepEqual(events(first.calls), [['event', 'sign_up', { method: 'expert-insights', origin_channel: 'busca', origin_source: 'google' }]]);
+  assert.equal(storage.getItem('ga_sign_up_sent:expert-insights'), '1');
   // Recarregar a página na mesma sessão não conta de novo.
   assert.deepEqual(events(setup({ signup: true, storage }).calls), []);
+  // Outro método (ex.: radar) na mesma sessão conta separadamente.
+  const radar = setup({ signup: 'radar', storage });
+  assert.deepEqual(events(radar.calls), [['event', 'sign_up', { method: 'radar', origin_channel: 'busca', origin_source: 'google' }]]);
+  assert.deepEqual(events(setup({ signup: 'radar', storage }).calls), []);
   // Outra sessão (storage novo) conta.
   assert.equal(events(setup({ signup: true }).calls).length, 1);
 });
@@ -332,7 +361,7 @@ test('sign_up na página de inscrição confirmada, uma vez por sessão', () => 
 test('sign_up só existe com o marcador; sem sessionStorage, envia mesmo assim', () => {
   assert.deepEqual(events(setup().calls), []);
   assert.deepEqual(events(setup({ signup: true, storage: Blocked }).calls), [
-    ['event', 'sign_up', { method: 'expert-insights' }],
+    ['event', 'sign_up', { method: 'expert-insights', origin_channel: 'direto' }],
   ]);
 });
 
@@ -384,43 +413,105 @@ test('registra click e auxclick na borbulha (depois do handler do botão) e subm
 
 // ---------------------------------------------------------------- Materiais (issue #99)
 
-test('generate_lead na página de enviado, uma vez por sessão e por material', () => {
+test('generate_lead não parte mais do navegador (parte do Worker só após Turnstile, email, limites e bloqueio)', () => {
+  // Mesmo com marcador legado ou após submit sem validação do Worker, track.js nunca dispara generate_lead no cliente.
   const storage = new Storage();
-  const first = setup({ lead: 'planilha-custos-ia', storage });
-  assert.deepEqual(events(first.calls), [['event', 'generate_lead', { material_id: 'planilha-custos-ia' }]]);
+  const page = setup({ storage, referrer: 'https://www.linkedin.com/feed/' });
+  const form = new El('form', { method: 'post', action: 'https://insights.guifav.dev/material' }, page.main);
+  new El('input', { type: 'hidden', name: 'material', value: 'planilha-custos-ia' }, form);
+  page.fire('submit', form);
   assert.deepEqual(events(setup({ lead: 'planilha-custos-ia', storage }).calls), []);
-  // Outro material na mesma sessão conta de novo.
-  assert.deepEqual(events(setup({ lead: 'mapa-decisao-ia', storage }).calls), [['event', 'generate_lead', { material_id: 'mapa-decisao-ia' }]]);
-});
-
-test('generate_lead: sem sessionStorage envia mesmo assim; id fora do formato não envia', () => {
-  assert.equal(events(setup({ lead: 'planilha-custos-ia', storage: Blocked }).calls).length, 1);
-  for (const bad of ['', 'Planilha', '../x', 'a'.repeat(65)]) assert.deepEqual(events(setup({ lead: bad }).calls), [], bad);
+  assert.deepEqual(
+    events(setup({ lead: 'planilha-custos-ia', storage: Blocked, referrer: 'https://guifav.dev/ferramentas/planilha-custos-ia/' }).calls),
+    [],
+  );
 });
 
 function formSetup(opts: Opts & { marked?: boolean } = {}) {
   const s = setup(opts);
   const form = new El('form', opts.marked === false ? {} : { 'data-ga-client-id': '' }, s.main);
   const input = new El('input', { type: 'hidden', name: 'ga_cid' }, form) as El & { value?: string };
+  const sidInput = new El('input', { type: 'hidden', name: 'ga_sid' }, form) as El & { value?: string };
   input.value = 'antigo';
+  sidInput.value = 'antigo';
   const button = new El('button', { type: 'submit' }, form);
-  return { ...s, form, input, button };
+  return { ...s, form, input, sidInput, button };
 }
 const aceito = (t = Date.now() - 1000) => {
   const st = new Storage();
   st.setItem('consent-v1', JSON.stringify({ v: 'granted', t }));
   return st;
 };
-const GA = '_gcl=x; _ga=GA1.1.1234567890.1700000000; outro=1';
+const GA = '_gcl=x; _ga=GA1.1.1234567890.1700000000; _ga_K7Y87QNCX8=GS2.1.s1765000123$o1$g1$t1765000200; outro=1';
 
-test('ga_cid: com o consentimento aceito, o envio preenche o client_id do cookie _ga', () => {
+test('ga_cid e ga_sid: com o consentimento aceito, preenche via cookies _ga/_ga_K7Y87QNCX8 (GS1 e GS2) e gtag("get")', () => {
   const s = formSetup({ cookie: GA, local: aceito() });
   s.fire('submit', s.form);
   assert.equal(s.input.value, '1234567890.1700000000');
+  assert.equal(s.sidInput.value, '1765000123');
   assert.equal(s.listeners.submit.every((l) => l.capture), true, 'ouvinte de envio na captura');
+
+  // Formato GS1 legado no cookie _ga_K7Y87QNCX8 também é lido.
+  const gs1 = formSetup({ cookie: '_ga=GA1.1.111.222; _ga_K7Y87QNCX8=GS1.1.1700009999.1.1.1700010000.0.0.0', local: aceito() });
+  gs1.fire('submit', gs1.form);
+  assert.equal(gs1.input.value, '111.222');
+  assert.equal(gs1.sidInput.value, '1700009999');
+
+  // Reativo no evento guifav-consent: mesmo sem cookies prontos na carga, aceita depois e captura via gtag('get', ...).
+  const local = new Storage();
+  const s2 = formSetup({
+    local,
+    gtag: (...args: unknown[]) => {
+      if (args[0] === 'get' && args[1] === 'G-K7Y87QNCX8' && typeof args[3] === 'function') {
+        if (args[2] === 'client_id') (args[3] as (v: string) => void)('987654321.1765000000');
+        if (args[2] === 'session_id') (args[3] as (v: string) => void)('1765009999');
+      }
+    },
+  });
+  s2.fire('submit', s2.form);
+  assert.equal(s2.input.value, '');
+  assert.equal(s2.sidInput.value, '');
+
+  // Visitante clica "Aceitar" no card: consent-v1 gravado e evento guifav-consent disparado.
+  local.setItem('consent-v1', JSON.stringify({ v: 'granted', t: Date.now() }));
+  s2.fireWin('guifav-consent', { detail: 'granted' });
+  assert.equal(s2.input.value, '987654321.1765000000', 'preenchido proativamente no evento guifav-consent');
+  assert.equal(s2.sidInput.value, '1765009999', 'ga_sid preenchido proativamente no evento guifav-consent');
+
+  // Revogar consentimento limpa os campos e o cache em memória.
+  local.setItem('consent-v1', JSON.stringify({ v: 'denied', t: Date.now() }));
+  s2.fireWin('guifav-consent', { detail: 'denied' });
+  assert.equal(s2.input.value, '');
+  assert.equal(s2.sidInput.value, '');
+  s2.fire('submit', s2.form);
+  assert.equal(s2.input.value, '');
+  assert.equal(s2.sidInput.value, '');
 });
 
-test('ga_cid: sem consentimento, consentimento negado ou vencido, cookie ausente ou malformado, vai vazio', () => {
+test('ga_cid e ga_sid: cookie atualizado prevalece sobre cache antigo do gtag("get") no envio', () => {
+  // Sonda do review (PR #283): gtag('get') cacheou sessão 100 na carga; outra aba girou o cookie para 200 antes do submit.
+  const s = formSetup({
+    local: aceito(),
+    cookie: '_ga=GA1.1.111.222; _ga_K7Y87QNCX8=GS2.1.s100$o1$g1',
+    gtag: (...args: unknown[]) => {
+      if (args[0] === 'get' && args[1] === 'G-K7Y87QNCX8' && typeof args[3] === 'function') {
+        if (args[2] === 'client_id') (args[3] as (v: string) => void)('111.222');
+        if (args[2] === 'session_id') (args[3] as (v: string) => void)('100');
+      }
+    },
+  });
+  // Simula rotação da sessão (e também do client_id) no cookie enquanto a aba ficou aberta.
+  (s.ctx.document as { cookie: string }).cookie = '_ga=GA1.1.333.444; _ga_K7Y87QNCX8=GS2.1.s200$o2$g1';
+  s.fire('submit', s.form);
+  assert.equal(s.input.value, '333.444');
+  assert.equal(s.sidInput.value, '200');
+  // Também no formato GS1 legado.
+  (s.ctx.document as { cookie: string }).cookie = '_ga=GA1.1.333.444; _ga_K7Y87QNCX8=GS1.1.300.1.1.1700010000.0.0.0';
+  s.fire('submit', s.form);
+  assert.equal(s.sidInput.value, '300');
+});
+
+test('ga_cid e ga_sid: sem consentimento, consentimento negado ou vencido, cookie ausente ou malformado, vai vazio', () => {
   const negado = new Storage();
   negado.setItem('consent-v1', JSON.stringify({ v: 'denied', t: Date.now() }));
   const casos: [string, Opts][] = [
@@ -430,12 +521,13 @@ test('ga_cid: sem consentimento, consentimento negado ou vencido, cookie ausente
     ['data futura', { cookie: GA, local: aceito(Date.now() + 864e5) }],
     ['sem localStorage', { cookie: GA, local: Blocked }],
     ['sem cookie', { cookie: 'outro=1', local: aceito() }],
-    ['malformado', { cookie: '_ga=GA1.1.abc.123', local: aceito() }],
+    ['malformado', { cookie: '_ga=GA1.1.abc.123; _ga_K7Y87QNCX8=GS2.1.sabc', local: aceito() }],
   ];
   for (const [nome, o] of casos) {
     const s = formSetup(o);
     s.fire('submit', s.form);
     assert.equal(s.input.value, '', nome);
+    assert.equal(s.sidInput.value, '', nome);
   }
 });
 
@@ -443,6 +535,7 @@ test('ga_cid: formulário sem data-ga-client-id não é tocado', () => {
   const s = formSetup({ cookie: GA, local: aceito(), marked: false });
   s.fire('submit', s.form);
   assert.equal(s.input.value, 'antigo');
+  assert.equal(s.sidInput.value, 'antigo');
 });
 
 // ---------------------------------------------------------------- Origem da visita (issue #114)

@@ -1300,46 +1300,43 @@ class TrackingTest(unittest.TestCase):
                 self.assertTrue(any("data-ga-event" in p for p in self.check(self.doc(body), rel=rel)), name)
 
     def test_material_form_carries_ga_client_id(self):
-        # Issues #99 e #183: o formulário de material leva data-ga-client-id e o campo oculto ga_cid, uma vez.
+        # Issues #99 e #183: o formulário de material leva data-ga-client-id e os campos ocultos ga_cid e ga_sid, uma vez.
         cid = '<input type="hidden" name="ga_cid" value="">'
+        sid = '<input type="hidden" name="ga_sid" value="">'
+        both = cid + sid
         for m, rel in (("planilha-custos-ia", "ferramentas/planilha-custos-ia/index.html"), (C.BOOK_ID, C.BOOK_PAGE)):
             form = (f'<form id="receber" {{attr}}method="post" action="https://insights.guifav.dev/material">'
-                    f'<input type="hidden" name="material" value="{m}">{{cid}}</form>')
+                    f'<input type="hidden" name="material" value="{m}">{{fields}}</form>')
             with self.subTest(rel=rel):
-                self.assertEqual(self.check(self.doc(form.format(attr="data-ga-client-id ", cid=cid)), rel=rel), [])
+                self.assertEqual(self.check(self.doc(form.format(attr="data-ga-client-id ", fields=both)), rel=rel), [])
             for name, body in {
-                "sem atributo": form.format(attr="", cid=cid),
-                "sem campo": form.format(attr="data-ga-client-id ", cid=""),
-                "campo duas vezes": form.format(attr="data-ga-client-id ", cid=cid * 2),
-                "dois formulários": form.format(attr="data-ga-client-id ", cid=cid) * 2,
+                "sem atributo": form.format(attr="", fields=both),
+                "sem campos": form.format(attr="data-ga-client-id ", fields=""),
+                "sem ga_sid": form.format(attr="data-ga-client-id ", fields=cid),
+                "sem ga_cid": form.format(attr="data-ga-client-id ", fields=sid),
+                "ga_cid duas vezes": form.format(attr="data-ga-client-id ", fields=cid * 2 + sid),
+                "ga_sid duas vezes": form.format(attr="data-ga-client-id ", fields=cid + sid * 2),
+                "dois formulários": form.format(attr="data-ga-client-id ", fields=both) * 2,
                 "sem formulário": "",
-                "formulário comentado": "<!-- " + form.format(attr="data-ga-client-id ", cid=cid) + " -->",
-                "campo comentado": form.format(attr="data-ga-client-id ", cid="<!-- " + cid + " -->"),
+                "formulário comentado": "<!-- " + form.format(attr="data-ga-client-id ", fields=both) + " -->",
+                "campo comentado": form.format(attr="data-ga-client-id ", fields="<!-- " + cid + " -->" + sid),
             }.items():
                 with self.subTest(rel=rel, name=name):
                     self.assertTrue(any("formulário de material" in p for p in self.check(self.doc(body), rel=rel)), name)
 
-    def test_generate_lead_only_on_material_sent_pages_with_the_folder_id(self):
-        # Issues #99 e #183: generate_lead na página de enviado de cada material, com data-material-id igual ao id no catálogo.
+    def test_generate_lead_not_emitted_client_side_on_pages(self):
+        # generate_lead parte do Worker (workers/newsletter) após validar Turnstile/email/limites/bloqueio; nenhum HTML deve marcá-lo.
         lead = lambda m: f'<header data-ga-event="generate_lead" data-material-id="{m}">x</header>'
         for m, path in C.MATERIALS.items():
-            self.assertEqual(self.check(self.doc(lead(m)), rel=f"{path}/enviado/index.html"), [], m)
-        enviado = "ferramentas/planilha-custos-ia/enviado/index.html"
-        livro_enviado = f"materiais/{C.BOOK_ID}/enviado/index.html"
+            self.assertEqual(self.check(self.doc("<header>x</header>"), rel=f"{path}/enviado/index.html"), [], m)
+            self.assertTrue(any("data-ga-event" in p for p in self.check(self.doc(lead(m)), rel=f"{path}/enviado/index.html")), m)
         for name, (rel, body) in {
-            "falta": (enviado, ""),
-            "falta livro": (livro_enviado, ""),
-            "duas vezes": (enviado, lead("planilha-custos-ia") * 2),
-            "outro material": (enviado, lead("mapa-decisao-ia")),
-            "outro material no livro": (livro_enviado, lead("mapa-decisao-ia")),
-            "sem id": (enviado, '<header data-ga-event="generate_lead">x</header>'),
             "fora do enviado": ("ferramentas/planilha-custos-ia/index.html", lead("planilha-custos-ia")),
             "livro fora do enviado": (C.BOOK_PAGE, lead(C.BOOK_ID)),
             "home": ("index.html", lead("planilha-custos-ia")),
         }.items():
             with self.subTest(name=name):
-                self.assertTrue(any("data-ga-event" in p or "generate_lead" in p
-                                    for p in self.check(self.doc(body), rel=rel)), name)
+                self.assertTrue(any("data-ga-event" in p for p in self.check(self.doc(body), rel=rel)), name)
 
 
 class GaHostGuardTest(unittest.TestCase):
@@ -1521,7 +1518,7 @@ class ConsentSourcesTest(unittest.TestCase):
     def test_policy_has_cookies_section(self):
         t = self.read("privacidade/index.html")
         self.assertIn('<h2 id="cookies">', t)
-        for must in ("consentimento", "Sim", "Não", "Cookies", "_ga", "_clck"):
+        for must in ("consentimento", "Aceitar", "Recusar", "Cookies", "_ga", "_clck"):
             self.assertIn(must, t)
 
 
@@ -1882,7 +1879,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      # r1 (Astra P2): a data da página mudou; o início do registro é o deploy do Worker, não a versão.
                      "Pedidos e downloads feitos antes das 17h31 de 23 de novembro de 2026 (horário de Brasília) não foram "
                      "registrados.",
-                     "que guardo com o pedido, também no CRM,",
+                     "que guardo com o pedido, também no CRM",
                      '<h2 id="quem-processa">Quem processa</h2>', 'href="#quem-processa"',
                      "o CRM onde ficam os inscritos da lista, o registro dos pedidos e downloads de materiais e das "
                      "confirmações de inscrição, as inscrições nos cursos e as notas de prioridade e de engajamento"):
@@ -6398,7 +6395,7 @@ class PrioritySourcesTest(unittest.TestCase):
             "entram na prioridade de contato. O Google Analytics recebe um código da sua conta, nunca o seu email, e "
             "essas visitas não são usadas para anúncios. A base legal é o seu consentimento (Lei 13.709/2018, art. 7º, "
             "I), dado ao entrar com a conta Google. Para que as próximas visitas deixem de ser ligadas, saia da conta ou "
-            "clique em Cookies no rodapé e responda Não. Você pode pedir que eu apague o que já foi registrado, inclusive "
+            "clique em Cookies no rodapé e responda Recusar. Você pode pedir que eu apague o que já foi registrado, inclusive "
             "no Google Analytics.",
             # #206 (28/11): a origem da visita também vai no login, só com o aceite dos cookies.
             "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google "

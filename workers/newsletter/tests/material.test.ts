@@ -270,11 +270,13 @@ test('L3: link expirado ou adulterado do livro volta para /materiais/.../#link-e
   assert.equal(loc(adulterado), 'https://guifav.dev/materiais/livro-desbloqueando-a-inteligencia-artificial/#link-expirado');
 });
 
-test('L4: download do livro lê em stream do R2, devolve o PDF com content-length e grava conversão e GA4', async () => {
+test('L4: download do livro lê em stream do R2, devolve o PDF com content-length e grava conversão (GA4 só com ga_cid real)', async () => {
   const pdf = new TextEncoder().encode('%PDF-1.7 conteudo do livro');
   const s = setup({ r2: { 'livro/desbloqueando-a-inteligencia-artificial.pdf': pdf } });
-  const q = await signMaterialLink('livro-desbloqueando-ia-pdf', 'leitor@exemplo.com', NOW, SECRET);
-  const r = await s.run(baixar(q));
+  await s.run(pedir({ ...okLivro, ga_cid: '1234567890.1700000000', ga_sid: '1765000123' }));
+  const link = links(emails(s.calls)[0].body.html)[0];
+  await s.settle();
+  const r = await s.run(new Request(link));
   assert.equal(r.status, 200);
   assert.deepEqual(s.r2Gets, ['livro/desbloqueando-a-inteligencia-artificial.pdf']);
   assert.equal(r.headers.get('content-type'), 'application/pdf');
@@ -285,14 +287,21 @@ test('L4: download do livro lê em stream do R2, devolve o PDF com content-lengt
   assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(await r.text(), '%PDF-1.7 conteudo do livro');
   const c = await s.rows('conversions');
-  assert.equal(c.length, 1);
-  assert.equal(c[0].action, 'material_download');
-  assert.equal(c[0].material, 'livro-desbloqueando-a-inteligencia-artificial');
-  assert.equal(c[0].file, 'livro-desbloqueando-ia-pdf');
+  assert.equal(c.length, 2);
+  const dl = c.find((x) => x.action === 'material_download')!;
+  assert.equal(dl.material, 'livro-desbloqueando-a-inteligencia-artificial');
+  assert.equal(dl.file, 'livro-desbloqueando-ia-pdf');
   const g = ga4(s.calls);
-  assert.equal(g.length, 1);
+  assert.deepEqual(g.map((x) => x.body.events[0].name), ['generate_lead', 'material_download']);
+  assert.equal(g[0].body.client_id, '1234567890.1700000000');
   assert.equal(g[0].body.events[0].params.material_id, 'livro-desbloqueando-a-inteligencia-artificial');
-  assert.equal(g[0].body.events[0].params.file_id, 'livro-desbloqueando-ia-pdf');
+  assert.equal(g[0].body.events[0].params.page_location, 'https://guifav.dev/materiais/livro-desbloqueando-a-inteligencia-artificial/');
+  assert.equal(g[0].body.events[0].params.session_id, '1765000123');
+  assert.equal(g[1].body.client_id, '1234567890.1700000000');
+  assert.equal(g[1].body.events[0].params.material_id, 'livro-desbloqueando-a-inteligencia-artificial');
+  assert.equal(g[1].body.events[0].params.file_id, 'livro-desbloqueando-ia-pdf');
+  assert.equal(g[1].body.events[0].params.page_location, 'https://guifav.dev/materiais/livro-desbloqueando-a-inteligencia-artificial/');
+  assert.equal(g[1].body.events[0].params.session_id, '1765000123');
 });
 
 test('L5: objeto ausente, binding ausente ou erro no R2 registram erro sem dados do link e devolvem 500 sem gravar conversão', async () => {
@@ -358,7 +367,7 @@ test('C1: o clique no link grava a conversão com email, material e interesses; 
   assert.deepEqual(c[0], {
     id: idEsperado('material_download', sig(q)), email: 'leitor@exemplo.com', action: 'material_download',
     material: 'mapa-decisao-ia', interests: JSON.stringify([INTERESSES.ARQUITETURA_IA, INTERESSES.CUSTO_IA]),
-    occurred_at: new Date(NOW).toISOString(), synced_at: null, verified: 1, ga_client_id: null,
+    occurred_at: new Date(NOW).toISOString(), synced_at: null, verified: 1, ga_client_id: null, ga_session_id: null,
     request_id: pedidoEsperado('mapa-decisao-ia', 'leitor@exemplo.com', q), file: 'mapa-decisao-pdf',
     ...SEM_ORIGEM, // link de um pedido sem linha no D1 (ou anterior à #114): o download não tem de onde herdar a origem
     twenty_person_id: null, // gravada só pelo conversoes_sync.py (#193)
@@ -376,49 +385,68 @@ test('C1: dois pedidos do mesmo material em dias diferentes viram duas conversõ
   assert.deepEqual(c.map((x) => [x.email, x.material]), [['leitor@exemplo.com', 'planilha-custos-ia'], ['leitor@exemplo.com', 'planilha-custos-ia']]);
 });
 
-test('C2: o pedido grava material_request com o email não comprovado, os interesses e o client_id do GA4 (#99)', async () => {
+test('C2: o pedido grava material_request com o email não comprovado, os interesses, o client_id e o session_id do GA4 (#99)', async () => {
   const s = setup();
-  await s.run(pedir({ ...ok, ga_cid: ' 1234567890.1700000000 ' }));
+  await s.run(pedir({ ...ok, ga_cid: ' 1234567890.1700000000 ', ga_sid: ' 1765000123 ' }));
   const q = new URL(links(emails(s.calls)[0].body.html)[0]).search.slice(1);
   assert.deepEqual(await s.rows('conversions'), [{
     id: pedidoEsperado('planilha-custos-ia', 'leitor@exemplo.com', q), email: 'leitor@exemplo.com', action: 'material_request',
     material: 'planilha-custos-ia', interests: JSON.stringify([INTERESSES.CUSTO_IA]), occurred_at: new Date(NOW).toISOString(),
-    synced_at: null, verified: 0, ga_client_id: '1234567890.1700000000', request_id: null, file: null,
+    synced_at: null, verified: 0, ga_client_id: '1234567890.1700000000', ga_session_id: '1765000123', request_id: null, file: null,
     ...SEM_ORIGEM, origin_channel: 'desconhecida', // formulário sem os campos de origem (#114)
     twenty_person_id: null, // gravada só pelo conversoes_sync.py (#193)
   }]);
   assert.equal((await s.rows('sqlite_master')).filter((t) => t.name === 'material_requests').length, 0, 'a contagem sem email saiu (0005)');
 });
 
-test('C2: ga_cid fora do formato não é gravado; sem ele, o pedido grava client_id nulo', async () => {
+test('C2: ga_cid e ga_sid fora do formato não são gravados; sem ga_cid, ga_sid também fica nulo', async () => {
   for (const v of [undefined, '', 'GA1.1.123.456', '123', '1.2.3', 'abc.def', `${'1'.repeat(21)}.1`, '<email@x.com>']) {
     const s = setup();
-    await s.run(pedir(v === undefined ? ok : { ...ok, ga_cid: v }));
+    await s.run(pedir(v === undefined ? { ...ok, ga_sid: '1765000123' } : { ...ok, ga_cid: v, ga_sid: '1765000123' }));
     const [c] = await s.rows('conversions');
     assert.equal(c.ga_client_id, null, String(v));
+    assert.equal(c.ga_session_id, null, String(v));
     assert.equal(c.verified, 0);
   }
-});
-
-test('C2: pedido barrado (Turnstile, limite, email inválido) não grava nada', async () => {
-  for (const o of [{ turnstile: { success: false } }, { rlEmail: false }, { rlIp: false }, { fields: { ...ok, email: 'sem-arroba' } }] as any[]) {
-    const s = setup(o);
-    await s.run(pedir(o.fields ?? ok));
-    assert.equal((await s.rows('conversions')).length, 0, JSON.stringify(o));
+  for (const badSid of ['', 'abc', '12.34', '1'.repeat(21), '-1']) {
+    const s = setup();
+    await s.run(pedir({ ...ok, ga_cid: '1234567890.1700000000', ga_sid: badSid }));
+    const [c] = await s.rows('conversions');
+    assert.equal(c.ga_client_id, '1234567890.1700000000', badSid);
+    assert.equal(c.ga_session_id, null, badSid);
   }
 });
 
-test('C3: D1 fora do ar não impede o download nem o email do pedido, e o log não leva o email', async () => {
+test('C2: pedido barrado (Turnstile, limite, email inválido, bloqueado) não grava nada nem manda generate_lead ao GA4', async () => {
+  const comGa = { ...ok, ga_cid: '1234567890.1700000000', ga_sid: '1765000123' };
+  for (const o of [{ turnstile: { success: false } }, { rlEmail: false }, { rlIp: false }, { fields: { ...comGa, email: 'sem-arroba' } }] as any[]) {
+    const s = setup(o);
+    await s.run(pedir(o.fields ?? comGa));
+    assert.equal((await s.rows('conversions')).length, 0, JSON.stringify(o));
+    assert.equal(ga4(s.calls).length, 0, `barrado não manda generate_lead: ${JSON.stringify(o)}`);
+  }
+  // Email bloqueado (#214): mesma resposta 303 para /enviado/, mas sem conversão nem generate_lead.
+  const sb = setup();
+  const { bloqueadoHmac } = await import('../src/bloqueio.ts');
+  sb.db.prepare('INSERT INTO email_bloqueado (email_hmac, incluido_em) VALUES (?, ?)').run(await bloqueadoHmac('leitor@exemplo.com', FORGET_KEY), '2026-11-23T12:00:00.000Z');
+  const rb = await sb.run(pedir(comGa));
+  assert.equal(loc(rb), 'https://guifav.dev/ferramentas/planilha-custos-ia/enviado/');
+  assert.equal((await sb.rows('conversions')).length, 0);
+  assert.equal(ga4(sb.calls).length, 0);
+});
+
+test('C3: D1 fora do ar não impede o download nem o email do pedido, não manda generate_lead sem registro e o log não leva o email', async () => {
   const s = setup({ d1Falha: /conversions/ });
   let r: Response | undefined;
   const erros = await capturaErros(async () => {
     r = await s.run(baixar(await signMaterialLink('planilha-custos-ia', 'leitor@exemplo.com', NOW, SECRET)));
-    await s.run(pedir(ok));
+    await s.run(pedir({ ...ok, ga_cid: '1234567890.1700000000', ga_sid: '1765000123' }));
     await s.settle();
   });
   assert.equal(r!.status, 200);
   assert.equal(await r!.text(), 'conteudo:planilha-custos-ia');
   assert.equal(emails(s.calls).length, 1);
+  assert.equal(ga4(s.calls).length, 0, 'sem linha gravada no D1, não envia generate_lead ao GA4');
   // O erro do D1 falso cita o email; o log troca por <email>.
   assert.deepEqual(erros.sort(), [
     'conversão não gravada (material_download): D1_ERROR: UNIQUE constraint failed for <email>',
@@ -546,10 +574,15 @@ test('C11: contrato do mesmo segundo: pedidos a +100 ms e +900 ms dão o mesmo l
 
 const ga4 = (calls: Call[]) => calls.filter((c) => c.url.startsWith('https://www.google-analytics.com/mp/collect?'));
 
-test('G1: o download manda material_download ao GA4 com o client_id do pedido e o liga ao pedido no D1', async () => {
+test('G1: pedido aceito manda generate_lead e download manda material_download ao GA4 com client_id, session_id e page_location', async () => {
   const s = setup();
-  await s.run(pedir({ ...ok, material: 'mapa-decisao-ia', ga_cid: '1234567890.1700000000' }));
+  await s.run(pedir({ ...ok, material: 'mapa-decisao-ia', origem_canal: 'social', origem_fonte: 'linkedin',
+    ga_cid: '1234567890.1700000000', ga_sid: '1765000123' }));
   const ls = links(emails(s.calls)[0].body.html);
+  await s.settle();
+  // Reenvio idêntico no mesmo segundo não duplica generate_lead.
+  await s.run(pedir({ ...ok, material: 'mapa-decisao-ia', origem_canal: 'social', origem_fonte: 'linkedin',
+    ga_cid: '1234567890.1700000000', ga_sid: '1765000123' }));
   await s.settle();
   s.avanca(3600e3);
   for (const l of ls) await s.run(new Request(l));
@@ -560,43 +593,91 @@ test('G1: o download manda material_download ao GA4 com o client_id do pedido e 
   assert.ok(downloads.every((d) => d.request_id === pedido.id && d.verified === 1), 'os dois arquivos apontam para o mesmo pedido');
   assert.deepEqual(downloads.map((d) => d.file).sort(), ['conta-custo-por-pergunta', 'mapa-decisao-pdf'], 'cada download guarda o arquivo');
   const g = ga4(s.calls);
-  assert.equal(g.length, 2);
+  assert.equal(g.length, 3);
   const u = new URL(g[0].url);
   assert.deepEqual([u.searchParams.get('measurement_id'), u.searchParams.get('api_secret')], ['G-K7Y87QNCX8', 'mp_teste_segredo']);
-  assert.deepEqual(g.map((x) => x.body), ls.map((l) => ({
+  assert.deepEqual(g[0].body, {
     client_id: '1234567890.1700000000',
     consent: { ad_user_data: 'DENIED', ad_personalization: 'DENIED' },
-    events: [{ name: 'material_download', params: { material_id: 'mapa-decisao-ia', file_id: new URL(l).searchParams.get('f'), engagement_time_msec: 1 } }],
+    events: [{ name: 'generate_lead', params: {
+      material_id: 'mapa-decisao-ia',
+      origin_channel: 'social',
+      origin_source: 'linkedin',
+      page_location: 'https://guifav.dev/ferramentas/mapa-decisao-ia/',
+      engagement_time_msec: 1,
+      session_id: '1765000123',
+    } }],
+  });
+  assert.deepEqual(g.slice(1).map((x) => x.body), ls.map((l) => ({
+    client_id: '1234567890.1700000000',
+    consent: { ad_user_data: 'DENIED', ad_personalization: 'DENIED' },
+    events: [{ name: 'material_download', params: {
+      material_id: 'mapa-decisao-ia',
+      file_id: new URL(l).searchParams.get('f'),
+      page_location: 'https://guifav.dev/ferramentas/mapa-decisao-ia/',
+      engagement_time_msec: 1,
+      session_id: '1765000123',
+    } }],
   })));
   assert.ok(!JSON.stringify(g).includes('exemplo.com'), 'o GA4 nunca recebe o email');
+
+  // Pedido com ga_cid e sem ga_sid ainda envia generate_lead e material_download sem session_id.
+  const semSid = setup();
+  await semSid.run(pedir({ ...ok, ga_cid: '1234567890.1700000000' }));
+  await semSid.settle();
+  await semSid.run(new Request(links(emails(semSid.calls)[0].body.html)[0]));
+  await semSid.settle();
+  assert.deepEqual(ga4(semSid.calls)[0].body.events[0], {
+    name: 'generate_lead',
+    params: {
+      material_id: 'planilha-custos-ia',
+      origin_channel: 'desconhecida',
+      page_location: 'https://guifav.dev/ferramentas/planilha-custos-ia/',
+      engagement_time_msec: 1,
+    },
+  });
+  assert.deepEqual(ga4(semSid.calls)[1].body.events[0], {
+    name: 'material_download',
+    params: {
+      material_id: 'planilha-custos-ia',
+      file_id: 'planilha-custos-ia',
+      page_location: 'https://guifav.dev/ferramentas/planilha-custos-ia/',
+      engagement_time_msec: 1,
+    },
+  });
 });
 
-test('G2: sem pedido no D1 ou pedido sem client_id, o evento vai com client_id aleatório (contagem anônima)', async () => {
+test('G2: sem pedido no D1 ou pedido sem client_id, pedido e download gravam no D1 mas não enviam evento sintético ao GA4', async () => {
   const s = setup();
   await s.run(pedir(ok)); // sem ga_cid: recusou os cookies
+  await s.settle();
   await s.run(new Request(links(emails(s.calls)[0].body.html)[0]));
   await s.run(baixar(await signMaterialLink('planilha-custos-ia', 'outra@exemplo.com', NOW - 864e5, SECRET))); // sem pedido
   await s.settle();
-  const ids = ga4(s.calls).map((x) => x.body.client_id);
-  assert.equal(ids.length, 2);
-  for (const id of ids) assert.match(id, /^\d{1,10}\.\d{10}$/);
-  assert.notEqual(ids[0], ids[1]);
-  assert.ok(!JSON.stringify(ga4(s.calls)).includes('exemplo.com'));
+  assert.equal(ga4(s.calls).length, 0, 'sem ga_cid real não fabrica client_id sintético no GA4');
+  assert.equal((await s.rows('conversions')).filter((x) => x.action === 'material_download').length, 2, 'downloads seguem 100% gravados no D1');
 });
 
 test('G3: GA4 fora do ar, com erro ou sem segredo não muda a entrega, e o log não leva segredo nem email', async () => {
   for (const o of [{ ga4Status: 500 }, { ga4Status: 'throw' }, { semGa4: true }] as const) {
     const s = setup(o);
-    let r: Response | undefined;
+    let rPed: Response | undefined;
+    let rDl: Response | undefined;
     const erros = await capturaErros(async () => {
-      r = await s.run(baixar(await signMaterialLink('planilha-custos-ia', 'leitor@exemplo.com', NOW, SECRET)));
+      rPed = await s.run(pedir({ ...ok, ga_cid: '1234567890.1700000000' }));
+      await s.settle();
+      const link = links(emails(s.calls)[0].body.html)[0];
+      rDl = await s.run(new Request(link));
       await s.settle();
     });
-    assert.equal(await r!.text(), 'conteudo:planilha-custos-ia', JSON.stringify(o));
-    assert.equal((await s.rows('conversions')).length, 1);
-    assert.equal(erros.length, 1, JSON.stringify(o));
-    assert.match(erros[0], /^evento do GA4 não enviado: /);
-    assert.ok(!/mp_teste_segredo|exemplo\.com|api_secret/.test(erros[0]), erros[0]);
+    assert.equal(loc(rPed!), 'https://guifav.dev/ferramentas/planilha-custos-ia/enviado/', JSON.stringify(o));
+    assert.equal(await rDl!.text(), 'conteudo:planilha-custos-ia', JSON.stringify(o));
+    assert.equal((await s.rows('conversions')).filter((x) => x.action === 'material_download').length, 1);
+    assert.equal(erros.length, 2, JSON.stringify(o));
+    for (const err of erros) {
+      assert.match(err, /^evento do GA4 não enviado: /);
+      assert.ok(!/mp_teste_segredo|exemplo\.com|api_secret/.test(err), err);
+    }
     if ('semGa4' in o) assert.equal(ga4(s.calls).length, 0);
   }
 });
@@ -621,19 +702,24 @@ test('M10: o rodapé do email do material avisa que o pedido fica registrado e c
   }
 });
 
-test('G5: o envio ao GA4 fica dentro do waitUntil: GA4 travado não segura o download, e o trabalho só termina com ele', async () => {
+test('G5: o envio ao GA4 fica dentro do waitUntil: GA4 travado não segura pedido nem download, e o trabalho só termina com ele', async () => {
   const limite = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('a resposta esperou o GA4')), 1000))]);
   const travado = setup({ ga4Pendura: true });
-  const r = await limite(travado.run(baixar(await signMaterialLink('planilha-custos-ia', 'leitor@exemplo.com', NOW, SECRET))));
+  const rPed = await limite(travado.run(pedir({ ...ok, ga_cid: '1234567890.1700000000' })));
+  assert.equal(loc(rPed), 'https://guifav.dev/ferramentas/planilha-custos-ia/enviado/');
+  const linkTravado = links(emails(travado.calls)[0].body.html)[0];
+  const r = await limite(travado.run(new Request(linkTravado)));
   assert.equal(await r.text(), 'conteudo:planilha-custos-ia');
   let libera!: () => void;
   const s = setup({ ga4Porta: new Promise<void>((ok) => (libera = ok)) });
-  await s.run(baixar(await signMaterialLink('planilha-custos-ia', 'leitor@exemplo.com', NOW, SECRET)));
+  await s.run(pedir({ ...ok, ga_cid: '1234567890.1700000000' }));
+  const linkS = links(emails(s.calls)[0].body.html)[0];
+  await s.run(new Request(linkS));
   let terminou = false;
   const fim = s.settle().then(() => (terminou = true));
   await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(terminou, false, 'o waitUntil ainda segura o envio ao GA4');
   libera();
   await fim;
-  assert.equal(ga4(s.calls).length, 1);
+  assert.deepEqual(ga4(s.calls).map((x) => x.body.events[0].name), ['generate_lead', 'material_download']);
 });

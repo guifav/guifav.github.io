@@ -629,7 +629,7 @@ test('C7: /confirm concluído grava uma conversão newsletter_confirm; o mesmo l
   assert.deepEqual(c[0], {
     id: createHash('sha256').update(`newsletter_confirm\n${new URLSearchParams(q).get('s')}`).digest('hex'), email: 'leitor@exemplo.com',
     action: 'newsletter_confirm', material: null, interests: JSON.stringify([{ id: 'EXPERT_INSIGHTS', rotulo: 'Expert Insights' }]),
-    occurred_at: new Date(NOW).toISOString(), synced_at: null, verified: 1, ga_client_id: null, request_id: null, file: null,
+    occurred_at: new Date(NOW).toISOString(), synced_at: null, verified: 1, ga_client_id: null, ga_session_id: null, request_id: null, file: null,
     ...SEM_ORIGEM, // link v1, sem origem (emitido antes da #114)
     twenty_person_id: null, // gravada só pelo conversoes_sync.py (#193)
   });

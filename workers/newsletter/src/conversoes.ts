@@ -49,6 +49,8 @@ async function sha256Hex(s: string): Promise<string> {
   return [...h].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export type RecordResult = 'inserted' | 'duplicate' | 'error';
+
 export async function recordConversion(
   db: D1Like,
   c: {
@@ -56,33 +58,37 @@ export async function recordConversion(
     /** false só no pedido: o email ainda não foi comprovado por um link aberto. */
     verified: boolean;
     gaClientId?: string | null;
+    gaSessionId?: string | null;
     requestId?: string | null;
     /** No download: o id do arquivo baixado. */
     file?: string | null;
     /** Origem da visita (issue #114); nula nas conversões de links emitidos antes dela. */
     origem?: Origem | null;
   },
-): Promise<void> {
+): Promise<RecordResult> {
   const o = c.origem ?? null;
   try {
-    await db
+    const res = await db
       // Só a repetição do id (o mesmo link aberto de novo) é ignorada. Um CHECK violado (issue #114) é erro e vai para o
       // log: o OR IGNORE de antes descartaria a linha em silêncio.
       .prepare(`INSERT INTO conversions
-        (id, email, action, material, interests, occurred_at, verified, ga_client_id, request_id, file,
+        (id, email, action, material, interests, occurred_at, verified, ga_client_id, ga_session_id, request_id, file,
          origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`)
       .bind(c.id, c.email, c.acao, c.material, JSON.stringify(c.interesses), new Date(c.nowMs).toISOString(),
-        c.verified ? 1 : 0, c.gaClientId ?? null, c.requestId ?? null, c.file ?? null,
+        c.verified ? 1 : 0, c.gaClientId ?? null, c.gaSessionId ?? null, c.requestId ?? null, c.file ?? null,
         o?.canal ?? null, o?.fonte ?? null, o?.utmSource ?? null, o?.utmMedium ?? null, o?.utmCampaign ?? null, o?.entrada ?? null)
       .run();
+    return res?.meta?.changes === 0 ? 'duplicate' : 'inserted';
   } catch (e) {
     console.error(`conversão não gravada (${c.acao}): ${motivo(e)}`);
+    return 'error';
   }
 }
 
 interface PedidoRow {
   ga_client_id: string | null;
+  ga_session_id: string | null;
   origin_channel: string | null;
   origin_source: string | null;
   utm_source: string | null;
@@ -107,16 +113,16 @@ function origemDaLinha(r: PedidoRow): Origem | null {
 }
 
 /**
- * O que o download herda do pedido que gerou o link: o client_id do GA4 (nulo sem consentimento, em pedido anterior ao
- * #99 ou com o D1 em falha) e a origem da visita (issue #114; nula em pedido anterior a ela ou com o D1 em falha).
+ * O que o download herda do pedido que gerou o link: o client_id e o session_id do GA4 (nulos sem consentimento, em
+ * pedido anterior ou com o D1 em falha) e a origem da visita (issue #114; nula em pedido anterior a ela ou com o D1 em falha).
  */
-export async function requestInfo(db: D1Like, id: string): Promise<{ clientId: string | null; origem: Origem | null }> {
+export async function requestInfo(db: D1Like, id: string): Promise<{ clientId: string | null; sessionId: string | null; origem: Origem | null }> {
   try {
-    const r = await db.prepare(`SELECT ga_client_id, origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path
+    const r = await db.prepare(`SELECT ga_client_id, ga_session_id, origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path
       FROM conversions WHERE id = ? AND action = 'material_request'`).bind(id).first<PedidoRow>();
-    return { clientId: r?.ga_client_id ?? null, origem: r ? origemDaLinha(r) : null };
+    return { clientId: r?.ga_client_id ?? null, sessionId: r?.ga_session_id ?? null, origem: r ? origemDaLinha(r) : null };
   } catch (e) {
     console.error(`pedido não lido: ${motivo(e)}`);
-    return { clientId: null, origem: null };
+    return { clientId: null, sessionId: null, origem: null };
   }
 }

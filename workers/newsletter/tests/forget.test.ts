@@ -149,6 +149,8 @@ test('F4: download: pedido, marcador gravado depois, clique no link antigo redir
   await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', ga_cid: '123.456', 'cf-turnstile-response': 'tok' }));
   await s.settle();
   const [dlLink] = links(s.calls.find((c) => c.url === 'https://api.resend.com/emails')!.body.html);
+  const ga4Antes = ga4(s.calls).length;
+  assert.equal(ga4Antes, 1, 'pedido antes da remoção registrou generate_lead');
   // Simula o --forget --apply 1 minuto depois do pedido: grava o marcador e apaga conversions.
   s.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)').run(VETOR_HMAC, new Date(NOW + 60e3).toISOString());
   s.db.prepare('DELETE FROM conversions WHERE email = ?').run(VETOR_EMAIL);
@@ -158,7 +160,7 @@ test('F4: download: pedido, marcador gravado depois, clique no link antigo redir
   assert.equal(r.status, 303);
   assert.equal(loc(r), 'https://guifav.dev/ferramentas/planilha-custos-ia/#link-expirado');
   assert.equal((await s.rows('conversions')).length, 0);
-  assert.equal(ga4(s.calls).length, 0);
+  assert.equal(ga4(s.calls).length, ga4Antes);
 
   // Também no livro (R2): não toca no R2, redireciona para a página do livro com #link-expirado.
   const qLivro = await signMaterialLink('livro-desbloqueando-ia-pdf', VETOR_EMAIL, NOW, SECRET);
@@ -167,7 +169,7 @@ test('F4: download: pedido, marcador gravado depois, clique no link antigo redir
   assert.equal(loc(rLivro), 'https://guifav.dev/materiais/livro-desbloqueando-a-inteligencia-artificial/#link-expirado');
   assert.deepEqual(s.r2Gets, []);
   assert.equal((await s.rows('conversions')).length, 0);
-  assert.equal(ga4(s.calls).length, 0);
+  assert.equal(ga4(s.calls).length, ga4Antes);
 
   // Igualdade exata (forgotten_at === emissão) também recusa.
   const sEq = setup();
@@ -218,7 +220,7 @@ test('F6: link emitido depois do marcador segue o caminho normal (download e con
   s.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)').run(VETOR_HMAC, new Date(NOW + 500).toISOString());
 
   s.avanca(60e3);
-  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', 'cf-turnstile-response': 'tok' }));
+  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', ga_cid: '1234567890.1700000000', 'cf-turnstile-response': 'tok' }));
   await s.settle();
   const emailBody = s.calls.find((c) => c.url === 'https://api.resend.com/emails')!.body.html;
   const [dlLink, confirmLink] = links(emailBody);
@@ -233,7 +235,7 @@ test('F6: link emitido depois do marcador segue o caminho normal (download e con
   const c = await s.rows('conversions');
   assert.deepEqual(c.map((x) => x.action).sort(), ['material_download', 'material_request', 'newsletter_confirm']);
   assert.equal(resendContacts(s.calls).length, 1);
-  assert.equal(ga4(s.calls).length, 1);
+  assert.deepEqual(ga4(s.calls).map((x) => x.body.events[0].name), ['generate_lead', 'material_download']);
 });
 
 test('F7: marcador de outro email não afeta', async () => {
@@ -242,19 +244,20 @@ test('F7: marcador de outro email não afeta', async () => {
   assert.notEqual(outroHmac, VETOR_HMAC);
   s.db.prepare('INSERT INTO forgotten (email_hmac, forgotten_at) VALUES (?, ?)').run(outroHmac, new Date(NOW + 60e3).toISOString());
 
-  const qDl = await signMaterialLink('planilha-custos-ia', VETOR_EMAIL, NOW, SECRET);
-  const qConf = await signLink(VETOR_EMAIL, NOW, SECRET);
-  const rDl = await s.run(new Request(`https://insights.guifav.dev/material/download?${qDl}`));
+  await s.run(pedir({ email: VETOR_EMAIL, material: 'planilha-custos-ia', insights: 'sim', ga_cid: '1234567890.1700000000', 'cf-turnstile-response': 'tok' }));
+  await s.settle();
+  const [dlLink, confirmLink] = links(s.calls.find((c) => c.url === 'https://api.resend.com/emails')!.body.html);
+  const rDl = await s.run(new Request(dlLink));
   assert.equal(rDl.status, 200);
   assert.equal(await rDl.text(), 'conteudo:planilha-custos-ia');
-  const rConf = await s.run(new Request(`https://insights.guifav.dev/confirm?${qConf}`));
+  const rConf = await s.run(new Request(confirmLink));
   assert.equal(rConf.status, 303);
   assert.equal(loc(rConf), 'https://guifav.dev/blog/inscricao-confirmada/');
 
   const c = await s.rows('conversions');
-  assert.deepEqual(c.map((x) => x.action).sort(), ['material_download', 'newsletter_confirm']);
+  assert.deepEqual(c.map((x) => x.action).sort(), ['material_download', 'material_request', 'newsletter_confirm']);
   assert.equal(resendContacts(s.calls).length, 1);
-  assert.equal(ga4(s.calls).length, 1);
+  assert.deepEqual(ga4(s.calls).map((x) => x.body.events[0].name), ['generate_lead', 'material_download']);
 });
 
 test('F8: falha na leitura do marcador: confirmação responde 502 sem Resend; download entrega o arquivo sem D1 nem GA4; log sem email', async () => {
