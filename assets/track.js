@@ -13,13 +13,11 @@
 //   gravadas ao abrir a página e a cada troca.
 // - sign_up (method vindo de data-ga-method ou "expert-insights") na página com data-ga-event="sign_up", uma vez por
 //   sessão e por método, com origin_channel e origin_source.
-// - generate_lead (material_id, origin_channel e origin_source) na página de enviado de um material, com
-//   data-ga-event="generate_lead" e data-material-id, uma vez por sessão e por material, exigindo envio real do
-//   formulário nesta sessão (ou referrer do próprio site sem sessionStorage) para barrar acessos diretos de robôs.
 // - Formulário com data-ga-client-id: com o consentimento aceito (consent-v1, na carga ou no evento guifav-consent),
-//   captura client_id e session_id via gtag('get', ...) (com fallback nos cookies _ga e _ga_K7Y87QNCX8) e preenche os
-//   campos ocultos ga_cid e ga_sid (proativamente e no envio); sem consentimento, os campos vão vazios. O Worker guarda
-//   esses ids com o pedido e manda o evento de download ligado à sessão no GA4 (#99).
+//   lê client_id e session_id vivos dos cookies _ga e _ga_K7Y87QNCX8 (com fallback no cache preenchido por
+//   gtag('get', ...)) e preenche os campos ocultos ga_cid e ga_sid (proativamente e no envio); sem consentimento, os
+//   campos vão vazios. O Worker valida Turnstile, email, limite e lista de bloqueio e então envia generate_lead e
+//   material_download ligados à sessão real no GA4 (#99).
 // - Origem da visita (issue #114): na primeira página da aba, um rótulo da origem (canal, fonte de uma lista fixa, UTM
 //   que casa com [a-z0-9._-]{1,64} e o caminho da página de entrada, sem query) vai para o sessionStorage, e nenhuma
 //   navegação depois o troca. Não é cookie e some ao fechar a aba. No envio dos formulários de inscrição e de material
@@ -37,8 +35,6 @@
   var HOST_LABELS = { 'github.com': 'github', 'linkedin.com': 'linkedin', 'huggingface.co': 'huggingface', 'youtube.com': 'youtube' };
   var PATH_LABELS = { '/': 'inicio', '/blog/assinar/': 'expert-insights', '/privacidade/': 'privacidade', '/privacidade/#cookies': 'cookies', '/termos/': 'termos' };
   var SIGNUP_KEY = 'ga_sign_up_sent';
-  var LEAD_KEY = 'ga_generate_lead_sent:';
-  var LEAD_PENDING_KEY = 'ga_material_pending:';
   var GA4_ID = 'G-K7Y87QNCX8';
   var CID_RE = /^\d{1,20}\.\d{1,20}$/;
   var SID_RE = /^\d{1,20}$/;
@@ -229,15 +225,6 @@
     return u.protocol === 'https:' && u.hostname === WORKER_HOST && ORIGIN_FORMS[u.pathname] === 1 ? u.pathname : null;
   }
 
-  function sameHostReferrer() {
-    try {
-      if (!d.referrer || !window.location || !window.location.hostname) return false;
-      return host(new URL(d.referrer).hostname) === host(window.location.hostname);
-    } catch (e) {
-      return false;
-    }
-  }
-
   function setHidden(f, name, value) {
     var input = f.querySelector('input[name="' + name + '"]');
     if (!input) {
@@ -328,20 +315,31 @@
   var cachedSid = '';
 
   // _ga = GA1.<n>.<aleatório>.<epoch>; o client_id do GA4 são os dois últimos números.
+  // Lê sempre o cookie atual primeiro (outra aba ou nova sessão pode girar o valor depois do gtag('get')).
   function gaClientId() {
-    if (CID_RE.test(cachedCid)) return cachedCid;
     var m = (d.cookie || '').match(/(?:^|;\s*)_ga=GA\d+\.\d+\.(\d{1,20}\.\d{1,20})(?:;|$)/);
-    return m ? m[1] : '';
+    if (m) {
+      cachedCid = m[1];
+      return m[1];
+    }
+    return CID_RE.test(cachedCid) ? cachedCid : '';
   }
 
   // _ga_K7Y87QNCX8: GS1.<n>.<session_id>... ou GS2.<n>.s<session_id>$...
+  // Prefere o cookie atual ao cache em memória para refletir troca de sessão antes do envio.
   function gaSessionId() {
-    if (SID_RE.test(cachedSid)) return cachedSid;
     var c = d.cookie || '';
     var m2 = c.match(/(?:^|;\s*)_ga_K7Y87QNCX8=GS2\.\d+\.s(\d{1,20})(?:\$|;|$)/);
-    if (m2) return m2[1];
+    if (m2) {
+      cachedSid = m2[1];
+      return m2[1];
+    }
     var m1 = c.match(/(?:^|;\s*)_ga_K7Y87QNCX8=GS1\.\d+\.(\d{1,20})(?:\.|;|$)/);
-    return m1 ? m1[1] : '';
+    if (m1) {
+      cachedSid = m1[1];
+      return m1[1];
+    }
+    return SID_RE.test(cachedSid) ? cachedSid : '';
   }
 
   function fillGaInputs() {
@@ -412,46 +410,12 @@
       setHidden(of, 'utm_medium', origin.utm_medium);
       setHidden(of, 'utm_campaign', origin.utm_campaign);
       setHidden(of, 'origem_entrada', origin.entrada);
-      if (actionPath === '/material') {
-        var mIn = of.querySelector('input[name="material"]');
-        var mid = mIn ? String(mIn.value || mIn.getAttribute('value') || '').trim() : '';
-        if (/^[a-z0-9-]{1,64}$/.test(mid)) {
-          try { window.sessionStorage.setItem(LEAD_PENDING_KEY + mid, '1'); } catch (err) { /* sem storage */ }
-        }
-      }
     }
   }, true);
 
   d.addEventListener('click', handle);
   // Clique do meio abre o link em outra aba sem disparar click.
   d.addEventListener('auxclick', function (e) { if (e.button === 1) handle(e); });
-
-  var lead = d.querySelector('[data-ga-event="generate_lead"]');
-  var materialId = lead ? lead.getAttribute('data-material-id') || '' : '';
-  if (/^[a-z0-9-]{1,64}$/.test(materialId)) {
-    var leadSeen = false;
-    var leadPending = false;
-    var storageOk = true;
-    try {
-      leadSeen = window.sessionStorage.getItem(LEAD_KEY + materialId) === '1';
-      leadPending = window.sessionStorage.getItem(LEAD_PENDING_KEY + materialId) === '1';
-    } catch (e) {
-      storageOk = false;
-    }
-    if (!leadSeen && (storageOk ? leadPending : sameHostReferrer())) {
-      var lp = { material_id: materialId, origin_channel: origin.canal };
-      if (origin.fonte) lp.origin_source = origin.fonte;
-      send('event', 'generate_lead', lp);
-      try {
-        window.sessionStorage.setItem(LEAD_KEY + materialId, '1');
-        if (typeof window.sessionStorage.removeItem === 'function') {
-          window.sessionStorage.removeItem(LEAD_PENDING_KEY + materialId);
-        } else {
-          window.sessionStorage.setItem(LEAD_PENDING_KEY + materialId, '0');
-        }
-      } catch (e) { /* sem storage: só não lembra */ }
-    }
-  }
 
   var signupEl = d.querySelector('[data-ga-event="sign_up"]');
   if (signupEl) {

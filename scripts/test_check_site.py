@@ -1324,27 +1324,19 @@ class TrackingTest(unittest.TestCase):
                 with self.subTest(rel=rel, name=name):
                     self.assertTrue(any("formulário de material" in p for p in self.check(self.doc(body), rel=rel)), name)
 
-    def test_generate_lead_only_on_material_sent_pages_with_the_folder_id(self):
-        # Issues #99 e #183: generate_lead na página de enviado de cada material, com data-material-id igual ao id no catálogo.
+    def test_generate_lead_not_emitted_client_side_on_pages(self):
+        # generate_lead parte do Worker (workers/newsletter) após validar Turnstile/email/limites/bloqueio; nenhum HTML deve marcá-lo.
         lead = lambda m: f'<header data-ga-event="generate_lead" data-material-id="{m}">x</header>'
         for m, path in C.MATERIALS.items():
-            self.assertEqual(self.check(self.doc(lead(m)), rel=f"{path}/enviado/index.html"), [], m)
-        enviado = "ferramentas/planilha-custos-ia/enviado/index.html"
-        livro_enviado = f"materiais/{C.BOOK_ID}/enviado/index.html"
+            self.assertEqual(self.check(self.doc("<header>x</header>"), rel=f"{path}/enviado/index.html"), [], m)
+            self.assertTrue(any("data-ga-event" in p for p in self.check(self.doc(lead(m)), rel=f"{path}/enviado/index.html")), m)
         for name, (rel, body) in {
-            "falta": (enviado, ""),
-            "falta livro": (livro_enviado, ""),
-            "duas vezes": (enviado, lead("planilha-custos-ia") * 2),
-            "outro material": (enviado, lead("mapa-decisao-ia")),
-            "outro material no livro": (livro_enviado, lead("mapa-decisao-ia")),
-            "sem id": (enviado, '<header data-ga-event="generate_lead">x</header>'),
             "fora do enviado": ("ferramentas/planilha-custos-ia/index.html", lead("planilha-custos-ia")),
             "livro fora do enviado": (C.BOOK_PAGE, lead(C.BOOK_ID)),
             "home": ("index.html", lead("planilha-custos-ia")),
         }.items():
             with self.subTest(name=name):
-                self.assertTrue(any("data-ga-event" in p or "generate_lead" in p
-                                    for p in self.check(self.doc(body), rel=rel)), name)
+                self.assertTrue(any("data-ga-event" in p for p in self.check(self.doc(body), rel=rel)), name)
 
 
 class GaHostGuardTest(unittest.TestCase):

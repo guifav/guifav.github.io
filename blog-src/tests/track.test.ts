@@ -413,48 +413,18 @@ test('registra click e auxclick na borbulha (depois do handler do botão) e subm
 
 // ---------------------------------------------------------------- Materiais (issue #99)
 
-test('generate_lead na página de enviado: só dispara após envio real do formulário (uma vez por sessão e material), com origem', () => {
-  // Acesso direto (robô, marcador, reload frio) sem envio prévio do formulário NÃO dispara generate_lead.
-  assert.deepEqual(events(setup({ lead: 'planilha-custos-ia', storage: new Storage() }).calls), []);
-
-  // Simula envio real do formulário de material na página anterior (mesma sessão).
+test('generate_lead não parte mais do navegador (parte do Worker só após Turnstile, email, limites e bloqueio)', () => {
+  // Mesmo com marcador legado ou após submit sem validação do Worker, track.js nunca dispara generate_lead no cliente.
   const storage = new Storage();
   const page = setup({ storage, referrer: 'https://www.linkedin.com/feed/' });
   const form = new El('form', { method: 'post', action: 'https://insights.guifav.dev/material' }, page.main);
   new El('input', { type: 'hidden', name: 'material', value: 'planilha-custos-ia' }, form);
   page.fire('submit', form);
-  assert.equal(storage.getItem('ga_material_pending:planilha-custos-ia'), '1');
-
-  const first = setup({ lead: 'planilha-custos-ia', storage });
-  assert.deepEqual(events(first.calls), [
-    ['event', 'generate_lead', { material_id: 'planilha-custos-ia', origin_channel: 'social', origin_source: 'linkedin' }],
-  ]);
-  assert.equal(storage.getItem('ga_material_pending:planilha-custos-ia'), null, 'marca pendente consumida');
-  // Recarregar não repete.
   assert.deepEqual(events(setup({ lead: 'planilha-custos-ia', storage }).calls), []);
-
-  // Outro material enviado na mesma sessão conta de novo.
-  const form2 = new El('form', { method: 'post', action: 'https://insights.guifav.dev/material' }, page.main);
-  new El('input', { type: 'hidden', name: 'material', value: 'mapa-decisao-ia' }, form2);
-  page.fire('submit', form2);
-  assert.deepEqual(events(setup({ lead: 'mapa-decisao-ia', storage }).calls), [
-    ['event', 'generate_lead', { material_id: 'mapa-decisao-ia', origin_channel: 'social', origin_source: 'linkedin' }],
-  ]);
-});
-
-test('generate_lead: sem sessionStorage exige referrer do próprio site; id fora do formato não envia', () => {
-  // Sem sessionStorage e sem referrer do site (robô frio): não envia.
-  assert.equal(events(setup({ lead: 'planilha-custos-ia', storage: Blocked }).calls).length, 0);
-  // Sem sessionStorage mas vindo do próprio site (redirecionamento 303 do formulário): envia.
-  assert.equal(
-    events(setup({ lead: 'planilha-custos-ia', storage: Blocked, referrer: 'https://guifav.dev/ferramentas/planilha-custos-ia/' }).calls).length,
-    1,
+  assert.deepEqual(
+    events(setup({ lead: 'planilha-custos-ia', storage: Blocked, referrer: 'https://guifav.dev/ferramentas/planilha-custos-ia/' }).calls),
+    [],
   );
-  for (const bad of ['', 'Planilha', '../x', 'a'.repeat(65)]) {
-    const st = new Storage();
-    st.setItem(`ga_material_pending:${bad}`, '1');
-    assert.deepEqual(events(setup({ lead: bad, storage: st }).calls), [], bad);
-  }
 });
 
 function formSetup(opts: Opts & { marked?: boolean } = {}) {
@@ -516,6 +486,29 @@ test('ga_cid e ga_sid: com o consentimento aceito, preenche via cookies _ga/_ga_
   s2.fire('submit', s2.form);
   assert.equal(s2.input.value, '');
   assert.equal(s2.sidInput.value, '');
+});
+
+test('ga_cid e ga_sid: cookie atualizado prevalece sobre cache antigo do gtag("get") no envio', () => {
+  // Sonda do review (PR #283): gtag('get') cacheou sessão 100 na carga; outra aba girou o cookie para 200 antes do submit.
+  const s = formSetup({
+    local: aceito(),
+    cookie: '_ga=GA1.1.111.222; _ga_K7Y87QNCX8=GS2.1.s100$o1$g1',
+    gtag: (...args: unknown[]) => {
+      if (args[0] === 'get' && args[1] === 'G-K7Y87QNCX8' && typeof args[3] === 'function') {
+        if (args[2] === 'client_id') (args[3] as (v: string) => void)('111.222');
+        if (args[2] === 'session_id') (args[3] as (v: string) => void)('100');
+      }
+    },
+  });
+  // Simula rotação da sessão (e também do client_id) no cookie enquanto a aba ficou aberta.
+  (s.ctx.document as { cookie: string }).cookie = '_ga=GA1.1.333.444; _ga_K7Y87QNCX8=GS2.1.s200$o2$g1';
+  s.fire('submit', s.form);
+  assert.equal(s.input.value, '333.444');
+  assert.equal(s.sidInput.value, '200');
+  // Também no formato GS1 legado.
+  (s.ctx.document as { cookie: string }).cookie = '_ga=GA1.1.333.444; _ga_K7Y87QNCX8=GS1.1.300.1.1.1700010000.0.0.0';
+  s.fire('submit', s.form);
+  assert.equal(s.sidInput.value, '300');
 });
 
 test('ga_cid e ga_sid: sem consentimento, consentimento negado ou vencido, cookie ausente ou malformado, vai vazio', () => {

@@ -22,8 +22,13 @@ class Node {
   textContent = '';
   hidden = false;
   handlers: Record<string, ((e: unknown) => void)[]> = {};
-  constructor(tag: string) {
+  onFocus?: (n: Node) => void;
+  constructor(tag: string, onFocus?: (n: Node) => void) {
     this.tag = tag;
+    this.onFocus = onFocus;
+  }
+  focus() {
+    this.onFocus?.(this);
   }
   get lang(): string {
     return this.attrs.lang ?? '';
@@ -82,13 +87,17 @@ function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heati
   let reloads = 0;
   const html = new Node('html');
   html.attrs.lang = opts.lang ?? 'pt-BR';
-  const body = html.appendChild(new Node('body'));
-  const footer = body.appendChild(new Node('footer'));
-  const cookieLink = footer.appendChild(new Node('a'));
+  let activeEl: Node | null = null;
+  const setFocus = (n: Node) => { activeEl = n; };
+  const mk = (t: string) => new Node(t, setFocus);
+  const body = html.appendChild(mk('body'));
+  activeEl = body;
+  const footer = body.appendChild(mk('footer'));
+  const cookieLink = footer.appendChild(mk('a'));
   cookieLink.attrs = { href: '/privacidade/#cookies', 'data-consent-open': '' };
-  const langBtn = body.appendChild(new Node('button'));
+  const langBtn = body.appendChild(mk('button'));
   langBtn.attrs.id = 'lang-toggle';
-  const other = body.appendChild(new Node('a'));
+  const other = body.appendChild(mk('a'));
   other.attrs.href = '/';
   const storage = opts.storage ?? new Storage();
   if (opts.stored !== undefined && storage instanceof Storage) storage.setItem('consent-v1', typeof opts.stored === 'string' ? opts.stored : JSON.stringify(opts.stored));
@@ -100,15 +109,18 @@ function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heati
   const document = {
     documentElement: html,
     body,
+    get activeElement() {
+      return activeEl;
+    },
     get cookie() {
       return opts.cookies ?? '';
     },
     set cookie(v: string) {
       cookieWrites.push(v);
     },
-    createElement: (t: string) => new Node(t),
+    createElement: (t: string) => mk(t),
     createTextNode: (t: string) => {
-      const n = new Node('#text');
+      const n = mk('#text');
       n.textContent = t;
       return n;
     },
@@ -156,10 +168,12 @@ function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heati
     for (const fn of listeners) fn(ev);
     return prevented;
   };
-  const keydown = (key: string) => {
-    for (const fn of keyListeners) fn({ type: 'keydown', key });
+  const keydown = (key: string, extra: { shiftKey?: boolean } = {}) => {
+    let prevented = false;
+    for (const fn of keyListeners) fn({ type: 'keydown', key, shiftKey: Boolean(extra.shiftKey), preventDefault: () => { prevented = true; } });
+    return prevented;
   };
-  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, banner, btn, click, keydown, cookieLink, langBtn, other, storage };
+  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, body, activeElement: () => activeEl, banner, btn, click, keydown, cookieLink, langBtn, other, storage };
 }
 
 const updates = (calls: unknown[][]) => calls.filter((c) => c[0] === 'consent' && c[1] === 'update').map((c) => c[2]);
@@ -191,6 +205,55 @@ test('sem escolha: card de entrada em português com Aceitar, Recusar e link da 
   const leg = setup({ pathname: '/privacidade/' });
   assert.equal(leg.banner()!.attrs.class, 'consent consent-bar');
   assert.equal(leg.banner()!.attrs['aria-modal'], undefined);
+  assert.equal(leg.activeElement(), leg.body, 'barra não modal não rouba o foco ao abrir');
+  assert.equal(leg.keydown('Tab'), false, 'barra não modal não prende Tab');
+});
+
+test('modal: move o foco ao abrir, prende Tab/Shift+Tab dentro do diálogo e devolve o foco ao fechar', () => {
+  const s = setup({ stored: { v: 'granted', t: NOW } });
+  s.cookieLink.focus();
+  assert.equal(s.activeElement(), s.cookieLink);
+  s.click(s.cookieLink);
+  const b = s.banner()!;
+  const policy = (function find(n: Node): Node | null {
+    return n.tag === 'a' ? n : n.children.map(find).find(Boolean) ?? null;
+  })(b)!;
+  const yes = s.btn('consent-yes');
+  const no = s.btn('consent-no');
+  assert.equal(s.activeElement(), yes, 'ao abrir o modal, o foco entra no diálogo');
+
+  // Tab no último elemento (Recusar) dá a volta para o primeiro (Política).
+  no.focus();
+  assert.equal(s.keydown('Tab'), true);
+  assert.equal(s.activeElement(), policy);
+
+  // Shift+Tab no primeiro elemento (Política) dá a volta para o último (Recusar).
+  assert.equal(s.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(s.activeElement(), no);
+
+  // Tab normal entre elementos internos deixa o navegador seguir (sem preventDefault).
+  yes.focus();
+  assert.equal(s.keydown('Tab'), false);
+
+  // Foco fora do modal é trazido de volta ao pressionar Tab ou Shift+Tab.
+  s.other.focus();
+  assert.equal(s.keydown('Tab'), true);
+  assert.equal(s.activeElement(), policy);
+  s.other.focus();
+  assert.equal(s.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(s.activeElement(), no);
+
+  // Fechar com Escape devolve o foco para o link do rodapé que abriu o modal.
+  s.keydown('Escape');
+  assert.equal(b.hidden, true);
+  assert.equal(s.activeElement(), s.cookieLink);
+
+  // Reabrir e escolher Aceitar também devolve o foco ao elemento anterior.
+  s.click(s.cookieLink);
+  assert.equal(s.activeElement(), yes);
+  s.click(yes);
+  assert.equal(b.hidden, true);
+  assert.equal(s.activeElement(), s.cookieLink);
 });
 
 test('página em inglês: texto aprovado, Accept e Decline; o texto acompanha a troca de idioma', () => {

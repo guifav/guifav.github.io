@@ -42,6 +42,8 @@
   var ALL = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'];
   var banner = null;
   var parts = null; // q, policy, yes, no
+  var isModal = false;
+  var prevFocus = null;
 
   function read() {
     try {
@@ -135,8 +137,18 @@
     banner.setAttribute('aria-label', t.q);
   }
 
+  function focusEl(node) {
+    if (node && typeof node.focus === 'function') {
+      try { node.focus(); } catch (e) { /* elemento fora do DOM */ }
+    }
+  }
+
   function hide() {
-    if (banner) banner.hidden = true;
+    if (!banner || banner.hidden) return;
+    banner.hidden = true;
+    var restore = prevFocus;
+    prevFocus = null;
+    if (isModal && restore && restore !== d.body) focusEl(restore);
   }
 
   function notify(v) {
@@ -179,10 +191,12 @@
   }
 
   function show() {
+    var wasHidden = !banner || banner.hidden;
     if (!banner) {
       var bar = isPolicyPage();
+      isModal = !bar;
       banner = el('div', { 'class': bar ? 'consent consent-bar' : 'consent', role: 'dialog', 'aria-live': 'polite' });
-      if (!bar) banner.setAttribute('aria-modal', 'true');
+      if (isModal) banner.setAttribute('aria-modal', 'true');
       var card = el('div', { 'class': 'consent-card' }, banner);
       var p = el('p', {}, card);
       parts = { q: el('span', {}, p) };
@@ -195,12 +209,34 @@
       parts.no.addEventListener('click', function () { choose('denied'); });
       d.body.appendChild(banner);
     }
+    if (isModal && wasHidden) {
+      var cur = d.activeElement;
+      prevFocus = cur && cur !== parts.policy && cur !== parts.yes && cur !== parts.no ? cur : null;
+    }
     paint();
     banner.hidden = false;
+    if (isModal) focusEl(parts.yes);
   }
 
   d.addEventListener('keydown', function (e) {
-    if (banner && !banner.hidden && e && e.key === 'Escape') hide();
+    if (!banner || banner.hidden || !e) return;
+    if (e.key === 'Escape') {
+      hide();
+      return;
+    }
+    if (isModal && e.key === 'Tab' && parts) {
+      var items = [parts.policy, parts.yes, parts.no];
+      var idx = items.indexOf(d.activeElement);
+      if (e.shiftKey) {
+        if (idx <= 0) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          focusEl(items[items.length - 1]);
+        }
+      } else if (idx === -1 || idx === items.length - 1) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        focusEl(items[0]);
+      }
+    }
   });
 
   d.addEventListener('click', function (e) {

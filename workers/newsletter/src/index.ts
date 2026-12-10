@@ -20,7 +20,7 @@ import { confirmationEmail, materialEmail, normalizeEmail, radarConfirmationEmai
 import { material, arquivo, INTERESSES } from './materiais.ts';
 import { recordConversion, conversionId, requestId, requestInfo, motivo, type D1Like } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
-import { parseGaClientId, parseGaSessionId, sendDownloadEvent } from './ga4.ts';
+import { parseGaClientId, parseGaSessionId, sendDownloadEvent, sendLeadEvent } from './ga4.ts';
 import { checkForgotten } from './forget.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
@@ -328,8 +328,15 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   // A origem da visita (issue #114) vai na linha do pedido; o download a herda dele, e a confirmação pela caixa dos
   // Expert Insights, pelo link assinado.
   const origem = parseOrigem(form);
-  deps.waitUntil((async () => recordConversion(env.DB, { id: await requestId(m.id, email, materialExp(now)), acao: 'material_request',
-    email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, gaSessionId, origem }))());
+  deps.waitUntil((async () => {
+    const status = await recordConversion(env.DB, { id: await requestId(m.id, email, materialExp(now)), acao: 'material_request',
+      email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, gaSessionId, origem });
+    if (status !== 'duplicate') {
+      await sendLeadEvent({ measurementId: env.GA4_MEASUREMENT_ID, apiSecret: env.GA4_API_SECRET }, deps.fetch,
+        { clientId: gaClientId, sessionId: gaSessionId, material: m.id, originChannel: origem.canal, originSource: origem.fonte,
+          pageLocation: page });
+    }
+  })());
   const links = await Promise.all(m.arquivos.map(async (a) => ({
     rotulo: a.rotulo,
     url: `${env.WORKER_URL}/material/download?${await signMaterialLink(a.id, email, now, env.CONFIRM_SECRET)}`,
@@ -385,11 +392,11 @@ async function download(url: URL, env: Env, deps: Deps): Promise<Response> {
   }
   if (!body) return plain(500, 'arquivo indisponível');
   // O clique no link prova o email (issue #97). A conversão aponta para o pedido que gerou o link e herda dele a origem da
-  // visita (issue #114), e o evento do GA4 sai com o client_id guardado nesse pedido, ligando pedido e download no GA4;
-  // sem ele, vai como contagem anônima (#99). Em falha ou prazo estourado na leitura do marcador (#134), entrega o arquivo
-  // sem gravar nem avisar o GA4. Corrida residual (#134): um clique que leu `forgotten` um instante antes de o `--forget --apply`
-  // gravar o marcador ainda pode gravar pela `waitUntil`; a janela é de milissegundos e repetir o `--forget --apply` apaga
-  // o que tiver sobrado.
+  // visita (issue #114), e o evento do GA4 sai só quando o pedido tem client_id real (visitante aceitou os cookies),
+  // ligando pedido e download à sessão no GA4; sem ele, o download continua contado no D1 e no Twenty (#99). Em falha ou
+  // prazo estourado na leitura do marcador (#134), entrega o arquivo sem gravar nem avisar o GA4. Corrida residual (#134):
+  // um clique que leu `forgotten` um instante antes de o `--forget --apply` gravar o marcador ainda pode gravar pela
+  // `waitUntil`; a janela é de milissegundos e repetir o `--forget --apply` apaga o que tiver sobrado.
   if (forgotten === 'ok') {
     const nowMs = deps.now();
     const material = found.material;
@@ -401,7 +408,7 @@ async function download(url: URL, env: Env, deps: Deps): Promise<Response> {
         acao: 'material_download', email: ok.email, material: material.id, interesses: material.interesses, nowMs, verified: true,
         requestId: reqId, file, origem });
       await sendDownloadEvent({ measurementId: env.GA4_MEASUREMENT_ID, apiSecret: env.GA4_API_SECRET }, deps.fetch,
-        { clientId, sessionId, material: material.id, file });
+        { clientId, sessionId, material: material.id, file, pageLocation: `${env.SITE_ORIGIN}${material.pagina}` });
     })());
   }
   const headers: Record<string, string> = {

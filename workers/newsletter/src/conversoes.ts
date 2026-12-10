@@ -49,6 +49,8 @@ async function sha256Hex(s: string): Promise<string> {
   return [...h].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export type RecordResult = 'inserted' | 'duplicate' | 'error';
+
 export async function recordConversion(
   db: D1Like,
   c: {
@@ -63,10 +65,10 @@ export async function recordConversion(
     /** Origem da visita (issue #114); nula nas conversões de links emitidos antes dela. */
     origem?: Origem | null;
   },
-): Promise<void> {
+): Promise<RecordResult> {
   const o = c.origem ?? null;
   try {
-    await db
+    const res = await db
       // Só a repetição do id (o mesmo link aberto de novo) é ignorada. Um CHECK violado (issue #114) é erro e vai para o
       // log: o OR IGNORE de antes descartaria a linha em silêncio.
       .prepare(`INSERT INTO conversions
@@ -77,8 +79,10 @@ export async function recordConversion(
         c.verified ? 1 : 0, c.gaClientId ?? null, c.gaSessionId ?? null, c.requestId ?? null, c.file ?? null,
         o?.canal ?? null, o?.fonte ?? null, o?.utmSource ?? null, o?.utmMedium ?? null, o?.utmCampaign ?? null, o?.entrada ?? null)
       .run();
+    return res?.meta?.changes === 0 ? 'duplicate' : 'inserted';
   } catch (e) {
     console.error(`conversão não gravada (${c.acao}): ${motivo(e)}`);
+    return 'error';
   }
 }
 
