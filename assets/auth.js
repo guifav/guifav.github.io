@@ -1,5 +1,6 @@
 // Login com Google One Tap, conta no menu superior e user_id no GA4 (épico #197, corte 2).
-// Carregado tardiamente pelo assets/track.js, só em guifav.dev e nunca em prévias locais nem em /admin.
+// Carregado pelo assets/track.js (em idle no restante do site e imediatamente em /conta/), só em guifav.dev e nunca
+// em prévias locais, /admin nem /cursos/chatgpt-no-dia-a-dia.
 //
 // - Nada do Google (Firebase SDK em gstatic.com nem GIS em accounts.google.com) carrega antes de:
 //   (a) o banner de cookies ter sido respondido (granted ou denied), (b) haver sessão Firebase salva
@@ -10,7 +11,7 @@
 // - Compartilha o app [DEFAULT] e o tenant guifav-dev-g6dp4 com o curso (mesma origem): quem entrou no curso
 //   já aparece logado aqui. Sessões de outro tenant são ignoradas.
 // - Google One Tap (GIS): só para quem não está logado, só depois que o visitante respondeu ao banner de
-//   cookies (consent-v1 válido, granted ou denied), e nunca em /privacidade/, /termos/ nem 404.
+//   cookies (consent-v1 válido, granted ou denied), e nunca em /privacidade/, /termos/, /conta/ nem 404.
 // - Vínculo (heating-link-v1 no localStorage, 365 dias por uid): todo login liga o vínculo, sem aviso nem interruptor
 //   (decisão do Gui em 28/11). Só fica desligado quando o /identidade responde 409 (oposição registrada para o email,
 //   marcada com o: 1): aí o login não liga de novo enquanto a marca valer. O GA4 só identifica (user_id,
@@ -31,8 +32,8 @@
 //   nenhuma visita deste navegador alimenta anúncio (snippet do <head>, consent.js e este arquivo).
 // - Antes de o Firebase responder, só uma revogação explícita (banner Não, vínculo desligado) apaga ou concede algo.
 // - A conta fica no menu superior, logo depois do botão de tema (#theme-toggle): "Entrar" para quem não está logado e a
-//   foto da conta Google (ou a inicial do nome) para quem está, com o menu Sair. Página sem esse menu não mostra botão;
-//   o One Tap continua valendo nela.
+//   foto da conta Google (ou a inicial do nome) para quem está, com o menu da conta (Minha conta, Editar perfil e
+//   Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
 // - Gatilho dos cursos (#221): window.guifavAuthGate.logged() diz na hora se há conta do tenant; require() devolve uma
 //   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
 //   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate
