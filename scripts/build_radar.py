@@ -186,7 +186,7 @@ CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
 # ACAO_MAX caracteres. Obrigatória a partir da edição de ACAO_DESDE; antes dela o campo não existe (as edições
 # publicadas ficam como estão, e o email delas sai sem a linha).
 ACAO_DESDE = "2026-12-11"
-ACAO_MAX = 160
+ACAO_MIN, ACAO_MAX = 20, 160
 # Pontuação que abre outra frase antes do ponto final da ação (o texto fora do código, sem o ponto final): qualquer
 # exclamação, interrogação ou reticências, e o ponto que não vem antes de dígito ou de minúscula. Ponto no meio só em
 # versão (0.35.0, v2.1.340) e arquivo (settings.json, Node.js), sempre antes de dígito ou letra ASCII minúscula; sigla
@@ -399,15 +399,18 @@ def campos_sinal(data: str) -> set:
 
 
 def _acao(v: object, onde: str) -> str:
-    """A ação do sinal no email: uma frase só, de até ACAO_MAX caracteres, terminada em ponto final. Antes dele, fora do
-    código, não há exclamação, interrogação nem reticências, e todo ponto vem antes de dígito ou minúscula (OUTRA_FRASE_RE)."""
+    """A ação do sinal no email: uma frase só, de ACAO_MIN a ACAO_MAX caracteres, terminada em ponto final. Antes dele,
+    fora do código, não há exclamação, interrogação nem reticências, e todo ponto vem antes de dígito ou letra ASCII
+    minúscula (OUTRA_FRASE_RE)."""
     _texto(v, onde)
-    if len(v) > ACAO_MAX:
-        raise BuildError(f"{onde}: {len(v)} caracteres, o máximo é {ACAO_MAX} (a ação é uma linha do email)")
-    sem_codigo = CODE_RE.sub("x", v)  # o código pode ter qualquer pontuação (`../settings.json`, `v1.2.3`)
+    # O código pode ter qualquer pontuação (`../settings.json`, `v1.2.3`) e sai com um separador que não é dígito nem
+    # letra: ponto colado antes do código ("Atualize.`O servidor`") continua abrindo outra frase.
+    sem_codigo = CODE_RE.sub("\x00", v)
     if not v.endswith(".") or OUTRA_FRASE_RE.search(sem_codigo[:-1]):
         raise BuildError(f"{onde}: uma frase só, terminada em ponto final, sem reticências, exclamação nem interrogação; "
                          "ponto no meio só em versão ou arquivo, e sigla com ponto vai entre crases")
+    if not ACAO_MIN <= len(v) <= ACAO_MAX:
+        raise BuildError(f"{onde}: {len(v)} caracteres, esperado de {ACAO_MIN} a {ACAO_MAX} (a ação é uma linha do email)")
     return v
 
 

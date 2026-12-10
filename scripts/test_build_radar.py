@@ -170,7 +170,8 @@ class ValidateTest(unittest.TestCase):
     def test_acao_uma_frase_curta(self):
         n = f"{B.ACAO_DESDE}.json"
         self.assertEqual(B.ACAO_MAX, 160)
-        ok = ("Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
+        self.assertEqual(B.ACAO_MIN, 20)
+        ok = ("A" * 19 + ".", "Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
               "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
               "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
               "Migrar para `ASP.NET` 10 antes de subir.", "Usar o settings.json do host.", "Conferir `a.Bc` no código.",
@@ -180,7 +181,7 @@ class ValidateTest(unittest.TestCase):
                 e = self.ed_acao()
                 e["sinais"][0]["acao"] = v
                 B.validate(e, n)
-        ruins = (("A" * 160 + ".", "161 caracteres, o máximo é 160"), ("Sem ponto final", "uma frase só"),
+        ruins = (("A" * 160 + ".", "161 caracteres, esperado de 20 a 160"), ("Sem ponto final", "uma frase só"),
                  ("Primeira frase. Segunda frase.", "uma frase só"), ("Pergunta? Resposta.", "uma frase só"),
                  ("Uau! Mais uma.", "uma frase só"), ("Fim com reticências...", "uma frase só"),
                  ("Fim com reticências\u2026", "uma frase só"), ("Duas\u2026 frases.", "uma frase só"), ("Reticências antes do ponto\u2026.", "uma frase só"),
@@ -192,7 +193,9 @@ class ValidateTest(unittest.TestCase):
                  ("Atualize?Depois teste.", "uma frase só"), ('Diz "atualize."Depois teste.', "uma frase só"),
                  ("Atualize.Ótimo teste.", "uma frase só"),
                  ("Atualize.O servidor precisa reiniciar.", "uma frase só"), ("Atualize.A versão nova.", "uma frase só"),
-                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize.ótimo teste.", "uma frase só"), ("Atualize!O servidor cai.", "uma frase só"),
+                 ("Atualize.É importante testar.", "uma frase só"), ("Atualize.ótimo teste.", "uma frase só"),
+                 ("Primeira frase.`Segunda frase`.", "uma frase só"), ("Atualize.`O servidor` reinicia.", "uma frase só"),
+                 ("Fim.`x` de novo.", "uma frase só"), (".", "1 caracteres, esperado de 20 a 160"), ("Atualizar o host.", "17 caracteres, esperado de 20 a 160"), ("Atualize!O servidor cai.", "uma frase só"),
                  ("Atualize!depois teste.", "uma frase só"), ("Atualize?depois teste.", "uma frase só"),
                  ("Atualize!.", "uma frase só"), ("Atualize?.", "uma frase só"), ("Por quê? Porque sim.", "uma frase só"),
                  ("Migrar para ASP.NET 10 antes.", "sigla com ponto vai entre crases"),
