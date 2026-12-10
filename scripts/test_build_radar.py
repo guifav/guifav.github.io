@@ -172,7 +172,8 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(B.ACAO_MAX, 160)
         ok = ("Atualizar para a 0.35.0 depois de um teste em homologação.", "Revisar o `managed-settings.json` antes.",
               "Conferir se `a. B` aparece no código.", "A" * 159 + ".", "Usar `x` e `y`, nesta ordem, na versão 2.1.340.",
-              "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.")
+              "Copiar o `../settings.json` do host antes de subir.", "Ler a seção (notas da versão) antes de subir.",
+              "Migrar para ASP.NET 10 antes de subir.", "Usar o settings.json do host.", "Conferir `a.Bc` no código.")
         for v in ok:
             with self.subTest(v=v):
                 e = self.ed_acao()
@@ -186,6 +187,9 @@ class ValidateTest(unittest.TestCase):
                  ("Revisar as opções (versão 1, 2, etc...).", "uma frase só"),
                  ('A nota diz "atualize." Depois teste.', "uma frase só"), ("Ler (antes de tudo.) Depois subir.", "uma frase só"),
                  ("Isto acaba?\u201d Outra frase.", "uma frase só"), ("Fim!) Outra frase.", "uma frase só"),
+                 ("Atualize.Depois teste.", "uma frase só"), ("Atualize!Depois teste.", "uma frase só"),
+                 ("Atualize?Depois teste.", "uma frase só"), ('Diz "atualize."Depois teste.', "uma frase só"),
+                 ("Atualize.Ótimo teste.", "uma frase só"),
                  ("Termina em código `x.`", "uma frase só"), ("", "texto vazio"), (7, "texto vazio"),
                  ("Com travessão \u2014 no meio.", "travessão"), ("O Roger mandou.", "nome interno"),
                  ("Nao tem acento.", "sem acento"), ("Até 3 de dezembro.", "sem o ano"))

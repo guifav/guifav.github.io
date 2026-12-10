@@ -187,9 +187,10 @@ CAMPOS_CONTAGEM = ("brutos", "novos", "candidatos", "publicados")
 # publicadas ficam como estão, e o email delas sai sem a linha).
 ACAO_DESDE = "2026-12-11"
 ACAO_MAX = 160
-# Fim de frase seguido de outra: ponto, exclamação ou interrogação, com fecho opcional (parênteses, colchetes, aspas)
-# e espaço depois. As reticências (... ou \u2026) já são recusadas em qualquer lugar.
-FIM_DE_FRASE_RE = re.compile(r"""[.!?][)\]"'»\u201d\u2019]*(?=\s)""")
+# Fim de frase seguido de outra: ponto, exclamação ou interrogação, com fecho opcional (parênteses, colchetes, aspas),
+# e depois um espaço ou, colada, uma palavra que começa com maiúscula e segue em minúscula ("Atualize.Depois"). Versões
+# (0.35.0), arquivos (settings.json) e siglas (ASP.NET) passam. As reticências (... ou \u2026) já são recusadas.
+FIM_DE_FRASE_RE = re.compile(r"""[.!?][)\]"'»\u201d\u2019]*(?=\s|[A-ZÀ-ÖØ-Þ][a-zß-öø-ÿ])""")
 ROTULOS = (  # campo do sinal -> rótulo na página, na ordem do formato aprovado
     ("o_que_aconteceu", "O que aconteceu."),
     ("o_que_significa", "O que isso significa."),
