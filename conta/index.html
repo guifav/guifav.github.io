@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="description" content="Área logada de guifav.dev: edite seu perfil e gerencie os dados da sua conta."/>
+  <meta name="description" content="Área logada de guifav.dev: acesse artigos salvos, edite seu perfil e gerencie os dados da sua conta."/>
   <meta name="robots" content="noindex, nofollow"/>
   <title>Minha conta | Guilherme Favaron</title>
   <meta name="author" content="Guilherme Favaron">
   <link rel="stylesheet" href="/assets/site.css?v=202612092100">
-  <link rel="stylesheet" href="/assets/conta.css?v=202612100010">
+  <link rel="stylesheet" href="/assets/conta.css?v=202612100400">
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
   <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'conta'});</script>
   <!-- Microsoft Clarity (mapas de calor e gravações de sessão; área logada e formulários mascarados), só depois do aceite dos cookies (#68) -->
@@ -42,6 +42,7 @@
         <h1>Entre com sua conta Google</h1>
         <p>Com a conta você:</p>
         <ul>
+          <li>salva artigos para ler depois;</li>
           <li>edita os dados do seu perfil;</li>
           <li>acompanha o progresso nos cursos do site;</li>
           <li>gerencia e solicita a remoção dos seus dados.</li>
@@ -59,11 +60,43 @@
 
         <div class="conta-tabs-wrap">
           <nav class="conta-tabs" aria-label="Seções da conta">
-            <a href="#perfil" data-tab="perfil" aria-current="page">Perfil e dados</a>
+            <a href="#salvos" data-tab="salvos" aria-current="page">Artigos salvos</a>
+            <a href="#perfil" data-tab="perfil">Perfil e dados</a>
           </nav>
         </div>
 
-        <section class="conta-panel" id="p-perfil">
+        <section class="conta-panel" id="p-salvos">
+          <div id="salvos-erro-load" class="conta-alert" role="alert" hidden>
+            <span id="salvos-erro-msg">Não foi possível carregar seus artigos salvos agora.</span>
+            <button class="btn" id="salvos-recarregar" type="button">Tentar novamente</button>
+          </div>
+
+          <p class="conta-empty" id="salvos-carregando" role="status" hidden>Carregando artigos salvos...</p>
+
+          <div class="conta-filters" id="salvos-filtros" hidden>
+            <input type="search" id="salvos-busca" placeholder="Buscar nos salvos" aria-label="Buscar nos salvos">
+            <select id="salvos-tema" aria-label="Tema">
+              <option value="">Todos os temas</option>
+              <option value="ia-sobre-dados-da-empresa">IA sobre os dados da empresa</option>
+              <option value="custos-e-modelos-de-ia">Custos, ROI e escolha de modelo</option>
+              <option value="agentes-de-ia">Agentes de IA em produção</option>
+              <option value="implantacao-de-ia">Implantação de IA</option>
+              <option value="outros">Outros</option>
+            </select>
+            <select id="salvos-status" aria-label="Status">
+              <option value="">Todos</option>
+              <option value="0">Para ler</option>
+              <option value="1">Lidos</option>
+            </select>
+          </div>
+
+          <ul class="conta-list" id="salvos-lista" hidden></ul>
+
+          <p class="conta-empty" id="salvos-vazio-filtro" hidden>Nenhum artigo salvo com esses filtros.</p>
+          <p class="conta-empty" id="salvos-vazio" hidden>Nenhum artigo salvo ainda. Nos posts do blog, use o botão "Salvar artigo". <a class="conta-more" href="/blog/">Ir para os Insights</a></p>
+        </section>
+
+        <section class="conta-panel" id="p-perfil" hidden>
           <div id="perfil-erro-load" class="conta-alert" role="alert" hidden>
             <span id="perfil-erro-msg">Não foi possível carregar seu perfil agora.</span>
             <button class="btn" id="perfil-recarregar" type="button">Tentar novamente</button>
@@ -110,7 +143,7 @@
               <li class="conta-row">
                 <div>
                   <div class="conta-row-t">Pedir a remoção dos meus dados</div>
-                  <div class="conta-row-m">Apagamos perfil e o histórico ligado ao seu email. <a class="conta-more" href="/privacidade/#conta">Política de privacidade</a></div>
+                  <div class="conta-row-m">Apagamos perfil, artigos salvos e o histórico ligado ao seu email. <a class="conta-more" href="/privacidade/#conta">Política de privacidade</a></div>
                 </div>
                 <div class="conta-row-act"><button class="conta-lnk sub" id="lgpd-abrir" type="button">Pedir remoção</button></div>
               </li>
@@ -162,7 +195,7 @@
   <div class="conta-modal" id="lgpd-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lgpd-modal-titulo" data-clarity-mask="true">
     <div class="conta-modal-box" id="lgpd-modal-box" tabindex="-1">
       <h2 id="lgpd-modal-titulo">Pedir a remoção dos seus dados</h2>
-      <p>Vamos apagar seu perfil e o histórico ligado a <strong id="lgpd-modal-email"></strong>, e tirar o email das listas.</p>
+      <p>Vamos apagar seu perfil, seus artigos salvos e o histórico ligado a <strong id="lgpd-modal-email"></strong>, e tirar o email das listas.</p>
       <p>Depois da remoção, permanecem no Cloudflare apenas duas marcas por código irreversível do email (sem o endereço em claro): uma de 8 dias, para invalidar links assinados antigos, e outra permanente, para não voltar a registrar engajamento nem prioridade de contato. O progresso nos cursos é tratado à parte, conforme a política de privacidade.</p>
       <p>Você recebe a confirmação por email em até 15 dias.</p>
       <p class="conta-erro conta-modal-status" id="lgpd-modal-status" role="alert" hidden></p>
@@ -173,11 +206,14 @@
     </div>
   </div>
 
-  <div class="conta-toast" id="conta-toast" hidden role="status" aria-live="polite"></div>
+  <div class="conta-toast" id="conta-toast" hidden role="status" aria-live="polite">
+    <span id="conta-toast-msg"></span>
+    <button type="button" class="conta-toast-undo" id="conta-toast-undo" hidden>Desfazer</button>
+  </div>
 
   <script src="/assets/site.js?v=202611301500"></script>
-  <script src="/assets/track.js?v=202612100010"></script>
+  <script src="/assets/track.js?v=202612100400"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
-  <script src="/assets/conta.js?v=202612100010"></script>
+  <script src="/assets/conta.js?v=202612100400"></script>
 </body>
 </html>

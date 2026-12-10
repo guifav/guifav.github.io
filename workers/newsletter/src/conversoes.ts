@@ -8,10 +8,14 @@ import { CANAIS, FONTES, UTM, entradaValida, type Origem } from './origem.ts';
 export interface D1RunResult {
   meta?: { changes?: number };
 }
+export interface D1AllResult<T = Record<string, unknown>> {
+  results?: T[];
+}
 export interface D1Stmt {
   bind(...v: unknown[]): D1Stmt;
   run(): Promise<D1RunResult>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all?<T = Record<string, unknown>>(): Promise<D1AllResult<T>>;
 }
 export interface D1Like {
   prepare(sql: string): D1Stmt;

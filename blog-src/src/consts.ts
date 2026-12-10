@@ -20,9 +20,11 @@ export const GA4_ID = 'G-K7Y87QNCX8';
 // Microsoft Clarity (mapas de calor e gravações de sessão), em todas as páginas que têm o GA4.
 export const CLARITY_ID = 'zcs8f7r329';
 // Eventos próprios do GA4 (issue #60). Mesmo endereço, com a mesma versão, na home e no portfólio.
-export const TRACK_SRC = '/assets/track.js?v=202612100010';
+export const TRACK_SRC = '/assets/track.js?v=202612100400';
 // Card de consentimento de cookies (issue #68), o mesmo arquivo da home e do portfólio.
 export const CONSENT_SRC = '/assets/consent.js?v=202612092100';
+// Botão "Salvar artigo" / "Salvo" nos posts do blog (issue #284, corte 3).
+export const SAVE_ARTICLE_SRC = '/assets/salvar-artigo.js?v=202612100400';
 // Prévia de rascunho (issue #62): build só na KVM, pelo scripts/draft_preview.py, com DRAFT_PREVIEW=1. Nesse
 // build nenhuma página carrega GA4 nem Clarity e todas saem com noindex. O build do site nunca define a variável.
 export const DRAFT_PREVIEW = process.env.DRAFT_PREVIEW === '1';

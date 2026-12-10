@@ -173,3 +173,22 @@ export function topicLdGraph(t: TopicLdInput): Record<string, unknown> {
 export function jsonLdScript(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
+
+export const WORDS_PER_MINUTE = 200;
+
+/**
+ * Estima minutos de leitura a partir do corpo Markdown do post (sem sintaxe de link/imagem, tags HTML nem URLs).
+ * Sempre devolve um inteiro positivo (>= 1).
+ */
+export function readingMinutes(body?: string, fallbackText?: string): number {
+  const raw = (body && body.trim() ? body : fallbackText) ?? '';
+  const clean = raw
+    .replace(/```[a-z0-9_-]*/gi, ' ')
+    .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ');
+  const words = clean.match(/[\p{L}\p{N}]+/gu);
+  const count = words ? words.length : 0;
+  return Math.max(1, Math.ceil(count / WORDS_PER_MINUTE));
+}

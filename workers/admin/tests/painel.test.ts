@@ -1153,11 +1153,24 @@ test('P6: padrão do slug alinha com check_site.py (a--b e a- aceitos; -a, maiú
 
 test('P6: ida e volta entre catalogoPosts do build do blog e coletarCatalogo do Worker', async () => {
   const origem = [
-    { id: 'primeiro-post', data: { title: 'Primeiro post', date: new Date('2026-11-24T23:30:00-03:00') } },
+    {
+      id: 'primeiro-post',
+      body: 'Um artigo longo sobre agentes de IA em produção '.repeat(40),
+      data: {
+        title: 'Primeiro post',
+        date: new Date('2026-11-24T23:30:00-03:00'),
+        description: 'Resumo curto do primeiro post.',
+        topics: ['agentes-de-ia'],
+      },
+    },
     { id: 'a--b', data: { title: 'Segundo post', date: new Date('2026-11-12T12:00:00Z') } },
     { id: 'a-', data: { title: 'Terceiro post', date: new Date('2026-11-10T12:00:00Z') } },
   ];
   const gerado = catalogoPosts(origem, '/blog');
+  assert.equal(gerado.posts[0].slug, 'primeiro-post');
+  assert.equal(gerado.posts[0].resumo, 'Resumo curto do primeiro post.');
+  assert.deepEqual(gerado.posts[0].temas, ['agentes-de-ia']);
+  assert.ok(Number.isInteger(gerado.posts[0].leituraMin) && gerado.posts[0].leituraMin >= 1);
   const s = setup({
     onFetch: () => new Response(JSON.stringify(gerado), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } }),
   });

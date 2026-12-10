@@ -116,6 +116,7 @@
   var menuEl = null;
   var menuNameEl = null;
   var accountLink = null;
+  var savedLink = null;
   var profileLink = null;
   var signOutBtn = null;
 
@@ -510,6 +511,7 @@
   function getMenuItems() {
     var items = [];
     if (accountLink) items.push(accountLink);
+    if (savedLink) items.push(savedLink);
     if (profileLink) items.push(profileLink);
     if (signOutBtn) items.push(signOutBtn);
     return items;
@@ -767,6 +769,10 @@
       accountLink = el('a', { href: '/conta/', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       accountLink.textContent = 'Minha conta';
       accountLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      savedLink = el('a', { href: '/conta/#salvos', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      savedLink.textContent = 'Artigos salvos';
+      savedLink.addEventListener('click', function () { setMenuOpen(false); });
 
       profileLink = el('a', { href: '/conta/#perfil', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       profileLink.textContent = 'Editar perfil';

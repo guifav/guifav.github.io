@@ -1,7 +1,8 @@
-// Área logada /conta/ (issue #284, corte 1):
+// Área logada /conta/ (issue #284, cortes 1 e 3):
 //   GET  /conta/perfil        lê o perfil opcional do email do ID token em `user_profiles` (D1)
 //   PUT  /conta/perfil        valida e salva o perfil em `user_profiles` (preservando colunas `crm_*`)
 //   POST /conta/lgpd-remocao  envia alerta operacional ao Gui via Resend (trava de 1 pedido por 24 h em `lgpd_pedidos`)
+//   GET|PUT|DELETE /conta/salvos  lista, salva/atualiza estado de leitura e remove artigos salvos em `saved_articles` (D1)
 //
 // Regras de segurança comuns a todas as rotas `/conta/*`:
 // - CORS restrito a `env.SITE_ORIGIN` (sem credenciais/cookies); `cache-control: no-store` em todas as respostas.
@@ -15,6 +16,7 @@ import { lgpdPedidoHmac } from './forget.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
+import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 
 export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
@@ -146,7 +148,7 @@ function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string
     'Prazo legal (LGPD): até 15 dias.',
     '',
     'Passos operacionais na KVM:',
-    '1. Apagar dados do site (perfil, conversões, heating, identidades e fila GA4):',
+    '1. Apagar dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
     '2. Apagar dados de cursos (se aplicável, para cada curso do titular):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
@@ -162,7 +164,7 @@ function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string
 <p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
-<li>Dados do site (perfil, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
+<li>Dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
 <li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code></li>
 <li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
 </ol>
@@ -413,7 +415,7 @@ export async function handleConta(
     if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
     return empty(204, {
       ...cors(env.SITE_ORIGIN),
-      'access-control-allow-methods': 'GET, PUT, POST',
+      'access-control-allow-methods': 'GET, PUT, POST, DELETE',
       'access-control-allow-headers': 'authorization, content-type',
       'access-control-max-age': '600',
     });
@@ -425,6 +427,9 @@ export async function handleConta(
   if (pathname === '/conta/lgpd-remocao' && req.method !== 'POST') {
     return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
   }
+  if (pathname === '/conta/salvos' && req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') {
+    return plain(405, 'método não permitido', { allow: 'GET, PUT, DELETE, OPTIONS' });
+  }
 
   if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
   const h = cors(env.SITE_ORIGIN);
@@ -435,7 +440,7 @@ export async function handleConta(
   }
 
   let rawBody: Uint8Array = new Uint8Array(0);
-  if (req.method === 'PUT' || req.method === 'POST') {
+  if (req.method === 'PUT' || req.method === 'POST' || req.method === 'DELETE') {
     const bounded = await readBoundedBytes(req, CONTA_BODY_MAX);
     if (bounded === null) {
       return json(413, { ok: false, erro: 'Corpo da requisição grande demais.' }, h);
@@ -457,6 +462,11 @@ export async function handleConta(
   if (pathname === '/conta/perfil') {
     if (req.method === 'GET') return handleGetPerfil(v.email, env, h);
     return handlePutPerfil(req, rawBody, v.email, env, deps, h);
+  }
+  if (pathname === '/conta/salvos') {
+    if (req.method === 'GET') return handleGetSalvos(v.email, env.DB, h);
+    if (req.method === 'PUT') return handlePutSalvos(req, rawBody, v.email, env.DB, deps.now(), h);
+    return handleDeleteSalvos(req, rawBody, v.email, env.DB, h);
   }
   return handlePostLgpdRemocao(rawBody, v.email, env, deps, h);
 }

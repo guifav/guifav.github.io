@@ -219,7 +219,7 @@ test('CORS, OPTIONS preflight, métodos inválidos (405 + Allow), RL_CONTA (429)
     const pre = await s.run(req(path, { method: 'OPTIONS' }));
     assert.equal(pre.status, 204, path);
     assert.equal(pre.headers.get('access-control-allow-origin'), 'https://guifav.dev');
-    assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST');
+    assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST, DELETE');
     assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
     assert.equal(pre.headers.get('access-control-max-age'), '600');
     assert.equal(pre.headers.get('cache-control'), 'no-store');
