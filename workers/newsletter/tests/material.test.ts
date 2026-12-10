@@ -435,17 +435,18 @@ test('C2: pedido barrado (Turnstile, limite, email inválido, bloqueado) não gr
   assert.equal(ga4(sb.calls).length, 0);
 });
 
-test('C3: D1 fora do ar não impede o download nem o email do pedido, e o log não leva o email', async () => {
+test('C3: D1 fora do ar não impede o download nem o email do pedido, não manda generate_lead sem registro e o log não leva o email', async () => {
   const s = setup({ d1Falha: /conversions/ });
   let r: Response | undefined;
   const erros = await capturaErros(async () => {
     r = await s.run(baixar(await signMaterialLink('planilha-custos-ia', 'leitor@exemplo.com', NOW, SECRET)));
-    await s.run(pedir(ok));
+    await s.run(pedir({ ...ok, ga_cid: '1234567890.1700000000', ga_sid: '1765000123' }));
     await s.settle();
   });
   assert.equal(r!.status, 200);
   assert.equal(await r!.text(), 'conteudo:planilha-custos-ia');
   assert.equal(emails(s.calls).length, 1);
+  assert.equal(ga4(s.calls).length, 0, 'sem linha gravada no D1, não envia generate_lead ao GA4');
   // O erro do D1 falso cita o email; o log troca por <email>.
   assert.deepEqual(erros.sort(), [
     'conversão não gravada (material_download): D1_ERROR: UNIQUE constraint failed for <email>',

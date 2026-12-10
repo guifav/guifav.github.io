@@ -331,7 +331,7 @@ async function requestMaterial(req: Request, env: Env, deps: Deps): Promise<Resp
   deps.waitUntil((async () => {
     const status = await recordConversion(env.DB, { id: await requestId(m.id, email, materialExp(now)), acao: 'material_request',
       email, material: m.id, interesses: m.interesses, nowMs: now, verified: false, gaClientId, gaSessionId, origem });
-    if (status !== 'duplicate') {
+    if (status === 'inserted') {
       await sendLeadEvent({ measurementId: env.GA4_MEASUREMENT_ID, apiSecret: env.GA4_API_SECRET }, deps.fetch,
         { clientId: gaClientId, sessionId: gaSessionId, material: m.id, originChannel: origem.canal, originSource: origem.fonte,
           pageLocation: page });
