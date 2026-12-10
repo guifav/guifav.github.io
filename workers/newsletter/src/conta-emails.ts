@@ -6,11 +6,12 @@
 //                      (Decisão 1), gravando ambos os tópicos explicitamente ao criar/reativar para nunca ressuscitar
 //                      tópico dormente, ligando Expert Insights junto ao Radar só para quem nunca teve `opt_out` no tópico
 //                      (Decisão 2), registrando prova de consentimento `newsletter_confirm` (HEX64) só na transição
-//                      desligado -> ligado, e desligando apenas o tópico pedido (nunca `unsubscribed: true`).
+//                      desligado -> ligado (write-ahead no D1 antes do Resend, com rollback condicional em falha do Resend),
+//                      e desligando apenas o tópico pedido (nunca `unsubscribed: true`).
 //
 // Chamado exclusivamente por `handleConta` em `src/conta.ts`, depois de CORS, RL_CONTA, limite de corpo e verifyIdToken.
 import { checkBloqueado } from './bloqueio.ts';
-import { motivo, recordConversion, sha256Hex, type D1Like } from './conversoes.ts';
+import { motivo, recordConversion, sha256Hex, type D1Like, type RecordResult } from './conversoes.ts';
 import { INTERESSES, type Interesse } from './materiais.ts';
 import { parseJsonObject, parseOrigemJson } from './material-envio.ts';
 import type { Origem } from './origem.ts';
@@ -19,7 +20,6 @@ import { MIN_SECRET } from './token.ts';
 
 const TOPICS_PAGE = 100;
 const TOPICS_MAX_PAGES = 20;
-const ISO_DAY_RE = /^(\d{4}-\d{2}-\d{2})T/;
 
 export type EmailLista = 'expert_insights' | 'radar';
 type TopicSubscription = 'opt_in' | 'opt_out';
@@ -90,19 +90,8 @@ export function contaNewsletterConfirmId(
 
 type ContactFetch =
   | { ok: true; exists: false }
-  | { ok: true; exists: true; id: string; unsubscribed: boolean; confirmedDayUtc: string | null }
+  | { ok: true; exists: true; id: string; unsubscribed: boolean }
   | { ok: false; status: 502 | 503 };
-
-function extractConfirmedDayUtc(properties: unknown): string | null {
-  if (!properties || typeof properties !== 'object') return null;
-  let v = (properties as Record<string, unknown>).site_confirmed_at;
-  if (v && typeof v === 'object' && 'value' in (v as object)) {
-    v = (v as { value: unknown }).value;
-  }
-  if (typeof v !== 'string') return null;
-  const m = ISO_DAY_RE.exec(v);
-  return m ? m[1] : null;
-}
 
 async function fetchContact(
   email: string,
@@ -125,9 +114,9 @@ async function fetchContact(
     console.error(`conta/emails contato falhou: HTTP ${res.status}`);
     return { ok: false, status: 502 };
   }
-  let body: { id?: unknown; unsubscribed?: unknown; properties?: unknown };
+  let body: { id?: unknown; unsubscribed?: unknown };
   try {
-    body = (await res.json()) as { id?: unknown; unsubscribed?: unknown; properties?: unknown };
+    body = (await res.json()) as { id?: unknown; unsubscribed?: unknown };
   } catch (e) {
     console.error(`conta/emails contato json inválido: ${motivo(e)}`);
     return { ok: false, status: 502 };
@@ -136,13 +125,7 @@ async function fetchContact(
     console.error('conta/emails contato formato inválido');
     return { ok: false, status: 502 };
   }
-  return {
-    ok: true,
-    exists: true,
-    id: body.id,
-    unsubscribed: body.unsubscribed,
-    confirmedDayUtc: extractConfirmedDayUtc(body.properties),
-  };
+  return { ok: true, exists: true, id: body.id, unsubscribed: body.unsubscribed };
 }
 
 async function safeInSegment(
@@ -235,7 +218,7 @@ async function readContactTopics(
   return { ok: false, status: 502 };
 }
 
-type WriteResult = { ok: true } | { ok: false; status: 502 | 503 };
+type WriteResult = { ok: true } | { ok: false; status: 502 | 503; ambiguous?: boolean };
 
 async function patchTopics(
   id: string,
@@ -252,7 +235,7 @@ async function patchTopics(
     });
   } catch (e) {
     console.error(`conta/emails patch topicos falhou: ${motivo(e)}`);
-    return { ok: false, status: 502 };
+    return { ok: false, status: 502, ambiguous: true };
   }
   if (res.ok) return { ok: true };
   console.error(`conta/emails patch topicos falhou: HTTP ${res.status}`);
@@ -261,7 +244,7 @@ async function patchTopics(
 
 async function patchContact(
   email: string,
-  body: { unsubscribed?: boolean; properties: { site_confirmed_at: string } },
+  body: { unsubscribed: boolean; properties: { site_confirmed_at: string } },
   deps: ContaEmailsDeps,
   headers: Record<string, string>,
 ): Promise<WriteResult> {
@@ -274,7 +257,7 @@ async function patchContact(
     });
   } catch (e) {
     console.error(`conta/emails patch contato falhou: ${motivo(e)}`);
-    return { ok: false, status: 502 };
+    return { ok: false, status: 502, ambiguous: true };
   }
   if (res.ok) return { ok: true };
   console.error(`conta/emails patch contato falhou: HTTP ${res.status}`);
@@ -310,7 +293,7 @@ async function upsertActiveContact(
     });
   } catch (e) {
     console.error(`conta/emails upsert falhou: ${motivo(e)}`);
-    return { ok: false, status: 502 };
+    return { ok: false, status: 502, ambiguous: true };
   }
   if (created.ok) return { ok: true };
   if (created.status === 429) {
@@ -353,23 +336,25 @@ async function upsertActiveContact(
   return member === true ? { ok: true } : { ok: false, status: 502 };
 }
 
-async function hasAnyConversionId(
-  db: D1Like,
-  ids: readonly string[],
-): Promise<'yes' | 'no' | 'error'> {
-  try {
-    const sql = ids.length === 1
-      ? 'SELECT 1 AS n FROM conversions WHERE id = ? LIMIT 1'
-      : 'SELECT 1 AS n FROM conversions WHERE id IN (?, ?) LIMIT 1';
-    const stmt = ids.length === 1
-      ? db.prepare(sql).bind(ids[0])
-      : db.prepare(sql).bind(ids[0], ids[1]);
-    const row = await stmt.first<{ n: unknown }>();
-    return row ? 'yes' : 'no';
-  } catch (e) {
-    console.error(`conta/emails prova não lida: ${motivo(e)}`);
-    return 'error';
-  }
+/**
+ * Confirma no Resend se uma mutação com erro de rede ambíguo chegou a aplicar o estado alvo completo
+ * (contato ativo no segmento com ambos os tópicos no valor esperado).
+ */
+async function confirmActivatedInResend(
+  email: string,
+  nextEi: TopicSubscription,
+  nextRadar: TopicSubscription,
+  env: ConfiguredEmailsEnv,
+  deps: ContaEmailsDeps,
+  headers: Record<string, string>,
+): Promise<boolean> {
+  const contact = await fetchContact(email, deps, headers);
+  if (!contact.ok || !contact.exists || contact.unsubscribed) return false;
+  const member = await safeInSegment(contact.id, env, deps, headers);
+  if (member !== true) return false;
+  const topics = await readContactTopics(contact.id, env, deps, headers);
+  if (!topics.ok) return false;
+  return topics.ei === nextEi && topics.radar === nextRadar;
 }
 
 async function recordConsentProof(
@@ -380,7 +365,7 @@ async function recordConsentProof(
   nowMs: number,
   dayUtc: string,
   origem: Origem,
-): Promise<boolean> {
+): Promise<{ status: RecordResult; id: string }> {
   const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
   const payload = {
     id,
@@ -396,7 +381,18 @@ async function recordConsentProof(
   if (status === 'error') {
     status = await recordConversion(db, payload);
   }
-  return status === 'inserted' || status === 'duplicate';
+  return { status, id };
+}
+
+async function rollbackConsentProof(db: D1Like, id: string): Promise<void> {
+  try {
+    await db
+      .prepare('DELETE FROM conversions WHERE id = ? AND synced_at IS NULL')
+      .bind(id)
+      .run();
+  } catch (e) {
+    console.error(`conta/emails rollback prova falhou: ${motivo(e)}`);
+  }
 }
 
 export async function handleGetContaEmails(
@@ -558,49 +554,8 @@ export async function handlePutContaEmails(
   const turnedOnEi = !wasEiActive && nextEi === 'opt_in';
   const turnedOnRadar = !wasRadarActive && nextRadar === 'opt_in';
 
-  const nowMs = deps.now();
-  const currentDayUtc = new Date(nowMs).toISOString().slice(0, 10);
-
   if (activeInSeg && !turnedOnEi && !turnedOnRadar) {
-    // Tópico(s) já ativos no Resend: confere a existência da prova exata pelo id HEX64 determinístico
-    // para o dia da confirmação (site_confirmed_at do Resend, ou hoje em fallback). Nunca usa LIKE por interesse,
-    // para que uma prova antiga de outra combinação/dia não mascare uma falha de INSERT de uma nova ativação.
-    const proofDay = contact.confirmedDayUtc ?? currentDayUtc;
-    let checkIds: string[];
-    let fallbackTopicos: EmailLista[];
-    let fallbackInteresses: Interesse[];
-
-    if (lista === 'radar' && !wasEiActive) {
-      checkIds = [await contaNewsletterConfirmId(email, ['radar'], proofDay)];
-      fallbackTopicos = ['radar'];
-      fallbackInteresses = [INTERESSES.AI_RADAR];
-    } else if (lista === 'expert_insights' && !wasRadarActive) {
-      checkIds = [await contaNewsletterConfirmId(email, ['expert_insights'], proofDay)];
-      fallbackTopicos = ['expert_insights'];
-      fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS];
-    } else {
-      // Ambos ativos no Resend: aceita tanto a prova individual do tópico pedido quanto a prova combinada do mesmo dia.
-      checkIds = [
-        await contaNewsletterConfirmId(email, [lista], proofDay),
-        await contaNewsletterConfirmId(email, ['expert_insights', 'radar'], proofDay),
-      ];
-      if (lista === 'radar') {
-        fallbackTopicos = ['expert_insights', 'radar'];
-        fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS, INTERESSES.AI_RADAR];
-      } else {
-        fallbackTopicos = ['expert_insights'];
-        fallbackInteresses = [INTERESSES.EXPERT_INSIGHTS];
-      }
-    }
-
-    const found = await hasAnyConversionId(env.DB, checkIds);
-    if (found === 'error') return temporaryError(502, 'atualizar', h);
-    if (found === 'no') {
-      const origem = parseOrigemJson(obj);
-      const recorded = await recordConsentProof(env.DB, email, fallbackTopicos, fallbackInteresses, nowMs, proofDay, origem);
-      if (!recorded) return temporaryError(502, 'atualizar', h);
-    }
-
+    // Tópico(s) já ativos no Resend: no-op puro, sem tocar no D1 nem no Resend.
     return json(200, {
       ok: true,
       expert_insights: nextEi === 'opt_in',
@@ -609,7 +564,24 @@ export async function handlePutContaEmails(
     }, h);
   }
 
-  const properties = { site_confirmed_at: new Date(nowMs).toISOString() };
+  // Transição desligado -> ligado: write-ahead da prova no D1 ANTES de mutar o Resend.
+  // Se o D1 falhar, responde 502 mantendo o Resend intacto (o retry entra novamente na transição).
+  const nowMs = deps.now();
+  const dayUtc = new Date(nowMs).toISOString().slice(0, 10);
+  const topicos: EmailLista[] = [];
+  const interesses: Interesse[] = [];
+  if (turnedOnEi) {
+    topicos.push('expert_insights');
+    interesses.push(INTERESSES.EXPERT_INSIGHTS);
+  }
+  if (turnedOnRadar) {
+    topicos.push('radar');
+    interesses.push(INTERESSES.AI_RADAR);
+  }
+  const origem = parseOrigemJson(obj);
+  const proof = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+  if (proof.status === 'error') return temporaryError(502, 'atualizar', h);
+
   const bothTopics: Array<{ id: string; subscription: TopicSubscription }> = [
     { id: env.TOPIC_ID, subscription: nextEi },
     { id: env.RADAR_TOPIC_ID, subscription: nextRadar },
@@ -621,31 +593,24 @@ export async function handlePutContaEmails(
       email,
       contact.exists ? contact.id : null,
       bothTopics,
-      properties,
+      { site_confirmed_at: new Date(nowMs).toISOString() },
       env,
       deps,
       headers,
     );
   } else {
-    const propRes = await patchContact(email, { properties }, deps, headers);
-    writeRes = propRes.ok ? await patchTopics(contact.id, bothTopics, deps, headers) : propRes;
+    writeRes = await patchTopics(contact.id, bothTopics, deps, headers);
   }
-  if (!writeRes.ok) return temporaryError(writeRes.status, 'atualizar', h);
 
-  if (turnedOnEi || turnedOnRadar) {
-    const topicos: EmailLista[] = [];
-    const interesses: Interesse[] = [];
-    if (turnedOnEi) {
-      topicos.push('expert_insights');
-      interesses.push(INTERESSES.EXPERT_INSIGHTS);
+  if (!writeRes.ok) {
+    const activated = writeRes.ambiguous === true
+      && await confirmActivatedInResend(email, nextEi, nextRadar, env, deps, headers);
+    if (!activated) {
+      if (proof.status === 'inserted') {
+        await rollbackConsentProof(env.DB, proof.id);
+      }
+      return temporaryError(writeRes.status, 'atualizar', h);
     }
-    if (turnedOnRadar) {
-      topicos.push('radar');
-      interesses.push(INTERESSES.AI_RADAR);
-    }
-    const origem = parseOrigemJson(obj);
-    const recorded = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, currentDayUtc, origem);
-    if (!recorded) return temporaryError(502, 'atualizar', h);
   }
 
   return json(200, {
