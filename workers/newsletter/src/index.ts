@@ -8,6 +8,8 @@
 //   POST /resend/webhook     webhook do Resend (svix): grava eventos de email em engagement_events para o heating (#197)
 //   POST /identidade         vínculo uid -> email das sessões logadas (Firebase ID token RS256 -> site_identities, #197 corte 2)
 //   GET|POST /curso/progresso inscrição e aulas assistidas dos cursos do site (ID token -> curso_progresso, #221 parte 2)
+//   GET|PUT /conta/perfil    perfil opcional da área logada /conta/ (ID token -> user_profiles, #284 corte 1)
+//   POST /conta/lgpd-remocao alerta interno de remoção LGPD (ID token -> Resend + trava 24 h em lgpd_pedidos, #284 corte 1)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
@@ -26,6 +28,7 @@ import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
+import { handleConta } from './conta.ts';
 
 export { normalizeEmail };
 
@@ -61,6 +64,8 @@ export interface Env {
   RADAR_TOPIC_ID?: string;
   /** Remetente da confirmação (e, no corte 3, do envio diário) do Radar. */
   RADAR_FROM?: string;
+  /** Remetente dos alertas internos de pedido LGPD em POST /conta/lgpd-remocao (#284), fora de HEATING_REMETENTES_SITE. */
+  CONTA_FROM?: string;
   SITE_ORIGIN: string;
   BLOG_URL: string;
   WORKER_URL: string;
@@ -69,6 +74,8 @@ export interface Env {
   RL_IP: RateLimit;
   /** Leitura e gravação do progresso dos cursos (`/curso/progresso`), separado do `RL_IP` dos formulários. */
   RL_CURSO: RateLimit;
+  /** Rotas autenticadas da área logada (`/conta/*`, issue #284), separado do `RL_IP` e do `RL_CURSO`. */
+  RL_CONTA: RateLimit;
   /** D1 `blog-admin`: conversões do site (issues #97 e #99). */
   DB: D1Like;
   /** Bucket R2 privado para materiais grandes que ficam fora do bundle do Worker. */
@@ -432,6 +439,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   }
   if (url.pathname === '/curso/progresso') {
     return handleCursoProgresso(req, env, deps);
+  }
+  if (url.pathname === '/conta/perfil' || url.pathname === '/conta/lgpd-remocao') {
+    return handleConta(req, env, deps);
   }
   if (url.pathname === '/material' || url.pathname === '/material/download') {
     if (url.pathname === '/material' && req.method !== 'POST') return plain(405, 'método não permitido', { allow: 'POST' });

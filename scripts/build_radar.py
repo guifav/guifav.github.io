@@ -79,6 +79,13 @@ IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "font
                             "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
                             "coverflow", "guifav-auth-style", "guifav-auth-menu", "aula-assistida", "aula-login", "aula-player",
                             "aula-status", "curso-capa", "curso-progresso",
+                            # ids da área logada (conta/index.html e assets/conta.js)
+                            "conta-carregando", "conta-email", "conta-entrar", "conta-entrar-status", "conta-fora",
+                            "conta-logado", "conta-main", "conta-page", "conta-sair", "conta-saudacao", "conta-toast",
+                            "f-cargo", "f-email", "f-emp", "f-nome", "f-site", "f-site-hint", "lgpd-abrir",
+                            "lgpd-cancelar", "lgpd-confirmar", "lgpd-modal", "lgpd-modal-box", "lgpd-modal-email",
+                            "lgpd-modal-status", "lgpd-modal-titulo", "p-perfil", "perfil-erro-load", "perfil-erro-msg",
+                            "perfil-form", "perfil-recarregar", "perfil-salvar", "perfil-status",
                             # fragmentos dos @id do JSON-LD que apontam para páginas do Radar (NewsArticle, BreadcrumbList
                             # e a série em /radar/#radar)
                             "edicao", "trilha", "radar"})

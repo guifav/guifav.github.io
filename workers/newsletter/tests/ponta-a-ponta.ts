@@ -76,7 +76,7 @@ function worker(dbPath?: string, nowMs = NOW) {
     FROM: tomlVar('FROM'), MATERIAL_FROM: tomlVar('MATERIAL_FROM'), REPLY_TO: tomlVar('REPLY_TO'),
     SEGMENT_ID: 'seg-1', TOPIC_ID: 'topic-1', SITE_ORIGIN: tomlVar('SITE_ORIGIN'), BLOG_URL: tomlVar('BLOG_URL'),
     WORKER_URL: tomlVar('WORKER_URL'), TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
-    RL_EMAIL: { limit: async () => ({ success: true }) }, RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) },
+    RL_EMAIL: { limit: async () => ({ success: true }) }, RL_IP: { limit: async () => ({ success: true }) }, RL_CURSO: { limit: async () => ({ success: true }) }, RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'), GA4_API_SECRET: 'mp_teste_segredo',
   } as Env;
   const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {

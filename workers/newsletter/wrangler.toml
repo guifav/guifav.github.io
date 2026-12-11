@@ -5,15 +5,16 @@
 #   TURNSTILE_SECRET  chave secreta do widget do Turnstile de guifav.dev
 #   CONFIRM_SECRET    32 caracteres ou mais; assina o link de confirmação (openssl rand -base64 48)
 #   FORGET_HMAC_KEY   32 caracteres ou mais; calcula o HMAC da tabela `forgotten` (issue #134), da tabela `email_bloqueado`
-#                     (issue #214, prefixo próprio) e da tabela
-#                     `heating_optout` (épico #197, prefixo próprio) e da `curso_esquecido` (o /curso/progresso a
-#                     consulta), igual no wrapper da KVM
+#                     (issue #214, prefixo próprio), da tabela `heating_optout` (épico #197, prefixo próprio), da
+#                     `curso_esquecido` (o /curso/progresso a consulta) e da `lgpd_pedidos` (issue #284, trava de 24 h),
+#                     igual no wrapper da KVM
 #   GA4_API_SECRET    segredo do Measurement Protocol do GA4 (Admin > Fluxos de dados > guifav.dev > Segredos da API do
 #                     Measurement Protocol); sem ele, o evento de download de material não vai ao GA4 (issue #99)
 #   RESEND_HEATING_WEBHOOK_SECRET  segredo svix (`whsec_` + base64) do webhook do Resend para POST /resend/webhook
 #                     (épico #197); sem ele ou fora do formato, a rota responde 503 sem ler o corpo
-#   CONTACT_FORWARD_TO destino das mensagens de contact@guifav.dev no Email Worker (#253): o mesmo endereço verificado
-#                     no Email Routing (fica fora deste arquivo porque o repositório é público)
+#   CONTACT_FORWARD_TO destino das mensagens de contact@guifav.dev no Email Worker (#253) e dos alertas de pedido LGPD
+#                     em POST /conta/lgpd-remocao (#284): o mesmo endereço verificado no Email Routing (fica fora deste
+#                     arquivo porque o repositório é público)
 name = "blog-newsletter"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
@@ -56,6 +57,9 @@ TOPIC_ID = "77f2a0b8-16aa-4ac6-9840-c352559edb51"
 # e o remetente da confirmação e do envio diário.
 RADAR_TOPIC_ID = "d52baf21-dc0f-4535-855b-a5a88b8d5b3e"
 RADAR_FROM = "Guilherme Favaron | AI Intelligence Radar <radar@expert.guifav.dev>"
+# Remetente dos alertas internos de pedido LGPD em POST /conta/lgpd-remocao (issue #284): fica fora de
+# HEATING_REMETENTES_SITE e de HEATING_CURSOS para o webhook de heating ignorar todos os eventos deste envio.
+CONTA_FROM = "Guilherme Favaron | Conta <conta@guifav.dev>"
 SITE_ORIGIN = "https://guifav.dev"
 BLOG_URL = "https://guifav.dev/blog"
 WORKER_URL = "https://insights.guifav.dev"
@@ -96,4 +100,10 @@ simple = { limit = 1, period = 60 }
 [[ratelimits]]
 name = "RL_CURSO"
 namespace_id = "2103"
+simple = { limit = 60, period = 60 }
+
+# Área logada `/conta/*` (issue #284): leitura/edição de perfil e pedido LGPD, separado do `RL_IP` e do `RL_CURSO`.
+[[ratelimits]]
+name = "RL_CONTA"
+namespace_id = "2104"
 simple = { limit = 60, period = 60 }

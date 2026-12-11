@@ -1,5 +1,6 @@
 // Login com Google One Tap, conta no menu superior e user_id no GA4 (épico #197, corte 2).
-// Carregado tardiamente pelo assets/track.js, só em guifav.dev e nunca em prévias locais nem em /admin.
+// Carregado pelo assets/track.js (em idle no restante do site e imediatamente em /conta/), só em guifav.dev e nunca
+// em prévias locais, /admin nem /cursos/chatgpt-no-dia-a-dia.
 //
 // - Nada do Google (Firebase SDK em gstatic.com nem GIS em accounts.google.com) carrega antes de:
 //   (a) o banner de cookies ter sido respondido (granted ou denied), (b) haver sessão Firebase salva
@@ -10,7 +11,7 @@
 // - Compartilha o app [DEFAULT] e o tenant guifav-dev-g6dp4 com o curso (mesma origem): quem entrou no curso
 //   já aparece logado aqui. Sessões de outro tenant são ignoradas.
 // - Google One Tap (GIS): só para quem não está logado, só depois que o visitante respondeu ao banner de
-//   cookies (consent-v1 válido, granted ou denied), e nunca em /privacidade/, /termos/ nem 404.
+//   cookies (consent-v1 válido, granted ou denied), e nunca em /privacidade/, /termos/, /conta/ nem 404.
 // - Vínculo (heating-link-v1 no localStorage, 365 dias por uid): todo login liga o vínculo, sem aviso nem interruptor
 //   (decisão do Gui em 28/11). Só fica desligado quando o /identidade responde 409 (oposição registrada para o email,
 //   marcada com o: 1): aí o login não liga de novo enquanto a marca valer. O GA4 só identifica (user_id,
@@ -31,8 +32,8 @@
 //   nenhuma visita deste navegador alimenta anúncio (snippet do <head>, consent.js e este arquivo).
 // - Antes de o Firebase responder, só uma revogação explícita (banner Não, vínculo desligado) apaga ou concede algo.
 // - A conta fica no menu superior, logo depois do botão de tema (#theme-toggle): "Entrar" para quem não está logado e a
-//   foto da conta Google (ou a inicial do nome) para quem está, com o menu Sair. Página sem esse menu não mostra botão;
-//   o One Tap continua valendo nela.
+//   foto da conta Google (ou a inicial do nome) para quem está, com o menu da conta (Minha conta, Editar perfil e
+//   Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
 // - Gatilho dos cursos (#221): window.guifavAuthGate.logged() diz na hora se há conta do tenant; require() devolve uma
 //   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
 //   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate
@@ -79,7 +80,7 @@
   var UID_TTL_MS = 30 * 60 * 1000;
   var UID_RE = /^[0-9A-Za-z]{1,128}$/;
 
-  var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404'];
+  var NO_ONE_TAP_PREFIXES = ['/privacidade', '/termos', '/404', '/conta'];
   // Foto da conta Google: só https em lh3.googleusercontent.com, o endereço citado na política de privacidade (o que o
   // Firebase devolve para contas Google); qualquer outro vira a inicial do nome.
   var PHOTO_HOST_RE = /^lh3\.googleusercontent\.com$/;
@@ -114,6 +115,8 @@
   var triggerBtn = null;
   var menuEl = null;
   var menuNameEl = null;
+  var accountLink = null;
+  var profileLink = null;
   var signOutBtn = null;
 
   function logWarn(msg) {
@@ -342,6 +345,7 @@
     var name = user && typeof user.displayName === 'string' ? user.displayName.trim() : '';
     if (!name) return 'Conta';
     var part = name.split(/\s+/)[0] || 'Conta';
+    if (part.indexOf('@') >= 0) return 'Conta';
     return part.slice(0, 24);
   }
 
@@ -487,8 +491,9 @@
       '.guifav-auth-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:900;min-width:200px;max-width:calc(100vw - 32px);padding:8px;border:1px solid var(--border,#e5e5e5);border-radius:12px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.18));display:flex;flex-direction:column;gap:4px}',
       '.guifav-auth-menu[hidden]{display:none}',
       '.guifav-auth-name{padding:6px 10px 8px;font-size:12px;color:var(--text-secondary,#525252);border-bottom:1px solid var(--border,#e5e5e5);margin-bottom:4px}',
-      '.guifav-auth-item{display:flex;align-items:center;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--text,#171717);font:500 13px/1.35 inherit;text-align:left;cursor:pointer}',
-      '.guifav-auth-item:hover{background:var(--tag-bg,#f5f5f5)}'
+      '.guifav-auth-menu .guifav-auth-item{display:flex;align-items:center;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--text,#171717);font:500 13px/1.35 inherit;text-align:left;text-decoration:none;cursor:pointer}',
+      '.guifav-auth-menu .guifav-auth-item:hover{background:var(--tag-bg,#f5f5f5);color:var(--text,#171717)}',
+      '.guifav-auth-sep{height:1px;margin:4px 0;background:var(--border,#e5e5e5);border:0}'
     ].join('');
     d.head.appendChild(style);
   }
@@ -503,7 +508,11 @@
   }
 
   function getMenuItems() {
-    return signOutBtn ? [signOutBtn] : [];
+    var items = [];
+    if (accountLink) items.push(accountLink);
+    if (profileLink) items.push(profileLink);
+    if (signOutBtn) items.push(signOutBtn);
+    return items;
   }
 
   function focusMenuItem(idx) {
@@ -644,6 +653,40 @@
     });
   }
 
+  function gateReady() {
+    if (authResolved) return Promise.resolve(validTenantUser(currentUser));
+    if (!firebasePromise && sessionProbe) {
+      return withDeadline(sessionProbe, GATE_RESOLVE_MS, null).then(function () {
+        if (authResolved) return validTenantUser(currentUser);
+        if (!firebasePromise) return validTenantUser(currentUser);
+        return withDeadline(firebasePromise, GATE_SDK_MS, false).then(function (ok) {
+          if (!ok) return false;
+          return whenAuthResolved().then(function () { return validTenantUser(currentUser); });
+        });
+      });
+    }
+    if (firebasePromise) {
+      return withDeadline(firebasePromise, GATE_SDK_MS, false).then(function (ok) {
+        if (!ok) return false;
+        return whenAuthResolved().then(function () { return validTenantUser(currentUser); });
+      });
+    }
+    return Promise.resolve(validTenantUser(currentUser));
+  }
+
+  function performSignOut() {
+    sessionSet(ONE_TAP_SUPPRESSED_KEY, '1');
+    disableOneTapAutoSelect();
+    setMenuOpen(false);
+    clearUserId(true);
+    if (authInstance && fbAuth && typeof fbAuth.signOut === 'function') {
+      return Promise.resolve(fbAuth.signOut(authInstance)).catch(function () {
+        logWarn('falha ao sair');
+      });
+    }
+    return Promise.resolve();
+  }
+
   function disableOneTapAutoSelect() {
     try {
       var id = w.google && w.google.accounts && w.google.accounts.id;
@@ -713,7 +756,7 @@
         setMenuOpen(!menuOpen);
       });
 
-      // Painel que abre sob o botão: o nome fica fora do role="menu" (um menu ARIA só tem itens); o menu tem só o Sair.
+      // Painel que abre sob o botão: o nome fica fora do role="menu" (um menu ARIA só tem itens e separadores).
       menuEl = el('div', { 'class': 'guifav-auth-menu', 'data-clarity-mask': 'true' }, rootEl);
       menuEl.hidden = true;
 
@@ -721,18 +764,20 @@
 
       var menuList = el('div', { id: 'guifav-auth-menu', role: 'menu', 'aria-label': 'Conta' }, menuEl);
 
+      accountLink = el('a', { href: '/conta/', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      accountLink.textContent = 'Minha conta';
+      accountLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      profileLink = el('a', { href: '/conta/#perfil', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      profileLink.textContent = 'Editar perfil';
+      profileLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      el('div', { 'class': 'guifav-auth-sep', role: 'separator' }, menuList);
+
       signOutBtn = el('button', { type: 'button', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
-      signOutBtn.textContent = 'Sair';
+      signOutBtn.textContent = 'Sair da conta';
       signOutBtn.addEventListener('click', function () {
-        sessionSet(ONE_TAP_SUPPRESSED_KEY, '1');
-        disableOneTapAutoSelect();
-        setMenuOpen(false);
-        clearUserId(true);
-        if (authInstance && fbAuth && typeof fbAuth.signOut === 'function') {
-          Promise.resolve(fbAuth.signOut(authInstance)).catch(function () {
-            logWarn('falha ao sair');
-          });
-        }
+        performSignOut();
       });
 
       anchor.parentNode.insertBefore(rootEl, anchor.nextSibling);
@@ -1110,6 +1155,11 @@
       return validTenantUser(currentUser);
     },
     require: gateRequire,
+    ready: gateReady,
+    signOut: performSignOut,
+    firstName: function () {
+      return validTenantUser(currentUser) ? firstName(currentUser) : null;
+    },
     // Progresso dos cursos (#221, parte 2): o uid da conta atual do tenant (troca de conta) e o ID token dela, que o
     // Worker verifica antes de gravar ou devolver o progresso. Sem conta do tenant: null.
     uid: function () {

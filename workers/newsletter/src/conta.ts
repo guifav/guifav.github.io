@@ -1,0 +1,462 @@
+// Área logada /conta/ (issue #284, corte 1):
+//   GET  /conta/perfil        lê o perfil opcional do email do ID token em `user_profiles` (D1)
+//   PUT  /conta/perfil        valida e salva o perfil em `user_profiles` (preservando colunas `crm_*`)
+//   POST /conta/lgpd-remocao  envia alerta operacional ao Gui via Resend (trava de 1 pedido por 24 h em `lgpd_pedidos`)
+//
+// Regras de segurança comuns a todas as rotas `/conta/*`:
+// - CORS restrito a `env.SITE_ORIGIN` (sem credenciais/cookies); `cache-control: no-store` em todas as respostas.
+// - Rate limit próprio por IP (`RL_CONTA`), separado de `RL_IP` e `RL_CURSO`.
+// - Autenticação via `extractBearer` + `verifyIdToken` RS256 de `src/identidade.ts` (tenant do site, email verificado).
+//   O email do titular é extraído exclusivamente do token verificado, nunca do corpo da requisição.
+// - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder) e logs sempre sanitizados via `motivo()` (nunca email).
+import { extractBearer, verifyIdToken, type IdentidadeDeps } from './identidade.ts';
+import { normalizeEmail } from './email.ts';
+import { lgpdPedidoHmac } from './forget.ts';
+import { motivo, type D1Like } from './conversoes.ts';
+import { readBoundedBytes } from './resend-webhook.ts';
+import { MIN_SECRET } from './token.ts';
+
+export const CONTA_BODY_MAX = 4096;
+export const PROFILE_TEXT_MAX = 200;
+export const PROFILE_WEBSITE_MAX = 255;
+export const LGPD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_CONTA_FROM = 'Guilherme Favaron | Conta <conta@guifav.dev>';
+
+const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
+const CTRL_RE = /[\u0000-\u001F\u007F]/;
+const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const HTTP_SCHEME_RE = /^https?:\/\//i;
+const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
+const IPV4_OR_NUM_RE = /^\d+(?:\.\d+)*$/;
+const PRIVATE_HOST_SUFFIX_RE = /\.(?:localhost|local|internal|localdomain|arpa|lan|home|intranet|corp)$/;
+
+export interface ContaEnv {
+  SITE_ORIGIN: string;
+  FORGET_HMAC_KEY: string;
+  RESEND_API_KEY: string;
+  CONTACT_FORWARD_TO?: string;
+  CONTA_FROM?: string;
+  RL_CONTA: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  DB: D1Like;
+}
+
+export interface ProfileData {
+  email: string;
+  name: string;
+  role: string;
+  company: string;
+  company_website: string;
+  updated_at: string | null;
+}
+
+interface ProfileRow {
+  name: string | null;
+  role: string | null;
+  company: string | null;
+  company_website: string | null;
+  updated_at: string;
+}
+
+const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+function cors(origin: string): Record<string, string> {
+  return { 'access-control-allow-origin': origin, vary: 'Origin' };
+}
+
+function json(status: number, data: unknown, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
+  });
+}
+
+function plain(status: number, body: string, extra: Record<string, string> = {}): Response {
+  return new Response(body, {
+    status,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...extra },
+  });
+}
+
+function empty(status: number, extra: Record<string, string> = {}): Response {
+  return new Response(null, { status, headers: { 'cache-control': 'no-store', ...extra } });
+}
+
+function cleanTextField(raw: string): string | null {
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned === '' ? null : cleaned;
+}
+
+/**
+ * Valida e normaliza o site opcional da empresa como host público (sem esquema, porta, caminho, credenciais nem `www.`
+ * redundante). Vazio vira `null`. Rejeita localhost, sufixos internos, IPs literais (IPv4/IPv6) e esquemas não http(s).
+ */
+export function normalizeCompanyWebsite(raw: string): { ok: true; value: string | null } | { ok: false } {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  if (trimmed.length > PROFILE_WEBSITE_MAX) return { ok: false };
+  if (CTRL_RE.test(trimmed) || /\s/.test(trimmed) || trimmed.includes('\\')) return { ok: false };
+  if (trimmed.startsWith('//')) return { ok: false };
+
+  let candidate: string;
+  if (HTTP_SCHEME_RE.test(trimmed)) {
+    candidate = trimmed;
+  } else if (SCHEME_RE.test(trimmed)) {
+    return { ok: false };
+  } else {
+    candidate = `https://${trimmed}`;
+  }
+
+  let u: URL;
+  try {
+    u = new URL(candidate);
+  } catch {
+    return { ok: false };
+  }
+
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false };
+  if (u.username || u.password || u.port) return { ok: false };
+
+  const host = u.hostname.toLowerCase();
+  if (!host || host.length > 253 || host.startsWith('.') || host.endsWith('.')) return { ok: false };
+  if (host.startsWith('[') || host.includes(':')) return { ok: false };
+  if (IPV4_OR_NUM_RE.test(host)) return { ok: false };
+  if (host === 'localhost' || PRIVATE_HOST_SUFFIX_RE.test(host)) return { ok: false };
+
+  const labels = host.split('.');
+  if (labels.length < 2) return { ok: false };
+  for (const label of labels) {
+    if (!HOST_LABEL_RE.test(label)) return { ok: false };
+  }
+  if (!TLD_RE.test(labels[labels.length - 1])) return { ok: false };
+
+  const normalized = labels.length >= 3 && labels[0] === 'www' ? labels.slice(1).join('.') : host;
+  if (normalized.length > PROFILE_WEBSITE_MAX) return { ok: false };
+  return { ok: true, value: normalized };
+}
+
+function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string; text: string; html: string } {
+  const subject = 'Pedido de remoção de dados (LGPD) em guifav.dev';
+  const text = [
+    'Pedido de remoção de dados recebido pela área logada (/conta/).',
+    '',
+    `Titular: ${titularEmail}`,
+    `Data do pedido (UTC): ${dayUtc}`,
+    'Prazo legal (LGPD): até 15 dias.',
+    '',
+    'Passos operacionais na KVM:',
+    '1. Apagar dados do site (perfil, conversões, heating, identidades e fila GA4):',
+    '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
+    '2. Apagar dados de cursos (se aplicável, para cada curso do titular):',
+    '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
+    '3. Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.',
+  ].join('\n');
+  const html = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:24px;background:#f6f6f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">
+<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Pedido de remoção de dados recebido pela área logada (<code>/conta/</code>).</p>
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Titular:</strong> ${esc(titularEmail)}</p>
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Data do pedido (UTC):</strong> ${esc(dayUtc)}</p>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
+<p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
+<ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
+<li>Dados do site (perfil, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
+<li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code></li>
+<li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
+</ol>
+</div>
+</body></html>`;
+  return { subject, text, html };
+}
+
+async function handleGetPerfil(email: string, env: ContaEnv, h: Record<string, string>): Promise<Response> {
+  try {
+    const row = await env.DB
+      .prepare('SELECT name, role, company, company_website, updated_at FROM user_profiles WHERE email = ?')
+      .bind(email)
+      .first<ProfileRow>();
+    const data: ProfileData = {
+      email,
+      name: row?.name ?? '',
+      role: row?.role ?? '',
+      company: row?.company ?? '',
+      company_website: row?.company_website ?? '',
+      updated_at: row?.updated_at ?? null,
+    };
+    return json(200, data, h);
+  } catch (e) {
+    console.error(`conta/perfil não lido: ${motivo(e)}`);
+    return json(500, { ok: false, erro: 'Falha ao carregar o perfil.' }, h);
+  }
+}
+
+async function handlePutPerfil(
+  req: Request,
+  rawBody: Uint8Array,
+  email: string,
+  env: ContaEnv,
+  deps: IdentidadeDeps,
+  h: Record<string, string>,
+): Promise<Response> {
+  const ct = (req.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (ct !== 'application/json') {
+    return json(400, { ok: false, erro: 'Envie os dados do perfil em JSON.' }, h);
+  }
+
+  let bodyText: string;
+  try {
+    bodyText = new TextDecoder('utf-8', { fatal: true }).decode(rawBody);
+  } catch {
+    return json(400, { ok: false, erro: 'Corpo da requisição inválido.' }, h);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return json(400, { ok: false, erro: 'JSON inválido.' }, h);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return json(400, { ok: false, erro: 'JSON inválido.' }, h);
+  }
+  const obj = parsed as Record<string, unknown>;
+
+  const textFields: Array<{ key: 'name' | 'role' | 'company'; label: string }> = [
+    { key: 'name', label: 'Nome' },
+    { key: 'role', label: 'Cargo' },
+    { key: 'company', label: 'Empresa' },
+  ];
+  const values: Record<'name' | 'role' | 'company', string | null> = { name: null, role: null, company: null };
+
+  for (const { key, label } of textFields) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
+    const raw = obj[key];
+    if (typeof raw !== 'string') {
+      return json(400, { ok: false, erro: `O campo ${label} precisa ser texto.` }, h);
+    }
+    const cleaned = cleanTextField(raw);
+    if (cleaned !== null && cleaned.length > PROFILE_TEXT_MAX) {
+      return json(400, { ok: false, erro: `O campo ${label} pode ter no máximo ${PROFILE_TEXT_MAX} caracteres.` }, h);
+    }
+    values[key] = cleaned;
+  }
+
+  let companyWebsite: string | null = null;
+  if (Object.prototype.hasOwnProperty.call(obj, 'company_website')) {
+    const rawSite = obj.company_website;
+    if (typeof rawSite !== 'string') {
+      return json(400, { ok: false, erro: 'O campo Site da empresa precisa ser texto.' }, h);
+    }
+    const siteRes = normalizeCompanyWebsite(rawSite);
+    if (!siteRes.ok) {
+      return json(400, { ok: false, erro: 'Informe um site público válido (por exemplo, empresa.com.br) ou deixe em branco.' }, h);
+    }
+    companyWebsite = siteRes.value;
+  }
+
+  const updatedAt = new Date(deps.now()).toISOString();
+  try {
+    await env.DB
+      .prepare(`INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+          name = excluded.name,
+          role = excluded.role,
+          company = excluded.company,
+          company_website = excluded.company_website,
+          updated_at = excluded.updated_at`)
+      .bind(email, values.name, values.role, values.company, companyWebsite, updatedAt)
+      .run();
+  } catch (e) {
+    console.error(`conta/perfil não gravado: ${motivo(e)}`);
+    return json(500, { ok: false, erro: 'Falha ao salvar o perfil.' }, h);
+  }
+
+  const data: ProfileData = {
+    email,
+    name: values.name ?? '',
+    role: values.role ?? '',
+    company: values.company ?? '',
+    company_website: companyWebsite ?? '',
+    updated_at: updatedAt,
+  };
+  return json(200, data, h);
+}
+
+async function handlePostLgpdRemocao(
+  rawBody: Uint8Array,
+  email: string,
+  env: ContaEnv,
+  deps: IdentidadeDeps,
+  h: Record<string, string>,
+): Promise<Response> {
+  if (rawBody.byteLength > 0) {
+    let bodyText: string;
+    try {
+      bodyText = new TextDecoder('utf-8', { fatal: true }).decode(rawBody);
+    } catch {
+      return json(400, { ok: false, erro: 'Corpo da requisição inválido.' }, h);
+    }
+    if (bodyText.trim() !== '') {
+      try {
+        const parsed: unknown = JSON.parse(bodyText);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return json(400, { ok: false, erro: 'JSON inválido.' }, h);
+        }
+      } catch {
+        return json(400, { ok: false, erro: 'JSON inválido.' }, h);
+      }
+    }
+  }
+
+  const destino = env.CONTACT_FORWARD_TO ? normalizeEmail(env.CONTACT_FORWARD_TO) : null;
+  const from = (env.CONTA_FROM ?? DEFAULT_CONTA_FROM).trim();
+  if (!env.FORGET_HMAC_KEY || env.FORGET_HMAC_KEY.length < MIN_SECRET || !env.RESEND_API_KEY || !destino || !from) {
+    console.error('conta/lgpd-remocao sem configuração');
+    return json(500, { ok: false, erro: 'Serviço temporariamente indisponível.' }, h);
+  }
+
+  const nowMs = deps.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const cutoffIso = new Date(nowMs - LGPD_COOLDOWN_MS).toISOString();
+  const emailHmac = await lgpdPedidoHmac(email, env.FORGET_HMAC_KEY);
+
+  // Reserva atômica condicional no D1 ANTES do Resend: impede corrida entre pedidos simultâneos e garante
+  // que uma falha do D1 nunca deixa o email enviado sem trava gravada.
+  let changes: number | undefined;
+  try {
+    const res = await env.DB
+      .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
+        VALUES (?, ?)
+        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
+        WHERE lgpd_pedidos.pedido_em <= ?`)
+      .bind(emailHmac, nowIso, cutoffIso)
+      .run();
+    changes = res?.meta?.changes;
+  } catch (e) {
+    console.error(`conta/lgpd-remocao reserva falhou: ${motivo(e)}`);
+    return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+  if (typeof changes !== 'number') {
+    console.error('conta/lgpd-remocao sem contagem de linhas do D1');
+    return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+  if (changes === 0) {
+    return json(429, {
+      ok: false,
+      erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
+    }, h);
+  }
+
+  // Usa apenas a data UTC (AAAA-MM-DD) tanto na Idempotency-Key quanto no corpo do email para manter o payload
+  // 100% idêntico byte a byte em retries no mesmo dia (o Resend devolve 409 se a mesma chave chegar com corpo diferente).
+  const dayUtc = nowIso.slice(0, 10);
+  const mail = lgpdAlertEmail(email, dayUtc);
+  let sentOk = false;
+  try {
+    const res = await deps.fetch(RESEND_EMAILS_URL, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'content-type': 'application/json',
+        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${dayUtc}`,
+      },
+      body: JSON.stringify({
+        from,
+        to: [destino],
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+      }),
+    });
+    if (res.ok) {
+      sentOk = true;
+    } else {
+      console.error(`conta/lgpd-remocao envio falhou: HTTP ${res.status}`);
+    }
+  } catch (e) {
+    console.error(`conta/lgpd-remocao envio falhou: ${motivo(e)}`);
+  }
+
+  if (!sentOk) {
+    try {
+      await env.DB
+        .prepare('DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?')
+        .bind(emailHmac, nowIso)
+        .run();
+    } catch (e) {
+      console.error(`conta/lgpd-remocao rollback falhou: ${motivo(e)}`);
+    }
+    return json(502, {
+      ok: false,
+      erro: 'Não foi possível enviar seu pedido agora. Tente novamente em alguns minutos ou escreva para contact@guifav.dev.',
+    }, h);
+  }
+
+  return json(200, {
+    ok: true,
+    mensagem: 'Pedido recebido. Você receberá a confirmação por email em até 15 dias.',
+  }, h);
+}
+
+export async function handleConta(
+  req: Request,
+  env: ContaEnv,
+  deps: IdentidadeDeps,
+): Promise<Response> {
+  const pathname = new URL(req.url).pathname;
+  const origin = req.headers.get('origin');
+
+  if (req.method === 'OPTIONS') {
+    if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
+    return empty(204, {
+      ...cors(env.SITE_ORIGIN),
+      'access-control-allow-methods': 'GET, PUT, POST',
+      'access-control-allow-headers': 'authorization, content-type',
+      'access-control-max-age': '600',
+    });
+  }
+
+  if (pathname === '/conta/perfil' && req.method !== 'GET' && req.method !== 'PUT') {
+    return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
+  }
+  if (pathname === '/conta/lgpd-remocao' && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
+  }
+
+  if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
+  const h = cors(env.SITE_ORIGIN);
+
+  const ip = req.headers.get('cf-connecting-ip') ?? 'desconhecido';
+  if (!(await env.RL_CONTA.limit({ key: ip })).success) {
+    return json(429, { ok: false, erro: 'Muitas requisições. Tente novamente em instantes.' }, h);
+  }
+
+  let rawBody: Uint8Array = new Uint8Array(0);
+  if (req.method === 'PUT' || req.method === 'POST') {
+    const bounded = await readBoundedBytes(req, CONTA_BODY_MAX);
+    if (bounded === null) {
+      return json(413, { ok: false, erro: 'Corpo da requisição grande demais.' }, h);
+    }
+    rawBody = bounded;
+  }
+
+  const token = extractBearer(req.headers.get('authorization'));
+  if (!token) {
+    console.error('conta recusada: authorization_ausente');
+    return json(401, { ok: false, erro: 'Sessão inválida ou expirada.' }, h);
+  }
+  const v = await verifyIdToken(token, deps);
+  if (!v.ok) {
+    console.error(`conta recusada: ${v.reason}`);
+    return json(401, { ok: false, erro: 'Sessão inválida ou expirada.' }, h);
+  }
+
+  if (pathname === '/conta/perfil') {
+    if (req.method === 'GET') return handleGetPerfil(v.email, env, h);
+    return handlePutPerfil(req, rawBody, v.email, env, deps, h);
+  }
+  return handlePostLgpdRemocao(rawBody, v.email, env, deps, h);
+}

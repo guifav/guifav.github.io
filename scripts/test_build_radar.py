@@ -342,6 +342,10 @@ class ValidateTest(unittest.TestCase):
               for m in re.findall(pat, f.read_text(encoding="utf-8"))}
         self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle", "guifav-auth-menu"} <= js)
         self.assertEqual(js - B.IDS_RESERVADOS, set())
+        # ids reais de conta/index.html (inclui painéis consultados dinamicamente por assets/conta.js, como 'p-' + tab)
+        conta_ids = set(B.ids((ROOT / "conta" / "index.html").read_text(encoding="utf-8")))
+        self.assertTrue({"p-perfil", "f-site-hint", "lgpd-modal-titulo"} <= conta_ids, conta_ids)
+        self.assertEqual(conta_ids - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):
         with tempfile.TemporaryDirectory() as t:

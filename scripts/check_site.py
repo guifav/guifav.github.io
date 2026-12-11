@@ -663,7 +663,7 @@ TITLE_EXEMPT_PREFIXES = ("portfolio/mockups/",)
 # Nome do radar no título de cada item do RSS ("<nome da edição>: AI Intelligence Radar, <data>"), espelha build_radar.NOME.
 RADAR_NOME = "AI Intelligence Radar"
 # Grupos de conteúdo do GA4 (content_group), um por tipo de página; espelha CONTENT_GROUPS do consts.ts do blog.
-CONTENT_GROUPS = ("home", "portfolio", "insights-lista", "insights-artigo", "expert-insights", "materiais", "consultoria", "ferramentas", "legal", "cursos", "radar")
+CONTENT_GROUPS = ("home", "portfolio", "insights-lista", "insights-artigo", "expert-insights", "materiais", "consultoria", "ferramentas", "legal", "cursos", "radar", "conta")
 # Páginas dos materiais (issues #99 e #183): o formulário e a página de enviado de cada material do catálogo do Worker.
 BOOK_ID = "livro-desbloqueando-a-inteligencia-artificial"
 BOOK_URL = f"/materiais/{BOOK_ID}/"
@@ -737,8 +737,14 @@ LEGAL_SPECS = (
     ("privacidade/index.html", "/privacidade/", "Política de privacidade" + TITLE_SEP + SITE_NAME, "Política de privacidade"),
     ("termos/index.html", "/termos/", "Termos de uso" + TITLE_SEP + SITE_NAME, "Termos de uso"),
 )
-PRIVACY_ANCHORS = ("cookies", "materiais", "origem", "prioridade", "cursos", "quem-processa", "radar")
+PRIVACY_ANCHORS = ("cookies", "materiais", "origem", "prioridade", "cursos", "conta", "quem-processa", "radar")
 LEGAL_FOOTER_HREFS = ("/privacidade/", "/termos/", "/privacidade/#cookies")
+# Área logada /conta/ (#284): noindex/nofollow, fora dos sitemaps e do llms.txt, content_group 'conta' e mascarada no Clarity.
+ACCOUNT_PAGE = "conta/index.html"
+ACCOUNT_URL = "/conta/"
+ACCOUNT_TITLE = "Minha conta" + TITLE_SEP + SITE_NAME
+ACCOUNT_CSS = "/assets/conta.css"
+ACCOUNT_JS = "/assets/conta.js"
 # Página de oposição ao heating (#197) removida por decisão do Gui (2026-11-28): a oposição é pedida por email
 # (contact@guifav.dev). O caminho não pode voltar ao site montado, aos sitemaps nem a links das páginas.
 REMOVED_PRIORITY_PAGE = "prioridade/index.html"
@@ -758,6 +764,8 @@ def expected_content_group(rel: str) -> str | None:
         return "consultoria"
     if rel in LEGAL_PAGES:
         return "legal"
+    if rel == ACCOUNT_PAGE:
+        return "conta"
     if (rel == "blog/index.html" or re.fullmatch(r"blog/pagina/\d+/index\.html", rel)
             or re.fullmatch(r"blog/tema/[a-z0-9][a-z0-9-]*/index\.html", rel)):
         return "insights-lista"
@@ -1012,8 +1020,8 @@ def check_titles_and_groups(rel: str, html: str) -> list[str]:
 TRACK_PATH = "/assets/track.js"
 AUTH_PATH = "/assets/auth.js"
 GIS_CLIENT_URL = "accounts.google.com/gsi/client"
-NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html")
-NO_ONE_TAP_AUTH_PREFIXES = ("/privacidade", "/termos", "/404")
+NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html", ACCOUNT_PAGE)
+NO_ONE_TAP_AUTH_PREFIXES = ("/privacidade", "/termos", "/404", "/conta")
 CTA_LOCATIONS = ("hero", "projetos", "consultoria", "chamada-final", "consultoria-pagina", "como-contratar")  # as duas últimas: #136
 SIGNUP_PAGE = "blog/inscricao-confirmada/index.html"
 CONTACT_EMAIL = "contact@guifav.dev"
@@ -4432,7 +4440,7 @@ def check_ga_uid_snippet(rel: str, html: str) -> list[str]:
 
 
 def check_auth(site: Path) -> list[str]:
-    """#197 corte 2: track.js carrega auth.js com versão (?v= de 12 dígitos), snippet GA4 lê heating-uid-v1 antes do config, auth.js alterna consentimento de anúncios na sessão identificada, e 404, /privacidade/ e /termos/ ficam sem One Tap."""
+    """#197 corte 2 e #284: track.js carrega auth.js com versão (?v= de 12 dígitos), snippet GA4 lê heating-uid-v1 antes do config, auth.js alterna consentimento de anúncios na sessão identificada, e 404, /privacidade/, /termos/ e /conta/ ficam sem One Tap."""
     problems: list[str] = []
     track_file = site / "assets/track.js"
     auth_file = site / "assets/auth.js"
@@ -4538,6 +4546,116 @@ def check_series(site: Path, series: tuple[tuple[str, ...], ...] = SERIES) -> li
     return problems
 
 
+class _AccountDom(HTMLParser):
+    """Confere mascaramento do Clarity no container da conta e nos formulários, e links para conta.css / conta.js."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.main_masks: list[str] = []
+        self.form_masks: list[str] = []
+        self.dialog_masks: list[str] = []
+        self.css_hrefs: list[str] = []
+        self.js_srcs: list[str] = []
+        self._inert = 0
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("template", "noscript", "script", "style"):
+            if tag == "script":
+                a = {k: v or "" for k, v in attrs}
+                if a.get("src"):
+                    self.js_srcs.append(a["src"])
+            self._inert += 1
+            return
+        if self._inert:
+            return
+        a = {k: v or "" for k, v in attrs}
+        if tag == "main":
+            self.main_masks.append(a.get("data-clarity-mask", ""))
+        elif tag == "form":
+            self.form_masks.append(a.get("data-clarity-mask", ""))
+        elif a.get("role") == "dialog":
+            self.dialog_masks.append(a.get("data-clarity-mask", ""))
+        elif tag == "link" and "stylesheet" in a.get("rel", "").lower().split() and a.get("href"):
+            self.css_hrefs.append(a["href"])
+
+    def handle_endtag(self, tag):
+        if tag in ("template", "noscript", "script", "style") and self._inert:
+            self._inert -= 1
+
+
+def _robots_noindex_nofollow(robots: list[str]) -> bool:
+    directives: set[str] = set()
+    for content in robots:
+        directives.update(d.strip().lower() for d in content.split(",") if d.strip())
+    return "none" in directives or ({"noindex", "nofollow"} <= directives)
+
+
+def check_account(site: Path) -> list[str]:
+    """#284: /conta/ existe, tem noindex+nofollow, fica fora dos sitemaps e do llms.txt, usa content_group 'conta' e mascara container/formulários no Clarity."""
+    problems: list[str] = []
+    page = site / ACCOUNT_PAGE
+    if not page.is_file():
+        return [f"{ACCOUNT_PAGE}: página da área logada ausente no site montado (site-manifest.txt)"]
+
+    html = page.read_text(encoding="utf-8")
+    p = _Page()
+    p.feed(html)
+    p.close()
+    if not _robots_noindex_nofollow(p.robots):
+        problems.append(f"{ACCOUNT_PAGE}: precisa de meta robots com noindex, nofollow (achado: {p.robots!r})")
+
+    visible = _visible_html(html)
+    m = re.search(r"<title[^>]*>(.*?)</title\s*>", visible, flags=re.S | re.I)
+    title = unescape(m.group(1)).strip() if m else None
+    if title != ACCOUNT_TITLE:
+        problems.append(f"{ACCOUNT_PAGE}: o título precisa ser {ACCOUNT_TITLE!r}: {title!r}")
+
+    groups = _content_groups(html)
+    if groups != ["conta"]:
+        problems.append(f"{ACCOUNT_PAGE}: esperado content_group ['conta'], achado {groups}")
+
+    dom = _AccountDom()
+    dom.feed(re.sub(r"<!--.*?-->", "", html, flags=re.S))
+    dom.close()
+    if not dom.main_masks or any(v != "true" for v in dom.main_masks):
+        problems.append(f"{ACCOUNT_PAGE}: container <main> da conta precisa de data-clarity-mask=\"true\"")
+    if not dom.form_masks or any(v != "true" for v in dom.form_masks):
+        problems.append(f"{ACCOUNT_PAGE}: todo <form> em /conta/ precisa de data-clarity-mask=\"true\"")
+    if not dom.dialog_masks or any(v != "true" for v in dom.dialog_masks):
+        problems.append(f"{ACCOUNT_PAGE}: todo diálogo (role=\"dialog\") em /conta/ precisa de data-clarity-mask=\"true\"")
+
+    if not (site / ACCOUNT_CSS.lstrip("/")).is_file():
+        problems.append(f"{ACCOUNT_CSS.lstrip('/')}: arquivo ausente no site montado")
+    if not any(re.fullmatch(re.escape(ACCOUNT_CSS) + r"\?v=\d{12}", h) for h in dom.css_hrefs):
+        problems.append(f"{ACCOUNT_PAGE}: precisa carregar {ACCOUNT_CSS} com versão ?v= de 12 dígitos")
+    if not (site / ACCOUNT_JS.lstrip("/")).is_file():
+        problems.append(f"{ACCOUNT_JS.lstrip('/')}: arquivo ausente no site montado")
+    if not any(re.fullmatch(re.escape(ACCOUNT_JS) + r"\?v=\d{12}", s) for s in dom.js_srcs):
+        problems.append(f"{ACCOUNT_PAGE}: precisa carregar {ACCOUNT_JS} com versão ?v= de 12 dígitos")
+
+    for sm_rel in ("sitemap-site.xml", "blog/sitemap.xml"):
+        sm_path = site / sm_rel
+        if not sm_path.is_file():
+            continue
+        sm_probs: list[str] = []
+        entries = _sitemap(site, sm_rel, "urlset", "url", sm_probs)
+        if entries is not None:
+            for loc, _ in entries:
+                if loc.rstrip("/") == f"{SITE_ORIGIN}{ACCOUNT_URL}".rstrip("/") or loc.startswith(f"{SITE_ORIGIN}{ACCOUNT_URL}"):
+                    problems.append(f"{sm_rel}: página privada /conta/ não pode entrar no sitemap ({loc})")
+
+    llms_path = site / LLMS_TXT_NAME
+    if llms_path.is_file():
+        llms_text = llms_path.read_text(encoding="utf-8")
+        if f"{SITE_ORIGIN}{ACCOUNT_URL}" in llms_text or f"{SITE_ORIGIN}/conta)" in llms_text:
+            problems.append(f"{LLMS_TXT_NAME}: página privada /conta/ não pode aparecer no llms.txt")
+
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Verifica o site montado em _site/ antes do deploy.")
     ap.add_argument("--site", default="_site")
@@ -4561,6 +4679,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_post_residues(Path(args.posts))
         problems += check_llm_ranking(Path(args.site))
         problems += check_legal(Path(args.site))
+        problems += check_account(Path(args.site))
         problems += check_priority_removed(Path(args.site))
         problems += check_auth(Path(args.site))
         problems += check_date_placeholder(Path(args.site))

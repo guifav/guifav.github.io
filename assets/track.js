@@ -42,11 +42,12 @@
   var ORIGIN_KEY = 'site_origin_v1';
   var WORKER_HOST = 'insights.guifav.dev';
   var ORIGIN_FORMS = { '/subscribe': 1, '/material': 1 };
-  // Login com Google One Tap e user_id no GA4 (épico #197, corte 2): carregado em idle, só em guifav.dev, fora de /admin
-  // e fora do curso ChatGPT no dia a dia, que tem login próprio no mesmo tenant e carrega este arquivo só pela origem
-  // da visita (#223, guifav/academia-ia#85): lá o auth.js subiria um segundo Firebase, o One Tap do site e o /identidade.
+  // Login com Google One Tap e user_id no GA4 (épico #197, corte 2): carregado em idle no restante do site e
+  // imediatamente em /conta/, só em guifav.dev, fora de /admin e fora do curso ChatGPT no dia a dia, que tem login
+  // próprio no mesmo tenant e carrega este arquivo só pela origem da visita (#223, guifav/academia-ia#85): lá o
+  // auth.js subiria um segundo Firebase, o One Tap do site e o /identidade.
   var NO_AUTH_PREFIXES = ['/admin', '/cursos/chatgpt-no-dia-a-dia'];
-  var AUTH_SRC = '/assets/auth.js?v=202611300300';
+  var AUTH_SRC = '/assets/auth.js?v=202612100010';
 
   // ---- Origem da visita (issue #114). Listas iguais às de workers/newsletter/src/origem.ts e da migração 0006. ----
   var CANAIS = ['busca', 'assistente', 'social', 'email', 'pago', 'outro_site', 'direto', 'desconhecida'];
@@ -452,6 +453,11 @@
         parent.appendChild(s);
       } catch (e) { /* sem DOM para injetar: ignora */ }
     };
+    // Na área logada (/conta/), carrega o auth.js imediatamente para restaurar a sessão sem espera de 1,5 s.
+    if (p === '/conta' || p.indexOf('/conta/') === 0) {
+      load();
+      return;
+    }
     var schedule = function () {
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(load, { timeout: 3000 });
