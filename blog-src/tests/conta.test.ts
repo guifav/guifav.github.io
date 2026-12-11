@@ -1053,3 +1053,122 @@ test('aba Artigos salvos (teclado/foco): Remover foca Desfazer, pausa timer sob 
   const nextRowToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
   assert.equal(s.activeElement(), nextRowToggle, 'fechar toast sem desfazer move foco para a próxima linha da lista');
 });
+
+test('aba Artigos salvos (corrida A -> B com mesmo slug): .finally atrasado de A não limpa salvosBusy de B', async () => {
+  const SLUG = 'quanto-custa-rodar-ia-sobre-dados-da-empresa';
+  let resolvePutA!: (v: FetchResp) => void;
+  let resolvePutB!: (v: FetchResp) => void;
+  let resolveDelA!: (v: FetchResp) => void;
+  let resolveDelB!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: isA ? 'a@x.com' : 'b@x.com',
+            name: isA ? 'Ana' : 'Bruno',
+            role: '',
+            company: '',
+            company_website: '',
+            updated_at: null,
+          }),
+        };
+      }
+      if (url === CATALOGO_URL) {
+        return { ok: true, status: 200, json: async () => ({ posts: SAMPLE_CATALOGO }) };
+      }
+      if (url === SALVOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            salvos: [{ slug: SLUG, read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' }],
+          }),
+        };
+      }
+      if (url === SALVOS_URL && m === 'PUT') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolvePutA = r; });
+        return new Promise<FetchResp>((r) => { resolvePutB = r; });
+      }
+      if (url.startsWith(SALVOS_URL + '?slug=') && m === 'DELETE') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolveDelA = r; });
+        return new Promise<FetchResp>((r) => { resolveDelB = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+
+  // 1) Conta A inicia PUT (toggle read) pendente para SLUG.
+  const toggleA = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  toggleA.dispatch('click');
+  await flush();
+  assert.ok(resolvePutA, 'PUT de A em andamento');
+
+  // Troca para Conta B (mesmo SLUG) e Conta B inicia seu próprio PUT pendente.
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+
+  const toggleB = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  toggleB.dispatch('click');
+  await flush();
+  assert.ok(resolvePutB, 'PUT de B em andamento');
+
+  // PUT atrasado de A conclui e roda o .finally de A: NÃO pode liberar salvosBusy[SLUG] de B!
+  resolvePutA({ ok: true, status: 200, json: async () => ({ ok: true, salvo: { slug: SLUG, read: true, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-10T04:10:00.000Z' } }) });
+  await flush();
+
+  // Tentativa de segundo PUT ou DELETE concorrente em B enquanto B ainda está em andamento deve ser bloqueada.
+  const rmB = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  toggleB.dispatch('click');
+  rmB.dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === SALVOS_URL && c.init?.method === 'PUT' && c.init?.headers?.Authorization === 'Bearer tok-B').length, 1);
+  assert.equal(s.fetchCalls.filter((c) => c.init?.method === 'DELETE' && c.init?.headers?.Authorization === 'Bearer tok-B').length, 0);
+
+  // Conclui o PUT de B: agora B fica livre novamente e reflete read=true.
+  resolvePutB({ ok: true, status: 200, json: async () => ({ ok: true, salvo: { slug: SLUG, read: true, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-10T04:11:00.000Z' } }) });
+  await flush();
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-read'), '1');
+
+  // 2) Mesmo cenário para DELETE: volta para A, inicia DELETE pendente, troca para B, inicia DELETE pendente em B.
+  s.state.uid = 'UidA';
+  s.state.token = 'tok-A';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  const rmA = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  rmA.dispatch('click');
+  await flush();
+  assert.ok(resolveDelA, 'DELETE de A em andamento');
+
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  const rmB2 = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  rmB2.dispatch('click');
+  await flush();
+  assert.ok(resolveDelB, 'DELETE de B em andamento');
+
+  // DELETE atrasado de A conclui: .finally de A não libera salvosBusy[SLUG] de B.
+  resolveDelA({ ok: true, status: 200, json: async () => ({ ok: true, slug: SLUG }) });
+  await flush();
+  rmB2.dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.init?.method === 'DELETE' && c.init?.headers?.Authorization === 'Bearer tok-B').length, 1);
+
+  resolveDelB({ ok: true, status: 200, json: async () => ({ ok: true, slug: SLUG }) });
+  await flush();
+  assert.equal(s.els['salvos-vazio'].hidden, false);
+});

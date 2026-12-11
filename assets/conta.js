@@ -692,15 +692,17 @@
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
     var sessionSeq = loadSeq;
+    var uid = loadedUid;
+    var op = { seq: sessionSeq, uid: uid };
     var nextRead = !item.read;
     var foundBefore = findSalvoRow(item.slug);
     var prevIndex = foundBefore ? foundBefore.index : 0;
     var hadFocus = Boolean(foundBefore && rowContainsActive(foundBefore.row));
-    salvosBusy[item.slug] = true;
+    salvosBusy[item.slug] = op;
     setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+      if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -713,9 +715,9 @@
         },
         body: JSON.stringify({ slug: item.slug, read: nextRead })
       }).then(function (res) {
-        if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+        if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+          if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             var updated = data && data.salvo ? data.salvo : null;
             for (var i = 0; i < salvosItems.length; i++) {
@@ -738,11 +740,13 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq) return;
+      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
       showToast('Não foi possível atualizar o artigo agora.');
     }).finally(function () {
-      delete salvosBusy[item.slug];
-      if (sessionSeq === loadSeq && gate && gate.logged()) {
+      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
+        delete salvosBusy[item.slug];
+      }
+      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
         var activeBefore = d.activeElement;
         var currentFound = findSalvoRow(item.slug);
         var focusOnRowOrLost = !activeBefore || activeBefore === d.body || Boolean(currentFound && rowContainsActive(currentFound.row));
@@ -759,8 +763,9 @@
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
     if (salvosBusy[removed.slug]) return;
 
+    var op = { seq: sessionSeq, uid: uid };
     var restoredOk = false;
-    salvosBusy[removed.slug] = true;
+    salvosBusy[removed.slug] = op;
     Promise.resolve(gate.idToken()).then(function (token) {
       if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
@@ -806,10 +811,12 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq) return;
+      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
       showToast('Não foi possível desfazer a remoção agora.');
     }).finally(function () {
-      delete salvosBusy[removed.slug];
+      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[removed.slug] === op) {
+        delete salvosBusy[removed.slug];
+      }
       if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
         renderSalvos();
         if (restoredOk) {
@@ -827,6 +834,7 @@
 
     var sessionSeq = loadSeq;
     var uid = loadedUid;
+    var op = { seq: sessionSeq, uid: uid };
     var foundBefore = findSalvoRow(item.slug);
     var prevIndex = foundBefore ? foundBefore.index : 0;
     var hadFocus = Boolean(foundBefore && rowContainsActive(foundBefore.row));
@@ -837,11 +845,11 @@
       saved_at: item.saved_at,
       updated_at: item.updated_at
     };
-    salvosBusy[item.slug] = true;
+    salvosBusy[item.slug] = op;
     setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+      if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -850,9 +858,9 @@
         method: 'DELETE',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {
-        if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+        if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+          if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             salvosItems = salvosItems.filter(function (x) { return x.slug !== item.slug; });
             removedOk = true;
@@ -865,11 +873,13 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq) return;
+      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
       showToast('Não foi possível remover o artigo agora.');
     }).finally(function () {
-      delete salvosBusy[item.slug];
-      if (sessionSeq === loadSeq && gate && gate.logged()) {
+      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
+        delete salvosBusy[item.slug];
+      }
+      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
         renderSalvos();
         if (removedOk) {
           showToast('Artigo removido.', function () {
