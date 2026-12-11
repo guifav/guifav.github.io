@@ -1172,3 +1172,219 @@ test('aba Artigos salvos (corrida A -> B com mesmo slug): .finally atrasado de A
   await flush();
   assert.equal(s.els['salvos-vazio'].hidden, false);
 });
+
+test('retry de loadProfile() não invalida loadSalvos() nem mutação de salvos em andamento (sequências independentes)', async () => {
+  const SLUG = 'quanto-custa-rodar-ia-sobre-dados-da-empresa';
+  let perfilCall = 0;
+  let resolveSalvosGet!: (v: FetchResp) => void;
+  let resolveSalvosPut!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    token: 'tok-ana',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        perfilCall += 1;
+        if (perfilCall === 1) {
+          return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha inicial do perfil.' }) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'ana@horizonte.com.br',
+            name: 'Ana Mendes',
+            role: 'Head de Dados',
+            company: 'Horizonte',
+            company_website: 'horizonte.com.br',
+            updated_at: '2026-12-10T03:00:00.000Z',
+          }),
+        };
+      }
+      if (url === CATALOGO_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ posts: SAMPLE_CATALOGO }) };
+      }
+      if (url === SALVOS_URL && m === 'GET') {
+        return new Promise<FetchResp>((r) => { resolveSalvosGet = r; });
+      }
+      if (url === SALVOS_URL && m === 'PUT') {
+        return new Promise<FetchResp>((r) => { resolveSalvosPut = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+
+  // Perfil inicial falhou, showProfileError() exibiu #conta-logado e disparou loadSalvos() na aba padrão #salvos.
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+  assert.equal(s.els['salvos-carregando'].hidden, false);
+  assert.ok(resolveSalvosGet, 'GET /conta/salvos em andamento');
+
+  // Usuário clica em recarregar perfil enquanto GET /conta/salvos ainda está pendente.
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['perfil-erro-load'].hidden, true);
+  assert.equal(s.els['conta-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(s.els['perfil-salvar'].disabled, false);
+
+  // GET /conta/salvos resolve depois do retry do perfil: não pode ser descartado nem deixar salvosLoading preso.
+  resolveSalvosGet({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      salvos: [
+        { slug: SLUG, read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      ],
+    }),
+  });
+  await flush();
+
+  assert.equal(s.els['salvos-carregando'].hidden, true, 'indicador de carregamento limpo após resolução');
+  assert.equal(s.els['salvos-lista'].hidden, false);
+  assert.equal(s.els['salvos-lista'].children.length, 1);
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), SLUG);
+
+  // Mutação PUT /conta/salvos em andamento durante novo retry de perfil também conclui e libera salvosBusy.
+  const toggleBtn = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  toggleBtn.dispatch('click');
+  await flush();
+  assert.ok(resolveSalvosPut, 'PUT /conta/salvos em andamento');
+
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+
+  resolveSalvosPut({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      salvo: { slug: SLUG, read: true, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-10T04:15:00.000Z' },
+    }),
+  });
+  await flush();
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-read'), '1');
+
+  // Novo clique no toggle dispara segundo PUT (prova que salvosBusy não ficou preso).
+  const toggleBtnAfter = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(toggleBtnAfter.disabled, false);
+  toggleBtnAfter.dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === SALVOS_URL && c.init?.method === 'PUT').length, 2);
+});
+
+test('retry de loadSalvos() não invalida loadProfile() pendente; troca de conta A -> B continua descartando A', async () => {
+  const SLUG_A = 'mcp-ou-aplicacao-dados-da-empresa-na-ia';
+  const SLUG_B = 'quanto-custa-rodar-ia-sobre-dados-da-empresa';
+  let perfilCalls = 0;
+  let salvosCalls = 0;
+  let resolvePerfilRetry!: (v: FetchResp) => void;
+  let resolveSalvosSlowA!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ email: 'b@x.com', name: 'Bruno', role: '', company: '', company_website: '', updated_at: null }),
+          };
+        }
+        perfilCalls += 1;
+        if (perfilCalls === 1) {
+          return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        }
+        return new Promise<FetchResp>((r) => { resolvePerfilRetry = r; });
+      }
+      if (url === CATALOGO_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ posts: SAMPLE_CATALOGO }) };
+      }
+      if (url === SALVOS_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              salvos: [{ slug: SLUG_B, read: false, saved_at: '2026-12-09T10:00:00.000Z', updated_at: '2026-12-09T10:00:00.000Z' }],
+            }),
+          };
+        }
+        salvosCalls += 1;
+        if (salvosCalls === 1) {
+          return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha salvos.' }) };
+        }
+        if (salvosCalls === 2) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              salvos: [{ slug: SLUG_A, read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' }],
+            }),
+          };
+        }
+        return new Promise<FetchResp>((r) => { resolveSalvosSlowA = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+
+  // Ambas as cargas iniciais falharam.
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+  assert.equal(s.els['salvos-erro-load'].hidden, false);
+
+  // Usuário inicia retry do perfil (pendente) e logo clica em recarregar salvos.
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.ok(resolvePerfilRetry, 'retry de GET /conta/perfil pendente');
+
+  s.els['salvos-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['salvos-erro-load'].hidden, true);
+  assert.equal(s.els['salvos-lista'].children.length, 1);
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), SLUG_A);
+
+  // GET /conta/perfil pendente resolve e não foi invalidado pelo retry de salvos.
+  resolvePerfilRetry({
+    ok: true,
+    status: 200,
+    json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+  });
+  await flush();
+  assert.equal(s.els['perfil-erro-load'].hidden, true);
+  assert.equal(s.els['conta-email'].textContent, 'a@x.com');
+  assert.equal(s.els['perfil-salvar'].disabled, false);
+
+  // Agora dispara um 3o loadSalvos pendente em A e troca para B antes de resolver.
+  s.els['salvos-recarregar'].dispatch('click');
+  await flush();
+  assert.ok(resolveSalvosSlowA, '3o GET /conta/salvos de A pendente');
+
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'b@x.com');
+  assert.equal(s.els['salvos-lista'].children.length, 1);
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), SLUG_B);
+
+  // Resposta tardia de A é descartada sem sobrescrever a lista de B nem reabrir carregamento.
+  resolveSalvosSlowA({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      salvos: [{ slug: SLUG_A, read: true, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' }],
+    }),
+  });
+  await flush();
+  assert.equal(s.els['salvos-carregando'].hidden, true);
+  assert.equal(s.els['salvos-lista'].children.length, 1);
+  assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), SLUG_B);
+});

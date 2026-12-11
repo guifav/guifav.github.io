@@ -71,7 +71,8 @@
 
   var gate = null;
   var gateTimer = null;
-  var loadSeq = 0;
+  var sessionSeq = 0;
+  var profileReqSeq = 0;
   var loadedUid = null;
   var profileLoaded = false;
   var saving = false;
@@ -83,7 +84,7 @@
   var toastDurationMs = TOAST_MS;
   var toastPaused = false;
 
-  var salvosSeq = 0;
+  var salvosReqSeq = 0;
   var salvosLoadedUid = null;
   var salvosLoading = false;
   var salvosItems = [];
@@ -227,7 +228,7 @@
   }
 
   function clearSalvosState() {
-    salvosSeq += 1;
+    salvosReqSeq += 1;
     salvosLoadedUid = null;
     salvosLoading = false;
     salvosItems = [];
@@ -289,6 +290,8 @@
     lastFocus = d.activeElement || lgpdOpenBtn;
     setModalStatus('');
     lgpdModal.removeAttribute('aria-busy');
+    if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
+    if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
     lgpdModal.hidden = false;
     setBackgroundInert(true);
     if (lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') lgpdCancelBtn.focus();
@@ -296,7 +299,8 @@
   }
 
   function showOutState() {
-    loadSeq += 1;
+    sessionSeq += 1;
+    profileReqSeq += 1;
     loadedUid = null;
     profileLoaded = false;
     saving = false;
@@ -539,8 +543,8 @@
 
   function loadSalvos(uid) {
     if (!salvosPanel) return;
-    var seq = ++salvosSeq;
-    var sessionSeq = loadSeq;
+    var reqSeq = ++salvosReqSeq;
+    var seq = sessionSeq;
     salvosLoading = true;
     setHidden(salvosErrEl, true);
     setHidden(salvosFiltersEl, true);
@@ -555,7 +559,7 @@
     }
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (seq !== salvosSeq || sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+      if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showSalvosError('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -567,10 +571,10 @@
         }),
         loadCatalogo()
       ]).then(function (pair) {
-        if (seq !== salvosSeq || sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+        if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         var res = pair[0];
         return parseJsonSafe(res).then(function (data) {
-          if (seq !== salvosSeq || sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+          if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (!res || !res.ok || !data || !Array.isArray(data.salvos)) {
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
@@ -587,8 +591,13 @@
         });
       });
     }).catch(function () {
-      if (seq !== salvosSeq || sessionSeq !== loadSeq || !gate || !gate.logged()) return;
+      if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       showSalvosError('Não foi possível carregar seus artigos salvos agora. Confira sua conexão e tente novamente.');
+    }).finally(function () {
+      if (reqSeq === salvosReqSeq && seq === sessionSeq) {
+        salvosLoading = false;
+        setHidden(salvosLoadingEl, true);
+      }
     });
   }
 
@@ -691,9 +700,9 @@
     if (!item || salvosBusy[item.slug] || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
-    var sessionSeq = loadSeq;
+    var seq = sessionSeq;
     var uid = loadedUid;
-    var op = { seq: sessionSeq, uid: uid };
+    var op = { seq: seq, uid: uid };
     var nextRead = !item.read;
     var foundBefore = findSalvoRow(item.slug);
     var prevIndex = foundBefore ? foundBefore.index : 0;
@@ -702,7 +711,7 @@
     setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -715,9 +724,9 @@
         },
         body: JSON.stringify({ slug: item.slug, read: nextRead })
       }).then(function (res) {
-        if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             var updated = data && data.salvo ? data.salvo : null;
             for (var i = 0; i < salvosItems.length; i++) {
@@ -740,13 +749,13 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       showToast('Não foi possível atualizar o artigo agora.');
     }).finally(function () {
-      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
+      if (seq === sessionSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
         delete salvosBusy[item.slug];
       }
-      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+      if (seq === sessionSeq && uid === loadedUid && gate && gate.logged()) {
         var activeBefore = d.activeElement;
         var currentFound = findSalvoRow(item.slug);
         var focusOnRowOrLost = !activeBefore || activeBefore === d.body || Boolean(currentFound && rowContainsActive(currentFound.row));
@@ -758,16 +767,16 @@
     });
   }
 
-  function restoreSalvo(removed, sessionSeq, uid, prevIndex) {
-    if (!removed || sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+  function restoreSalvo(removed, seq, uid, prevIndex) {
+    if (!removed || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
     if (salvosBusy[removed.slug]) return;
 
-    var op = { seq: sessionSeq, uid: uid };
+    var op = { seq: seq, uid: uid };
     var restoredOk = false;
     salvosBusy[removed.slug] = op;
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -780,9 +789,9 @@
         },
         body: JSON.stringify({ slug: removed.slug, read: Boolean(removed.read) })
       }).then(function (res) {
-        if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             var restored = (data && data.salvo) || {
               slug: removed.slug,
@@ -811,13 +820,13 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       showToast('Não foi possível desfazer a remoção agora.');
     }).finally(function () {
-      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[removed.slug] === op) {
+      if (seq === sessionSeq && uid === loadedUid && salvosBusy[removed.slug] === op) {
         delete salvosBusy[removed.slug];
       }
-      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+      if (seq === sessionSeq && uid === loadedUid && gate && gate.logged()) {
         renderSalvos();
         if (restoredOk) {
           if (!focusSavedControl(removed.slug, 'toggle-read')) focusAfterRemoval(prevIndex);
@@ -832,9 +841,9 @@
     if (!item || salvosBusy[item.slug] || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
-    var sessionSeq = loadSeq;
+    var seq = sessionSeq;
     var uid = loadedUid;
-    var op = { seq: sessionSeq, uid: uid };
+    var op = { seq: seq, uid: uid };
     var foundBefore = findSalvoRow(item.slug);
     var prevIndex = foundBefore ? foundBefore.index : 0;
     var hadFocus = Boolean(foundBefore && rowContainsActive(foundBefore.row));
@@ -849,7 +858,7 @@
     setRowBusyInPlace(item.slug, true);
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -858,9 +867,9 @@
         method: 'DELETE',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {
-        if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (sessionSeq !== loadSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             salvosItems = salvosItems.filter(function (x) { return x.slug !== item.slug; });
             removedOk = true;
@@ -873,21 +882,21 @@
         });
       });
     }).catch(function () {
-      if (sessionSeq !== loadSeq || uid !== loadedUid) return;
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       showToast('Não foi possível remover o artigo agora.');
     }).finally(function () {
-      if (sessionSeq === loadSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
+      if (seq === sessionSeq && uid === loadedUid && salvosBusy[item.slug] === op) {
         delete salvosBusy[item.slug];
       }
-      if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+      if (seq === sessionSeq && uid === loadedUid && gate && gate.logged()) {
         renderSalvos();
         if (removedOk) {
           showToast('Artigo removido.', function () {
-            restoreSalvo(snapshot, sessionSeq, uid, prevIndex);
+            restoreSalvo(snapshot, seq, uid, prevIndex);
           }, {
             focusUndo: true,
             onExpire: function () {
-              if (sessionSeq === loadSeq && uid === loadedUid && gate && gate.logged()) {
+              if (seq === sessionSeq && uid === loadedUid && gate && gate.logged()) {
                 focusAfterRemoval(prevIndex);
               }
             }
@@ -913,7 +922,8 @@
   }
 
   function loadProfile(uid) {
-    var seq = ++loadSeq;
+    var reqSeq = ++profileReqSeq;
+    var seq = sessionSeq;
     loadedUid = uid;
     profileLoaded = false;
     if (saveBtn) saveBtn.disabled = true;
@@ -927,7 +937,7 @@
     }
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (seq !== loadSeq || !gate || !gate.logged()) return;
+      if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         showProfileError('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -936,9 +946,9 @@
         method: 'GET',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {
-        if (seq !== loadSeq || !gate || !gate.logged()) return;
+        if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (seq !== loadSeq || !gate || !gate.logged()) return;
+          if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (!res || !res.ok || !data || typeof data.email !== 'string') {
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
@@ -966,7 +976,7 @@
         });
       });
     }).catch(function () {
-      if (seq !== loadSeq || !gate || !gate.logged()) return;
+      if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       showProfileError('Não foi possível carregar seu perfil agora. Confira sua conexão e tente novamente.');
     });
   }
@@ -985,7 +995,16 @@
       showTab(currentHashTab());
       return;
     }
-    if (uid !== loadedUid) clearPersonalData();
+    if (uid !== loadedUid) {
+      sessionSeq += 1;
+      profileReqSeq += 1;
+      loadedUid = uid;
+      profileLoaded = false;
+      saving = false;
+      sendingLgpd = false;
+      closeModal(false);
+      clearPersonalData();
+    }
     loadProfile(uid);
   }
 
@@ -994,7 +1013,8 @@
     if (saving || !profileLoaded || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
-    var seq = loadSeq;
+    var seq = sessionSeq;
+    var uid = loadedUid;
     saving = true;
     if (saveBtn) saveBtn.disabled = true;
     setSaveStatus('Salvando...', '');
@@ -1007,7 +1027,7 @@
     };
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (seq !== loadSeq || !gate || !gate.logged()) return;
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         setSaveStatus('Sua sessão expirou. Entre novamente com Google.', 'err');
         return;
@@ -1020,9 +1040,9 @@
         },
         body: JSON.stringify(payload)
       }).then(function (res) {
-        if (seq !== loadSeq || !gate || !gate.logged()) return;
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (seq !== loadSeq || !gate || !gate.logged()) return;
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok && data) {
             if (nameInput && typeof data.name === 'string') nameInput.value = data.name;
             if (roleInput && typeof data.role === 'string') roleInput.value = data.role;
@@ -1042,9 +1062,10 @@
         });
       });
     }).catch(function () {
-      if (seq !== loadSeq) return;
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       setSaveStatus('Não foi possível salvar agora. Tente novamente em instantes.', 'err');
     }).finally(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       saving = false;
       if (saveBtn && profileLoaded && gate && gate.logged()) saveBtn.disabled = false;
     });
@@ -1054,7 +1075,8 @@
     if (sendingLgpd || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
-    var seq = loadSeq;
+    var seq = sessionSeq;
+    var uid = loadedUid;
     sendingLgpd = true;
     if (lgpdModal) lgpdModal.setAttribute('aria-busy', 'true');
     if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = true;
@@ -1063,7 +1085,7 @@
     setModalStatus('');
 
     Promise.resolve(gate.idToken()).then(function (token) {
-      if (seq !== loadSeq || !gate || !gate.logged()) return;
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         setModalStatus('Sua sessão expirou. Entre novamente com Google.');
         return;
@@ -1072,9 +1094,9 @@
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {
-        if (seq !== loadSeq || !gate || !gate.logged()) return;
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (seq !== loadSeq || !gate || !gate.logged()) return;
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
             var okMsg = (data && typeof data.mensagem === 'string' && data.mensagem)
               ? data.mensagem
@@ -1096,9 +1118,10 @@
         });
       });
     }).catch(function () {
-      if (seq !== loadSeq) return;
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       setModalStatus('Não foi possível enviar seu pedido agora. Tente novamente ou escreva para contact@guifav.dev.');
     }).finally(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
       sendingLgpd = false;
       if (lgpdModal) lgpdModal.removeAttribute('aria-busy');
       if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
@@ -1149,6 +1172,10 @@
     reloadBtn.addEventListener('click', function () {
       if (!gate || !gate.logged()) return;
       var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
       loadProfile(uid);
     });
   }
@@ -1157,6 +1184,10 @@
     salvosReloadBtn.addEventListener('click', function () {
       if (!gate || !gate.logged()) return;
       var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
       loadSalvos(uid);
     });
   }
