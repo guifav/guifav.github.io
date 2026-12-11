@@ -342,6 +342,9 @@ function setupConta(opts: SetupOpts = {}) {
 
     // Cursos
     'p-cursos': new El('section', { id: 'p-cursos', class: 'conta-panel' }, onFocus),
+    'curso-sutskever-carregando': new El('div', { id: 'curso-sutskever-carregando' }, onFocus),
+    'curso-sutskever-erro': new El('div', { id: 'curso-sutskever-erro' }, onFocus),
+    'curso-sutskever-recarregar': new El('button', { id: 'curso-sutskever-recarregar' }, onFocus),
     'curso-sutskever-prog': new El('div', { id: 'curso-sutskever-prog' }, onFocus),
     'curso-sutskever-bar': new El('i', { id: 'curso-sutskever-bar' }, onFocus),
     'curso-sutskever-texto': new El('div', { id: 'curso-sutskever-texto' }, onFocus),
@@ -350,6 +353,9 @@ function setupConta(opts: SetupOpts = {}) {
     // Materiais e ferramentas
     'p-materiais': new El('section', { id: 'p-materiais', class: 'conta-panel' }, onFocus),
     'materiais-email': new El('strong', { id: 'materiais-email' }, onFocus),
+    'materiais-erro-load': new El('div', { id: 'materiais-erro-load' }, onFocus),
+    'materiais-erro-msg': new El('span', { id: 'materiais-erro-msg' }, onFocus),
+    'materiais-recarregar': new El('button', { id: 'materiais-recarregar' }, onFocus),
     'mat-badge-livro-desbloqueando-a-inteligencia-artificial': mkEl('span', { id: 'mat-badge-livro-desbloqueando-a-inteligencia-artificial' }),
     'mat-btn-livro-desbloqueando-a-inteligencia-artificial': mkEl('button', { id: 'mat-btn-livro-desbloqueando-a-inteligencia-artificial', 'data-label': 'Receber link por email' }),
     'mat-status-livro-desbloqueando-a-inteligencia-artificial': mkEl('span', { id: 'mat-status-livro-desbloqueando-a-inteligencia-artificial' }),
@@ -386,6 +392,8 @@ function setupConta(opts: SetupOpts = {}) {
     'conta-toast-undo': new El('button', { id: 'conta-toast-undo' }, onFocus),
   };
 
+  els['inicio-perfil-nota'].appendChild(els['inicio-perfil-nota-msg']);
+  els['inicio-perfil-nota'].appendChild(els['inicio-perfil-agora-nao']);
   els['conta-toast'].appendChild(els['conta-toast-msg']);
   els['conta-toast'].appendChild(els['conta-toast-undo']);
 
@@ -395,8 +403,8 @@ function setupConta(opts: SetupOpts = {}) {
     'inicio-radar-lista', 'inicio-radar-erro',
     'inicio-salvos-lista', 'inicio-salvos-vazio', 'inicio-salvos-erro',
     'p-salvos', 'salvos-erro-load', 'salvos-carregando', 'salvos-filtros', 'salvos-lista', 'salvos-vazio-filtro', 'salvos-vazio',
-    'p-cursos', 'curso-sutskever-prog',
-    'p-materiais',
+    'p-cursos', 'curso-sutskever-erro', 'curso-sutskever-recarregar', 'curso-sutskever-prog', 'curso-sutskever-cta',
+    'p-materiais', 'materiais-erro-load',
     'mat-badge-livro-desbloqueando-a-inteligencia-artificial', 'mat-status-livro-desbloqueando-a-inteligencia-artificial',
     'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
@@ -560,6 +568,7 @@ function setupConta(opts: SetupOpts = {}) {
       createElement: (tag: string) => mkEl(tag),
       querySelector: (sel: string) => {
         if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
+        if (sel === '.conta-tabs a[data-tab="inicio"]') return tabInicio;
         return null;
       },
       querySelectorAll: (sel: string) => {
@@ -1075,12 +1084,21 @@ test('aba Início (padrão sem hash): faixa de perfil incompleto + Agora não em
   assert.equal(s.els['inicio-perfil-nota'].hidden, false);
   assert.equal(s.els['inicio-perfil-nota-msg'].textContent, 'Seu perfil está incompleto: falta cargo e empresa.');
 
-  // Clicar "Agora não" esconde e grava na sessionStorage.
+  // Clicar "Agora não" com foco nele move o foco para fora do banner ANTES de ocultar e grava chave vinculada ao UID.
+  s.els['inicio-perfil-agora-nao'].focus();
+  assert.equal(s.activeElement(), s.els['inicio-perfil-agora-nao']);
   s.els['inicio-perfil-agora-nao'].dispatch('click');
   assert.equal(s.els['inicio-perfil-nota'].hidden, true);
-  assert.equal(session.getItem('guifav_conta_perfil_nota_dispensada'), '1');
+  assert.equal(s.activeElement(), s.tabs.inicio, 'foco deve sair do banner oculto para um controle visível');
+  assert.equal(s.els['inicio-perfil-nota'].contains(s.activeElement()), false);
+  assert.equal(session.getItem('guifav_conta_perfil_nota_dispensada:UidAna'), '1');
 
-  // Ao recarregar na mesma sessão, faixa segue escondida.
+  // Nova carga da página com outra conta (UidBruno) na mesma sessão: faixa aparece normalmente para B!
+  const sAccountB = setupConta({ logged: true, uid: 'UidBruno', session, profile: { role: '', company: '' } });
+  await flush();
+  assert.equal(sAccountB.els['inicio-perfil-nota'].hidden, false, 'dispensa da conta A nunca pode esconder faixa da conta B');
+
+  // Se conta A voltar na mesma sessão, faixa continua oculta para A.
   const sSameSession = setupConta({ logged: true, uid: 'UidAna', session, profile: { role: '', company: '' } });
   await flush();
   assert.equal(sSameSession.els['inicio-perfil-nota'].hidden, true);
@@ -1203,7 +1221,11 @@ test('aba Cursos (#cursos): 0 aulas mostra Começar sem barra; 11 aulas mostra C
   const s0 = setupConta({ logged: true, uid: 'UidAna', hash: '#cursos', cursoProgresso: { inscrito: false, aulas: [] } });
   await flush();
   assert.equal(s0.els['p-cursos'].hidden, false);
+  assert.equal(s0.els['curso-sutskever-carregando'].hidden, true);
+  assert.equal(s0.els['curso-sutskever-erro'].hidden, true);
+  assert.equal(s0.els['curso-sutskever-recarregar'].hidden, true);
   assert.equal(s0.els['curso-sutskever-prog'].hidden, true);
+  assert.equal(s0.els['curso-sutskever-cta'].hidden, false);
   assert.equal(s0.els['curso-sutskever-cta'].textContent, 'Começar');
   assert.equal(s0.els['curso-sutskever-cta'].getAttribute('href'), '/cursos/sutskever-30/');
   assert.equal(s0.els['curso-sutskever-cta'].getAttribute('class'), 'conta-btn');
@@ -1216,7 +1238,11 @@ test('aba Cursos (#cursos): 0 aulas mostra Começar sem barra; 11 aulas mostra C
     cursoProgresso: { inscrito: true, aulas: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
   });
   await flush();
+  assert.equal(s11.els['curso-sutskever-carregando'].hidden, true);
+  assert.equal(s11.els['curso-sutskever-erro'].hidden, true);
+  assert.equal(s11.els['curso-sutskever-recarregar'].hidden, true);
   assert.equal(s11.els['curso-sutskever-prog'].hidden, false);
+  assert.equal(s11.els['curso-sutskever-cta'].hidden, false);
   assert.equal(s11.els['curso-sutskever-bar'].getAttribute('style'), 'width:37%');
   assert.equal(s11.els['curso-sutskever-texto'].textContent, '11 de 30 aulas');
   assert.equal(s11.els['curso-sutskever-cta'].textContent, 'Continuar');
@@ -1231,6 +1257,96 @@ test('aba Cursos (#cursos): 0 aulas mostra Começar sem barra; 11 aulas mostra C
   assert.match(s30.els['curso-sutskever-texto'].textContent, /Curso concluído · 30 de 30 aulas/);
   assert.equal(s30.els['curso-sutskever-cta'].textContent, 'Rever curso');
   assert.equal(s30.els['curso-sutskever-cta'].getAttribute('href'), '/cursos/sutskever-30/');
+});
+
+test('aba Cursos (#cursos): loading e erro 500 ocultam Começar; Tentar novamente recupera o progresso', async () => {
+  let cursoCall = 0;
+  let resolveFirst!: (v: FetchResp) => void;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#cursos',
+    fetchFn: async (url) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === CURSO_URL) {
+        cursoCall += 1;
+        if (cursoCall === 1) return new Promise<FetchResp>((r) => { resolveFirst = r; });
+        return { ok: true, status: 200, json: async () => ({ inscrito: true, aulas: [1, 2, 3, 4] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Estado loading: mostra aviso de carregamento e NÃO exibe "Começar".
+  assert.ok(resolveFirst);
+  assert.equal(s.els['curso-sutskever-carregando'].hidden, false);
+  assert.equal(s.els['curso-sutskever-erro'].hidden, true);
+  assert.equal(s.els['curso-sutskever-recarregar'].hidden, true);
+  assert.equal(s.els['curso-sutskever-cta'].hidden, true, 'nunca mostra Começar durante loading');
+
+  // Erro 500: mostra aviso de erro + botão Tentar novamente e NÃO exibe "Começar".
+  resolveFirst({ ok: false, status: 500, json: async () => ({ ok: false }) });
+  await flush();
+  assert.equal(s.els['curso-sutskever-carregando'].hidden, true);
+  assert.equal(s.els['curso-sutskever-erro'].hidden, false);
+  assert.equal(s.els['curso-sutskever-recarregar'].hidden, false);
+  assert.equal(s.els['curso-sutskever-cta'].hidden, true, 'nunca mostra Começar em caso de erro 500');
+
+  // Clique em Tentar novamente recupera o progresso real (4 de 30 aulas).
+  s.els['curso-sutskever-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['curso-sutskever-carregando'].hidden, true);
+  assert.equal(s.els['curso-sutskever-erro'].hidden, true);
+  assert.equal(s.els['curso-sutskever-recarregar'].hidden, true);
+  assert.equal(s.els['curso-sutskever-prog'].hidden, false);
+  assert.equal(s.els['curso-sutskever-texto'].textContent, '4 de 30 aulas');
+  assert.equal(s.els['curso-sutskever-cta'].hidden, false);
+  assert.equal(s.els['curso-sutskever-cta'].textContent, 'Continuar');
+});
+
+test('aba Materiais (#materiais): erro 500 em GET /conta/materiais mostra aviso discreto sem bloquear envio e Tentar novamente recupera badges', async () => {
+  let matCalls = 0;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === MATERIAIS_URL) {
+        matCalls += 1;
+        if (matCalls === 1) return { ok: false, status: 500, json: async () => ({ ok: false }) };
+        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-04T10:00:00.000Z' } }) };
+      }
+      if (url === MATERIAL_URL && init?.method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para ana@x.com. Ele vale por 7 dias.' }) };
+      }
+      return { ok: false, status: 500 };
+    },
+  });
+  await flush();
+
+  // 500 exibe aviso discreto com Tentar novamente, sem bloquear os botões de envio.
+  assert.equal(s.els['materiais-erro-load'].hidden, false);
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, false);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].hidden, true);
+
+  // Envio de material continua funcionando normalmente mesmo com falha de histórico.
+  s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].dispatch('click');
+  await flush();
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].hidden, true);
+  assert.match(s.els['mat-status-livro-desbloqueando-a-inteligencia-artificial'].textContent, /Enviamos o link/);
+
+  // Clique em Tentar novamente oculta o aviso e exibe o selo de download.
+  s.els['materiais-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['materiais-erro-load'].hidden, true);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].hidden, false);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].textContent, ' · baixado em 4 dez');
 });
 
 test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia ga_cid/ga_sid só com consentimento, move foco para status e trata erro', async () => {

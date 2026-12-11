@@ -44,7 +44,7 @@ export interface EnviarMaterialOpts {
   includeInsights?: boolean;
 }
 
-export type EnviarMaterialResult = 'sent' | 'rate_limited' | 'blocked';
+export type EnviarMaterialResult = 'sent' | 'rate_limited' | 'blocked' | 'send_failed';
 
 function json(status: number, data: unknown, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -120,6 +120,40 @@ export async function enviarMaterial(
   const page = `${env.SITE_ORIGIN}${m.pagina}`;
   const { gaClientId, gaSessionId, origem } = opts;
 
+  const links = await Promise.all(m.arquivos.map(async (a) => ({
+    rotulo: a.rotulo,
+    url: `${env.WORKER_URL}/material/download?${await signMaterialLink(a.id, email, now, env.CONFIRM_SECRET)}`,
+  })));
+  const confirmLink = opts.includeInsights
+    ? `${env.WORKER_URL}/confirm?${await signLink(email, now, env.CONFIRM_SECRET, origem)}`
+    : null;
+  const mail = materialEmail(email, m.titulo, links, confirmLink);
+
+  let accepted = false;
+  try {
+    const r = await deps.fetch(`${RESEND}/emails`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: env.MATERIAL_FROM,
+        to: [email],
+        reply_to: env.REPLY_TO,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        tags: [{ name: 'material', value: m.id }, { name: 'insights', value: confirmLink ? 'sim' : 'nao' }],
+      }),
+    });
+    if (r.ok) {
+      accepted = true;
+    } else {
+      console.error(`envio do material falhou: HTTP ${r.status}`);
+    }
+  } catch (e) {
+    console.error(`envio do material falhou: ${motivo(e)}`);
+  }
+  if (!accepted) return 'send_failed';
+
   deps.waitUntil((async () => {
     const status = await recordConversion(env.DB, {
       id: await requestId(m.id, email, materialExp(now)),
@@ -149,33 +183,6 @@ export async function enviarMaterial(
     }
   })());
 
-  const links = await Promise.all(m.arquivos.map(async (a) => ({
-    rotulo: a.rotulo,
-    url: `${env.WORKER_URL}/material/download?${await signMaterialLink(a.id, email, now, env.CONFIRM_SECRET)}`,
-  })));
-  const confirmLink = opts.includeInsights
-    ? `${env.WORKER_URL}/confirm?${await signLink(email, now, env.CONFIRM_SECRET, origem)}`
-    : null;
-  const mail = materialEmail(email, m.titulo, links, confirmLink);
-
-  try {
-    const r = await deps.fetch(`${RESEND}/emails`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from: env.MATERIAL_FROM,
-        to: [email],
-        reply_to: env.REPLY_TO,
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-        tags: [{ name: 'material', value: m.id }, { name: 'insights', value: confirmLink ? 'sim' : 'nao' }],
-      }),
-    });
-    if (!r.ok) console.error(`envio do material falhou: HTTP ${r.status}`);
-  } catch (e) {
-    console.error(`envio do material falhou: ${motivo(e)}`);
-  }
   return 'sent';
 }
 
@@ -210,9 +217,21 @@ export async function handlePostContaMaterial(
   const gaSessionId = gaClientId ? parseGaSessionId(typeof obj.ga_sid === 'string' ? obj.ga_sid : null) : null;
   const origem = parseOrigemJson(obj);
 
-  // Email bloqueado (#214), RL_EMAIL atingido ou falha do Resend recebem a mesma resposta 200 indistinguível do fluxo público.
-  await enviarMaterial(m, email, { gaClientId, gaSessionId, origem, includeInsights: false }, env, deps);
+  const result = await enviarMaterial(m, email, { gaClientId, gaSessionId, origem, includeInsights: false }, env, deps);
+  if (result === 'rate_limited') {
+    return json(429, {
+      ok: false,
+      erro: 'Você acabou de pedir um material. Aguarde um minuto antes de pedir outro.',
+    }, h);
+  }
+  if (result === 'send_failed') {
+    return json(502, {
+      ok: false,
+      erro: 'Não foi possível enviar o email agora. Tente novamente em instantes.',
+    }, h);
+  }
 
+  // Apenas email bloqueado (#214) ou falha na leitura da lista de bloqueio devolve 200 indistinguível (sem expor bloqueio do CRM).
   const plural = m.arquivos.length > 1;
   const mensagem = plural
     ? `Enviamos os links para ${email}. Eles valem por 7 dias.`

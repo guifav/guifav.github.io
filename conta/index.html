@@ -157,13 +157,16 @@
               <div>
                 <div class="conta-row-t">Sutskever 30</div>
                 <div class="conta-row-m">Avançado &middot; 30 aulas em vídeo</div>
+                <div class="conta-row-m" id="curso-sutskever-carregando" role="status">Carregando seu progresso...</div>
+                <div class="conta-row-m" id="curso-sutskever-erro" role="alert" hidden>Não foi possível carregar seu progresso agora.</div>
                 <div id="curso-sutskever-prog" hidden>
                   <div class="conta-bar" aria-hidden="true"><i id="curso-sutskever-bar"></i></div>
                   <div class="conta-row-m" id="curso-sutskever-texto"></div>
                 </div>
               </div>
               <div class="conta-row-act">
-                <a class="conta-btn" id="curso-sutskever-cta" href="/cursos/sutskever-30/">Começar</a>
+                <button class="conta-btn" id="curso-sutskever-recarregar" type="button" hidden>Tentar novamente</button>
+                <a class="conta-btn" id="curso-sutskever-cta" href="/cursos/sutskever-30/" hidden>Começar</a>
               </div>
             </li>
             <li class="conta-row">
@@ -191,6 +194,10 @@
           <div class="conta-blk conta-blk-first">
             <div class="conta-blk-h"><span class="conta-label">Materiais</span></div>
             <p class="conta-intro">Clique e enviamos o link para <strong id="materiais-email"></strong>, sem formulário. O link vale por 7 dias.</p>
+            <div id="materiais-erro-load" class="conta-alert" role="alert" hidden>
+              <span id="materiais-erro-msg">Não foi possível carregar seu histórico de downloads agora.</span>
+              <button class="btn" id="materiais-recarregar" type="button">Tentar novamente</button>
+            </div>
             <ul class="conta-list" id="materiais-lista">
               <li class="conta-row" data-material-row="livro-desbloqueando-a-inteligencia-artificial">
                 <div>

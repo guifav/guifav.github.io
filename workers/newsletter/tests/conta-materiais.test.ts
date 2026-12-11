@@ -44,12 +44,12 @@ type Call = { url: string; method: string; body: any };
 
 function setup(opts: {
   rlConta?: boolean;
-  rlEmail?: boolean;
+  rlEmail?: boolean | ((key: string) => boolean);
   confirmSecret?: string;
   forgetKey?: string;
   resendKey?: string;
   materialFrom?: string;
-  emailStatus?: number;
+  emailStatus?: number | 'throw';
   d1Falha?: RegExp;
   d1Pendura?: RegExp;
   forgetTimeoutMs?: number;
@@ -75,7 +75,11 @@ function setup(opts: {
     if (typeof body === 'string' && body.startsWith('{')) body = JSON.parse(body);
     calls.push({ url, method, body });
     if (url === 'https://api.resend.com/emails') {
+      if (opts.emailStatus === 'throw') throw new Error('falha de rede resend');
       return opts.emailStatus ? new Response('erro', { status: opts.emailStatus }) : Response.json({ id: 'em_mat_1' });
+    }
+    if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      return Response.json({ success: true, hostname: tomlVar('TURNSTILE_HOSTNAME') });
     }
     if (url.startsWith('https://www.google-analytics.com/mp/collect?')) {
       return new Response(null, { status: 204 });
@@ -98,7 +102,13 @@ function setup(opts: {
     BLOG_URL: tomlVar('BLOG_URL'),
     WORKER_URL: tomlVar('WORKER_URL'),
     TURNSTILE_HOSTNAME: tomlVar('TURNSTILE_HOSTNAME'),
-    RL_EMAIL: { limit: async ({ key }) => (rl.push('email:' + key), { success: opts.rlEmail ?? true }) },
+    RL_EMAIL: {
+      limit: async ({ key }) => {
+        rl.push('email:' + key);
+        const ok = typeof opts.rlEmail === 'function' ? opts.rlEmail(key) : (opts.rlEmail ?? true);
+        return { success: ok };
+      },
+    },
     RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: true }) },
     RL_CURSO: { limit: async ({ key }) => (rl.push('curso:' + key), { success: true }) },
     RL_CONTA: { limit: async ({ key }) => (rl.push('conta:' + key), { success: opts.rlConta ?? true }) },
@@ -295,7 +305,7 @@ test('POST /conta/material: mapa de decisão gera 2 links assinados e mensagem p
   assert.equal(ga4(s.calls).length, 0);
 });
 
-test('POST /conta/material: email bloqueado (#214), lista ilegível (fail-closed) e RL_EMAIL recebem a mesma resposta 200 sem enviar nem gravar', async () => {
+test('POST /conta/material: apenas email bloqueado (#214) e lista ilegível (fail-closed) devolvem 200 indistinguível sem enviar nem gravar', async () => {
   const tok = await token();
   const esperado = { ok: true, mensagem: 'Enviamos o link para leitor@exemplo.com. Ele vale por 7 dias.' };
 
@@ -330,20 +340,93 @@ test('POST /conta/material: email bloqueado (#214), lista ilegível (fail-closed
   assert.equal(emails(sErr.calls).length, 0);
   assert.equal(ga4(sErr.calls).length, 0);
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});
 
-  // 3) RL_EMAIL excedido (chave compartilhada `material:<email>`) -> mesma resposta 200 sem enviar nem gravar.
+test('POST /conta/material: RL_EMAIL compartilhado com POST /material responde 429 sem gravar nem chamar Resend', async () => {
+  const tok = await token();
+
+  // 1) RL_EMAIL estourado diretamente.
   const sRl = setup({ rlEmail: false });
   const rRl = await sRl.run(req('/conta/material', {
     method: 'POST',
     tok,
     body: JSON.stringify({ material: 'planilha-custos-ia', ga_cid: '1234567890.1700000000' }),
   }));
-  assert.equal(rRl.status, 200);
-  assert.deepEqual(await rRl.json(), esperado);
+  assert.equal(rRl.status, 429);
+  assert.equal(rRl.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await rRl.json(), {
+    ok: false,
+    erro: 'Você acabou de pedir um material. Aguarde um minuto antes de pedir outro.',
+  });
   assert.ok(sRl.rl.includes('email:material:leitor@exemplo.com'));
   assert.equal((await sRl.conversions()).length, 0);
   assert.equal(emails(sRl.calls).length, 0);
   assert.equal(ga4(sRl.calls).length, 0);
+
+  // 2) Cota consumida no fluxo público POST /material -> chamada seguinte em POST /conta/material recebe 429 sem chamar Resend.
+  const seenKeys = new Set<string>();
+  const sShared = setup({
+    rlEmail: (key) => {
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    },
+  });
+  const pubReq = new Request('https://insights.guifav.dev/material', {
+    method: 'POST',
+    headers: {
+      origin: 'https://guifav.dev',
+      'content-type': 'application/x-www-form-urlencoded',
+      'cf-connecting-ip': '203.0.113.10',
+    },
+    body: new URLSearchParams({
+      material: 'planilha-custos-ia',
+      email: 'Leitor@Exemplo.com',
+      'cf-turnstile-response': 'ts-ok',
+    }).toString(),
+  });
+  const rPub = await sShared.run(pubReq);
+  assert.equal(rPub.status, 303);
+  await sShared.settle();
+  assert.equal(emails(sShared.calls).length, 1);
+
+  const rConta = await sShared.run(req('/conta/material', {
+    method: 'POST',
+    tok,
+    body: JSON.stringify({ material: 'mapa-decisao-ia', ga_cid: '1234567890.1700000000' }),
+  }));
+  assert.equal(rConta.status, 429);
+  assert.deepEqual(await rConta.json(), {
+    ok: false,
+    erro: 'Você acabou de pedir um material. Aguarde um minuto antes de pedir outro.',
+  });
+  assert.equal(emails(sShared.calls).length, 1, 'POST /conta/material limitado por RL_EMAIL não chama Resend');
+  assert.equal((await sShared.conversions()).length, 1, 'não grava segunda conversão material_request');
+});
+
+test('POST /conta/material: falha HTTP 500 ou erro de rede no Resend responde 502 e grava 0 conversões material_request', async () => {
+  const tok = await token();
+  for (const mode of [500, 'throw'] as const) {
+    const s = setup({ emailStatus: mode });
+    const logs = await capturaErros(async () => {
+      const r = await s.run(req('/conta/material', {
+        method: 'POST',
+        tok,
+        body: JSON.stringify({ material: 'planilha-custos-ia', ga_cid: '1234567890.1700000000', ga_sid: '1765000999' }),
+      }));
+      assert.equal(r.status, 502, String(mode));
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev');
+      assert.deepEqual(await r.json(), {
+        ok: false,
+        erro: 'Não foi possível enviar o email agora. Tente novamente em instantes.',
+      });
+      await s.settle();
+    });
+    assert.equal((await s.conversions()).length, 0, `Resend ${mode} não grava material_request`);
+    assert.equal(ga4(s.calls).length, 0, `Resend ${mode} não envia generate_lead`);
+    assert.ok(logs.length > 0 && logs.every((l) => !l.includes('leitor@exemplo.com')));
+  }
 });
 
 test('POST /conta/material: validação (400), falta de configuração (500), CORS, 405, 413, RL_CONTA (429) e auth (401)', async () => {

@@ -137,6 +137,9 @@
 
   // Aba Cursos (#cursos)
   var cursosPanel = d.getElementById('p-cursos');
+  var cursoSutskeverLoadingEl = d.getElementById('curso-sutskever-carregando');
+  var cursoSutskeverErrEl = d.getElementById('curso-sutskever-erro');
+  var cursoSutskeverReloadBtn = d.getElementById('curso-sutskever-recarregar');
   var cursoSutskeverProgEl = d.getElementById('curso-sutskever-prog');
   var cursoSutskeverBarEl = d.getElementById('curso-sutskever-bar');
   var cursoSutskeverTextEl = d.getElementById('curso-sutskever-texto');
@@ -145,6 +148,8 @@
   // Aba Materiais e ferramentas (#materiais)
   var materiaisPanel = d.getElementById('p-materiais');
   var materiaisEmailEl = d.getElementById('materiais-email');
+  var materiaisErrEl = d.getElementById('materiais-erro-load');
+  var materiaisReloadBtn = d.getElementById('materiais-recarregar');
 
   var gate = null;
   var gateTimer = null;
@@ -184,6 +189,7 @@
   var materiaisReqSeq = 0;
   var materiaisLoadedUid = null;
   var materiaisLoading = false;
+  var materiaisState = 'idle'; // idle | loading | loaded | error
   var materiaisDownloads = {};
   var materiaisBusy = {};
 
@@ -204,8 +210,8 @@
     try { if (w.sessionStorage) w.sessionStorage.setItem(key, val); } catch (e) { /* ignora */ }
   }
 
-  function sessionRemove(key) {
-    try { if (w.sessionStorage) w.sessionStorage.removeItem(key); } catch (e) { /* ignora */ }
+  function perfilNotaKey(uid) {
+    return PERFIL_NOTA_KEY + ':' + String(uid || '');
   }
 
   function toastContains(node) {
@@ -376,7 +382,7 @@
 
   function renderPerfilNota() {
     if (!inicioPerfilNotaEl) return;
-    if (!profileLoaded || sessionGet(PERFIL_NOTA_KEY) === '1') {
+    if (!profileLoaded || !loadedUid || sessionGet(perfilNotaKey(loadedUid)) === '1') {
       setHidden(inicioPerfilNotaEl, true);
       return;
     }
@@ -490,7 +496,13 @@
 
     // Aba Cursos (#cursos)
     if (cursosPanel) {
-      if (cursoState === 'loaded' && summary && summary.started) {
+      var isLoaded = cursoState === 'loaded' && Boolean(summary);
+      var isError = cursoState === 'error';
+      var isLoading = !isLoaded && !isError;
+      setHidden(cursoSutskeverLoadingEl, !isLoading);
+      setHidden(cursoSutskeverErrEl, !isError);
+      setHidden(cursoSutskeverReloadBtn, !isError);
+      if (isLoaded && summary && summary.started) {
         setHidden(cursoSutskeverProgEl, false);
         if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:' + summary.pct + '%');
         if (cursoSutskeverTextEl) {
@@ -502,8 +514,9 @@
           cursoSutskeverCtaEl.setAttribute('class', 'conta-btn btn-primary');
           cursoSutskeverCtaEl.setAttribute('href', summary.href);
           cursoSutskeverCtaEl.textContent = summary.completed ? 'Rever curso' : 'Continuar';
+          setHidden(cursoSutskeverCtaEl, false);
         }
-      } else {
+      } else if (isLoaded && summary && !summary.started) {
         setHidden(cursoSutskeverProgEl, true);
         if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:0%');
         if (cursoSutskeverTextEl) cursoSutskeverTextEl.textContent = '';
@@ -511,7 +524,13 @@
           cursoSutskeverCtaEl.setAttribute('class', 'conta-btn');
           cursoSutskeverCtaEl.setAttribute('href', '/cursos/sutskever-30/');
           cursoSutskeverCtaEl.textContent = 'Começar';
+          setHidden(cursoSutskeverCtaEl, false);
         }
+      } else {
+        setHidden(cursoSutskeverProgEl, true);
+        if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:0%');
+        if (cursoSutskeverTextEl) cursoSutskeverTextEl.textContent = '';
+        setHidden(cursoSutskeverCtaEl, true);
       }
     }
   }
@@ -796,8 +815,10 @@
     materiaisReqSeq += 1;
     materiaisLoadedUid = null;
     materiaisLoading = false;
+    materiaisState = 'idle';
     materiaisDownloads = {};
     materiaisBusy = {};
+    setHidden(materiaisErrEl, true);
     if (materiaisEmailEl) materiaisEmailEl.textContent = '';
     renderMateriaisBadges();
     for (var i = 0; i < MATERIAL_IDS.length; i++) {
@@ -823,15 +844,23 @@
     var reqSeq = ++materiaisReqSeq;
     var seq = sessionSeq;
     materiaisLoading = true;
+    materiaisState = 'loading';
+    setHidden(materiaisErrEl, true);
 
     if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
       materiaisLoading = false;
+      materiaisState = 'error';
+      setHidden(materiaisErrEl, false);
       return;
     }
 
     Promise.resolve(gate.idToken()).then(function (token) {
       if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-      if (!token) return;
+      if (!token) {
+        materiaisState = 'error';
+        setHidden(materiaisErrEl, false);
+        return;
+      }
       return w.fetch(MATERIAIS_URL, {
         method: 'GET',
         headers: { Authorization: 'Bearer ' + token }
@@ -842,15 +871,26 @@
           if (res && res.ok && data && data.downloads && typeof data.downloads === 'object') {
             materiaisDownloads = data.downloads;
             materiaisLoadedUid = uid;
+            materiaisState = 'loaded';
+            setHidden(materiaisErrEl, true);
             renderMateriaisBadges();
+            return;
           }
+          materiaisState = 'error';
+          setHidden(materiaisErrEl, false);
         });
       });
     }).catch(function () {
-      /* falha de histórico não bloqueia envio de material */
+      if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      materiaisState = 'error';
+      setHidden(materiaisErrEl, false);
     }).finally(function () {
       if (reqSeq === materiaisReqSeq && seq === sessionSeq) {
         materiaisLoading = false;
+        if (materiaisState === 'loading') {
+          materiaisState = 'error';
+          setHidden(materiaisErrEl, false);
+        }
       }
     });
   }
@@ -1044,14 +1084,12 @@
   }
 
   function showOutState() {
-    var hadSession = loadedUid !== null;
     sessionSeq += 1;
     profileReqSeq += 1;
     loadedUid = null;
     profileLoaded = false;
     saving = false;
     sendingLgpd = false;
-    if (hadSession) sessionRemove(PERFIL_NOTA_KEY);
     closeModal(false);
     clearPersonalData();
     if (saveBtn) saveBtn.disabled = true;
@@ -1812,7 +1850,6 @@
       return;
     }
     if (uid !== loadedUid) {
-      if (loadedUid !== null) sessionRemove(PERFIL_NOTA_KEY);
       sessionSeq += 1;
       profileReqSeq += 1;
       loadedUid = uid;
@@ -2000,8 +2037,51 @@
 
   if (inicioPerfilAgoraNaoBtn) {
     inicioPerfilAgoraNaoBtn.addEventListener('click', function () {
-      sessionSet(PERFIL_NOTA_KEY, '1');
+      if (loadedUid) sessionSet(perfilNotaKey(loadedUid), '1');
+      var active = d.activeElement;
+      var focusInsideNota = Boolean(
+        active && inicioPerfilNotaEl && (
+          active === inicioPerfilAgoraNaoBtn
+          || active === inicioPerfilNotaEl
+          || (typeof inicioPerfilNotaEl.contains === 'function' && inicioPerfilNotaEl.contains(active))
+        )
+      );
+      if (focusInsideNota) {
+        var tabInicio = typeof d.querySelector === 'function'
+          ? d.querySelector('.conta-tabs a[data-tab="inicio"]')
+          : null;
+        if (tabInicio && typeof tabInicio.focus === 'function') {
+          tabInicio.focus();
+        } else if (greetingEl && typeof greetingEl.focus === 'function') {
+          greetingEl.setAttribute('tabindex', '-1');
+          greetingEl.focus();
+        }
+      }
       setHidden(inicioPerfilNotaEl, true);
+    });
+  }
+
+  if (cursoSutskeverReloadBtn) {
+    cursoSutskeverReloadBtn.addEventListener('click', function () {
+      if (!gate || !gate.logged()) return;
+      var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
+      loadCursoProgresso(uid);
+    });
+  }
+
+  if (materiaisReloadBtn) {
+    materiaisReloadBtn.addEventListener('click', function () {
+      if (!gate || !gate.logged()) return;
+      var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
+      loadMateriais(uid);
     });
   }
 
