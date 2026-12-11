@@ -1,0 +1,113 @@
+{
+ "schema": 2,
+ "data": "2026-12-11",
+ "nome": "Sandboxes sem root, Claude Code mede custo",
+ "resumo": "O huggingface_hub 2.7.0 roda os sandboxes dedicados sem root; o Claude Code 2.1.345 corrige o npm no Node.js 18 e 20 e mede o custo por pedido.",
+ "abertura": "Duas versões publicadas em 10 de dezembro de 2026 mexem em como agentes executam código e em como as empresas controlam essa execução. O huggingface_hub 2.7.0 passa a rodar os sandboxes dedicados com um usuário sem privilégios, em vez de root, e muda a forma como o `hf jobs run` lê os argumentos, duas mudanças que as notas marcam como incompatíveis com o uso anterior. O Claude Code 2.1.345 corrige a instalação pelo npm que, no Node.js 18 e 20, trazia uma versão de junho, faz configurações gerenciadas de `sandbox` com valor inválido valerem, em vez de serem ignoradas, e leva ao OpenTelemetry o custo de cada pedido e um nome de modelo igual em qualquer provedor. Para quem decide, a versão do Hugging Face pede que os pacotes de sistema dos sandboxes dedicados passem para a imagem antes da atualização, e a do Claude Code pede uma conferência da versão instalada nas máquinas com Node.js 18 ou 20.",
+ "sinais": [
+  {
+   "titulo": "huggingface_hub 2.7.0 roda os sandboxes dedicados sem root e muda os argumentos do hf jobs run",
+   "ancora": "huggingface-hub-2-7-0",
+   "entidades": [
+    "Hugging Face",
+    "huggingface_hub",
+    "sandboxes",
+    "Hugging Face Jobs"
+   ],
+   "o_que_aconteceu": "O Hugging Face publicou a versão 2.7.0 da biblioteca huggingface_hub, que traz a CLI `hf`, no fim da manhã de 10 de dezembro de 2026, no horário de Brasília. A mudança de segurança está nos sandboxes dedicados: com a imagem do servidor de sandbox atualizada para o `sbx-server` 0.9.0, os comandos passam a rodar como um usuário sem privilégios (uid a partir de 20000, sem capabilities e com `HOME=/sbx/home`), e não mais como root, de modo que código não confiável deixa de conseguir enviar sinais, rastrear ou ler o servidor que roda dentro do job, e a API de arquivos passa a agir como esse mesmo usuário. A lista de endereços de rede permitidos passa a funcionar também para processos que sobrevivem ao comando que os iniciou, como daemons, `setsid` e servidores do tmux, que antes falhavam com `ENOSYS` em toda chamada de socket, e o roteamento de origem por IP passa a ser recusado, para que uma conexão permitida não seja desviada para outro host. Nos sandboxes dedicados, a mudança é incompatível com o uso anterior: `apt-get install`, `sudo` e gravações em caminhos do root, como `/usr`, `/opt` e `/root`, passam a falhar, e pacotes de sistema devem ir para a imagem; o `pip install` cai para uma instalação de usuário, que fica no `PATH`, e os comandos começam no `WORKDIR` da imagem ou, se ela não tiver um, em `/sbx/home`. Os sandboxes do pool (pooled) não mudam. O `hf jobs run` passa a ler os argumentos como o `docker run`: as opções vêm antes da imagem, e tudo o que vem depois dela vai para o contêiner como está. Também incompatível com o uso anterior, opções que o `hf` lia depois da imagem passam a ir para o contêiner, e opções desconhecidas antes da imagem, como erros de digitação ou opções só do Docker, como `--rm`, passam a falhar na hora, em vez de serem tratadas como a imagem; o `hf jobs scheduled run` e o `hf jobs uv run` mantêm a leitura atual. A skill `hf-cli` para agentes foi refeita: em vez de uma referência de opções de 8,7 mil tokens paga a cada turno, abre com um índice curto de comandos e cai para 2,3 mil tokens; segundo o projeto, cada dica foi avaliada com agentes reais contra o Hub em produção, com a mesma taxa de sucesso e custo por execução de 8% a 15% menor. Os buckets ganham descrição e passam a guardar as permissões POSIX dos arquivos enviados de um caminho local, exceto no Windows, e padrões de inclusão e exclusão terminados em barra passam a cobrir a pasta inteira, de modo que `hf buckets sync --delete --exclude dir/` protege a pasta toda, em vez de apagar sem aviso o que está dentro dela.",
+   "o_que_significa": "Para quem usa os sandboxes dedicados do Hugging Face para rodar código gerado por agentes ou de terceiros, a versão reduz o que esse código alcança: ele deixa de rodar como root, deixa de alcançar o servidor do próprio job, e a recusa do roteamento de origem por IP impede que uma conexão permitida seja desviada para outro host. O custo é de compatibilidade: um fluxo que instala pacotes de sistema durante a execução passa a falhar, e comandos `hf jobs run` com opções depois da imagem podem mudar de comportamento, porque essas opções passam a ir para o contêiner.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem dispara jobs com `hf jobs run` deve revisar os comandos que põem opções depois da imagem, porque elas passam a ir para o contêiner, e uma opção desconhecida antes da imagem passa a falhar na hora."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "rodar código não confiável como usuário sem privilégios, sem capabilities e sem acesso ao servidor do job reduz o que esse código consegue alcançar num sandbox dedicado, e a recusa do roteamento de origem por IP impede que uma conexão permitida seja desviada para outro host."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "plataformas que montam ambientes em sandboxes dedicados com `apt-get` ou `sudo` durante a execução precisam levar esses pacotes para a imagem antes de atualizar, ou esses passos passam a falhar; os sandboxes do pool não mudam."
+    }
+   ],
+   "segmento": "Empresas que usam a biblioteca e a CLI do Hugging Face para sandboxes, jobs ou buckets, em especial para rodar código gerado por agentes, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas. A redução de 8% a 15% no custo por execução com a skill `hf-cli` foi medida só pelo próprio projeto, e as notas não detalham o desenho dessa avaliação.",
+   "o_que_fazer": "Antes de atualizar, levar para a imagem os pacotes de sistema que os sandboxes dedicados instalam com `apt-get` ou `sudo` durante a execução e conferir os comandos que gravam em `/usr`, `/opt` ou `/root`. Revisar scripts e pipelines que chamam `hf jobs run` com opções depois da imagem, usando `--dry-run` para ver o comando que chega ao contêiner. Quem usou `hf buckets sync --delete` com uma exclusão terminada em barra numa versão anterior deve conferir se arquivos dentro da pasta excluída foram apagados.",
+   "acao": "Levar para a imagem os pacotes de sistema que os sandboxes dedicados instalam com `apt-get` ou `sudo`, antes de atualizar para a 2.7.0.",
+   "o_que_monitorar": "Relatos de fluxos que quebram nos sandboxes dedicados depois da troca para o usuário sem privilégios, se os sandboxes do pool recebem a mesma mudança e o que a documentação dos sandboxes passa a dizer sobre o que fica permitido.",
+   "fontes": [
+    {
+     "nome": "huggingface_hub v2.7.0",
+     "url": "https://github.com/huggingface/huggingface_hub/releases/tag/v2.7.0"
+    }
+   ]
+  },
+  {
+   "titulo": "Claude Code 2.1.345 corrige a instalação antiga pelo npm e leva o custo por pedido ao OpenTelemetry",
+   "ancora": "claude-code-2-1-345",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "OpenTelemetry",
+    "configurações gerenciadas"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.1.345 do Claude Code no início da noite de 10 de dezembro de 2026, no horário de Brasília. A versão corrige o `npm install` no Node.js 18 e 20, que instalava a 2.1.197, uma versão de junho: sem fixar uma versão, a instalação passa a trazer a atual. No OpenTelemetry, entram `canonical_model`, que dá ao mesmo modelo o mesmo nome em qualquer provedor, o custo e o tamanho da janela de contexto de cada pedido, e um evento para plugins que não carregam; os hooks de ferramenta, de permissão e de parada passam a receber `model` e `context_window.context_window_size`. Nas configurações gerenciadas, entram `sandbox.allowManagedExcludedCommandsOnly`, com a qual só administradores podem tirar comandos do sandbox, e `permissions.webFetchAllowRulesSkipAsk`, com a qual o Claude busca sem perguntar os sites permitidos, mesmo que uma regra o faça perguntar sobre todos os outros. Configurações gerenciadas de `sandbox` com valor inválido deixam de ser ignoradas e podem restringir comandos ou impedir o início, numa mudança que as notas marcam como incompatível (breaking) desde a 2.1.283; o `claude doctor` lista a maioria desses valores. No modo automático, comandos Bash no sandbox passam a ser conferidos como qualquer outro: `sandbox.autoAllowBashIfSandboxed` deixa de aprová-los, e uma regra que pede confirmação para todo o `Bash` passa a pedir para eles também; aprovações vindas de hooks de skills, de comandos e de agentes passam a ser ignoradas nesse modo, enquanto hooks das configurações e de plugins ainda aprovam. Para administradores do Claude Desktop, quando só `allowedWorkspaceFolders` liga o sandbox, os comandos no sandbox da aba Code voltam a ler logins salvos de SSH e de nuvem. Mensagens que as salvaguardas marcam como criptoanálise passam a trocar de modelo sozinhas: o Fable 5.2 passa ao Fable 5.1, e o Opus 5.5, ao Opus 5. Para administradores do Workforce Identity, o endereço de retorno terminado em `/gateway-sign-in/callback` precisa ser registrado no provedor de identidade antes de as pessoas atualizarem, ou elas não conseguem entrar.",
+   "o_que_significa": "Para quem distribui o Claude Code, a correção do npm indica que máquinas com Node.js 18 ou 20 que instalaram sem fixar versão podem estar rodando a 2.1.197, de junho, sem as mudanças publicadas desde então. As mudanças no modo automático e nas configurações gerenciadas de `sandbox` fazem a política declarada valer em casos em que antes não valia, o que pode bloquear comandos que hoje passam ou impedir o início. Os novos campos no OpenTelemetry permitem somar o custo por pedido e comparar o mesmo modelo entre provedores a partir da telemetria do próprio Claude Code, com o custo informado pela ferramenta.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem instalou o Claude Code pelo npm no Node.js 18 ou 20 sem fixar versão pode estar na 2.1.197, de junho, e conferir a versão instalada resolve a dúvida em poucos minutos."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "`sandbox.allowManagedExcludedCommandsOnly` deixa só com administradores a decisão de tirar comandos do sandbox, e o modo automático deixa de aprovar comandos Bash só por estarem no sandbox."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "`canonical_model` e o custo por pedido no OpenTelemetry permitem atribuir gasto por modelo entre provedores no coletor que a empresa já usa; antes de atualizar, configurações gerenciadas de `sandbox` com valor inválido, que agora podem impedir o início, precisam ser achadas e corrigidas."
+    }
+   ],
+   "segmento": "Empresas que distribuem o Claude Code com Node.js 18 ou 20, configurações gerenciadas, modo automático ou telemetria por OpenTelemetry, B2B e B2B2C, global.",
+   "evidencia": "Evidência total quanto às mudanças: a versão e as notas são públicas. As notas não dizem como o custo por pedido é calculado nem desde quando o `npm install` no Node.js 18 e 20 trazia a 2.1.197.",
+   "o_que_fazer": "Conferir a versão instalada nas máquinas com Node.js 18 ou 20 e reinstalar com versão fixada onde aparecer a 2.1.197. Antes de distribuir a 2.1.345, rodar o `claude doctor` com as configurações gerenciadas para achar valores inválidos de `sandbox`, revisar fluxos em modo automático que dependiam de `sandbox.autoAllowBashIfSandboxed` ou de aprovações por hooks de skills, de comandos e de agentes, e registrar o endereço de retorno do Workforce Identity onde ele for usado. Quem já coleta OpenTelemetry pode passar a agregar `canonical_model` e o custo por pedido, conferindo os valores com a fatura.",
+   "acao": "Conferir a versão do Claude Code nas máquinas com `Node.js` 18 ou 20 e reinstalar com versão fixada onde aparecer a 2.1.197.",
+   "o_que_monitorar": "Se o `npm install` no Node.js 18 e 20 passa mesmo a trazer a versão atual, se outras ferramentas de agentes adotam um nome de modelo comum entre provedores e com que frequência a troca automática de modelo por criptoanálise aparece em uso real.",
+   "fontes": [
+    {
+     "nome": "Claude Code v2.1.345",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.345"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Por que rodar o código de um agente sem root",
+  "subtitulo": "O que muda quando um sandbox tira os privilégios do usuário que executa o código.",
+  "paragrafos": [
+   "Um sandbox separa o código que roda dentro dele do resto do sistema, mas, dentro do próprio sandbox, o usuário que executa os comandos ainda importa. Como root, um processo pode instalar pacotes, gravar em qualquer pasta e, em geral, interferir em outros processos do mesmo ambiente, inclusive nos que a plataforma põe ali para controlar a execução.",
+   "No Linux, os poderes do root são divididos em capabilities, como a de administrar a rede ou a de rastrear processos de outros usuários. Um usuário comum, sem nenhuma capability, em geral só consegue enviar sinais e rastrear processos do próprio usuário, e só lê e grava os arquivos que as permissões lhe dão. Rodar o código não confiável com um usuário próprio, diferente do usuário dos processos de controle, é o que impede esse código de parar, inspecionar ou ler esses processos.",
+   "O custo é a perda de flexibilidade durante a execução: o que antes se instalava com `apt-get` ou `sudo` dentro do sandbox passa a ter de estar na imagem, montada antes. É o desenho que o huggingface_hub 2.7.0 adota nos sandboxes dedicados, com usuários a partir do uid 20000 e sem capabilities."
+  ]
+ },
+ "ruido": [
+  "O SDK Python da Anthropic 2.20.0 traz as tags de projeto na Admin API e o filtro e o agrupamento por projetos do claude.ai e por essas tags nos relatórios de uso e custo, que, segundo a documentação, podem começar no máximo 456 dias para trás.",
+  "O Codex CLI 0.177.0 sai como versão estável, com a exportação de sinais do OpenTelemetry pelo gateway gerenciado e a correção de argumentos de shell e de patch controlados por hooks que vazavam para os metadados do modelo, além de mais pré-lançamentos da 0.178.0 com notas de uma linha.",
+  "O LiteLLM 1.108.30, da linha LTS, pede ação a quem atualiza o proxy pelo pip: instalar com `pip install 'litellm[proxy]==1.108.30'`, para que o `meteorjson` entre no lugar do `orjson`, ou o proxy não sobe.",
+  "O Playwright MCP 0.0.87 deixa de expor automaticamente os navegadores ao painel do Playwright e a outros clientes do Playwright; compartilhar passa a exigir `--bind`.",
+  "Builds contínuos do llama.cpp e versões menores do LangGraph, do LangChain e do SDK de IA da Vercel, sem mudança material para quem usa."
+ ],
+ "metodo": {
+  "fontes": "Coleta automática no GitHub, arXiv, Hugging Face, blogs oficiais, YouTube e X na noite de 10 de dezembro de 2026, mais uma varredura das até dez releases mais recentes de 93 repositórios de infraestrutura e ferramentas de IA, que trouxe 39 releases fora da coleta. A coleta da manhã de 10 de dezembro de 2026 não terminou e não trouxe itens, e na coleta da noite blogs oficiais, YouTube e X voltaram vazios.",
+  "contagem": {
+   "brutos": 423,
+   "novos": 118,
+   "candidatos": 10,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "A coleta da manhã de 10 de dezembro de 2026 não terminou e não trouxe itens, e na coleta da noite blogs oficiais, YouTube e X voltaram vazios; a cobertura do dia se limita a GitHub, arXiv e Hugging Face, mais a varredura de releases.",
+   "As notas do Claude Code não dizem como o custo por pedido é calculado, e a redução de custo da skill hf-cli foi medida só pelo próprio Hugging Face."
+  ]
+ },
+ "correcoes": []
+}
