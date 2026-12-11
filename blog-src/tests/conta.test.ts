@@ -242,6 +242,7 @@ interface SetupOpts {
   logged?: boolean;
   uid?: string | null;
   firstName?: string | null;
+  displayName?: string | null;
   token?: string | null;
   idTokenFn?: () => Promise<string | null>;
   readyFn?: () => Promise<boolean>;
@@ -416,6 +417,7 @@ function setupConta(opts: SetupOpts = {}) {
     logged: opts.logged ?? false,
     uid: opts.uid ?? (opts.logged ? 'Uid1' : null),
     firstName: opts.firstName ?? (opts.logged ? 'Ana' : null),
+    displayName: opts.displayName !== undefined ? opts.displayName : (opts.logged ? 'Ana Mendes' : null),
     token: opts.token ?? 'jwt-valido',
     signOutCalls: 0,
     requireCalls: 0,
@@ -511,6 +513,7 @@ function setupConta(opts: SetupOpts = {}) {
       logged: () => state.logged,
       uid: () => (state.logged ? state.uid : null),
       firstName: () => (state.logged ? state.firstName : null),
+      displayName: () => (state.logged ? state.displayName : null),
       idToken: opts.idTokenFn ?? (async () => (state.logged ? state.token : null)),
       ready: opts.readyFn ?? (async () => state.logged),
       require: async () => {
@@ -722,6 +725,73 @@ test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar out
   assert.equal(s.els['conta-toast'].hidden, false);
   assert.equal(s.els['conta-toast-msg'].textContent, 'Perfil salvo.');
   assert.equal(s.els['conta-toast-undo'].hidden, true);
+});
+
+test('aba #perfil: pré-preenche Nome com gate.displayName() só quando updated_at === null e respeita Nome vazio já salvo', async () => {
+  // 1) Perfil ainda nunca salvo (updated_at: null, name: ''): pré-preenche f-nome só no cliente, sem disparar PUT.
+  const sNew = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: 'Ana Paula Mendes',
+    profile: { name: '', role: '', company: '', company_website: '', updated_at: null },
+  });
+  await flush();
+  assert.equal(sNew.els['f-nome'].value, 'Ana Paula Mendes');
+  assert.equal(sNew.fetchCalls.filter((c) => c.url === PERFIL_URL && c.init?.method === 'PUT').length, 0);
+
+  // 2) Sanitização defensiva em conta.js (espaços/controle, rejeita @, trunca em 200 caracteres).
+  const sDirty = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: '  Maria\n\t  Silva\u0007  ',
+    profile: { name: '', updated_at: null },
+  });
+  await flush();
+  assert.equal(sDirty.els['f-nome'].value, 'Maria Silva');
+
+  const sEmail = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: 'ana@horizonte.com.br',
+    profile: { name: '', updated_at: null },
+  });
+  await flush();
+  assert.equal(sEmail.els['f-nome'].value, '');
+
+  const sLong = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: 'B'.repeat(230),
+    profile: { name: '', updated_at: null },
+  });
+  await flush();
+  assert.equal(sLong.els['f-nome'].value, 'B'.repeat(200));
+
+  // 3) Perfil já salvo antes com Nome deixado em branco (updated_at !== null, name: ''): NÃO sobrescreve com displayName.
+  const sSavedBlank = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: 'Ana Paula Mendes',
+    profile: { name: '', role: 'CTO', company: 'Horizonte', updated_at: '2026-12-10T03:00:00.000Z' },
+  });
+  await flush();
+  assert.equal(sSavedBlank.els['f-nome'].value, '', 'perfil já salvo com nome vazio deve permanecer vazio');
+
+  // 4) Perfil já salvo com nome próprio: mantém o nome salvo no D1.
+  const sSavedCustom = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    displayName: 'Ana Paula Mendes',
+    profile: { name: 'Ana M.', updated_at: '2026-12-10T03:00:00.000Z' },
+  });
+  await flush();
+  assert.equal(sSavedCustom.els['f-nome'].value, 'Ana M.');
 });
 
 test('falha em GET /conta/perfil bloqueia salvar até recarregar com sucesso; PUT 400 exibe erro da API', async () => {

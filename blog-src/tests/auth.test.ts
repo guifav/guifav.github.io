@@ -1435,51 +1435,37 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, l
   assert.equal(list.attrs['aria-label'], 'Conta');
   assert.equal(s.body.findAll((e) => e.attrs.id === 'guifav-auth-menu').length, 1);
   assert.equal(s.body.findAll((e) => e.attrs.role === 'menu').length, 1);
-  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem', 'menuitem', 'menuitem', 'menuitem', 'menuitem', 'separator', 'menuitem']);
-  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 6);
+  assert.deepEqual(list.children.map((c) => c.attrs.role), ['menuitem', 'menuitem', 'separator', 'menuitem']);
+  assert.equal(menu.findAll((e) => e.attrs.role === 'menuitem').length, 3);
   const minhaConta = list.children[0];
   const artigosSalvos = list.children[1];
-  const cursos = list.children[2];
-  const materiais = list.children[3];
-  const editarPerfil = list.children[4];
-  const sair = list.children[6];
+  const sair = list.children[3];
   assert.equal(minhaConta.tag, 'a');
   assert.equal(minhaConta.attrs.href, '/conta/');
   assert.equal(minhaConta.textContent, 'Minha conta');
   assert.equal(artigosSalvos.tag, 'a');
   assert.equal(artigosSalvos.attrs.href, '/conta/#salvos');
   assert.equal(artigosSalvos.textContent, 'Artigos salvos');
-  assert.equal(cursos.tag, 'a');
-  assert.equal(cursos.attrs.href, '/conta/#cursos');
-  assert.equal(cursos.textContent, 'Cursos');
-  assert.equal(materiais.tag, 'a');
-  assert.equal(materiais.attrs.href, '/conta/#materiais');
-  assert.equal(materiais.textContent, 'Materiais e ferramentas');
-  assert.equal(editarPerfil.tag, 'a');
-  assert.equal(editarPerfil.attrs.href, '/conta/#perfil');
-  assert.equal(editarPerfil.textContent, 'Editar perfil');
   assert.equal(sair.tag, 'button');
   assert.equal(sair.attrs.type, 'button');
   assert.equal(sair.textContent, 'Sair da conta');
+  assert.deepEqual(
+    menu.findAll((e) => e.attrs.role === 'menuitem').map((e) => e.textContent),
+    ['Minha conta', 'Artigos salvos', 'Sair da conta'],
+  );
   assertSemAvisoNemInterruptor(s, 'menu');
   assertSemEmail(s, 'menu');
 
   // Teclas com o menu fechado não fazem nada.
   assert.equal(s.keydown('ArrowDown'), false);
 
-  // Abrir foca o primeiro item; setas, Home e End percorrem os 6 itens pulando o separador.
+  // Abrir foca o primeiro item; setas, Home e End percorrem os 3 itens pulando o separador.
   await s.click(btn);
   assert.equal(menu.hidden, false);
   assert.equal(btn.attrs['aria-expanded'], 'true');
   assert.equal(s.activeElement(), minhaConta, 'abrir menu foca o primeiro item');
   assert.equal(s.keydown('ArrowDown'), true);
   assert.equal(s.activeElement(), artigosSalvos);
-  assert.equal(s.keydown('ArrowDown'), true);
-  assert.equal(s.activeElement(), cursos);
-  assert.equal(s.keydown('ArrowDown'), true);
-  assert.equal(s.activeElement(), materiais);
-  assert.equal(s.keydown('ArrowDown'), true);
-  assert.equal(s.activeElement(), editarPerfil);
   assert.equal(s.keydown('ArrowDown'), true);
   assert.equal(s.activeElement(), sair);
   assert.equal(s.keydown('ArrowDown'), true);
@@ -1498,7 +1484,7 @@ test('Clarity mask e acessibilidade: botão no menu superior, menu com o nome, l
   assert.equal(s.activeElement(), btn);
 
   // Clique em link do menu fecha o menu.
-  for (const link of [artigosSalvos, cursos, materiais, editarPerfil]) {
+  for (const link of [minhaConta, artigosSalvos]) {
     await s.click(btn);
     assert.equal(menu.hidden, false);
     await s.click(link);
@@ -2892,6 +2878,7 @@ type Gate = {
   ready: () => Promise<boolean>;
   signOut: () => Promise<void>;
   firstName: () => string | null;
+  displayName: () => string | null;
   uid: () => string | null;
   idToken: () => Promise<string | null>;
 };
@@ -3242,6 +3229,7 @@ test('#284: guifavAuthGate.signOut(), ready(), firstName() sem email e track.js 
     gisAvailable: true,
   });
   assert.equal(gateOf(s1).firstName(), 'Ana');
+  assert.equal(gateOf(s1).displayName(), 'Ana Mendes');
   assert.equal(await gateOf(s1).ready(), true);
   assert.ok(s1.local.getItem('heating-uid-v1'));
   await gateOf(s1).signOut();
@@ -3250,16 +3238,38 @@ test('#284: guifavAuthGate.signOut(), ready(), firstName() sem email e track.js 
   assert.equal(s1.session.getItem('guifav_one_tap_suppressed'), '1');
   assert.equal(gateOf(s1).logged(), false);
   assert.equal(gateOf(s1).firstName(), null);
+  assert.equal(gateOf(s1).displayName(), null);
   assertSemEmail(s1, 'signOut');
 
-  // 2. displayName parecido com email nunca vaza @ no menu nem em firstName().
+  // 2. displayName parecido com email nunca vaza @ no menu, em firstName() nem em displayName().
   const sMailName = await setupAuth({
     consent: { v: 'granted', t: NOW - 1000 },
     initialUser: makeUser({ displayName: 'maria.secreta@exemplo.com' }),
   });
   assert.equal(gateOf(sMailName).firstName(), 'Conta');
+  assert.equal(gateOf(sMailName).displayName(), null);
   assert.equal(sMailName.findClass('guifav-auth-name')?.textContent, 'Conectado como Conta');
   assertSemEmail(sMailName, 'displayName com @');
+
+  // 2b. displayName() remove caracteres de controle, normaliza espaços, rejeita vazio e trunca em 200 caracteres.
+  const sDirty = await setupAuth({
+    consent: { v: 'granted', t: NOW - 1000 },
+    initialUser: makeUser({ displayName: '  Ana\u0000\n\t  Paula   Mendes\u007F  ' }),
+  });
+  assert.equal(gateOf(sDirty).displayName(), 'Ana Paula Mendes');
+  assertSemEmail(sDirty, 'displayName sanitizado');
+
+  const sLong = await setupAuth({
+    consent: { v: 'granted', t: NOW - 1000 },
+    initialUser: makeUser({ displayName: 'A'.repeat(240) }),
+  });
+  assert.equal(gateOf(sLong).displayName(), 'A'.repeat(200));
+
+  const sBlank = await setupAuth({
+    consent: { v: 'granted', t: NOW - 1000 },
+    initialUser: makeUser({ displayName: ' \n\t\u0007 ' }),
+  });
+  assert.equal(gateOf(sBlank).displayName(), null);
 
   // 3. ready() sem banner respondido e sem sessão IDB resolve false sem carregar Firebase.
   const sNoSession = await setupAuth({ idbMode: 'empty', initialUser: null });

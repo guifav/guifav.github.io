@@ -1759,7 +1759,15 @@
           if (emailInput) emailInput.value = currentProfile.email;
           if (lgpdModalEmail) lgpdModalEmail.textContent = currentProfile.email;
           if (materiaisEmailEl) materiaisEmailEl.textContent = currentProfile.email;
-          if (nameInput) nameInput.value = currentProfile.name;
+          var prefillName = '';
+          if (data.updated_at === null && !currentProfile.name && gate && typeof gate.displayName === 'function') {
+            var dn = gate.displayName();
+            if (typeof dn === 'string') {
+              var cleanDn = dn.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().replace(/\s+/g, ' ');
+              if (cleanDn && cleanDn.indexOf('@') < 0) prefillName = cleanDn.slice(0, 200).trim();
+            }
+          }
+          if (nameInput) nameInput.value = currentProfile.name || prefillName;
           if (roleInput) roleInput.value = currentProfile.role;
           if (companyInput) companyInput.value = currentProfile.company;
           if (siteInput) siteInput.value = currentProfile.company_website;
