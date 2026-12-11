@@ -38,7 +38,19 @@
 .post-crumb a{color:var(--hl-text);text-decoration:none}
 .post-head h1{font-size:38px;font-weight:800;letter-spacing:-1.2px;line-height:1.15;margin-bottom:14px}
 .post-sub{font-size:19px;color:var(--text-secondary);line-height:1.55;margin-bottom:16px}
+.post-meta-bar{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-bottom:28px}
 .post-meta{font-size:13.5px;color:var(--text-secondary);margin-bottom:28px}
+.post-meta-bar .post-meta{margin-bottom:0}
+.post-save-wrap{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.post-save-btn{font:inherit;background:none;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 12px;font-size:13px;font-weight:600;line-height:1.3;cursor:pointer;transition:border-color .15s,color .15s,opacity .15s}
+.post-save-btn:hover:not(:disabled){border-color:var(--hl);color:var(--hl-text)}
+.post-save-btn[aria-pressed="true"]{border-color:var(--hl);color:var(--hl-text)}
+.post-save-btn:focus-visible{outline:2px solid var(--hl-text);outline-offset:2px}
+.post-save-btn:disabled{opacity:.6;cursor:not-allowed}
+.post-save-msg{font-size:12.5px;color:var(--text-secondary)}
+.post-save-msg[hidden]{display:none}
+.post-save-msg.is-err{color:#b91c1c}
+[data-theme="dark"] .post-save-msg.is-err{color:#f87171}
 .post-cover{width:100%;border-radius:10px;border:1px solid var(--border);margin-bottom:32px}
 .podcast-embed{margin:0 0 28px}
 .podcast-embed iframe{width:100%;border:0;border-radius:12px;display:block}

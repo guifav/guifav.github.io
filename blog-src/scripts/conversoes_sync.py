@@ -2166,6 +2166,7 @@ def forget(
     site_heating = len(heating_rows)
     profile_rows = int(c.d1("SELECT count(*) AS n FROM user_profiles WHERE email = ?", [email])[0]["n"])
     lgpd_rows = int(c.d1("SELECT count(*) AS n FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])[0]["n"])
+    saved_rows = int(c.d1("SELECT count(*) AS n FROM saved_articles WHERE email = ?", [email])[0]["n"])
     raw_identities = c.d1("SELECT uid FROM site_identities WHERE email = ?", [email])
     site_uids = sorted({r["uid"] for r in raw_identities if _full(SITE_UID_RE, r.get("uid"))})
     ref_pids = {
@@ -2195,6 +2196,7 @@ def forget(
     counts["identidades_site"] = len(site_uids)
     counts["perfis_conta"] = profile_rows
     counts["pedidos_lgpd"] = lgpd_rows
+    counts["artigos_salvos"] = saved_rows
     counts["marcadores_vencidos"] = expired_marks
     ga4_pendente = False
     bq_falhou = False
@@ -2225,6 +2227,9 @@ def forget(
         c.d1("DELETE FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])
         if c.d1("SELECT count(*) AS n FROM lgpd_pedidos WHERE email_hmac = ?", [lgpd_hmac])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem pedido LGPD do email depois da remoção")
+        c.d1("DELETE FROM saved_articles WHERE email = ?", [email])
+        if c.d1("SELECT count(*) AS n FROM saved_articles WHERE email = ?", [email])[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem artigos salvos do email depois da remoção")
         # 4) Apaga `site_identities` (o trigger da 0014 enfileira os uids em `ga4_purge_queue`);
         #    quando há credencial GCP, processa a fila na hora; sem credencial (Mac), só enfileira e avisa.
         if raw_identities:

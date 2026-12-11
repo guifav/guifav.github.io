@@ -26,6 +26,13 @@ export function d1(falha?: RegExp, mensagem = 'D1_ERROR: UNIQUE constraint faile
       const r = db.prepare(sql).get(...(args as never[]));
       return (r ? JSON.parse(JSON.stringify(r)) : null) as T;
     },
+    all: async <T>() => {
+      if (pendura?.test(sql)) return new Promise<{ results: T[] }>(() => {});
+      if (porta && /conversions/.test(sql)) await porta;
+      if (falha?.test(sql)) throw new Error(mensagem);
+      const r = db.prepare(sql).all(...(args as never[]));
+      return { results: JSON.parse(JSON.stringify(r)) as T[] };
+    },
   });
   return { raw: db, prepare: (sql: string) => stmt(sql) };
 }
@@ -41,6 +48,10 @@ export function d1Arquivo(caminho: string): D1Like & { raw: DatabaseSync } {
     first: async <T>() => {
       const r = db.prepare(sql).get(...(args as never[]));
       return (r ? JSON.parse(JSON.stringify(r)) : null) as T;
+    },
+    all: async <T>() => {
+      const r = db.prepare(sql).all(...(args as never[]));
+      return { results: JSON.parse(JSON.stringify(r)) as T[] };
     },
   });
   return { raw: db, prepare: (sql: string) => stmt(sql) };

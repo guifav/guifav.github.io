@@ -10,6 +10,7 @@
 //   GET|POST /curso/progresso inscrição e aulas assistidas dos cursos do site (ID token -> curso_progresso, #221 parte 2)
 //   GET|PUT /conta/perfil    perfil opcional da área logada /conta/ (ID token -> user_profiles, #284 corte 1)
 //   POST /conta/lgpd-remocao alerta interno de remoção LGPD (ID token -> Resend + trava 24 h em lgpd_pedidos, #284 corte 1)
+//   GET|PUT|DELETE /conta/salvos  artigos salvos da área logada /conta/ (ID token -> saved_articles, #284 corte 3)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
@@ -440,7 +441,7 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   if (url.pathname === '/curso/progresso') {
     return handleCursoProgresso(req, env, deps);
   }
-  if (url.pathname === '/conta/perfil' || url.pathname === '/conta/lgpd-remocao') {
+  if (url.pathname === '/conta/perfil' || url.pathname === '/conta/lgpd-remocao' || url.pathname === '/conta/salvos') {
     return handleConta(req, env, deps);
   }
   if (url.pathname === '/material' || url.pathname === '/material/download') {

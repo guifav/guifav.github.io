@@ -32,8 +32,8 @@
 //   nenhuma visita deste navegador alimenta anúncio (snippet do <head>, consent.js e este arquivo).
 // - Antes de o Firebase responder, só uma revogação explícita (banner Não, vínculo desligado) apaga ou concede algo.
 // - A conta fica no menu superior, logo depois do botão de tema (#theme-toggle): "Entrar" para quem não está logado e a
-//   foto da conta Google (ou a inicial do nome) para quem está, com o menu da conta (Minha conta, Editar perfil e
-//   Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
+//   foto da conta Google (ou a inicial do nome) para quem está, com o menu da conta (Minha conta, Artigos salvos,
+//   Editar perfil e Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
 // - Gatilho dos cursos (#221): window.guifavAuthGate.logged() diz na hora se há conta do tenant; require() devolve uma
 //   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
 //   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate
@@ -116,6 +116,7 @@
   var menuEl = null;
   var menuNameEl = null;
   var accountLink = null;
+  var savedLink = null;
   var profileLink = null;
   var signOutBtn = null;
 
@@ -510,6 +511,7 @@
   function getMenuItems() {
     var items = [];
     if (accountLink) items.push(accountLink);
+    if (savedLink) items.push(savedLink);
     if (profileLink) items.push(profileLink);
     if (signOutBtn) items.push(signOutBtn);
     return items;
@@ -767,6 +769,10 @@
       accountLink = el('a', { href: '/conta/', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       accountLink.textContent = 'Minha conta';
       accountLink.addEventListener('click', function () { setMenuOpen(false); });
+
+      savedLink = el('a', { href: '/conta/#salvos', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
+      savedLink.textContent = 'Artigos salvos';
+      savedLink.addEventListener('click', function () { setMenuOpen(false); });
 
       profileLink = el('a', { href: '/conta/#perfil', 'class': 'guifav-auth-item', role: 'menuitem' }, menuList);
       profileLink.textContent = 'Editar perfil';
