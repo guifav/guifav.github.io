@@ -864,7 +864,13 @@
     var op = { seq: seq, uid: uid };
     var statusEl = d.getElementById('mat-status-' + materialId);
     var defaultLabel = btnEl.getAttribute('data-label') || 'Receber link por email';
-    var hadFocus = d.activeElement === btnEl;
+    var hadFocus = Boolean(btnEl && d.activeElement === btnEl);
+    var restoreFocus = function () {
+      var active = d.activeElement;
+      if (hadFocus && (!active || active === d.body || active === btnEl) && typeof btnEl.focus === 'function') {
+        btnEl.focus();
+      }
+    };
     materiaisBusy[materialId] = op;
     btnEl.disabled = true;
     btnEl.textContent = 'Enviando...';
@@ -885,6 +891,7 @@
           statusEl.textContent = 'Sua sessão expirou. Entre novamente com Google.';
           statusEl.hidden = false;
         }
+        restoreFocus();
         return;
       }
       var payload = readOriginForRequest();
@@ -933,6 +940,7 @@
             statusEl.textContent = errMsg;
             statusEl.hidden = false;
           }
+          restoreFocus();
         });
       });
     }).catch(function () {
@@ -944,6 +952,7 @@
         statusEl.textContent = 'Não foi possível enviar o link agora. Confira sua conexão e tente novamente.';
         statusEl.hidden = false;
       }
+      restoreFocus();
     }).finally(function () {
       if (seq === sessionSeq && uid === loadedUid && materiaisBusy[materialId] === op) {
         delete materiaisBusy[materialId];

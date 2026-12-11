@@ -22,7 +22,7 @@ class El {
   tag: string;
   attrs: Record<string, string> = {};
   hidden = false;
-  disabled = false;
+  _disabled = false;
   inert = false;
   value = '';
   _text = '';
@@ -31,10 +31,19 @@ class El {
   clicked = 0;
   handlers: Record<string, Array<(e: unknown) => void>> = {};
   onFocus?: (el: El) => void;
-  constructor(tag: string, attrs: Record<string, string> = {}, onFocus?: (el: El) => void) {
+  onDisable?: (el: El) => void;
+  constructor(tag: string, attrs: Record<string, string> = {}, onFocus?: (el: El) => void, onDisable?: (el: El) => void) {
     this.tag = tag;
     this.attrs = { ...attrs };
     this.onFocus = onFocus;
+    this.onDisable = onDisable;
+  }
+  get disabled(): boolean {
+    return this._disabled;
+  }
+  set disabled(v: boolean) {
+    this._disabled = Boolean(v);
+    if (this._disabled) this.onDisable?.(this);
   }
   get textContent(): string {
     if (this.children.length === 0) return this._text;
@@ -264,7 +273,8 @@ interface SetupOpts {
 }
 
 function setupConta(opts: SetupOpts = {}) {
-  let activeEl: El | null = null;
+  const bodyEl = new El('body');
+  let activeEl: El | null = bodyEl;
   const onFocus = (el: El) => {
     const prev = activeEl;
     if (prev && prev !== el) {
@@ -283,6 +293,10 @@ function setupConta(opts: SetupOpts = {}) {
       anc = anc.parentNode;
     }
   };
+  const onDisable = (el: El) => {
+    if (activeEl === el) activeEl = bodyEl;
+  };
+  const mkEl = (tag: string, attrs: Record<string, string> = {}) => new El(tag, attrs, onFocus, onDisable);
 
   const els: Record<string, El> = {
     'conta-page': new El('div', { id: 'conta-page', class: 'container' }, onFocus),
@@ -336,15 +350,15 @@ function setupConta(opts: SetupOpts = {}) {
     // Materiais e ferramentas
     'p-materiais': new El('section', { id: 'p-materiais', class: 'conta-panel' }, onFocus),
     'materiais-email': new El('strong', { id: 'materiais-email' }, onFocus),
-    'mat-badge-livro-desbloqueando-a-inteligencia-artificial': new El('span', { id: 'mat-badge-livro-desbloqueando-a-inteligencia-artificial' }, onFocus),
-    'mat-btn-livro-desbloqueando-a-inteligencia-artificial': new El('button', { id: 'mat-btn-livro-desbloqueando-a-inteligencia-artificial', 'data-label': 'Receber link por email' }, onFocus),
-    'mat-status-livro-desbloqueando-a-inteligencia-artificial': new El('span', { id: 'mat-status-livro-desbloqueando-a-inteligencia-artificial' }, onFocus),
-    'mat-badge-planilha-custos-ia': new El('span', { id: 'mat-badge-planilha-custos-ia' }, onFocus),
-    'mat-btn-planilha-custos-ia': new El('button', { id: 'mat-btn-planilha-custos-ia', 'data-label': 'Receber link por email' }, onFocus),
-    'mat-status-planilha-custos-ia': new El('span', { id: 'mat-status-planilha-custos-ia' }, onFocus),
-    'mat-badge-mapa-decisao-ia': new El('span', { id: 'mat-badge-mapa-decisao-ia' }, onFocus),
-    'mat-btn-mapa-decisao-ia': new El('button', { id: 'mat-btn-mapa-decisao-ia', 'data-label': 'Receber links por email' }, onFocus),
-    'mat-status-mapa-decisao-ia': new El('span', { id: 'mat-status-mapa-decisao-ia' }, onFocus),
+    'mat-badge-livro-desbloqueando-a-inteligencia-artificial': mkEl('span', { id: 'mat-badge-livro-desbloqueando-a-inteligencia-artificial' }),
+    'mat-btn-livro-desbloqueando-a-inteligencia-artificial': mkEl('button', { id: 'mat-btn-livro-desbloqueando-a-inteligencia-artificial', 'data-label': 'Receber link por email' }),
+    'mat-status-livro-desbloqueando-a-inteligencia-artificial': mkEl('span', { id: 'mat-status-livro-desbloqueando-a-inteligencia-artificial' }),
+    'mat-badge-planilha-custos-ia': mkEl('span', { id: 'mat-badge-planilha-custos-ia' }),
+    'mat-btn-planilha-custos-ia': mkEl('button', { id: 'mat-btn-planilha-custos-ia', 'data-label': 'Receber link por email' }),
+    'mat-status-planilha-custos-ia': mkEl('span', { id: 'mat-status-planilha-custos-ia' }),
+    'mat-badge-mapa-decisao-ia': mkEl('span', { id: 'mat-badge-mapa-decisao-ia' }),
+    'mat-btn-mapa-decisao-ia': mkEl('button', { id: 'mat-btn-mapa-decisao-ia', 'data-label': 'Receber links por email' }),
+    'mat-status-mapa-decisao-ia': mkEl('span', { id: 'mat-status-mapa-decisao-ia' }),
 
     // Perfil e dados
     'p-perfil': new El('section', { id: 'p-perfil', class: 'conta-panel' }, onFocus),
@@ -540,9 +554,10 @@ function setupConta(opts: SetupOpts = {}) {
   const locationObj = { hash: opts.hash ?? '' };
   const ctx: Record<string, unknown> = {
     document: {
+      body: bodyEl,
       cookie: opts.cookie ?? '',
       getElementById: (id: string) => els[id] ?? null,
-      createElement: (tag: string) => new El(tag, {}, onFocus),
+      createElement: (tag: string) => mkEl(tag),
       querySelector: (sel: string) => {
         if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
         return null;
@@ -1295,7 +1310,7 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
     material: 'livro-desbloqueando-a-inteligencia-artificial',
   });
 
-  // 3) Erro 429 em POST /conta/material: reabilita botão e mostra erro.
+  // 3) Erro 429 em POST /conta/material: reabilita botão, mostra erro e recupera foco perdido ao desabilitar.
   const sErr = setupConta({
     logged: true,
     uid: 'UidAna',
@@ -1312,7 +1327,9 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
     },
   });
   await flush();
+  sErr.els['mat-btn-mapa-decisao-ia'].focus();
   sErr.els['mat-btn-mapa-decisao-ia'].dispatch('click');
+  assert.notEqual(sErr.activeElement(), sErr.els['mat-btn-mapa-decisao-ia'], 'desabilitar botão simula perda de foco para document.body');
   await flush();
   assert.equal(sErr.els['mat-btn-mapa-decisao-ia'].hidden, false);
   assert.equal(sErr.els['mat-btn-mapa-decisao-ia'].disabled, false);
@@ -1320,6 +1337,79 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
   assert.equal(sErr.els['mat-status-mapa-decisao-ia'].hidden, false);
   assert.match(sErr.els['mat-status-mapa-decisao-ia'].attrs.class, /is-err/);
   assert.match(sErr.els['mat-status-mapa-decisao-ia'].textContent, /Muitas requisições/);
+  assert.equal(sErr.activeElement(), sErr.els['mat-btn-mapa-decisao-ia'], 'erro HTTP 429 deve devolver foco ao botão reabilitado');
+
+  // 4) Erro por token ausente e erro de rede: também recuperam o foco quando o botão tinha foco antes do clique.
+  let tokCall = 0;
+  const sNoTok = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    idTokenFn: async () => {
+      tokCall += 1;
+      return tokCall <= 2 ? 'jwt-valido' : null;
+    },
+  });
+  await flush();
+  sNoTok.els['mat-btn-planilha-custos-ia'].focus();
+  sNoTok.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  assert.notEqual(sNoTok.activeElement(), sNoTok.els['mat-btn-planilha-custos-ia']);
+  await flush();
+  assert.equal(sNoTok.els['mat-btn-planilha-custos-ia'].disabled, false);
+  assert.match(sNoTok.els['mat-status-planilha-custos-ia'].textContent, /sessão expirou/);
+  assert.equal(sNoTok.activeElement(), sNoTok.els['mat-btn-planilha-custos-ia'], 'erro por token ausente deve devolver foco ao botão');
+
+  const sNet = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === MATERIAL_URL && init?.method === 'POST') throw new Error('offline');
+      return { ok: false, status: 500 };
+    },
+  });
+  await flush();
+  sNet.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].focus();
+  sNet.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].dispatch('click');
+  assert.notEqual(sNet.activeElement(), sNet.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial']);
+  await flush();
+  assert.equal(sNet.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, false);
+  assert.match(sNet.els['mat-status-livro-desbloqueando-a-inteligencia-artificial'].textContent, /Confira sua conexão/);
+  assert.equal(sNet.activeElement(), sNet.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'], 'erro de rede deve devolver foco ao botão');
+
+  // 5) Se o usuário moveu o foco manualmente para outro elemento durante o envio, o erro NÃO rouba o foco.
+  let resolveErrPending!: (v: FetchResp) => void;
+  const sMoved = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === MATERIAL_URL && init?.method === 'POST') {
+        return new Promise<FetchResp>((r) => { resolveErrPending = r; });
+      }
+      return { ok: false, status: 500 };
+    },
+  });
+  await flush();
+  sMoved.els['mat-btn-mapa-decisao-ia'].focus();
+  sMoved.els['mat-btn-mapa-decisao-ia'].dispatch('click');
+  await flush();
+  assert.ok(resolveErrPending);
+  // Usuário navega para outro botão enquanto a requisição está pendente.
+  sMoved.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].focus();
+  assert.equal(sMoved.activeElement(), sMoved.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial']);
+  resolveErrPending({ ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha temporária.' }) });
+  await flush();
+  assert.equal(sMoved.els['mat-btn-mapa-decisao-ia'].disabled, false);
+  assert.equal(sMoved.activeElement(), sMoved.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'], 'erro não pode roubar o foco de outro elemento');
 });
 
 test('POST /conta/material: corrida de revogação de consent-v1 durante idToken() pendente não envia ga_cid nem ga_sid', async () => {
