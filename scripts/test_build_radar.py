@@ -344,7 +344,9 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(js - B.IDS_RESERVADOS, set())
         # ids reais de conta/index.html (inclui painéis consultados dinamicamente por assets/conta.js, como 'p-' + tab)
         conta_ids = set(B.ids((ROOT / "conta" / "index.html").read_text(encoding="utf-8")))
-        self.assertTrue({"p-perfil", "p-salvos", "salvos-lista", "conta-toast-undo", "f-site-hint", "lgpd-modal-titulo"} <= conta_ids, conta_ids)
+        self.assertTrue({"p-inicio", "p-salvos", "p-cursos", "p-materiais", "p-perfil",
+                         "salvos-lista", "conta-toast-undo", "f-site-hint", "lgpd-modal-titulo",
+                         "curso-sutskever-cta", "materiais-email"} <= conta_ids, conta_ids)
         self.assertEqual(conta_ids - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):

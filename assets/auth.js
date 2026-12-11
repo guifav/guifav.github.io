@@ -33,7 +33,7 @@
 // - Antes de o Firebase responder, só uma revogação explícita (banner Não, vínculo desligado) apaga ou concede algo.
 // - A conta fica no menu superior, logo depois do botão de tema (#theme-toggle): "Entrar" para quem não está logado e a
 //   foto da conta Google (ou a inicial do nome) para quem está, com o menu da conta (Minha conta, Artigos salvos,
-//   Editar perfil e Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
+//   Cursos, Materiais e ferramentas, Editar perfil e Sair da conta). Página sem esse menu não mostra botão; o One Tap continua valendo nela (salvo exclusões acima).
 // - Gatilho dos cursos (#221): window.guifavAuthGate.logged() diz na hora se há conta do tenant; require() devolve uma
 //   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
 //   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate

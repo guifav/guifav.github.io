@@ -1857,6 +1857,8 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
+        self.assertIn("<strong>Materiais pela conta.</strong>", t)
+        self.assertIn("/conta/#materiais", t)
         # #221 e 3A (09/12): o curso Sutskever 30 na seção Cursos e o player aberto das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
