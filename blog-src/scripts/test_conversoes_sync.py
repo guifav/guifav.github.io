@@ -3147,25 +3147,50 @@ class PerfilSyncTest(unittest.TestCase):
         self.assertEqual(f.people["p5"]["companyId"], "c-sem-dom")
 
     def test_site_login_and_profile_in_same_apply_run_sync_together(self):
+        # Paridade dry-run vs --apply quando conversões criam Pessoas e perfis chegam juntos:
+        # 1) site_login + perfil com empresa nova;
+        # 2) site_login + perfil sem empresa (email pessoal);
+        # 3) site_login + perfil sem empresa (email corporativo -> empresa_sem_nome);
+        # 4) material_request não comprovado + perfil (não cria Pessoa -> pessoa_ausente).
         f = Fake(schema=True)
         f.add(1, "nova@horizonte.com.br", action="site_login", material=None, interests=())
-        f.add_profile("nova@horizonte.com.br", name="Fernanda Lima", role="Head de IA", company="Horizonte")
+        f.add(2, "pessoal@gmail.com", action="site_login", material=None, interests=())
+        f.add(3, "corp@semnome.com.br", action="site_login", material=None, interests=())
+        f.add(4, "pedido@pendente.com.br", action="material_request", material="planilha-custos-ia")
+        f.add_profile("nova@horizonte.com.br", name="Fernanda Lima", role="Head de IA", company="Horizonte", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("pessoal@gmail.com", name="Gabriel Costa", role="PM", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("corp@semnome.com.br", name="Helena Reis", updated_at="2026-12-10T10:02:00.000Z")
+        f.add_profile("pedido@pendente.com.br", name="Igor Dias", company="Pendente", updated_at="2026-12-10T10:03:00.000Z")
 
-        # Dry-run: pessoa ainda não existe, nada gravado.
+        # Dry-run: simula Pessoas planejadas pela etapa de conversões sem nenhuma escrita nem GET com id virtual.
         dry, _ = run(f, apply=False)
-        self.assertEqual((dry["pessoas_a_criar"], dry["pessoa_ausente"]), (1, 1))
         self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+        self.assertEqual([p for _, p, _, _ in f.calls if "__dry_" in p], [])
+        self.assertEqual(
+            (dry["pessoas_a_criar"], dry["conversoes_a_criar"], dry["pessoa_ausente"], dry["pessoa_ambigua"],
+             dry["perfis_a_atualizar"], dry["perfis_sem_mudanca"], dry["empresas_a_criar"], dry["empresa_sem_nome"]),
+            (3, 3, 1, 0, 3, 0, 1, 1),
+        )
 
-        # --apply: etapa de conversões cria a Pessoa; etapa de perfil a encontra e sincroniza na mesma rodada!
+        # --apply: produz exatamente as mesmas contagens que o dry-run e grava tudo no Twenty e no D1.
         counts, _ = run(f, apply=True)
-        self.assertEqual((counts["pessoas_a_criar"], counts["pessoa_ausente"], counts["perfis_a_atualizar"], counts["empresas_a_criar"]),
-                         (1, 0, 1, 1))
-        (p,) = f.people.values()
+        for k in (
+            "pessoas_a_criar", "conversoes_a_criar", "pessoa_ausente", "pessoa_ambigua",
+            "perfis_a_atualizar", "perfis_sem_mudanca", "empresas_a_criar", "empresa_sem_nome",
+        ):
+            self.assertEqual(counts[k], dry[k], f"divergência dry-run vs --apply em {k}")
+        by_email = {p["emails"]["primaryEmail"]: p for p in f.people.values()}
         (comp,) = f.companies.values()
-        self.assertEqual(p["name"], {"firstName": "Fernanda", "lastName": "Lima"})
-        self.assertEqual(p["jobTitle"], "Head de IA")
-        self.assertEqual(p["companyId"], comp["id"])
+        self.assertEqual(by_email["nova@horizonte.com.br"]["name"], {"firstName": "Fernanda", "lastName": "Lima"})
+        self.assertEqual(by_email["nova@horizonte.com.br"]["jobTitle"], "Head de IA")
+        self.assertEqual(by_email["nova@horizonte.com.br"]["companyId"], comp["id"])
+        self.assertEqual(by_email["pessoal@gmail.com"]["name"], {"firstName": "Gabriel", "lastName": "Costa"})
+        self.assertEqual(by_email["pessoal@gmail.com"]["jobTitle"], "PM")
+        self.assertIsNone(by_email["pessoal@gmail.com"].get("companyId"))
+        self.assertEqual(by_email["corp@semnome.com.br"]["name"], {"firstName": "Helena", "lastName": "Reis"})
+        self.assertNotIn("pedido@pendente.com.br", by_email)
         self.assertEqual(f.profile_row("nova@horizonte.com.br")["crm_company_id"], comp["id"])
+        self.assertIsNone(f.profile_row("pedido@pendente.com.br")["crm_synced_at"])
 
     def test_companies_read_failure_writes_nothing_and_output_never_leaks_pii(self):
         f = Fake(
@@ -3345,10 +3370,11 @@ class PerfilSyncTest(unittest.TestCase):
         self.assertEqual(counts["perfis_a_atualizar"], 1)  # só p1
         self.assertEqual(counts["perfis_sem_mudanca"], 1)  # p2
         self.assertEqual(counts["empresas_a_criar"], 0)
-        # Releitura fresca GET /rest/people/{id} ocorreu antes de PATCH /rest/people/p1.
-        get_p1_idx = next(i for i, c in enumerate(f.calls) if c[0] == "GET" and c[1] == "/rest/people/p1")
+        # Releitura fresca de /rest/people ocorreu depois da listagem inicial e antes de PATCH /rest/people/p1.
+        people_gets = [i for i, c in enumerate(f.calls) if c[0] == "GET" and c[1] == "/rest/people"]
         patch_p1_idx = next(i for i, c in enumerate(f.calls) if c[0] == "PATCH" and c[1] == "/rest/people/p1")
-        self.assertLess(get_p1_idx, patch_p1_idx)
+        self.assertGreaterEqual(len(people_gets), 2)
+        self.assertLess(people_gets[1], patch_p1_idx)
 
     def test_fresh_reread_company_preserves_new_secondary_links_and_handles_concurrent_changes(self):
         # Rodada 1 do Kimi (P1): antes de PATCH /rest/companies/{id} (match por nome), relê a Company fresca.
@@ -3375,22 +3401,24 @@ class PerfilSyncTest(unittest.TestCase):
         f.add_profile("e@sumiu.com.br", company="Sumiu Co", updated_at="2026-12-10T10:04:00.000Z")
 
         fresh_links = [{"url": "https://blog.cafe.com.br", "label": "Blog novo"}]
-        state = {"mutated": False}
+        state = {"people_gets": 0, "mutated": False}
 
         def mutate_companies_after_listing(method, path, data):
-            if not state["mutated"] and method == "GET" and path == "/rest/people/p-sec":
-                state["mutated"] = True
-                # 1) c-cafe ganhou secondaryLinks e primaryLinkLabel manualmente no CRM -> devem ser preservados!
-                f.companies["c-cafe"]["domainName"]["primaryLinkLabel"] = "Site oficial"
-                f.companies["c-cafe"]["domainName"]["secondaryLinks"] = copy.deepcopy(fresh_links)
-                # 2) c-alfa ganhou OUTRO domínio -> vira empresa_conflito_dominio sem PATCH nem vínculo!
-                f.companies["c-alfa"]["domainName"]["primaryLinkUrl"] = "https://outra-alfa.com.br"
-                # 3) c-mesmo já ganhou o MESMO domínio -> vincula sem PATCH redundante na Company!
-                f.companies["c-mesmo"]["domainName"]["primaryLinkUrl"] = "https://www.mesmo.com.br/"
-                # 4) c-lixo foi enviada para a lixeira -> empresa_na_lixeira sem PATCH nem vínculo!
-                f.companies["c-lixo"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
-                # 5) c-sumiu foi apagada definitivamente (404) -> empresa_ausente sem PATCH nem vínculo!
-                del f.companies["c-sumiu"]
+            if method == "GET" and path == "/rest/people":
+                state["people_gets"] += 1
+                if not state["mutated"] and state["people_gets"] == 2:
+                    state["mutated"] = True
+                    # 1) c-cafe ganhou secondaryLinks e primaryLinkLabel manualmente no CRM -> devem ser preservados!
+                    f.companies["c-cafe"]["domainName"]["primaryLinkLabel"] = "Site oficial"
+                    f.companies["c-cafe"]["domainName"]["secondaryLinks"] = copy.deepcopy(fresh_links)
+                    # 2) c-alfa ganhou OUTRO domínio -> vira empresa_conflito_dominio sem PATCH nem vínculo!
+                    f.companies["c-alfa"]["domainName"]["primaryLinkUrl"] = "https://outra-alfa.com.br"
+                    # 3) c-mesmo já ganhou o MESMO domínio -> vincula sem PATCH redundante na Company!
+                    f.companies["c-mesmo"]["domainName"]["primaryLinkUrl"] = "https://www.mesmo.com.br/"
+                    # 4) c-lixo foi enviada para a lixeira -> empresa_na_lixeira sem PATCH nem vínculo!
+                    f.companies["c-lixo"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                    # 5) c-sumiu foi apagada definitivamente (404) -> empresa_ausente sem PATCH nem vínculo!
+                    del f.companies["c-sumiu"]
             return None
 
         f.fail = mutate_companies_after_listing
@@ -3460,9 +3488,18 @@ class PerfilSyncTest(unittest.TestCase):
             self.assertIsNone(f.profile_row(em)["crm_synced_at"])
 
         # Erro 500 na releitura fresca propaga SyncError (fail-closed, nunca conta como pessoa_ausente).
+        err_state = {"people_gets": 0}
+
+        def fail_second_people_get(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                err_state["people_gets"] += 1
+                if err_state["people_gets"] == 2:
+                    return 500, {"errors": [{"message": "erro temporário"}]}
+            return None
+
         g = Fake(
             people=[bare_person("p-err", "a@alfa.com.br")],
-            fail=lambda m, p, d: (500, {"errors": [{"message": "erro temporário"}]}) if m == "GET" and p == "/rest/people/p-err" else None,
+            fail=fail_second_people_get,
         )
         g.add_profile("a@alfa.com.br", name="Ana", company="Alfa")
         with self.assertRaisesRegex(S.SyncError, "Twenty respondeu 500"):
@@ -3491,15 +3528,17 @@ class PerfilSyncTest(unittest.TestCase):
         f.add_profile("c@gama.com.br", company="Gama", updated_at="2026-12-10T10:02:00.000Z")
         f.add_profile("d@delta.com.br", name="Paula Dias", company="Delta", updated_at="2026-12-10T10:03:00.000Z")
 
-        state = {"mutated": False}
+        state = {"people_gets": 0, "mutated": False}
 
         def mutate_companies(method, path, data):
-            if not state["mutated"] and method == "GET" and path == "/rest/people/p-dom":
-                state["mutated"] = True
-                f.companies["c-dom"]["domainName"]["primaryLinkUrl"] = "https://outro-alfa.com.br"
-                f.companies["c-trash"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
-                del f.companies["c-404"]
-                f.companies["c-partial"]["domainName"]["primaryLinkUrl"] = "https://outro-delta.com.br"
+            if method == "GET" and path == "/rest/people":
+                state["people_gets"] += 1
+                if not state["mutated"] and state["people_gets"] == 2:
+                    state["mutated"] = True
+                    f.companies["c-dom"]["domainName"]["primaryLinkUrl"] = "https://outro-alfa.com.br"
+                    f.companies["c-trash"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                    del f.companies["c-404"]
+                    f.companies["c-partial"]["domainName"]["primaryLinkUrl"] = "https://outro-delta.com.br"
             return None
 
         f.fail = mutate_companies
@@ -3526,28 +3565,34 @@ class PerfilSyncTest(unittest.TestCase):
         self.assertEqual(counts["perfis_sem_mudanca"], 3)  # p-dom, p-trash, p-404
 
     def test_fresh_reread_is_fail_closed_on_malformed_200_responses(self):
-        # Rodada 2 do Kimi (P2): _read_record_by_id só retorna None em HTTP 404; resposta 200 malformada ou com
-        # registro nulo/id divergente levanta SyncError (fail-closed) sem gravar nada.
-        malformed_person = (
-            ("data vazio", {"data": {}}),
-            ("person null", {"data": {"person": None}}),
-            ("data null", {"data": None}),
-            ("id divergente", {"data": {"person": {"id": "outro"}}}),
+        # Resposta 200 malformada na releitura de People (list_records) ou Company (_read_record_by_id) levanta
+        # SyncError (fail-closed) sem gravar nada.
+        malformed_people_list = (
+            ("data vazio", {"data": {}, "pageInfo": {"hasNextPage": False}}),
+            ("people null", {"data": {"people": None}, "pageInfo": {"hasNextPage": False}}),
+            ("data null", {"data": None, "pageInfo": {"hasNextPage": False}}),
         )
-        for label, body in malformed_person:
-            with self.subTest(person=label):
-                f = Fake(
-                    people=[bare_person("p1", "ana@gmail.com")],
-                    fail=lambda m, p, d, b=body: (200, b) if m == "GET" and p == "/rest/people/p1" else None,
-                )
+        for label, body in malformed_people_list:
+            with self.subTest(people_list=label):
+                st = {"n": 0}
+
+                def bad_reread(method, path, data, b=body, s=st):
+                    if method == "GET" and path == "/rest/people":
+                        s["n"] += 1
+                        if s["n"] == 2:
+                            return 200, b
+                    return None
+
+                f = Fake(people=[bare_person("p1", "ana@gmail.com")], fail=bad_reread)
                 f.add_profile("ana@gmail.com", name="Ana")
-                with self.assertRaisesRegex(S.SyncError, "leitura de person inválida"):
+                with self.assertRaisesRegex(S.SyncError, "listagem de people inválida"):
                     run(f, apply=True)
                 self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
 
         malformed_company = (
             ("data vazio", {"data": {}}),
             ("company null", {"data": {"company": None}}),
+            ("data null", {"data": None}),
             ("id divergente", {"data": {"company": {"id": "outra"}}}),
         )
         for mode, comp_domain in (("match por nome", ""), ("match por dominio", "https://alfa.com.br")):
@@ -3562,6 +3607,152 @@ class PerfilSyncTest(unittest.TestCase):
                     with self.assertRaisesRegex(S.SyncError, "leitura de company inválida"):
                         run(f, apply=True)
                     self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+    def test_fresh_reread_detects_concurrent_duplicate_person_primary_and_additional_email(self):
+        # Achado P1 (PR #288): se uma segunda Person ativa com o mesmo email (principal ou additionalEmails, sem
+        # diferença de caixa) for criada após a listagem inicial e antes da escrita, a revalidação detecta a
+        # ambiguidade, conta em pessoa_ambigua e não faz PATCH nem cria/atualiza Company.
+        f = Fake(
+            people=[
+                bare_person("p1", "ana@alfa.com.br"),
+                bare_person("p2", "bruno@beta.com.br"),
+                bare_person("p3", "carla@gama.com.br"),
+            ],
+            companies=[
+                company("c-beta", "Beta", ""),
+            ],
+        )
+        f.add_profile("ana@alfa.com.br", name="Ana Silva", company="Alfa", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("bruno@beta.com.br", name="Bruno Costa", company="Beta", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("carla@gama.com.br", name="Carla Dias", role="CTO", updated_at="2026-12-10T10:02:00.000Z")
+
+        state = {"mutated": False}
+
+        def inject_duplicates_after_initial_people_list(method, path, data):
+            if not state["mutated"] and method == "GET" and path == "/rest/companies":
+                state["mutated"] = True
+                # Segunda Person ativa com mesmo primaryEmail (em maiúsculas).
+                f.people["p1-dup"] = bare_person("p1-dup", "ANA@alfa.com.br", created="2026-12-10T10:05:00.000Z")
+                # Segunda Person ativa com email em additionalEmails (caixa mista).
+                f.people["p2-dup"] = bare_person(
+                    "p2-dup",
+                    "outro@beta.com.br",
+                    extra=["Bruno@BETA.com.br"],
+                    created="2026-12-10T10:05:01.000Z",
+                )
+                # Segunda Person na LIXEIRA para carla -> não bloqueia, só conta ativas.
+                f.people["p3-lixo"] = bare_person(
+                    "p3-lixo",
+                    "carla@gama.com.br",
+                    deletedAt="2026-12-10T10:05:02.000Z",
+                )
+            return None
+
+        f.fail = inject_duplicates_after_initial_people_list
+        counts, _ = run(f, apply=True)
+
+        self.assertEqual(counts["pessoa_ambigua"], 2)
+        self.assertEqual(counts["perfis_a_atualizar"], 1)  # só p3
+        self.assertEqual(counts["empresas_a_criar"], 0)
+        self.assertEqual(counts["empresas_a_atualizar"], 0)
+        # p1 e p2 não foram alteradas; nenhuma Company foi criada ou atualizada; snapshots de ana/bruno ficaram nulos.
+        self.assertNotIn(("PATCH", "/rest/people/p1"), f.twenty_writes())
+        self.assertNotIn(("PATCH", "/rest/people/p2"), f.twenty_writes())
+        self.assertNotIn(("POST", "/rest/companies"), f.twenty_writes())
+        self.assertNotIn(("PATCH", "/rest/companies/c-beta"), f.twenty_writes())
+        self.assertEqual(f.people["p1"]["name"], {"firstName": "", "lastName": ""})
+        self.assertEqual(f.people["p2"]["name"], {"firstName": "", "lastName": ""})
+        self.assertEqual(f.companies["c-beta"]["domainName"]["primaryLinkUrl"], "")
+        self.assertIsNone(f.profile_row("ana@alfa.com.br")["crm_synced_at"])
+        self.assertIsNone(f.profile_row("bruno@beta.com.br")["crm_synced_at"])
+        # p3 (com segunda entrada apenas na lixeira) atualizou normalmente.
+        self.assertEqual(f.people["p3"]["name"], {"firstName": "Carla", "lastName": "Dias"})
+        self.assertEqual(f.people["p3"]["jobTitle"], "CTO")
+
+    def test_main_cli_exits_nonzero_and_alerts_stderr_on_perfil_invalido_without_pii(self):
+        # Achado P1 (PR #288): perfil_invalido > 0 não pode encerrar silenciosamente com código 0; main() emite aviso
+        # curto sem PII em stderr e retorna código não zero (2), tanto em dry-run quanto em --apply.
+        fd, lock_path = tempfile.mkstemp(prefix="conversoes-lock-invalido-")
+        os.close(fd)
+        self.addCleanup(os.unlink, lock_path)
+
+        bad_row = {
+            "email": "sigilo.invalido@horizonte.com.br",
+            "name": "Fulano Invalido " + ("x" * 200),
+            "role": "CTO",
+            "company": "Horizonte",
+            "company_website": None,
+            "updated_at": "2026-12-10T10:00:00.000Z",
+            "crm_name": None,
+            "crm_role": None,
+            "crm_company_id": None,
+            "crm_synced_at": None,
+        }
+        good_row = {
+            "email": "valido@gmail.com",
+            "name": "Maria Valida",
+            "role": "PM",
+            "company": None,
+            "company_website": None,
+            "updated_at": "2026-12-10T10:01:00.000Z",
+            "crm_name": None,
+            "crm_role": None,
+            "crm_company_id": None,
+            "crm_synced_at": None,
+        }
+
+        def inject_bad_profile_query(method, path, data):
+            if path.endswith("/query") and "FROM user_profiles" in data["sql"]:
+                return 200, {"success": True, "result": [{"results": [bad_row, good_row]}]}
+            return None
+
+        f = Fake(people=[bare_person("p-ok", "valido@gmail.com")], fail=inject_bad_profile_query)
+        f.add_profile("valido@gmail.com", name="Maria Valida", role="PM", updated_at="2026-12-10T10:01:00.000Z")
+
+        old = {k: os.environ.get(k) for k in [*ENV, "CONVERSOES_SYNC_LOCK"]}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = lock_path
+        try:
+            for args in ([], ["--apply"]):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = S.main(args, transport=f, sleep=lambda s: None)
+                stdout_txt, stderr_txt = out.getvalue(), err.getvalue()
+                with self.subTest(args=args):
+                    self.assertEqual(rc, 2, stderr_txt)
+                    self.assertIn("perfil_invalido: 1", stdout_txt)
+                    self.assertIn("perfil_invalido=1", stderr_txt)
+                    for pii in ("@", "sigilo", "Fulano", "Maria", "Valida", "Horizonte"):
+                        self.assertNotIn(pii, stdout_txt + stderr_txt)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+        # Mesmo com perfil_invalido alertando, a linha válida foi sincronizada no --apply.
+        self.assertEqual(f.people["p-ok"]["name"], {"firstName": "Maria", "lastName": "Valida"})
+        self.assertEqual(f.people["p-ok"]["jobTitle"], "PM")
+
+        # Também no retorno cedo (somente linha inválida em user_profiles, sem ler o Twenty): rc == 2 e alerta sem PII.
+        g = Fake(
+            fail=lambda m, p, d: (200, {"success": True, "result": [{"results": [bad_row]}]})
+            if p.endswith("/query") and "FROM user_profiles" in d["sql"] else None,
+        )
+        old = {k: os.environ.get(k) for k in [*ENV, "CONVERSOES_SYNC_LOCK"]}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = lock_path
+        try:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc_only_bad = S.main(["--apply"], transport=g, sleep=lambda s: None)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(rc_only_bad, 2, err.getvalue())
+        self.assertIn("perfil_invalido=1", err.getvalue())
+        self.assertIn("só linhas inválidas", out.getvalue())
+        self.assertEqual([p for _, p, _, _ in g.calls if not p.endswith("/query")], [])
+        for pii in ("@", "sigilo", "Fulano", "Horizonte"):
+            self.assertNotIn(pii, out.getvalue() + err.getvalue())
 
 
 if __name__ == "__main__":

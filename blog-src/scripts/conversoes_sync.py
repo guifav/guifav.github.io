@@ -1143,9 +1143,9 @@ def _sync_profiles(
     now_iso = stamp(_now())
     dry_comp_seq = 0
 
-    # A API REST do Twenty v2.32 não oferece compare-and-swap atômico: em --apply, reler Person e Company
-    # imediatamente antes de escrever fecha a janela do lote paginado; a janela residual entre GET /rest/.../{id}
-    # e PATCH /rest/.../{id} é limite conhecido e aceito da API.
+    # A API REST do Twenty v2.32 não oferece compare-and-swap atômico: em --apply, reler People (com lixeira) e
+    # Company imediatamente antes de escrever fecha a janela do lote paginado; a janela residual entre a releitura
+    # e o PATCH é limite conhecido e aceito da API.
     for prof in profile_rows:
         persons = p_idx.get(prof["email"]) or []
         if len(persons) == 0:
@@ -1164,15 +1164,23 @@ def _sync_profiles(
             or plan["new_crm_company_id"] != prof["crm_company_id"]
         )
 
-        # Em --apply, relê a Person fresca ANTES de criar Company ou enviar qualquer PATCH, evitando sobrescrever
-        # edições manuais feitas no CRM após a listagem inicial ou criar Company órfã quando companyId conflitar.
+        # Em --apply, relê a listagem completa de People (WITH_TRASH) ANTES de criar Company ou enviar qualquer PATCH:
+        # 1) revalida unicidade do email em primaryEmail e additionalEmails (case-insensitive, verificado no Twenty 2.32,
+        #    onde RawJsonFilter de additionalEmails só oferece `like` case-sensitive);
+        # 2) detecta exclusão/lixeira ou remoção do email da Person;
+        # 3) obtém os valores frescos de name, jobTitle e companyId para reavaliar precedência CRM vs conta antes de
+        #    criar Company órfã ou sobrescrever edição manual.
         if apply and (has_twenty_write or snapshot_changed):
-            fresh_person = _read_record_by_id(c, "people", "person", target["id"], "ler pessoa")
-            if fresh_person is None or fresh_person.get("deletedAt") or prof["email"] not in TS._emails(fresh_person):
+            fresh_people = list_records(c, "people")
+            p_idx = people_by_email(fresh_people)
+            fresh_persons = p_idx.get(prof["email"]) or []
+            if len(fresh_persons) == 0:
                 counts["pessoa_ausente"] += 1
                 continue
-            target.clear()
-            target.update(fresh_person)
+            if len(fresh_persons) > 1:
+                counts["pessoa_ambigua"] += 1
+                continue
+            target = fresh_persons[0]
             plan = _evaluate_profile(prof, target, c_idx)
 
         counts.update(plan["local_counts"])
@@ -1407,6 +1415,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
     # 2) Etapa de conversões (somente quando há linhas pendentes ou ids a preencher).
     people: list[dict] | None = None
     created_people_in_conv = False
+    planned_new_people: list[dict] = []
     if rows or to_fill:
         meta = read_metadata(c)
         people = list_records(c, "people") if rows else None
@@ -1438,6 +1447,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
             g["rows"] += rs
         plan = []
         labels: dict[str, str] = {}
+        dry_now = stamp(_now())
         for g in groups.values():
             rs = sorted(g["rows"], key=lambda r: (r["when"], r["id"]))
             target = g["target"]
@@ -1456,6 +1466,15 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
             for r in rs:
                 for i, lbl in r["interests"].items():
                     labels[i] = lbl  # rótulo do catálogo mais recente (linhas em ordem de data)
+            if target is None:
+                planned_new_people.append({
+                    "id": f"__dry_person_{len(planned_new_people) + 1}__",
+                    "createdAt": dry_now,
+                    "name": {"firstName": "", "lastName": ""},
+                    "jobTitle": "",
+                    "companyId": None,
+                    "emails": {"primaryEmail": g["email"], "additionalEmails": []},
+                })
             plan.append((g["email"], target, patch, new, rs))
         fill_plan: OrderedDict[str, list[str]] = OrderedDict()
         for row_id in to_fill:
@@ -1520,8 +1539,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
     if profile_rows:
         if people is None or (apply and created_people_in_conv):
             people = list_records(c, "people")
+        profile_people = people if (apply or not planned_new_people) else (list(people) + planned_new_people)
         companies = list_records(c, "companies")
-        _sync_profiles(c, profile_rows, people, companies, counts, apply=apply)
+        _sync_profiles(c, profile_rows, profile_people, companies, counts, apply=apply)
 
     _report(counts, out, "gravado" if apply else "simulação: nada foi gravado (use --apply)")
     if counts.get("empresa_empate_dominio", 0) > 0:
@@ -2319,7 +2339,13 @@ def main(
                             or counts.get("bq_fila_com_erro_total", 0) > 0):
                 rc = 2
         else:
-            run(c, apply=a.apply)
+            counts = run(c, apply=a.apply)
+            if counts.get("perfil_invalido", 0) > 0:
+                print(
+                    f"AVISO: perfil_invalido={counts['perfil_invalido']} em user_profiles (linhas ignoradas)",
+                    file=sys.stderr,
+                )
+                rc = 2
     except SyncError as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 1
