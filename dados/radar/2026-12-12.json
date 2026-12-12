@@ -130,9 +130,9 @@
   ]
  },
  "ruido": [
-  "O Codex CLI 0.177.0 exporta sinais do OpenTelemetry pelo gateway gerenciado e permite que o host restrinja ferramentas por etapa do modelo, mas a versão estável já tinha sido registrada como ruído na edição de 11 de dezembro de 2026.",
+  "O Codex CLI 0.177.0 exporta sinais do OpenTelemetry pelo gateway gerenciado e permite que o host restrinja ferramentas por etapa do modelo; as notas não medem o efeito dessas mudanças.",
   "O preprint Beyond Speedups propõe avaliar kernels gerados por agentes por capacidade, corretude e cobertura, em vez de só speedup; os autores apresentam o sistema Auto-KForge e casos reais de falha, sem um benchmark público independente no resumo.",
-  "Pré-lançamentos do Codex CLI 0.178.0 e novas versões beta do Unsloth seguem sem uma mudança que justificasse um quarto sinal nesta edição."
+  "Os pré-lançamentos do Codex CLI 0.178.0 têm notas mínimas, e o Unsloth 0.1.933-beta traz números de desempenho medidos pelo próprio projeto."
  ],
  "metodo": {
   "fontes": "Coleta automática no GitHub (158 itens), arXiv (123) e Hugging Face (85) na noite de 11 de dezembro de 2026. A coleta da manhã de 11 de dezembro de 2026 excedeu o tempo limite e não produziu relatório; na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.",
