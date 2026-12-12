@@ -47,7 +47,7 @@
   // próprio no mesmo tenant e carrega este arquivo só pela origem da visita (#223, guifav/academia-ia#85): lá o
   // auth.js subiria um segundo Firebase, o One Tap do site e o /identidade.
   var NO_AUTH_PREFIXES = ['/admin', '/cursos/chatgpt-no-dia-a-dia'];
-  var AUTH_SRC = '/assets/auth.js?v=202612100400';
+  var AUTH_SRC = '/assets/auth.js?v=202612100500';
 
   // ---- Origem da visita (issue #114). Listas iguais às de workers/newsletter/src/origem.ts e da migração 0006. ----
   var CANAIS = ['busca', 'assistente', 'social', 'email', 'pago', 'outro_site', 'direto', 'desconhecida'];
@@ -389,6 +389,11 @@
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('guifav-consent', refreshGaIds);
   }
+  window.guifavGaIds = function () {
+    if (!consentGranted()) return { ga_cid: '', ga_sid: '' };
+    var cid = gaClientId();
+    return { ga_cid: cid, ga_sid: cid ? gaSessionId() : '' };
+  };
 
   // Captura: roda antes de qualquer outro ouvinte de envio, e o valor já sai no POST.
   d.addEventListener('submit', function (e) {

@@ -855,3 +855,14 @@ test('file_download: sem gtag não envia nada nem quebra', () => {
   s.fire('click', a);
   assert.deepEqual(s.calls, []);
 });
+
+test('guifavGaIds: devolve ga_cid e ga_sid só quando consent-v1 está granted', () => {
+  const denied = setup({ cookie: GA });
+  assert.deepEqual(JSON.parse(JSON.stringify((denied.ctx.guifavGaIds as () => unknown)())), { ga_cid: '', ga_sid: '' });
+
+  const granted = setup({ cookie: GA, local: aceito() });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify((granted.ctx.guifavGaIds as () => unknown)())),
+    { ga_cid: '1234567890.1700000000', ga_sid: '1765000123' },
+  );
+});
