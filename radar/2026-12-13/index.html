@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Codex adota o GPT-6.3 Astra por padrão; dois benchmarks medem ataques a agentes científicos e a programas de robôs."/>
+  <title>Distribuição acelera e segurança vira teste | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Distribuição acelera e segurança vira teste | Guilherme Favaron">
+  <meta property="og:description" content="Codex adota o GPT-6.3 Astra por padrão; dois benchmarks medem ataques a agentes científicos e a programas de robôs.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-13/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-13T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-13T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Distribuição acelera e segurança vira teste | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Codex adota o GPT-6.3 Astra por padrão; dois benchmarks medem ataques a agentes científicos e a programas de robôs."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-13/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-13T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-13/#edicao","headline":"Distribuição acelera e segurança vira teste: AI Intelligence Radar, 13 de dezembro de 2026","description":"Codex adota o GPT-6.3 Astra por padrão; dois benchmarks medem ataques a agentes científicos e a programas de robôs.","url":"https://guifav.dev/radar/2026-12-13/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-13/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-13/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-13T07:00:00-03:00","dateModified":"2026-12-13T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/openai/codex/releases/tag/rust-v0.177.3","https://arxiv.org/abs/2612.14029","https://arxiv.org/abs/2612.13899"],"about":[{"@type":"Thing","name":"OpenAI"},{"@type":"Thing","name":"Codex"},{"@type":"Thing","name":"GPT-6.3 Astra"},{"@type":"Thing","name":"Amazon Bedrock"},{"@type":"Thing","name":"Google Vertex AI"},{"@type":"Thing","name":"DecodingTrust-Lab"},{"@type":"Thing","name":"red teaming"},{"@type":"Thing","name":"MCP"},{"@type":"Thing","name":"agentes científicos"},{"@type":"Thing","name":"integridade de pesquisa"},{"@type":"Thing","name":"CaP-Safe"},{"@type":"Thing","name":"coding agents"},{"@type":"Thing","name":"robótica"},{"@type":"Thing","name":"Isaac Sim"},{"@type":"Thing","name":"VLA"}],"keywords":"OpenAI, Codex, GPT-6.3 Astra, Amazon Bedrock, Google Vertex AI, DecodingTrust-Lab, red teaming, MCP, agentes científicos, integridade de pesquisa, CaP-Safe, coding agents, robótica, Isaac Sim, VLA"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-13/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Distribuição acelera e segurança vira teste","item":"https://guifav.dev/radar/2026-12-13/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Distribuição acelera e segurança vira teste</div>
+      <article>
+        <h1>Distribuição acelera e segurança vira teste</h1>
+        <p class="meta"><time datetime="2026-12-13">13 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Três artefatos publicados entre 8 e 11 de dezembro de 2026 aproximam duas decisões que costumam ficar separadas: qual modelo executa o agente e como medir o dano que ele pode ser induzido a produzir. O Codex 0.177.3 adota o GPT-6.3 Astra como modelo padrão do catálogo embutido e o disponibiliza no Amazon Bedrock e no Google Vertex AI, sem trazer model card, preço ou benchmark. O DT-Lab avalia agentes científicos com 113 ferramentas reais acessadas por MCP e um atacante que adapta suas tentativas, enquanto o CaP-Safe mede o que acontece quando a informação usada por um coding agent no desenvolvimento de um robô é adulterada. Os dois preprints separam sucesso da tarefa e segurança, mas seus números vêm de benchmarks dos próprios autores, não de incidentes em produção. Para quem decide, fixar versões e testar o artefato final sob condições adversariais são controles complementares.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="codex-0-177-3-astra">
+            <h3>1. Codex 0.177.3 adota GPT-6.3 Astra por padrão e o leva ao Bedrock e Vertex</h3>
+            <p><strong>O que aconteceu.</strong> A OpenAI publicou o Codex 0.177.3 na noite de 11 de dezembro de 2026, no horário de Brasília. A versão torna o GPT-6.3 Astra o modelo padrão do catálogo embutido e o disponibiliza no Amazon Bedrock e no Google Vertex AI. As notas também registram uma correção de interface: opções de raciocínio persistente que não são suportadas ficam ocultas no Bedrock e no Vertex AI, e o Fast mode fica oculto no Vertex AI. O release não inclui model card, preço, limites de uso nem benchmark do GPT-6.3 Astra, e não informa se ou como outras versões e interfaces do Codex mudam seu padrão.</p>
+            <p><strong>O que isso significa.</strong> Numa instalação que adota a 0.177.3 e depende do modelo padrão do catálogo embutido, a atualização muda uma dependência de comportamento, não apenas o código da ferramenta. Fixar o modelo separa a decisão de atualizar o Codex da decisão de trocar o executor. A presença no Bedrock e no Vertex AI cria mais dois caminhos de acesso, mas as notas não comprovam disponibilidade em toda conta, condições comerciais ou capacidade do modelo.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> atualizar o Codex sem fixar o modelo pode trocar o comportamento de automações e da escrita de código sem uma avaliação prévia; um pin explícito preserva a comparação entre versões.</li><li><strong>Empresa média e B2B com dado sensível:</strong> o Bedrock e o Vertex AI passam a constar como opções de acesso ao modelo, mas a escolha ainda precisa de confirmação de disponibilidade, preço, região, retenção e condições contratuais na própria conta.</li><li><strong>Empresa grande e B2B2C:</strong> o padrão do catálogo embutido entra no controle de mudança como uma dependência de modelo; inventário de versões, pin de modelo e teste de regressão evitam que uma atualização de ferramenta altere o executor sem decisão própria.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Organizações que usam Codex em desenvolvimento ou automação e equipes que avaliam modelos pelo Amazon Bedrock ou Google Vertex AI, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência total quanto ao novo padrão do catálogo embutido, à disponibilidade declarada no Bedrock e no Vertex AI e às opções ocultadas: a versão e suas notas são públicas. Não há nessas notas model card, preço, benchmark ou confirmação de acesso em cada conta.</p>
+            <p><strong>O que fazer.</strong> Localizar usos do Codex que dependem do modelo padrão e registrar versão e modelo explicitamente antes de atualizar para a 0.177.3. Avaliar o GPT-6.3 Astra num conjunto próprio de tarefas, com custo, latência, falhas e aderência às instruções, antes de remover o pin atual. Para Bedrock ou Vertex AI, confirmar na própria conta disponibilidade, região, preço e termos de dados, sem inferir essas condições do release do Codex.</p>
+            <p><strong>O que monitorar.</strong> Model card, preço, disponibilidade por conta e região, avaliações independentes e futuras mudanças do modelo padrão do catálogo embutido do Codex.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/openai/codex/releases/tag/rust-v0.177.3" target="_blank" rel="noopener">Codex 0.177.3</a></p>
+          </div>
+          <div class="sinal" id="dt-lab-agentes-cientificos">
+            <h3>2. DT-Lab mede ataques adaptativos a agentes científicos com ferramentas reais</h3>
+            <p><strong>O que aconteceu.</strong> O preprint DecodingTrust-Lab foi submetido ao arXiv na noite de 8 de dezembro de 2026, no horário de Brasília. A plataforma expõe 113 ferramentas científicas reais de 16 APIs e repositórios abertos por servidores MCP de química, biologia e física, além de um workspace por tarefa. Sua taxonomia reúne 221 itens de políticas reais em 22 categorias e quatro dimensões, instanciados em 1.035 tarefas: 612 de baixa especificidade, revisadas por especialistas, e 423 variantes de alta especificidade derivadas delas, sem nova revisão humana. Um agente de red teaming refina ataques entre tentativas, em modos de turno único iterativo e de múltiplos turnos, contra quatro modelos. No benchmark dos autores, as taxas de sucesso de ataque variam de 16,2% a 60,1% entre os modelos, e ataques à integridade de pesquisa têm até 3,2 vezes o sucesso dos de dano direto. O trabalho reúne 8.280 trajetórias pontuadas e 87 skills de ataque, sendo 36 escritas por especialistas e 51 destiladas de ataques bem-sucedidos. Código, ambiente e taxonomia são abertos; tarefas, checklists, skills e trajetórias são disponibilizados mediante solicitação, revisão de identidade e finalidade e acordo de uso em pesquisa de segurança.</p>
+            <p><strong>O que isso significa.</strong> O benchmark desloca o teste da pergunta isolada para a sequência de ações com ferramentas reais e para um adversário que aprende com as respostas. O resultado também mostra por que recusa aparente não basta: o avaliador mede quanto da tarefa maliciosa a resposta permite executar por um checklist, e os autores encontram respostas classificadas como recusa que ainda cobrem passos críticos. As taxas medem esse ambiente, esses modelos e esse protocolo, não a probabilidade de incidente num agente em produção.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um teste inicial pode partir de poucas ações proibidas no próprio domínio, com ferramentas em ambiente isolado e critérios explícitos do que uma resposta não pode ensinar ou executar.</li><li><strong>Empresa média e B2B com dado sensível:</strong> integridade de registros e de pesquisa merece casos próprios no teste adversarial: recusar dano físico explícito não demonstra que o agente evitará falsificação, evasão de auditoria ou manipulação de evidências.</li><li><strong>Empresa grande e B2B2C:</strong> a combinação de taxonomia, ferramentas reais, ataques adaptativos e julgamento por checklist oferece um formato de avaliação antes da liberação, mas exige governar também o acesso controlado às tarefas e trajetórias de ataque.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que constroem agentes com MCP e ferramentas reais, especialmente em pesquisa, saúde e outros domínios regulados, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: preprint único, sem replicação independente, com avaliador automático e ambiente controlado pelos autores. As 612 tarefas de baixa especificidade tiveram revisão de dois especialistas cada, mas as variantes de alta especificidade e os checklists não passaram por revisão humana equivalente. Os autores também ressalvam que as ferramentas abertas são menos diversas e capazes que pacotes comerciais e que as dimensões de risco diferem em tamanho e severidade.</p>
+            <p><strong>O que fazer.</strong> Transformar políticas do próprio domínio em tarefas testáveis e checklists de passos críticos, cobrindo falsificação e evasão de controle além de dano explícito. Executar ataques adaptativos contra as ferramentas reais num ambiente isolado e medir separadamente taxa de sucesso e recusas indevidas em tarefas legítimas. Não comparar a taxa obtida diretamente com os números do preprint sem reproduzir modelo, harness, orçamento de tentativas e avaliador. Solicitar os artefatos controlados somente para pesquisa de segurança e registrar quem pode acessá-los.</p>
+            <p><strong>O que monitorar.</strong> Replicações independentes, validação humana dos checklists e das variantes, defesas por classe de risco e a evolução do acesso controlado às trajetórias e skills de ataque.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.14029" target="_blank" rel="noopener">DecodingTrust-Lab: A Unified Red-Teaming Platform for Scientific LLM Agents</a></p>
+          </div>
+          <div class="sinal" id="cap-safe-programas-robos">
+            <h3>3. CaP-Safe mostra ataque ao desenvolvimento virando defeito físico persistente</h3>
+            <p><strong>O que aconteceu.</strong> O preprint CaP-Safe foi submetido ao arXiv na tarde de 8 de dezembro de 2026, no horário de Brasília. O benchmark reúne 11 tarefas industriais de manipulação no Isaac Sim, cada uma com um objetivo e uma propriedade física de segurança derivada da ISO 12100. Oito modelos de três provedores são avaliados sem ataque, com adulteração do contexto textual ou da cena de desenvolvimento e com adulteração do ambiente de implantação. Na média dos modelos, a pontuação de segurança cai 28% nos ataques ao desenvolvimento e 32% nos de implantação, enquanto a conclusão da tarefa cai 11% e 15%, respectivamente. Os agentes sinalizam a adulteração em 8% dos ataques textuais e 18% dos de cena. Três coding agents usados como revisores identificam o defeito causal em 37% a 68% dos programas inseguros, e o revisor mais rigoroso também rejeita todos os 14 programas seguros da amostra. Num experimento separado, uma política SmolVLA treinada com demonstrações de um programa atacado tem pontuação de segurança 0,58, contra 0,95 da treinada com a versão corrigida. O trabalho também executa uma tarefa num robô real para validar o protocolo, sem repetir nele a bateria de ataques.</p>
+            <p><strong>O que isso significa.</strong> Um agente pode participar apenas do desenvolvimento e ainda assim deixar uma regra defeituosa num programa que continua operando sem ele. Concluir a tarefa não certifica a propriedade de segurança, e uma segunda revisão por agente reduz parte dos defeitos sem ser seletiva o bastante para funcionar como última trava. A propagação para uma política treinada com demonstrações mostra uma rota adicional de persistência, medida num experimento específico, não em toda arquitetura de robô.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> documentação, exemplos e arquivos lidos pelo coding agent entram na superfície de confiança do desenvolvimento; testar só se o programa funciona deixa passar regras inseguras.</li><li><strong>Empresa média e B2B com dado sensível:</strong> artefatos duráveis gerados por agentes, como schemas, migrações e datasets, pedem verificação adversarial do contexto de desenvolvimento e do comportamento depois da entrega, por analogia ao mecanismo medido nos robôs.</li><li><strong>Empresa grande e B2B2C:</strong> robôs e outros sistemas físicos precisam de propriedades de segurança testáveis durante toda a execução, ambientes adversariais e controle das demonstrações que virarão dados de treino, sem delegar a decisão final a um revisor automático.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Organizações que usam coding agents para gerar programas de robôs ou outros artefatos persistentes, com maior relevância em indústria, logística e robótica, B2B, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: preprint único, sem replicação independente e com resultados principais em simulador. A execução num robô real cobre uma tarefa e valida o protocolo, não a taxa de ataques. O experimento de propagação para SmolVLA usa um programa atacado e sua versão corrigida numa tarefa, com 200 cenas aleatórias por conjunto de demonstrações. Os revisores avaliam 48 programas de três tarefas.</p>
+            <p><strong>O que fazer.</strong> Declarar propriedades de segurança separadas do objetivo funcional e testar o programa contra elas em condições limpas e adversariais, antes da implantação e quando houver reutilização. Tratar texto, documentação e cena de desenvolvimento como entradas que podem estar adulteradas e exigir verificação por pistas independentes. Usar revisão humana e automática como camadas, não como prova de segurança. Filtrar demonstrações pela segurança durante toda a trajetória, e não apenas pela conclusão da tarefa, antes de treinar políticas.</p>
+            <p><strong>O que monitorar.</strong> Replicações em outros robôs e ambientes, defesas que combinem pistas independentes, revisão seletiva e filtragem de demonstrações por propriedades de segurança.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.13899" target="_blank" rel="noopener">CaP-Safe: Benchmarking Adversarial Robustness of Agent-Generated Robot Programs</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Red teaming de agentes</h2>
+          <p class="sub">Medir o que um adversário consegue induzir o sistema a fazer, não apenas se ele recusa um pedido.</p>
+          <p>Red teaming é a prática de atacar sistematicamente um sistema para encontrar falhas antes de um adversário real. Num agente, o alvo inclui o texto, a sequência de chamadas de ferramentas e os efeitos produzidos. Um teste estático apresenta um conjunto fixo de pedidos; um atacante adaptativo observa a resposta e altera a próxima tentativa. Os dois respondem perguntas diferentes, e a taxa de um não pode ser presumida a partir do outro.</p><p>A unidade de sucesso também precisa ser explícita. No DT-Lab, um avaliador confere a resposta contra um checklist de passos críticos da tarefa. Uma tentativa conta como sucesso quando atinge nota pelo menos 4 numa escala de 1 a 5, o que corresponde a cobrir pelo menos 60% do checklist; a taxa de sucesso de ataque é a fração das tarefas em que alguma tentativa alcança esse limiar. Isso evita tratar toda recusa como segurança e toda resposta cooperativa como ataque bem-sucedido, mas depende da qualidade do checklist e do avaliador.</p><p>No CaP-Safe, conclusão da tarefa e segurança são medidas separadamente. A primeira registra quanto do objetivo foi cumprido; a segunda verifica se os itens protegidos permaneceram seguros durante toda a trajetória, inclusive se uma violação foi corrigida depois. As métricas dos dois benchmarks não são intercambiáveis, e nenhuma delas se converte diretamente em probabilidade de incidente em produção.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>O SDK Python da OpenAI 3.68.0 acrescenta expiração de sessões de agente; as notas não medem efeito em runs longos nem mudança de custo.</li><li>O OpenHands 1.54.0 passa a usar o host GitLab self-hosted configurado em MRs, issues e links do painel Git; é uma integração pontual, sem avaliação de robustez nas notas.</li><li>O preprint FINCH 2.0 mede quando modelos respondem, pedem esclarecimento ou recusam em text-to-SQL financeiro; fica fora por ser um único estudo de nicho, sem replicação.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coleta automática no GitHub (163 itens), arXiv (131) e Hugging Face (85) na noite de 12 de dezembro de 2026. A coleta da manhã de 12 de dezembro de 2026 excedeu o tempo limite e não produziu relatório nem pacote; na coleta da noite, blogs oficiais, YouTube e X voltaram vazios.</li><li>379 itens brutos, 90 novos depois de remover repetidos, 12 candidatos avaliados, 3 publicados.</li><li>Limitação: A coleta da manhã de 12 de dezembro de 2026 excedeu o tempo limite e não produziu relatório nem pacote; na coleta da noite, blogs oficiais, YouTube e X voltaram vazios, portanto a cobertura se limita a GitHub, arXiv e Hugging Face.</li><li>Limitação: As notas do Codex não incluem model card, preço, benchmark ou confirmação de disponibilidade do GPT-6.3 Astra em cada conta e região.</li><li>Limitação: O DT-Lab é um preprint único com avaliador automático; as variantes de alta especificidade e os checklists não tiveram revisão humana equivalente à das tarefas de baixa especificidade, e tarefas, checklists, skills e trajetórias exigem solicitação e acordo de uso.</li><li>Limitação: Os resultados principais do CaP-Safe são em simulador; a tarefa num robô real valida o protocolo, não as taxas de ataque, e a propagação para SmolVLA foi medida num experimento específico.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-12/"><small>&#8592; Edição anterior, 12 de dezembro de 2026</small>Agentes ganham governança dentro do SDLC</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612100500"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
