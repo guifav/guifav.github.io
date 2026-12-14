@@ -28,6 +28,7 @@ export const PROFILE_TEXT_MAX = 200;
 export const PROFILE_WEBSITE_MAX = 255;
 export const LGPD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export const LGPD_LEASE_MS = 60 * 1000;
+export const LGPD_FETCH_TIMEOUT_MS = 30 * 1000;
 export const DEFAULT_CONTA_FROM = 'Guilherme Favaron | Conta <conta@guifav.dev>';
 
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
@@ -45,7 +46,10 @@ export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv {
   RL_CONTA: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
-export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps {}
+export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps {
+  /** Prazo máximo do envio ao Resend em POST /conta/lgpd-remocao; sempre limitado estritamente abaixo de LGPD_LEASE_MS. */
+  lgpdTimeoutMs?: number;
+}
 
 export interface ProfileData {
   email: string;
@@ -142,13 +146,12 @@ export function normalizeCompanyWebsite(raw: string): { ok: true; value: string 
   return { ok: true, value: normalized };
 }
 
-function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string; text: string; html: string } {
+function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; html: string } {
   const subject = 'Pedido de remoção de dados (LGPD) em guifav.dev';
   const text = [
     'Pedido de remoção de dados recebido pela área logada (/conta/).',
     '',
     `Titular: ${titularEmail}`,
-    `Data do pedido (UTC): ${dayUtc}`,
     'Prazo legal (LGPD): até 15 dias.',
     '',
     'Passos operacionais na KVM:',
@@ -164,7 +167,6 @@ function lgpdAlertEmail(titularEmail: string, dayUtc: string): { subject: string
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Pedido de remoção de dados recebido pela área logada (<code>/conta/</code>).</p>
 <p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Titular:</strong> ${esc(titularEmail)}</p>
-<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Data do pedido (UTC):</strong> ${esc(dayUtc)}</p>
 <p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
@@ -316,7 +318,7 @@ async function handlePostLgpdRemocao(
   rawBody: Uint8Array,
   email: string,
   env: ContaEnv,
-  deps: IdentidadeDeps,
+  deps: ContaDeps,
   h: Record<string, string>,
 ): Promise<Response> {
   if (rawBody.byteLength > 0) {
@@ -379,36 +381,57 @@ async function handlePostLgpdRemocao(
     }, h);
   }
 
-  // Usa apenas a data UTC (AAAA-MM-DD) tanto na Idempotency-Key quanto no corpo do email para manter o payload
-  // 100% idêntico byte a byte em retries no mesmo dia UTC (o Resend devolve 409 se a mesma chave chegar com corpo diferente).
-  const dayUtc = nowIso.slice(0, 10);
-  const mail = lgpdAlertEmail(email, dayUtc);
+  // Idempotency-Key estável por titular (`lgpd-<32 hex>`) e payload sem data variável: o Resend guarda a chave
+  // por 24 h exatamente, cobrindo toda a janela do cooldown inclusive na virada do dia UTC (23:59 -> 00:00) sem
+  // risco de 409 invalid_idempotent_request. O prazo do envio é limitado estritamente abaixo de LGPD_LEASE_MS.
+  const rawTimeout = deps.lgpdTimeoutMs ?? LGPD_FETCH_TIMEOUT_MS;
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
+    ? Math.max(1, Math.min(Math.floor(rawTimeout), LGPD_LEASE_MS - 1))
+    : LGPD_FETCH_TIMEOUT_MS;
+
+  const mail = lgpdAlertEmail(email);
   let outcome: 'sent' | 'concurrent' | 'failed' = 'failed';
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const res = await deps.fetch(RESEND_EMAILS_URL, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'content-type': 'application/json',
-        'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}-${dayUtc}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [destino],
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-      }),
+    const sendAttempt = (async (): Promise<{ outcome: 'sent' | 'concurrent' | 'failed'; status?: number }> => {
+      const res = await deps.fetch(RESEND_EMAILS_URL, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'content-type': 'application/json',
+          'Idempotency-Key': `lgpd-${emailHmac.slice(0, 32)}`,
+        },
+        body: JSON.stringify({
+          from,
+          to: [destino],
+          subject: mail.subject,
+          html: mail.html,
+          text: mail.text,
+        }),
+        signal: ac.signal,
+      });
+      if (res.ok) return { outcome: 'sent' };
+      if (res.status === 409 && (await isConcurrentIdempotent409(res))) return { outcome: 'concurrent' };
+      return { outcome: 'failed', status: res.status };
+    })();
+    // Evita rejeição sem tratamento se o fetch ou a leitura do corpo falhar depois que o prazo já estourou.
+    sendAttempt.catch(() => {});
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ac.abort();
+        reject(new Error(`tempo esgotado (${timeoutMs} ms)`));
+      }, timeoutMs);
     });
-    if (res.ok) {
-      outcome = 'sent';
-    } else if (res.status === 409 && (await isConcurrentIdempotent409(res))) {
-      outcome = 'concurrent';
-    } else {
-      console.error(`conta/lgpd-remocao envio falhou: HTTP ${res.status}`);
+    const resOutcome = await Promise.race([sendAttempt, timeoutPromise]);
+    outcome = resOutcome.outcome;
+    if (outcome === 'failed' && resOutcome.status !== undefined) {
+      console.error(`conta/lgpd-remocao envio falhou: HTTP ${resOutcome.status}`);
     }
   } catch (e) {
     console.error(`conta/lgpd-remocao envio falhou: ${motivo(e)}`);
+  } finally {
+    clearTimeout(timer);
   }
 
   if (outcome === 'concurrent') {
@@ -437,7 +460,7 @@ async function handlePostLgpdRemocao(
   }
 
   // Somente após 2xx do Resend promove o lease curto para a trava real de 24 h (monotônica). Se essa escrita
-  // posterior falhar no D1, o alerta já foi enviado e a Idempotency-Key diária protege contra duplicata, então
+  // posterior falhar no D1, o alerta já foi enviado e a Idempotency-Key de 24 h protege contra duplicata, então
   // logamos o erro sanitizado (sem email) e respondemos 200.
   try {
     await env.DB

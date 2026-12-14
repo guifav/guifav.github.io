@@ -48,10 +48,12 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 -- Em POST /conta/lgpd-remocao, o Worker adquire primeiro um lease curto atômico de 60 s (`now - 24 h + 60 s`) com
 -- `INSERT ... ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em WHERE lgpd_pedidos.pedido_em <= ?`
 -- antes de chamar o Resend (respondendo 429 se já houver trava ou lease ativo, inclusive na virada do dia UTC),
--- trata `409 concurrent_idempotent_requests` do Resend como `429` mantendo o lease curto, libera condicionalmente o
--- lease (`DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?`) em outras falhas do Resend (com
--- expiração automática em 60 s mesmo se o DELETE falhar) e só promove `pedido_em` para a trava real de 24 h (`now`)
--- após `2xx` do Resend (se a promoção pós-envio falhar no D1, loga sem PII e responde 200).
+-- envia ao Resend com prazo menor que o lease (30 s < 60 s), `Idempotency-Key` estável por titular (`lgpd-<32 hex>`,
+-- TTL de 24 h no Resend) e payload estável sem data variável no corpo, trata `409 concurrent_idempotent_requests`
+-- como `429` mantendo o lease curto, libera condicionalmente o lease (`DELETE FROM lgpd_pedidos WHERE email_hmac = ?
+-- AND pedido_em = ?`) em outras falhas ou timeout (com expiração automática em 60 s mesmo se o DELETE falhar) e só
+-- promove `pedido_em` para a trava real de 24 h (`now`) após `2xx` do Resend (se a promoção pós-envio falhar no D1,
+-- loga sem PII e responde 200).
 -- Remoção: `blog-src/scripts/conversoes_sync.py --forget --apply` apaga a linha pelo `email_hmac`.
 CREATE TABLE IF NOT EXISTS lgpd_pedidos (
   email_hmac TEXT PRIMARY KEY NOT NULL
