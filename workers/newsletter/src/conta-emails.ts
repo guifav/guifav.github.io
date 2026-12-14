@@ -174,6 +174,7 @@ async function readContactTopics(
   headers: Record<string, string>,
 ): Promise<TopicsFetch> {
   let after = '';
+  const seen = new Set<string>();
   let ei: TopicState = null;
   let radar: TopicState = null;
 
@@ -228,10 +229,11 @@ async function readContactTopics(
       return { ok: true, ei, radar };
     }
     const last = body.data.at(-1)?.id;
-    if (typeof last !== 'string' || !last || last === after) {
+    if (typeof last !== 'string' || !last || seen.has(last)) {
       console.error('conta/emails topicos cursor inválido');
       return { ok: false, status: 502 };
     }
+    seen.add(last);
     after = last;
   }
 
@@ -321,7 +323,7 @@ async function upsertActiveContact(
     console.error('conta/emails upsert falhou: HTTP 429');
     return { ok: false, status: 503 };
   }
-  if (created.status >= 500) {
+  if (created.status !== 409 && created.status !== 422) {
     console.error(`conta/emails upsert falhou: HTTP ${created.status}`);
     return { ok: false, status: 502 };
   }

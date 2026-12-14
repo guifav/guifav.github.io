@@ -60,6 +60,7 @@ interface SetupOpts {
   contactGetStatus?: number | (() => number | undefined);
   contactGetBadJson?: boolean;
   segmentsStatus?: number;
+  segmentsCursorMode?: 'repeat' | 'cycle' | 'missing' | (() => 'repeat' | 'cycle' | 'missing' | null);
   topicsStatus?: number | (() => number | undefined);
   topicsBadJson?: boolean;
   topicsBadSub?: boolean;
@@ -159,6 +160,17 @@ function setup(opts: SetupOpts = {}) {
       const q = new URL(url).searchParams;
       const limit = Number(q.get('limit') ?? 100);
       const after = q.get('after');
+      const cursorMode = typeof opts.segmentsCursorMode === 'function' ? opts.segmentsCursorMode() : opts.segmentsCursorMode;
+      if (cursorMode === 'repeat') {
+        return Response.json({ object: 'list', has_more: true, data: [{ id: 'seg-other', name: 'seg-other' }] });
+      }
+      if (cursorMode === 'cycle') {
+        const nextId = after === 'seg-a' ? 'seg-b' : 'seg-a';
+        return Response.json({ object: 'list', has_more: true, data: [{ id: nextId, name: nextId }] });
+      }
+      if (cursorMode === 'missing') {
+        return Response.json({ object: 'list', has_more: true, data: [] });
+      }
       const start = after ? state.segments.indexOf(after) + 1 : 0;
       const page = state.segments.slice(start, start + limit);
       return Response.json({
@@ -629,6 +641,106 @@ test('PUT /conta/emails: fallback 409 no POST /contacts aplica PATCH /topics ANT
   });
   assert.equal(sFail.state.unsubscribed, true, 'contato permanece unsubscribed se PATCH /topics falhou');
   assert.deepEqual(sFail.conversions(), []);
+
+  // Fallback de POST /contacts só vale para 409 ou 422; 400/401/403 falham fechado com 502, sem PATCH e com rollback D1!
+  for (const badStatus of [400, 401, 403]) {
+    const sBad4xx = setup({
+      contact: 'unsubscribed',
+      segments: ['seg-1'],
+      ei: 'opt_out',
+      radar: 'opt_out',
+      createStatus: badStatus,
+    });
+    const logsBad = await capturaErros(async () => {
+      const rBad = await sBad4xx.run(makeReq({
+        method: 'PUT',
+        tok,
+        body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+      }));
+      assert.equal(rBad.status, 502, `POST /contacts ${badStatus} deve responder 502`);
+    });
+    assert.ok(!sBad4xx.calls.some((c) => c.method === 'PATCH'), `POST /contacts ${badStatus} não pode disparar PATCH`);
+    assert.ok(!sBad4xx.calls.some((c) => c.url.includes('/segments/') && c.method === 'POST'), `POST /contacts ${badStatus} não pode disparar POST /segments`);
+    assert.equal(sBad4xx.state.unsubscribed, true);
+    assert.deepEqual(sBad4xx.conversions(), [], `POST /contacts ${badStatus} deve fazer rollback da prova no D1`);
+    assert.ok(logsBad.every((l) => !l.includes('leitor@exemplo.com')), logsBad.join('|'));
+  }
+
+  // POST /contacts 422 entra normalmente no fallback de PATCH + POST /segments
+  const s422 = setup({
+    contact: 'unsubscribed',
+    segments: ['seg-1'],
+    ei: 'opt_out',
+    radar: 'opt_in',
+    createStatus: 422,
+    addSegStatus: 409,
+  });
+  const r422 = await s422.run(makeReq({
+    method: 'PUT',
+    tok,
+    body: JSON.stringify({ lista: 'expert_insights', ativo: true }),
+  }));
+  assert.equal(r422.status, 200);
+  assert.equal(s422.state.unsubscribed, false);
+  assert.equal(s422.state.ei, 'opt_in');
+  assert.equal(s422.state.radar, 'opt_out');
+});
+
+test('inSegment fail-closed: has_more:true com cursor repetido, ciclo ou ausente responde 502 em GET e PUT (e indeterminado na confirmação)', async () => {
+  const tok = await token();
+
+  for (const mode of ['repeat', 'cycle', 'missing'] as const) {
+    const sGet = setup({
+      contact: 'active',
+      segments: ['seg-1'],
+      ei: 'opt_in',
+      radar: 'opt_in',
+      segmentsCursorMode: mode,
+    });
+    const rGet = await sGet.run(makeReq({ tok }));
+    assert.equal(rGet.status, 502, `GET /conta/emails com /segments ${mode} deve falhar fechado com 502`);
+
+    const sPut = setup({
+      contact: 'active',
+      segments: ['seg-1'],
+      ei: 'opt_out',
+      radar: 'opt_out',
+      segmentsCursorMode: mode,
+    });
+    const rPut = await sPut.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(rPut.status, 502, `PUT /conta/emails com /segments ${mode} deve falhar fechado com 502`);
+    assert.ok(!sPut.calls.some((c) => c.method === 'PATCH' || c.method === 'POST'));
+    assert.deepEqual(sPut.conversions(), []);
+  }
+
+  // Durante confirmActivatedInResend após queda de rede no PATCH aplicado: cursor inválido em /segments -> 'indeterminado'
+  // -> preserva prova no D1 e responde 502!
+  let badSegConfirm = false;
+  const sIndetSeg = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    onPatchTopics: () => {
+      badSegConfirm = true;
+    },
+    throwOnPatchTopics: () => 'after',
+    segmentsCursorMode: () => (badSegConfirm ? 'repeat' : null),
+  });
+  await capturaErros(async () => {
+    const r = await sIndetSeg.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(r.status, 502);
+  });
+  assert.equal(sIndetSeg.state.radar, 'opt_in');
+  assert.equal(sIndetSeg.conversions().length, 1, 'cursor inválido em /segments na confirmação é indeterminado e preserva prova no D1');
 });
 
 // ---------------------------------------------------------------- PUT ligar radar (Decisão 2) + idempotência + bloqueio

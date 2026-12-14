@@ -7975,6 +7975,7 @@ class AccountPageTest(unittest.TestCase):
         priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<h2 id="conta">', priv)
         for trecho in (
+            "dado ao confirmar a inscrição pelo link nos formulários públicos. Na área logada em <a href=\"/conta/#emails\">guifav.dev/conta/#emails</a>",
             "Artigos salvos.",
             "Emails e Radar pela área logada.",
             "sem novo link de confirmação por email",

@@ -15,6 +15,7 @@ export async function inSegment(
   headers: Record<string, string>,
 ): Promise<boolean | null> {
   let after = '';
+  const seen = new Set<string>();
   for (let i = 0; i < SEGMENT_MAX_PAGES; i++) {
     const q = new URLSearchParams({ limit: String(SEGMENT_PAGE) });
     if (after) q.set('after', after);
@@ -23,8 +24,10 @@ export async function inSegment(
     const body = (await res.json()) as { data?: Array<{ id?: unknown }>; has_more?: unknown };
     if (!Array.isArray(body.data)) return null;
     if (body.data.some((x) => x?.id === env.SEGMENT_ID)) return true;
+    if (body.has_more !== true) return false;
     const last = body.data.at(-1)?.id;
-    if (body.has_more !== true || typeof last !== 'string' || !last || last === after) return false;
+    if (typeof last !== 'string' || !last || seen.has(last)) return null;
+    seen.add(last);
     after = last;
   }
   return null;
