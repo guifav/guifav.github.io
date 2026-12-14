@@ -1,8 +1,9 @@
-// Área logada /conta/ (issue #284, cortes 1, 3 e 4): restaura sessão via window.guifavAuthGate, lê e salva perfil no D1
+// Área logada /conta/ (issue #284, cortes 1, 3, 4 e 5): restaura sessão via window.guifavAuthGate, lê e salva perfil no D1
 // (GET|PUT /conta/perfil), envia pedido de remoção LGPD (POST /conta/lgpd-remocao) com modal acessível, gerencia artigos
 // salvos (GET|PUT|DELETE /conta/salvos + /blog/catalogo.json com busca, filtros, lido/não lido e Desfazer), acompanha
 // progresso no Sutskever 30 (GET /curso/progresso), lê a edição mais recente do AI Intelligence Radar (/radar/rss.xml via
-// DOMParser seguro) e envia materiais por email (GET /conta/materiais e POST /conta/material).
+// DOMParser seguro), envia materiais por email (GET /conta/materiais e POST /conta/material) e gerencia preferências de
+// email (GET|PUT /conta/emails).
 // O email exibido na página vem exclusivamente do retorno autenticado de GET /conta/perfil (nunca de auth.js).
 (function () {
   var d = document;
@@ -14,6 +15,7 @@
   var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=sutskever-30';
   var MATERIAL_URL = API_BASE + '/conta/material';
   var MATERIAIS_URL = API_BASE + '/conta/materiais';
+  var EMAILS_URL = API_BASE + '/conta/emails';
   var CATALOGO_URL = '/blog/catalogo.json';
   var RADAR_RSS_URL = '/radar/rss.xml';
   var PERFIL_NOTA_KEY = 'guifav_conta_perfil_nota_dispensada';
@@ -151,6 +153,23 @@
   var materiaisErrEl = d.getElementById('materiais-erro-load');
   var materiaisReloadBtn = d.getElementById('materiais-recarregar');
 
+  // Aba Emails e Radar (#emails)
+  var emailsPanel = d.getElementById('p-emails');
+  var emailsEmailEl = d.getElementById('emails-email');
+  var emailsErrEl = d.getElementById('emails-erro-load');
+  var emailsErrMsgEl = d.getElementById('emails-erro-msg');
+  var emailsReloadBtn = d.getElementById('emails-recarregar');
+  var emailsBlockedEl = d.getElementById('emails-bloqueado');
+  var emailsLoadingEl = d.getElementById('emails-carregando');
+  var emailsListEl = d.getElementById('emails-lista');
+  var swRadarEl = d.getElementById('sw-radar');
+  var swEiEl = d.getElementById('sw-ei');
+
+  // Interruptor rápido do Radar na aba Início (montado dinamicamente em renderRadar)
+  var inicioRadarSwEl = null;
+  var inicioRadarSwLabelEl = null;
+  var inicioRadarSwRetryBtn = null;
+
   var gate = null;
   var gateTimer = null;
   var sessionSeq = 0;
@@ -192,6 +211,15 @@
   var materiaisState = 'idle'; // idle | loading | loaded | error
   var materiaisDownloads = {};
   var materiaisBusy = {};
+
+  var emailsReqSeq = 0;
+  var emailsLoadedUid = null;
+  var emailsLoading = false;
+  var emailsState = 'idle'; // idle | loading | loaded | error
+  var emailsData = null;
+  var emailsDirty = false;
+  var emailsErrorMsg = '';
+  var emailsMutOp = null;
 
   function setHidden(el, hide) {
     if (el) el.hidden = Boolean(hide);
@@ -343,12 +371,15 @@
       if (cursoLoadedUid !== loadedUid && !cursoLoading) loadCursoProgresso(loadedUid);
       if (radarState === 'idle') loadRadar();
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
+      if (emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
     } else if (chosen === 'salvos') {
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
     } else if (chosen === 'cursos') {
       if (cursoLoadedUid !== loadedUid && !cursoLoading) loadCursoProgresso(loadedUid);
     } else if (chosen === 'materiais') {
       if (materiaisLoadedUid !== loadedUid && !materiaisLoading) loadMateriais(loadedUid);
+    } else if (chosen === 'emails') {
+      if (emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
     }
   }
 
@@ -688,10 +719,59 @@
         wrap.appendChild(descDiv);
       }
 
+      var act = d.createElement('div');
+      act.setAttribute('class', 'conta-row-act');
+
+      var swLabel = d.createElement('span');
+      swLabel.setAttribute('class', 'conta-row-m');
+      swLabel.setAttribute('id', 'inicio-radar-sw-label');
+      swLabel.textContent = 'Verificando email...';
+      act.appendChild(swLabel);
+
+      var swRetry = d.createElement('button');
+      swRetry.setAttribute('type', 'button');
+      swRetry.setAttribute('class', 'conta-lnk');
+      swRetry.setAttribute('id', 'inicio-radar-sw-retry');
+      swRetry.textContent = 'Tentar novamente';
+      swRetry.hidden = true;
+      swRetry.addEventListener('click', function () {
+        if (!gate || !gate.logged()) return;
+        var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+        if (uid !== loadedUid) {
+          syncSession();
+          return;
+        }
+        loadEmails(uid);
+      });
+      act.appendChild(swRetry);
+
+      var swBtn = d.createElement('button');
+      swBtn.setAttribute('type', 'button');
+      swBtn.setAttribute('class', 'conta-sw is-pending');
+      swBtn.setAttribute('id', 'sw-radar-inicio');
+      swBtn.setAttribute('role', 'switch');
+      swBtn.setAttribute('aria-checked', 'false');
+      swBtn.setAttribute('aria-label', 'Receber o Radar por email');
+      swBtn.disabled = true;
+      swBtn.hidden = true;
+      swBtn.addEventListener('click', function () {
+        toggleEmail('radar', swBtn);
+      });
+      act.appendChild(swBtn);
+
+      inicioRadarSwEl = swBtn;
+      inicioRadarSwLabelEl = swLabel;
+      inicioRadarSwRetryBtn = swRetry;
+
       li.appendChild(wrap);
+      li.appendChild(act);
       inicioRadarListEl.appendChild(li);
       setHidden(inicioRadarListEl, false);
+      syncEmailsUi();
     } else {
+      inicioRadarSwEl = null;
+      inicioRadarSwLabelEl = null;
+      inicioRadarSwRetryBtn = null;
       clearChildren(inicioRadarListEl);
       setHidden(inicioRadarListEl, true);
     }
@@ -1000,6 +1080,266 @@
     });
   }
 
+  // ---- Preferências de email (#emails e interruptor rápido em #inicio) ----
+
+  function syncSwitchEl(btn, checked, pending, disabled, busy) {
+    if (!btn) return;
+    btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+    btn.disabled = Boolean(disabled);
+    btn.setAttribute('class', pending ? 'conta-sw is-pending' : 'conta-sw');
+    if (busy) btn.setAttribute('aria-busy', 'true');
+    else btn.removeAttribute('aria-busy');
+  }
+
+  function syncEmailsUi() {
+    var hasData = emailsState === 'loaded' && emailsData !== null;
+    var isBlocked = hasData && Boolean(emailsData.bloqueado);
+    var isPending = !hasData;
+    var canToggle = hasData && !isBlocked && !emailsMutOp;
+    var isBusy = emailsState === 'loading' || Boolean(emailsMutOp);
+    var radarOn = hasData && !isBlocked && Boolean(emailsData.radar);
+    var eiOn = hasData && !isBlocked && Boolean(emailsData.expert_insights);
+
+    setHidden(emailsLoadingEl, emailsState !== 'loading');
+    setHidden(emailsErrEl, emailsState !== 'error');
+    if (emailsErrMsgEl && emailsErrorMsg) emailsErrMsgEl.textContent = emailsErrorMsg;
+    setHidden(emailsBlockedEl, !isBlocked);
+    setHidden(emailsListEl, !hasData);
+
+    syncSwitchEl(swRadarEl, radarOn, isPending, !canToggle, isBusy);
+    syncSwitchEl(swEiEl, eiOn, isPending, !canToggle, isBusy);
+
+    if (inicioRadarSwEl) {
+      syncSwitchEl(inicioRadarSwEl, radarOn, isPending, !canToggle, isBusy);
+      setHidden(inicioRadarSwEl, !hasData || isBlocked);
+    }
+    if (inicioRadarSwLabelEl) {
+      if (emailsState === 'loading') {
+        inicioRadarSwLabelEl.setAttribute('role', 'status');
+        inicioRadarSwLabelEl.textContent = 'Verificando email...';
+      } else if (emailsState === 'error') {
+        inicioRadarSwLabelEl.setAttribute('role', 'alert');
+        inicioRadarSwLabelEl.textContent = 'Email indisponível';
+      } else if (isBlocked) {
+        inicioRadarSwLabelEl.setAttribute('role', 'status');
+        inicioRadarSwLabelEl.textContent = 'Email bloqueado';
+      } else {
+        inicioRadarSwLabelEl.removeAttribute('role');
+        inicioRadarSwLabelEl.textContent = 'Receber às 7h por email';
+      }
+    }
+    if (inicioRadarSwRetryBtn) {
+      inicioRadarSwRetryBtn.hidden = emailsState !== 'error';
+    }
+  }
+
+  function clearEmailsState() {
+    emailsReqSeq += 1;
+    emailsLoadedUid = null;
+    emailsLoading = false;
+    emailsState = 'idle';
+    emailsData = null;
+    emailsDirty = false;
+    emailsErrorMsg = '';
+    emailsMutOp = null;
+    if (emailsEmailEl) emailsEmailEl.textContent = '';
+    syncEmailsUi();
+  }
+
+  function invalidateEmailsCache(msg) {
+    emailsLoadedUid = null;
+    emailsData = null;
+    emailsState = 'error';
+    emailsDirty = true;
+    emailsErrorMsg = msg;
+  }
+
+  function loadEmails(uid) {
+    if (!emailsPanel && !inicioPanel) return;
+    var reqSeq = ++emailsReqSeq;
+    var seq = sessionSeq;
+    emailsLoading = true;
+    emailsDirty = false;
+    emailsState = 'loading';
+    emailsErrorMsg = '';
+    syncEmailsUi();
+
+    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
+      emailsLoading = false;
+      emailsData = null;
+      emailsState = 'error';
+      emailsErrorMsg = 'Não foi possível verificar suas preferências de email neste navegador.';
+      syncEmailsUi();
+      return;
+    }
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (reqSeq !== emailsReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        emailsLoadedUid = null;
+        emailsData = null;
+        emailsState = 'error';
+        emailsErrorMsg = 'Sua sessão expirou. Entre novamente com Google.';
+        syncEmailsUi();
+        return;
+      }
+      return w.fetch(EMAILS_URL, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token }
+      }).then(function (res) {
+        if (reqSeq !== emailsReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (reqSeq !== emailsReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (!res || !res.ok || !data || typeof data.expert_insights !== 'boolean' || typeof data.radar !== 'boolean') {
+            emailsLoadedUid = null;
+            emailsData = null;
+            emailsState = 'error';
+            emailsErrorMsg = (data && typeof data.erro === 'string' && data.erro)
+              ? data.erro
+              : (res && res.status === 401
+                ? 'Sua sessão expirou. Entre novamente com Google.'
+                : 'Não foi possível verificar suas preferências de email agora.');
+            syncEmailsUi();
+            return;
+          }
+          emailsData = {
+            expert_insights: Boolean(data.expert_insights),
+            radar: Boolean(data.radar),
+            bloqueado: Boolean(data.bloqueado)
+          };
+          emailsLoadedUid = uid;
+          emailsDirty = false;
+          emailsState = 'loaded';
+          emailsErrorMsg = '';
+          syncEmailsUi();
+        });
+      });
+    }).catch(function () {
+      if (reqSeq !== emailsReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      emailsLoadedUid = null;
+      emailsData = null;
+      emailsState = 'error';
+      emailsErrorMsg = 'Não foi possível verificar suas preferências de email agora. Confira sua conexão e tente novamente.';
+      syncEmailsUi();
+    }).finally(function () {
+      if (reqSeq === emailsReqSeq && seq === sessionSeq) {
+        emailsLoading = false;
+        if (emailsState === 'loading') {
+          emailsLoadedUid = null;
+          emailsData = null;
+          emailsState = 'error';
+          emailsErrorMsg = 'Não foi possível verificar suas preferências de email agora.';
+          syncEmailsUi();
+        }
+      }
+    });
+  }
+
+  function toggleEmail(lista, triggerBtn) {
+    if (emailsMutOp || emailsState !== 'loaded' || !emailsData || emailsData.bloqueado || !gate || !gate.logged()) return;
+    if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
+
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    var op = { seq: seq, uid: uid };
+    var nextAtivo = lista === 'radar' ? !emailsData.radar : !emailsData.expert_insights;
+    var hadFocus = Boolean(triggerBtn && d.activeElement === triggerBtn);
+    emailsMutOp = op;
+    syncEmailsUi();
+
+    var payload = readOriginForRequest();
+    payload.lista = lista;
+    payload.ativo = nextAtivo;
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        showToast('Sua sessão expirou. Entre novamente com Google.');
+        return;
+      }
+      return w.fetch(EMAILS_URL, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      }).then(function (res) {
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (res && res.ok && data && typeof data.expert_insights === 'boolean' && typeof data.radar === 'boolean') {
+            emailsData = {
+              expert_insights: Boolean(data.expert_insights),
+              radar: Boolean(data.radar),
+              bloqueado: false
+            };
+            emailsDirty = false;
+            if (lista === 'radar') {
+              if (nextAtivo) {
+                showToast(data.expert_insights_ligado_junto ? 'Radar ligado. Expert Insights também.' : 'Radar ligado.');
+              } else {
+                showToast('Radar desligado.');
+              }
+            } else {
+              showToast(nextAtivo ? 'Expert Insights ligado.' : 'Expert Insights desligado.');
+            }
+            return;
+          }
+          if (res && res.status === 403 && data && data.bloqueado === true) {
+            emailsData = { expert_insights: false, radar: false, bloqueado: true };
+            showToast(
+              (typeof data.erro === 'string' && data.erro)
+                ? data.erro
+                : 'Este email está bloqueado para envios no momento. Se quiser reativar, escreva para contact@guifav.dev.'
+            );
+            return;
+          }
+          var errMsg = (data && typeof data.erro === 'string' && data.erro)
+            ? data.erro
+            : (res && res.status === 401
+              ? 'Sua sessão expirou. Entre novamente com Google.'
+              : (res && res.status === 429
+                ? 'Muitas requisições. Tente novamente em instantes.'
+                : 'Não foi possível atualizar sua preferência agora. Tente novamente em instantes.'));
+          var isDeterministicClientErr = Boolean(
+            res && (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429)
+          );
+          if (!isDeterministicClientErr) {
+            invalidateEmailsCache(errMsg);
+          }
+          showToast(errMsg);
+        });
+      });
+    }).catch(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      var netMsg = 'Não foi possível atualizar sua preferência agora. Confira sua conexão e tente novamente.';
+      invalidateEmailsCache(netMsg);
+      showToast(netMsg);
+    }).finally(function () {
+      if (seq === sessionSeq && uid === loadedUid && emailsMutOp === op) {
+        emailsMutOp = null;
+      }
+      if (seq === sessionSeq && uid === loadedUid && gate && gate.logged()) {
+        syncEmailsUi();
+        if (hadFocus) {
+          var active = d.activeElement;
+          var lostFocus = !active || active === d.body || active === triggerBtn;
+          if (lostFocus) {
+            if (triggerBtn && !triggerBtn.hidden && !triggerBtn.disabled && typeof triggerBtn.focus === 'function') {
+              triggerBtn.focus();
+            } else if (emailsState === 'error') {
+              var retryTarget = triggerBtn === inicioRadarSwEl ? inicioRadarSwRetryBtn : emailsReloadBtn;
+              if (retryTarget && !retryTarget.hidden && typeof retryTarget.focus === 'function') {
+                retryTarget.focus();
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
   // ---- Limpeza de estado pessoal ----
 
   function clearSalvosState() {
@@ -1043,6 +1383,7 @@
     clearSalvosState();
     clearCursoState();
     clearMateriaisState();
+    clearEmailsState();
     hideToast();
   }
 
@@ -1806,6 +2147,7 @@
           if (emailInput) emailInput.value = currentProfile.email;
           if (lgpdModalEmail) lgpdModalEmail.textContent = currentProfile.email;
           if (materiaisEmailEl) materiaisEmailEl.textContent = currentProfile.email;
+          if (emailsEmailEl) emailsEmailEl.textContent = currentProfile.email;
           var prefillName = '';
           if (data.updated_at === null && !currentProfile.name && gate && typeof gate.displayName === 'function') {
             var dn = gate.displayName();
@@ -2117,6 +2459,30 @@
         return;
       }
       loadSalvos(uid);
+    });
+  }
+
+  if (emailsReloadBtn) {
+    emailsReloadBtn.addEventListener('click', function () {
+      if (!gate || !gate.logged()) return;
+      var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
+      loadEmails(uid);
+    });
+  }
+
+  if (swRadarEl) {
+    swRadarEl.addEventListener('click', function () {
+      toggleEmail('radar', swRadarEl);
+    });
+  }
+
+  if (swEiEl) {
+    swEiEl.addEventListener('click', function () {
+      toggleEmail('expert_insights', swEiEl);
     });
   }
 

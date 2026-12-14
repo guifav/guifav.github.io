@@ -1853,7 +1853,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 11 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos na área logada (#284, corte 3)
+        self.assertIn("Atualizada em 14 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
@@ -7916,6 +7916,80 @@ class AccountPageTest(unittest.TestCase):
                         ratio, 3.0,
                         f"{sel}: contraste {ratio:.2f}:1 (< 3.0) de {color_expr} sobre {bg_tok} no tema {theme_name}",
                     )
+
+    def test_conta_switch_ui_contrast_both_themes(self):
+        """WCAG 2.1 non-text contrast (>= 3:1) do interruptor .conta-sw desligado e ligado nos temas claro e escuro."""
+        site_css = (self.REPO / "assets" / "site.css").read_text(encoding="utf-8")
+        conta_css = (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8")
+        tokens_by_theme = {"light": {}, "dark": {}}
+        rules_by_sel: dict[str, dict[str, str]] = {}
+        for sheet in (site_css, conta_css):
+            for sels, decls, _ in C._css_rules(sheet):
+                for raw_sel in sels:
+                    sel = raw_sel.strip()
+                    if sel == ":root":
+                        for k, v, _ in decls:
+                            if k.startswith("--"):
+                                tokens_by_theme["light"][k] = v
+                                tokens_by_theme["dark"].setdefault(k, v)
+                    elif sel in ('[data-theme="dark"]', "[data-theme=dark]"):
+                        for k, v, _ in decls:
+                            if k.startswith("--"):
+                                tokens_by_theme["dark"][k] = v
+                    else:
+                        d = rules_by_sel.setdefault(sel, {})
+                        for k, v, _ in decls:
+                            d[k] = v
+
+        def border_color(sel: str, tokens: dict[str, str]):
+            d = rules_by_sel[sel]
+            raw = d.get("border-color")
+            if not raw and "border" in d:
+                raw = d["border"].split()[-1]
+            return C.css_color(raw, tokens)
+
+        self.assertEqual(C.css_color("var(--bg)", tokens_by_theme["light"]), (250, 250, 250))
+        self.assertEqual(C.css_color("var(--bg)", tokens_by_theme["dark"]), (10, 10, 10))
+        for theme in ("light", "dark"):
+            tok = tokens_by_theme[theme]
+            page_bg = C.css_color("var(--bg)", tok)
+            off_track = C.css_color(rules_by_sel[".conta-sw"]["background"], tok)
+            off_border = border_color(".conta-sw", tok)
+            off_knob = C.css_color(rules_by_sel[".conta-sw::after"]["background"], tok)
+            on_track = C.css_color(rules_by_sel[".conta-sw[aria-checked=true]"]["background"], tok)
+            on_border = border_color(".conta-sw[aria-checked=true]", tok)
+            on_knob = C.css_color(rules_by_sel[".conta-sw[aria-checked=true]::after"]["background"], tok)
+
+            for label, c1, c2 in (
+                ("desligado knob/trilha", off_knob, off_track),
+                ("desligado contorno/fundo", off_border, page_bg),
+                ("ligado knob/trilha", on_knob, on_track),
+                ("ligado contorno/fundo", on_border, page_bg),
+            ):
+                self.assertIsNotNone(c1, f"{theme}: {label} cor 1 nula")
+                self.assertIsNotNone(c2, f"{theme}: {label} cor 2 nula")
+                ratio = C.contrast_ratio(c1, c2)
+                self.assertGreaterEqual(ratio, 3.0, f"{theme}: {label} contraste {ratio:.2f}:1 < 3.0:1")
+
+    def test_privacy_policy_documents_logged_in_emails_materials_and_saved(self):
+        priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<h2 id="conta">', priv)
+        for trecho in (
+            "dado ao confirmar a inscrição pelo link nos formulários públicos. Na área logada em <a href=\"/conta/#emails\">guifav.dev/conta/#emails</a>",
+            "Artigos salvos.",
+            "Emails e Radar pela área logada.",
+            "sem novo link de confirmação por email",
+            "Os formulários públicos do blog e do Radar continuam exigindo confirmação por link no email.",
+            "como prova do seu consentimento",
+            "deduplicadas por combinação de listas e dia UTC",
+            "Ao ligar o Radar, os Expert Insights entram junto sempre que você não tiver desligado os Expert Insights individualmente antes",
+            "um descadastro geral anterior não conta como desligamento individual desse tópico",
+            "Materiais pela conta.",
+            "sem preencher formulário nem teste antirrobô",
+            "validade de 7 dias dos links",
+        ):
+            self.assertIn(trecho, priv)
+        self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
 
 
 if __name__ == "__main__":

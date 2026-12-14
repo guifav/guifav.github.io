@@ -1,6 +1,6 @@
-// Testes do /assets/conta.js (issue #284, cortes 1, 3 e 4): restauração de sessão, GET|PUT /conta/perfil,
-// modal LGPD, aba Início (faixa perfil incompleto, progresso Sutskever 30, RSS do Radar, 3 últimos salvos),
-// aba Artigos salvos, aba Cursos e aba Materiais e ferramentas (GET /conta/materiais + POST /conta/material).
+// Testes do /assets/conta.js (issue #284, cortes 1, 3, 4 e 5): restauração de sessão, GET|PUT /conta/perfil,
+// modal LGPD, aba Início (faixa perfil incompleto, progresso Sutskever 30, RSS do Radar + interruptor rápido, 3 últimos salvos),
+// aba Artigos salvos, aba Cursos, aba Materiais e ferramentas e aba Emails e Radar (GET|PUT /conta/emails).
 // Roda num contexto vm com DOM mínimo, window.guifavAuthGate falso e fetch interceptado, como auth.test.ts e curso.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +15,7 @@ const SALVOS_URL = 'https://insights.guifav.dev/conta/salvos';
 const CURSO_URL = 'https://insights.guifav.dev/curso/progresso?curso=sutskever-30';
 const MATERIAL_URL = 'https://insights.guifav.dev/conta/material';
 const MATERIAIS_URL = 'https://insights.guifav.dev/conta/materiais';
+const EMAILS_URL = 'https://insights.guifav.dev/conta/emails';
 const CATALOGO_URL = '/blog/catalogo.json';
 const RADAR_RSS_URL = '/radar/rss.xml';
 
@@ -265,6 +266,7 @@ interface SetupOpts {
   cursoProgresso?: { inscrito: boolean; aulas: number[] };
   radarXml?: string;
   downloads?: Record<string, string>;
+  initialEmails?: { expert_insights?: boolean; radar?: boolean; bloqueado?: boolean; eiOptedOut?: boolean };
   session?: Storage;
   local?: Storage;
   cookie?: string;
@@ -366,6 +368,18 @@ function setupConta(opts: SetupOpts = {}) {
     'mat-btn-mapa-decisao-ia': mkEl('button', { id: 'mat-btn-mapa-decisao-ia', 'data-label': 'Receber links por email' }),
     'mat-status-mapa-decisao-ia': mkEl('span', { id: 'mat-status-mapa-decisao-ia' }),
 
+    // Emails e Radar
+    'p-emails': mkEl('section', { id: 'p-emails', class: 'conta-panel' }),
+    'emails-email': mkEl('strong', { id: 'emails-email' }),
+    'emails-erro-load': mkEl('div', { id: 'emails-erro-load' }),
+    'emails-erro-msg': mkEl('span', { id: 'emails-erro-msg' }),
+    'emails-recarregar': mkEl('button', { id: 'emails-recarregar' }),
+    'emails-bloqueado': mkEl('div', { id: 'emails-bloqueado' }),
+    'emails-carregando': mkEl('p', { id: 'emails-carregando' }),
+    'emails-lista': mkEl('ul', { id: 'emails-lista' }),
+    'sw-radar': mkEl('button', { id: 'sw-radar', class: 'conta-sw is-pending', role: 'switch', 'aria-checked': 'false' }),
+    'sw-ei': mkEl('button', { id: 'sw-ei', class: 'conta-sw is-pending', role: 'switch', 'aria-checked': 'false' }),
+
     // Perfil e dados
     'p-perfil': new El('section', { id: 'p-perfil', class: 'conta-panel' }, onFocus),
     'perfil-erro-load': new El('div', { id: 'perfil-erro-load' }, onFocus),
@@ -408,16 +422,20 @@ function setupConta(opts: SetupOpts = {}) {
     'mat-badge-livro-desbloqueando-a-inteligencia-artificial', 'mat-status-livro-desbloqueando-a-inteligencia-artificial',
     'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
+    'p-emails', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista',
     'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
   ]) {
     els[id].hidden = true;
   }
   els['perfil-salvar'].disabled = true;
+  els['sw-radar'].disabled = true;
+  els['sw-ei'].disabled = true;
 
   const tabInicio = new El('a', { href: '#inicio', 'data-tab': 'inicio', 'aria-current': 'page' }, onFocus);
   const tabSalvos = new El('a', { href: '#salvos', 'data-tab': 'salvos' }, onFocus);
   const tabCursos = new El('a', { href: '#cursos', 'data-tab': 'cursos' }, onFocus);
   const tabMateriais = new El('a', { href: '#materiais', 'data-tab': 'materiais' }, onFocus);
+  const tabEmails = new El('a', { href: '#emails', 'data-tab': 'emails' }, onFocus);
   const tabPerfil = new El('a', { href: '#perfil', 'data-tab': 'perfil' }, onFocus);
 
   const docHandlers: Record<string, Array<(e: unknown) => void>> = {};
@@ -444,6 +462,12 @@ function setupConta(opts: SetupOpts = {}) {
     signOutCalls: 0,
     requireCalls: 0,
     salvos: (opts.initialSalvos ?? []).map((x) => ({ ...x })),
+    emails: {
+      expert_insights: opts.initialEmails?.expert_insights ?? false,
+      radar: opts.initialEmails?.radar ?? false,
+      bloqueado: opts.initialEmails?.bloqueado ?? false,
+      eiOptedOut: opts.initialEmails?.eiOptedOut ?? false,
+    },
   };
 
   const session = opts.session ?? new Storage();
@@ -527,6 +551,62 @@ function setupConta(opts: SetupOpts = {}) {
       state.salvos = state.salvos.filter((x) => x.slug !== slug);
       return { ok: true, status: 200, json: async () => ({ ok: true, slug }) };
     }
+    if (url === EMAILS_URL && method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          expert_insights: state.emails.bloqueado ? false : state.emails.expert_insights,
+          radar: state.emails.bloqueado ? false : state.emails.radar,
+          bloqueado: state.emails.bloqueado,
+        }),
+      };
+    }
+    if (url === EMAILS_URL && method === 'PUT') {
+      const b = JSON.parse(init?.body ?? '{}') as { lista?: string; ativo?: boolean };
+      if (b.ativo && state.emails.bloqueado) {
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({
+            ok: false,
+            bloqueado: true,
+            erro: 'Este email está bloqueado para envios no momento. Se quiser reativar, escreva para contact@guifav.dev.',
+          }),
+        };
+      }
+      let eiJunto = false;
+      if (b.lista === 'radar') {
+        if (b.ativo) {
+          const wasEi = state.emails.expert_insights;
+          state.emails.radar = true;
+          if (!wasEi && !state.emails.eiOptedOut) {
+            state.emails.expert_insights = true;
+            eiJunto = true;
+          }
+        } else {
+          state.emails.radar = false;
+        }
+      } else if (b.lista === 'expert_insights') {
+        if (b.ativo) {
+          state.emails.expert_insights = true;
+          state.emails.eiOptedOut = false;
+        } else {
+          state.emails.expert_insights = false;
+          state.emails.eiOptedOut = true;
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          expert_insights: state.emails.expert_insights,
+          radar: state.emails.radar,
+          expert_insights_ligado_junto: eiJunto,
+        }),
+      };
+    }
     return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'erro' }) };
   };
 
@@ -572,8 +652,8 @@ function setupConta(opts: SetupOpts = {}) {
         return null;
       },
       querySelectorAll: (sel: string) => {
-        if (sel === '.conta-panel') return [els['p-inicio'], els['p-salvos'], els['p-cursos'], els['p-materiais'], els['p-perfil']];
-        if (sel === '.conta-tabs a[data-tab]') return [tabInicio, tabSalvos, tabCursos, tabMateriais, tabPerfil];
+        if (sel === '.conta-panel') return [els['p-inicio'], els['p-salvos'], els['p-cursos'], els['p-materiais'], els['p-emails'], els['p-perfil']];
+        if (sel === '.conta-tabs a[data-tab]') return [tabInicio, tabSalvos, tabCursos, tabMateriais, tabEmails, tabPerfil];
         return [];
       },
       addEventListener: (type: string, fn: (e: unknown) => void) => {
@@ -618,7 +698,7 @@ function setupConta(opts: SetupOpts = {}) {
 
   return {
     els,
-    tabs: { inicio: tabInicio, salvos: tabSalvos, cursos: tabCursos, materiais: tabMateriais, perfil: tabPerfil },
+    tabs: { inicio: tabInicio, salvos: tabSalvos, cursos: tabCursos, materiais: tabMateriais, emails: tabEmails, perfil: tabPerfil },
     location: locationObj,
     state,
     session,
@@ -643,10 +723,13 @@ function setupConta(opts: SetupOpts = {}) {
   };
 }
 
-test('segurança e estrutura estática de /conta/: sem innerHTML em conta.js, 5 abas ativas sem Emails e Radar, links reais e GIF direto', () => {
+test('segurança e estrutura estática de /conta/: sem innerHTML em conta.js, 6 abas ativas incluindo Emails e Radar, links reais e GIF direto', () => {
   assert.ok(!CONTA_SRC.includes('innerHTML'), 'conta.js nunca deve usar innerHTML');
-  assert.ok(!CONTA_HTML.includes('data-tab="emails"'), 'aba Emails e Radar fica fora até o Corte 5');
-  assert.ok(!CONTA_HTML.includes('role="switch"'), 'interruptor rápido do Radar fica fora até o Corte 5');
+  assert.ok(CONTA_HTML.includes('data-tab="emails"'), 'aba Emails e Radar ativa no Corte 5');
+  assert.ok(CONTA_HTML.includes('id="p-emails"'), 'painel #p-emails presente');
+  assert.ok(CONTA_HTML.includes('id="emails-lista" hidden'), '#emails-lista inicia oculta para nunca mostrar switches como desligado antes da leitura');
+  assert.ok(CONTA_HTML.includes('role="switch"'), 'interruptores acessíveis presentes em #p-emails');
+  assert.ok(CONTA_HTML.includes('escolhe quais emails quer receber.'), 'lista deslogada atualizada com Emails e Radar');
   assert.ok(CONTA_HTML.includes('href="/assets/ciclo-dados-ia.gif" download data-ga-download="ciclo-dados-ia.gif"'));
   assert.ok(CONTA_HTML.includes('href="https://talkwithdata.ai"'));
   assert.ok(CONTA_HTML.includes('href="https://ia-caramelo.com"'));
@@ -2394,4 +2477,530 @@ test('retry de loadSalvos() não invalida loadProfile() pendente; troca de conta
   assert.equal(s.els['salvos-carregando'].hidden, true);
   assert.equal(s.els['salvos-lista'].children.length, 1);
   assert.equal(s.els['salvos-lista'].children[0].getAttribute('data-slug'), SLUG_B);
+});
+
+test('aba Emails e Radar: carga sob demanda única entre trocas de aba, sem repetir chamadas ao Resend, e limpeza no logout/troca de conta', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    initialEmails: { expert_insights: true, radar: false },
+  });
+  await flush();
+
+  // Abrir #perfil NÃO chama GET /conta/emails.
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL).length, 0);
+  assert.equal(s.els['emails-email'].textContent, 'ana@horizonte.com.br');
+
+  // Ir para #emails dispara exatamente 1 GET /conta/emails.
+  s.location.hash = '#emails';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(s.els['p-emails'].hidden, false);
+  assert.equal(s.tabs.emails.getAttribute('aria-current'), 'page');
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 1);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-ei'].disabled, false);
+  assert.equal(s.els['sw-radar'].disabled, false);
+
+  // Trocar para #inicio, #salvos, #emails e #inicio novamente NÃO repete GET /conta/emails.
+  for (const h of ['#inicio', '#salvos', '#emails', '#inicio']) {
+    s.location.hash = h;
+    s.emitWin('hashchange');
+    await flush();
+  }
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 1);
+
+  // Troca de conta (UidAna -> UidBruno) limpa o cache e recarrega para a nova conta.
+  s.state.emails = { expert_insights: false, radar: true, bloqueado: false, eiOptedOut: true };
+  s.state.uid = 'UidBruno';
+  s.state.token = 'tok-bruno';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 2);
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+
+  // Logout limpa estado, oculta switches e desabilita controles.
+  s.els['conta-sair'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-email'].textContent, '');
+  assert.equal(s.els['emails-lista'].hidden, true);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(s.els['sw-ei'].disabled, true);
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+});
+
+test('aba Emails e Radar e Início: loading e erro ocultam switches (nunca exibem desligado falso), exibem Tentar novamente e tratam bloqueio', async () => {
+  let resolveEmails!: (v: FetchResp) => void;
+  let mode: 'pending' | 'error' | 'blocked' | 'ok' = 'pending';
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && (init?.method ?? 'GET') === 'GET') {
+        if (mode === 'pending') return new Promise((r) => { resolveEmails = r; });
+        if (mode === 'error') return { ok: false, status: 503, json: async () => ({ ok: false, erro: 'Serviço ocupado.' }) };
+        if (mode === 'blocked') return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: false, bloqueado: true }) };
+        return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: true, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Enquanto carrega: #emails-lista e sw-radar-inicio ocultos e desabilitados (nunca mostra switch como desligado).
+  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  const labelInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-label')[0];
+  const retryInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-retry')[0];
+  assert.ok(swInicio);
+  assert.equal(s.els['emails-carregando'].hidden, false);
+  assert.equal(s.els['emails-lista'].hidden, true);
+  assert.equal(swInicio.hidden, true);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(s.els['sw-ei'].disabled, true);
+  assert.equal(swInicio.disabled, true);
+  assert.equal(labelInicio.textContent, 'Verificando email...');
+  swInicio.dispatch('click');
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT').length, 0);
+
+  // Responde 503 -> erro explícito + botão Tentar novamente (em #emails e #inicio), switches ocultos e desabilitados.
+  resolveEmails({ ok: false, status: 503, json: async () => ({ ok: false, erro: 'Serviço ocupado.' }) });
+  await flush();
+  assert.equal(s.els['emails-carregando'].hidden, true);
+  assert.equal(s.els['emails-erro-load'].hidden, false);
+  assert.equal(s.els['emails-erro-msg'].textContent, 'Serviço ocupado.');
+  assert.equal(s.els['emails-lista'].hidden, true);
+  assert.equal(swInicio.hidden, true);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(swInicio.disabled, true);
+  assert.equal(labelInicio.textContent, 'Email indisponível');
+  assert.equal(labelInicio.getAttribute('role'), 'alert');
+  assert.equal(retryInicio.hidden, false);
+
+  // Trocar para #emails sem clicar em Tentar novamente não martela GET /conta/emails automaticamente.
+  const getsBefore = s.fetchCalls.filter((c) => c.url === EMAILS_URL).length;
+  s.location.hash = '#emails';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL).length, getsBefore);
+
+  // Clicar em Tentar novamente no Início ou em Emails refaz GET; se conta bloqueada, mostra aviso transparente e bloqueia switches.
+  mode = 'blocked';
+  retryInicio.dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-erro-load'].hidden, true);
+  assert.equal(s.els['emails-bloqueado'].hidden, false);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(s.els['sw-ei'].disabled, true);
+  assert.equal(swInicio.hidden, true);
+  assert.equal(labelInicio.textContent, 'Email bloqueado');
+
+  // Recarregando desbloqueada -> switches visíveis, habilitados e refletindo estado real.
+  mode = 'ok';
+  s.els['emails-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-bloqueado'].hidden, true);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(swInicio.hidden, false);
+  assert.equal(s.els['sw-radar'].disabled, false);
+  assert.equal(s.els['sw-ei'].disabled, false);
+  assert.equal(swInicio.disabled, false);
+  assert.equal(labelInicio.textContent, 'Receber às 7h por email');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(swInicio.getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+});
+
+test('aba Emails e Radar e Início: ligar Radar liga Expert Insights junto com toast, sincroniza os dois interruptores e desliga individualmente', async () => {
+  const sessionOrig = new Storage();
+  sessionOrig.setItem('site_origin_v1', JSON.stringify({ canal: 'social', fonte: 'linkedin', entrada: '/conta/' }));
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    session: sessionOrig,
+    initialEmails: { expert_insights: false, radar: false },
+  });
+  await flush();
+
+  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  assert.ok(swInicio);
+  assert.equal(swInicio.hidden, false);
+  assert.equal(swInicio.disabled, false);
+  assert.equal(swInicio.getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+
+  // 1) Ligar Radar pelo interruptor rápido da aba Início -> liga Radar e Expert Insights juntos + toast específico.
+  swInicio.dispatch('click');
+  await flush();
+  const puts = s.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT');
+  assert.equal(puts.length, 1);
+  const put1 = JSON.parse(puts[0].init?.body ?? '{}');
+  assert.equal(put1.lista, 'radar');
+  assert.equal(put1.ativo, true);
+  assert.equal(put1.canal, 'social');
+  assert.equal(put1.fonte, 'linkedin');
+  assert.equal(swInicio.getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Radar ligado. Expert Insights também.');
+
+  // 2) Desligar apenas Expert Insights na aba Emails e Radar -> Radar continua ligado nos dois lugares.
+  s.els['sw-ei'].dispatch('click');
+  await flush();
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(swInicio.getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Expert Insights desligado.');
+
+  // 3) Desligar e religar Radar -> agora Expert Insights permanece desligado e toast diz apenas "Radar ligado.".
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+  assert.equal(swInicio.getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Radar desligado.');
+
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(swInicio.getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Radar ligado.');
+});
+
+test('aba Emails e Radar: falha 502 ou erro de rede no PUT invalida cache, oculta switches e exige nova leitura ao vivo', async () => {
+  let putMode: '502' | 'network' | '429' = '502';
+  let serverState = { expert_insights: true, radar: false, bloqueado: false };
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#emails',
+    fetchFn: async (url, init) => {
+      const method = init?.method ?? 'GET';
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && method === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ...serverState }) };
+      }
+      if (url === EMAILS_URL && method === 'PUT') {
+        if (putMode === '502') {
+          serverState = { expert_insights: true, radar: true, bloqueado: false };
+          return { ok: false, status: 502, json: async () => ({ ok: false, erro: 'Falha temporária no servidor.' }) };
+        }
+        if (putMode === 'network') {
+          serverState = { expert_insights: true, radar: false, bloqueado: false };
+          throw new TypeError('Failed to fetch');
+        }
+        return { ok: false, status: 429, json: async () => ({ ok: false, erro: 'Muitas requisições.' }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const countGets = () => s.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length;
+  assert.equal(countGets(), 1);
+  assert.equal(s.els['sw-radar'].disabled, false);
+
+  // 1) PUT retorna 502 -> invalida cache, oculta #emails-lista e exibe erro com Tentar novamente.
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-erro-load'].hidden, false);
+  assert.equal(s.els['emails-erro-msg'].textContent, 'Falha temporária no servidor.');
+  assert.equal(s.els['emails-lista'].hidden, true);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(s.els['sw-ei'].disabled, true);
+
+  // Clicar em Tentar novamente refaz GET /conta/emails e recupera estado real.
+  s.els['emails-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(countGets(), 2);
+  assert.equal(s.els['emails-erro-load'].hidden, true);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(s.els['sw-radar'].disabled, false);
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+
+  // 2) Erro de rede no PUT também invalida cache; trocar para #inicio dispara novo GET ao vivo.
+  putMode = 'network';
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-erro-load'].hidden, false);
+  assert.equal(s.els['emails-lista'].hidden, true);
+  assert.equal(s.els['sw-radar'].disabled, true);
+
+  s.location.hash = '#inicio';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(countGets(), 3, 'trocar de aba após falha indeterminada no PUT deve refazer GET /conta/emails');
+  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  assert.equal(swInicio.hidden, false);
+  assert.equal(swInicio.disabled, false);
+  assert.equal(swInicio.getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+
+  // 3) 429 mantém cache e switches visíveis/habilitados.
+  putMode = '429';
+  s.location.hash = '#emails';
+  s.emitWin('hashchange');
+  await flush();
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-erro-load'].hidden, true);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(s.els['sw-radar'].disabled, false);
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+});
+
+test('aba Emails e Radar (isolamento de emailsReqSeq): retry em outra aba não cancela GET /conta/emails e troca A -> B descarta resposta tardia', async () => {
+  let resolveEmailsSlowA: ((v: FetchResp) => void) | null = null;
+  let resolveEmailsRetryA: ((v: FetchResp) => void) | null = null;
+  let perfilCalls = 0;
+  let emailsCallsA = 0;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return { ok: true, status: 200, json: async () => ({ email: 'b@x.com', name: 'Bruno', role: 'CTO', company: 'B', company_website: '', updated_at: null }) };
+        }
+        perfilCalls += 1;
+        if (perfilCalls === 1) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        return { ok: true, status: 200, json: async () => ({ email: 'a@x.com', name: 'Ana', role: 'CTO', company: 'A', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        if (auth === 'Bearer tok-B') {
+          return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: true, bloqueado: false }) };
+        }
+        emailsCallsA += 1;
+        if (emailsCallsA === 1) return new Promise<FetchResp>((r) => { resolveEmailsSlowA = r; });
+        return new Promise<FetchResp>((r) => { resolveEmailsRetryA = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Perfil falhou na 1a tentativa e GET /conta/emails de A está pendente.
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+  assert.equal(s.els['emails-carregando'].hidden, false);
+  assert.ok(resolveEmailsSlowA, 'GET /conta/emails pendente');
+
+  // Usuário clica em Tentar novamente no perfil: NÃO pode cancelar nem travar GET /conta/emails!
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['perfil-erro-load'].hidden, true);
+  assert.equal(s.els['conta-email'].textContent, 'a@x.com');
+
+  resolveEmailsSlowA!({ ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) });
+  await flush();
+  assert.equal(s.els['emails-carregando'].hidden, true);
+  assert.equal(s.els['emails-lista'].hidden, false);
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'false');
+
+  // Agora dispara um 2o GET /conta/emails pendente em A e troca para B antes de resolver.
+  s.els['emails-recarregar'].dispatch('click');
+  await flush();
+  assert.ok(resolveEmailsRetryA, '2o GET /conta/emails de A pendente');
+
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'b@x.com');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+
+  // Resposta tardia de A é descartada sem sobrescrever o estado de B nem reabrir loading.
+  resolveEmailsRetryA!({ ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) });
+  await flush();
+  assert.equal(s.els['emails-carregando'].hidden, true);
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'false');
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+});
+
+test('aba Emails e Radar (posse de mutação A -> B): .finally atrasado de PUT de A não limpa emailsMutOp de B', async () => {
+  let resolvePutA!: (v: FetchResp) => void;
+  let resolvePutB!: (v: FetchResp) => void;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#emails',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PERFIL_URL) {
+        const isA = auth === 'Bearer tok-A';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: isA ? 'a@x.com' : 'b@x.com', name: isA ? 'Ana' : 'Bruno', role: 'CTO', company: 'X', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: false, bloqueado: false }) };
+      }
+      if (url === EMAILS_URL && m === 'PUT') {
+        if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolvePutA = r; });
+        return new Promise<FetchResp>((r) => { resolvePutB = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Conta A inicia PUT pendente.
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.ok(resolvePutA, 'PUT de A pendente');
+  assert.equal(s.els['sw-radar'].disabled, true);
+
+  // Troca para conta B e conta B inicia seu próprio PUT pendente.
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['sw-radar'].disabled, false);
+
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.ok(resolvePutB, 'PUT de B pendente');
+  assert.equal(s.els['sw-radar'].disabled, true);
+
+  // PUT atrasado de A resolve com erro: NÃO pode limpar emailsMutOp de B nem reabilitar switch de B!
+  resolvePutA({ ok: false, status: 502, json: async () => ({ ok: false, erro: 'Falha A.' }) });
+  await flush();
+  assert.equal(s.els['sw-radar'].disabled, true, 'switch de B permanece desabilitado enquanto PUT de B está em curso');
+  assert.equal(s.els['emails-erro-load'].hidden, true, 'erro tardio de A não invalida cache de B');
+
+  // Clique duplicado em B ainda é ignorado porque emailsMutOp de B continua ativo.
+  const putsB = () => s.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT' && c.init?.headers?.Authorization === 'Bearer tok-B').length;
+  s.els['sw-radar'].dispatch('click');
+  assert.equal(putsB(), 1);
+
+  // PUT de B conclui normalmente.
+  resolvePutB({ ok: true, status: 200, json: async () => ({ ok: true, expert_insights: true, radar: true, expert_insights_ligado_junto: true }) });
+  await flush();
+  assert.equal(s.els['sw-radar'].disabled, false);
+  assert.equal(s.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(s.els['sw-ei'].getAttribute('aria-checked'), 'true');
+});
+
+test('aba Emails e Radar e Início (teclado/foco): restaura foco no switch após PUT, move foco para Tentar novamente em 502 e não rouba foco manual', async () => {
+  let putMode: 'ok' | '502' = 'ok';
+  let resolveSlowPut: ((v: FetchResp) => void) | null = null;
+  let holdPut = false;
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: false, bloqueado: false }) };
+      }
+      if (url === EMAILS_URL && m === 'PUT') {
+        if (holdPut) return new Promise<FetchResp>((r) => { resolveSlowPut = r; });
+        if (putMode === '502') return { ok: false, status: 502, json: async () => ({ ok: false, erro: 'Falha temporária.' }) };
+        const b = JSON.parse(init?.body ?? '{}') as { lista?: string; ativo?: boolean };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            expert_insights: b.lista === 'expert_insights' ? Boolean(b.ativo) : true,
+            radar: b.lista === 'radar' ? Boolean(b.ativo) : false,
+            expert_insights_ligado_junto: b.lista === 'radar' && Boolean(b.ativo),
+          }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // 1) Foco no switch do Início: ao desabilitar durante PUT o foco cai para body; ao reabilitar, volta para sw-radar-inicio!
+  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  const retryInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-retry')[0];
+  swInicio.focus();
+  assert.equal(s.activeElement(), swInicio);
+  swInicio.dispatch('click');
+  await flush();
+  assert.equal(swInicio.disabled, false);
+  assert.equal(s.activeElement(), swInicio, 'foco restaurado no interruptor rápido do Início após PUT bem-sucedido');
+
+  // 2) Se o usuário moveu o foco manualmente para outro controle durante um PUT lento, não rouba o foco ao finalizar.
+  holdPut = true;
+  s.location.hash = '#emails';
+  s.emitWin('hashchange');
+  await flush();
+  s.els['sw-ei'].focus();
+  s.els['sw-ei'].dispatch('click');
+  await flush();
+  assert.ok(resolveSlowPut);
+  s.tabs.emails.focus();
+  assert.equal(s.activeElement(), s.tabs.emails);
+  resolveSlowPut!({ ok: true, status: 200, json: async () => ({ ok: true, expert_insights: false, radar: true, expert_insights_ligado_junto: false }) });
+  await flush();
+  assert.equal(s.activeElement(), s.tabs.emails, 'não rouba foco movido manualmente pelo usuário');
+
+  // 3) Foco em #sw-radar quando PUT retorna 502 (switch fica oculto/desabilitado): foco vai para #emails-recarregar!
+  holdPut = false;
+  putMode = '502';
+  s.els['sw-radar'].focus();
+  s.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-erro-load'].hidden, false);
+  assert.equal(s.activeElement(), s.els['emails-recarregar'], 'em erro 502 no PUT em #emails, foco vai para Tentar novamente');
+
+  // 4) Mesmo comportamento no Início: foco em sw-radar-inicio + 502 -> foco vai para inicio-radar-sw-retry!
+  s.els['emails-recarregar'].dispatch('click');
+  await flush();
+  s.location.hash = '#inicio';
+  s.emitWin('hashchange');
+  await flush();
+  swInicio.focus();
+  swInicio.dispatch('click');
+  await flush();
+  assert.equal(retryInicio.hidden, false);
+  assert.equal(s.activeElement(), retryInicio, 'em erro 502 no PUT no Início, foco vai para Tentar novamente do Início');
 });

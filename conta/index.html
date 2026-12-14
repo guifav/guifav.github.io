@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="description" content="Área logada de guifav.dev: acesse artigos salvos, acompanhe cursos, receba materiais por email e edite seu perfil."/>
+  <meta name="description" content="Área logada de guifav.dev: acesse artigos salvos, acompanhe cursos, receba materiais por email, escolha seus emails e edite seu perfil."/>
   <meta name="robots" content="noindex, nofollow"/>
   <title>Minha conta | Guilherme Favaron</title>
   <meta name="author" content="Guilherme Favaron">
   <link rel="stylesheet" href="/assets/site.css?v=202612092100">
-  <link rel="stylesheet" href="/assets/conta.css?v=202612100500">
+  <link rel="stylesheet" href="/assets/conta.css?v=202612140010">
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
   <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'conta'});</script>
   <!-- Microsoft Clarity (mapas de calor e gravações de sessão; área logada e formulários mascarados), só depois do aceite dos cookies (#68) -->
@@ -45,7 +45,7 @@
           <li>salva artigos para ler depois;</li>
           <li>acompanha o progresso nos cursos do site;</li>
           <li>recebe os materiais por email sem preencher formulário;</li>
-          <li>edita os dados do seu perfil e solicita a remoção dos dados.</li>
+          <li>escolhe quais emails quer receber.</li>
         </ul>
         <button class="btn btn-primary" id="conta-entrar" type="button">Entrar com Google</button>
         <p class="conta-erro" id="conta-entrar-status" role="status" hidden></p>
@@ -64,6 +64,7 @@
             <a href="#salvos" data-tab="salvos">Artigos salvos</a>
             <a href="#cursos" data-tab="cursos">Cursos</a>
             <a href="#materiais" data-tab="materiais">Materiais e ferramentas</a>
+            <a href="#emails" data-tab="emails">Emails e Radar</a>
             <a href="#perfil" data-tab="perfil">Perfil e dados</a>
           </nav>
         </div>
@@ -281,6 +282,44 @@
           </div>
         </section>
 
+        <section class="conta-panel" id="p-emails" hidden>
+          <p class="conta-intro">Emails enviados para <strong id="emails-email"></strong>. Ao ligar o Radar pela primeira vez, os Expert Insights ligam junto; depois, cada um liga e desliga separadamente. As mudanças valem na hora.</p>
+
+          <div id="emails-erro-load" class="conta-alert" role="alert" hidden>
+            <span id="emails-erro-msg">Não foi possível verificar suas preferências de email agora.</span>
+            <button class="btn" id="emails-recarregar" type="button">Tentar novamente</button>
+          </div>
+
+          <div id="emails-bloqueado" class="conta-alert" role="status" hidden>
+            <span>Este email está bloqueado para envios no momento. Se quiser reativar, escreva para <strong>contact@guifav.dev</strong>.</span>
+          </div>
+
+          <p class="conta-empty" id="emails-carregando" role="status" hidden>Carregando suas preferências de email...</p>
+
+          <ul class="conta-list" id="emails-lista" hidden>
+            <li class="conta-row">
+              <div>
+                <div class="conta-row-t">AI Intelligence Radar</div>
+                <div class="conta-row-m">Todo dia às 7h &middot; remetente radar@expert.guifav.dev</div>
+              </div>
+              <div class="conta-row-act">
+                <button class="conta-sw is-pending" id="sw-radar" type="button" role="switch" aria-checked="false" aria-label="AI Intelligence Radar" disabled></button>
+              </div>
+            </li>
+            <li class="conta-row">
+              <div>
+                <div class="conta-row-t">Expert Insights</div>
+                <div class="conta-row-m">Artigos novos do blog &middot; remetente insights@expert.guifav.dev</div>
+              </div>
+              <div class="conta-row-act">
+                <button class="conta-sw is-pending" id="sw-ei" type="button" role="switch" aria-checked="false" aria-label="Expert Insights" disabled></button>
+              </div>
+            </li>
+          </ul>
+
+          <p class="conta-row-m conta-emails-foot">Para sair de tudo, desligue os dois. Os links de material que você pedir continuam chegando.</p>
+        </section>
+
         <section class="conta-panel" id="p-perfil" hidden>
           <div id="perfil-erro-load" class="conta-alert" role="alert" hidden>
             <span id="perfil-erro-msg">Não foi possível carregar seu perfil agora.</span>
@@ -399,6 +438,6 @@
   <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202612100500"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
-  <script src="/assets/conta.js?v=202612100500"></script>
+  <script src="/assets/conta.js?v=202612140010"></script>
 </body>
 </html>
