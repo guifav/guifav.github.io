@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="SWE-Fuzz transforma coding agents em fuzzers autônomos; Auto-KForge mostra por que kernels rápidos exigem correção e cobertura."/>
+  <title>Agentes ampliam testes e cobertura real | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Agentes ampliam testes e cobertura real | Guilherme Favaron">
+  <meta property="og:description" content="SWE-Fuzz transforma coding agents em fuzzers autônomos; Auto-KForge mostra por que kernels rápidos exigem correção e cobertura.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-14/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-14T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-14T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Agentes ampliam testes e cobertura real | Guilherme Favaron"/>
+  <meta name="twitter:description" content="SWE-Fuzz transforma coding agents em fuzzers autônomos; Auto-KForge mostra por que kernels rápidos exigem correção e cobertura."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-14/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-14T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-14/#edicao","headline":"Agentes ampliam testes e cobertura real: AI Intelligence Radar, 14 de dezembro de 2026","description":"SWE-Fuzz transforma coding agents em fuzzers autônomos; Auto-KForge mostra por que kernels rápidos exigem correção e cobertura.","url":"https://guifav.dev/radar/2026-12-14/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-14/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-14/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-14T07:00:00-03:00","dateModified":"2026-12-14T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://arxiv.org/abs/2612.11350","https://github.com/ise-uiuc/SWE-Fuzz","https://arxiv.org/abs/2612.15895"],"about":[{"@type":"Thing","name":"SWE-Fuzz"},{"@type":"Thing","name":"coding agents"},{"@type":"Thing","name":"fuzzing"},{"@type":"Thing","name":"cobertura de ramos"},{"@type":"Thing","name":"GPT-6.1-Sol"},{"@type":"Thing","name":"Auto-KForge"},{"@type":"Thing","name":"Gimlet Labs"},{"@type":"Thing","name":"KernelBench"},{"@type":"Thing","name":"speed-of-light"},{"@type":"Thing","name":"PagedAttention"}],"keywords":"SWE-Fuzz, coding agents, fuzzing, cobertura de ramos, GPT-6.1-Sol, Auto-KForge, Gimlet Labs, KernelBench, speed-of-light, PagedAttention"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-14/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Agentes ampliam testes e cobertura real","item":"https://guifav.dev/radar/2026-12-14/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Agentes ampliam testes e cobertura real</div>
+      <article>
+        <h1>Agentes ampliam testes e cobertura real</h1>
+        <p class="meta"><time datetime="2026-12-14">14 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Dois preprints publicados em 7 e 9 de dezembro de 2026 deslocam a conversa sobre agentes da demonstração para a verificação. O SWE-Fuzz usa coding agents de prateleira para gerar testes de sistema orientados por cobertura de ramos e relata 339 defeitos antes desconhecidos em 25 programas. O Auto-KForge, aplicado à geração de kernels para inferência, mostra que um speedup isolado pode esconder baseline fraca, precisão relaxada ou desempenho restrito à forma usada no ajuste. Os dois trabalhos são estudos dos próprios autores, sem replicação independente, e medem escopos diferentes: programas C e C++ maduros no primeiro, kernels e configurações específicas de hardware no segundo. A lição comum para quem opera agentes é medir o comportamento que chega à produção, com oráculos explícitos, entradas representativas e custo registrado.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="swe-fuzz-agentes-autonomos">
+            <h3>1. SWE-Fuzz leva coding agents a fuzzing autônomo e encontra 339 defeitos</h3>
+            <p><strong>O que aconteceu.</strong> O preprint SWE-Fuzz foi submetido ao arXiv na tarde de 7 de dezembro de 2026, no horário de Brasília. A pesquisa avalia um pipeline que dá a coding agents de prateleira o objetivo de aumentar a cobertura de ramos e ferramentas de feedback. Em sessões novas sucessivas, o agente escreve testes de sistema pela interface de linha de comando; quando os ganhos diminuem, sessões direcionadas atacam grupos de ramos ainda não cobertos. A configuração principal usa GPT-6.1-Sol no Codex CLI. Nos 12 módulos de programas C e C++ avaliados, o pipeline cobre 85,5% dos ramos, contra 64,8% dos testes dos desenvolvedores e 74,2% da união de todas as baselines. Os testes dos desenvolvedores incluem chamadas unitárias, enquanto o SWE-Fuzz usa só a linha de comando; os autores também repetem cinco vezes a comparação em seis módulos representativos e relatam que cada execução do SWE-Fuzz supera cada execução dos demais fuzzers. Em uma campanha separada sobre 25 programas, a reprodução dos testes finais e das execuções descartadas em builds com asserções e sanitizers expõe 339 defeitos antes desconhecidos. Até a escrita do artigo, 126 foram relatados, 120 confirmados pelos mantenedores e 96 corrigidos; 216 dos 339 aparecem somente nas execuções descartadas recuperadas dos transcripts. O artefato público inclui prompts, suites finais, tabelas, scripts e o estado dos relatos.</p>
+            <p><strong>O que isso significa.</strong> O resultado não mostra apenas que um modelo escreve testes: mostra um loop operacional em que a cobertura medida orienta a próxima sessão, e o histórico de comandos vira matéria-prima para encontrar falhas que a suite final não conserva. A cobertura de ramos, porém, não é prova de correção nem de segurança. Ela precisa ser combinada a oráculos, builds instrumentados e triagem, e os números não autorizam concluir que o método substitui testes de desenvolvedores ou fuzzers em outras linguagens e sistemas.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um módulo com interface de linha de comando pode ganhar uma campanha piloto sem a construção de um fuzzer específico, desde que o agente trabalhe em ambiente isolado e os testes tenham oráculos verificáveis.</li><li><strong>Empresa média e B2B com dado sensível:</strong> a combinação de feedback de cobertura, builds com asserções e sanitizers e revisão das falhas oferece uma camada adicional de teste, com custo e escopo medidos antes de ampliar o acesso do agente ao repositório.</li><li><strong>Empresa grande e B2B2C:</strong> a descoberta de defeitos em execuções descartadas mostra que transcripts e reprodutores também são artefatos de qualidade; retenção, deduplicação, triagem e política de relato aos mantenedores precisam entrar no desenho operacional.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Organizações que mantêm programas com interface de linha de comando, especialmente equipes de plataforma, compiladores, bancos de dados e infraestrutura em C e C++, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: preprint único, sem replicação independente. Os autores disponibilizam código, prompts, suites e tabelas. As comparações usam commits fixados em outubro de 2026, 12 módulos de programas C e C++ maduros e cinco repetições apenas nos seis módulos representativos. O estudo ressalva que código e testes públicos podem ter estado no treinamento dos modelos e que os resultados podem não generalizar para outros sistemas, módulos e linguagens. Os custos são preços de tabela dos modelos, não uma estimativa universal de retorno.</p>
+            <p><strong>O que fazer.</strong> Escolher um módulo com interface de linha de comando e executar um piloto em contêiner isolado, sem acesso aos testes dos desenvolvedores nem à rede além do modelo. Medir cobertura de ramos a cada rodada, exigir oráculos derivados da especificação e abrir sessões novas até os ganhos estabilizarem; depois, usar sessões direcionadas para os ramos restantes. Reproduzir testes finais e execuções descartadas com asserções e sanitizers, revisar manualmente as causas-raiz e confirmar cada defeito na versão atual antes de relatá-lo. Registrar custo de modelo e de computação e comparar com a estratégia de teste já existente, sem tratar cobertura como suficiente.</p>
+            <p><strong>O que monitorar.</strong> Replicações independentes, resultados em outras linguagens e interfaces, confirmação e correção dos demais defeitos pelos mantenedores, custo por defeito útil e a eficácia da recuperação de execuções descartadas.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.11350" target="_blank" rel="noopener">SWE-Fuzz: Coding Agents Are Autonomous Software Fuzzers</a> · <a href="https://github.com/ise-uiuc/SWE-Fuzz" target="_blank" rel="noopener">Artefato público do SWE-Fuzz</a></p>
+          </div>
+          <div class="sinal" id="auto-kforge-alem-speedup">
+            <h3>2. Auto-KForge mede kernels por limite de hardware, contrato e cobertura</h3>
+            <p><strong>O que aconteceu.</strong> O preprint Beyond Speedups foi submetido ao arXiv na noite de 9 de dezembro de 2026, no horário de Brasília. Ele descreve o Auto-KForge, sistema da Gimlet Labs para gerar kernels com agentes, compilá-los e medi-los em hardware real, inclusive em inferência de produção. O trabalho propõe três objetivos: capacidade medida pela fração do limite teórico do hardware, speed-of-light ou SOL; correção pelo contrato numérico e funcional fora da tolerância e das entradas testadas; e cobertura pelo desempenho em todas as formas de entrada relevantes. Em seis problemas do KernelBench Level 2, kernels compatíveis com bf16 alcançam 10,3 vezes de speedup geométrico médio contra a baseline original em fp32, que aceita saídas de menor precisão dentro de uma tolerância, mas 2,24 vezes contra uma baseline em bf16 com entradas normalizadas e checagem explícita de saída. Um kernel Conv3D é 4,6 vezes mais rápido que sua baseline bf16 e atinge apenas 4% do SOL; GEMMs com speedups entre 1,8 e 2,2 vezes chegam a até 70%. Em outro caso, conhecimento extraído da documentação NVIDIA Blackwell reduz em mais 22% o tempo de um kernel de atenção que já era 2,4 vezes mais rápido que uma referência Triton ajustada. Na inferência de gpt-oss-120b numa AMD MI350X, um kernel PagedAttention em HIP eleva a vazão de prefill de 20.000 para 27.000 tokens por segundo, ganho de 35% de ponta a ponta sobre uma configuração otimizada do vLLM, medido com 4.000 tokens de prefill, cache existente de 60.000 tokens e batch 4. O artigo também mostra variantes geradas para poucas formas perdendo desempenho fora delas; a variante otimizada nos cinco casos mantém latência baixa inclusive no lote irregular.</p>
+            <p><strong>O que isso significa.</strong> Um speedup sem a baseline e o contrato de aceite não informa quanto do hardware é aproveitado nem se o resultado preserva o comportamento necessário. Os autores propõem relatar a procedência e a força da baseline, as premissas do SOL, a distribuição por workload e o efeito de ponta a ponta, além de tolerância, precisão, modo de acumulação, formas avaliadas, dispositivo, reajuste por dispositivo e orçamento de geração. O SOL também depende das premissas de FLOPs, tráfego de memória e fusão de cada workload, portanto não é um número universal comparável sem convenções consistentes.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> antes de adotar um kernel gerado por agente, uma checagem com baseline de mesma precisão, entradas fora da faixa usada no benchmark e formas reais de entrada evita comprar velocidade aparente com erro silencioso.</li><li><strong>Empresa média e B2B com dado sensível:</strong> o contrato de aceite precisa incluir precisão, acumulação e comportamento fora dos exemplos, além de medir o efeito no serviço inteiro; um ganho local pode ter impacto pequeno depois da integração.</li><li><strong>Empresa grande e B2B2C:</strong> a geração autônoma de kernels exige inventário de dispositivos, distribuições reais de formas, premissas de SOL e orçamento de busca, com telemetria e artefatos que permitam reproduzir cada candidato promovido à produção.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que usam coding agents para otimizar kernels de GPU e inferência, especialmente plataformas de IA e serviços com hardware heterogêneo, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: relato dos autores sobre o próprio sistema, sem replicação independente ou comparação abrangente com outros agentes. Os números de SOL dependem do workload, do hardware e das premissas de fusão; a comparação de 10,3 contra 2,24 vezes usa baselines e contratos de precisão diferentes. O ganho de 35% é medido numa configuração específica de gpt-oss-120b, AMD MI350X e vLLM, não uma previsão para outros modelos ou dispositivos.</p>
+            <p><strong>O que fazer.</strong> Revisar o critério de aceite de kernels gerados por agentes antes de usar speedup como objetivo único. Fixar uma baseline de mesma precisão e registrar tolerância, modo de acumulação e regras de equivalência. Testar entradas fora da faixa do benchmark e as formas observadas no serviço, incluindo lotes irregulares, e medir o efeito de ponta a ponta. Quando usar SOL, documentar hardware, FLOPs, tráfego de memória e fusões presumidos. Guardar candidatos, perfis, resultados por caso e orçamento de geração para permitir reprodução e comparação entre dispositivos.</p>
+            <p><strong>O que monitorar.</strong> Replicações independentes, benchmarks que publiquem baseline e contrato numérico, cobertura fora das formas ajustadas, verificação formal de equivalência e evidência de ganho de ponta a ponta em outros modelos e dispositivos.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.15895" target="_blank" rel="noopener">Beyond Speedups: Capability, Correctness, and Coverage in Agentic Kernel Generation</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Cobertura não é correção</h2>
+          <p class="sub">Ramos executados, formas avaliadas e limite de hardware respondem a perguntas diferentes.</p>
+          <p>No fuzzing guiado por cobertura, cada entrada que alcança um ramo novo amplia o conjunto de comportamentos exercitados. O SWE-Fuzz mantém testes que passam pela interface pública e têm um oráculo, depois usa os ramos ausentes como alvo da próxima sessão. Executar um ramo não prova que ele esteja correto: a falha só aparece quando uma asserção, um sanitizer, uma saída divergente ou outro oráculo a torna observável. Por isso o estudo separa geração de testes, descoberta de falhas e revisão das causas-raiz.</p><p>Na otimização de kernels, speed-of-light é uma estimativa do menor tempo compatível com os limites de computação e de memória do hardware para um workload e suas premissas de fusão. A fração desse limite alcançada responde a uma pergunta diferente do speedup sobre uma baseline. O efeito de ponta a ponta é uma terceira pergunta: no exemplo dos autores, dobrar a velocidade de um kernel responsável por 5% do tempo total melhora o modelo em cerca de 2,5%, antes de perdas de integração.</p><p>Contrato numérico e cobertura de formas completam o quadro. Uma baseline fp32 com tolerância para saída de menor precisão não mede o mesmo ganho que uma baseline bf16 com checagem explícita. Da mesma forma, um kernel ajustado para um batch e um comprimento de sequência pode falhar em outro. Cobertura de ramos no fuzzing e cobertura de formas na otimização não são intercambiáveis: a primeira descreve caminhos de código executados; a segunda, condições de entrada em que o desempenho foi verificado.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>O Spark-X2.6-4B-GGUF documenta orçamento de raciocínio para subagentes; criado em 19 de outubro de 2026 e atualizado em 13 de dezembro de 2026, fica fora porque a criação do modelo não está na janela de novidade.</li><li>O Codex 0.177.4, publicado em 12 de dezembro de 2026, traz no release apenas o link para o changelog; sem notas de comportamento no corpo, fica fora por falta de mudança material verificável.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coletas automáticas de 13 de dezembro de 2026. A manhã reuniu 906 itens: GitHub 163, arXiv 123, Hugging Face 85, blogs oficiais 292, X 94 e YouTube 149. A tarde reuniu 446 itens: GitHub 163, arXiv 198 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial usa o pacote da manhã: 906 brutos, 802 após remover 104 já vistos por URL ou ID, seis candidatos após deduplicação temática e notas acumuladas, dois publicados.</li><li>906 itens brutos, 802 novos depois de remover repetidos, 6 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da tarde de 13 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, portanto a cobertura dessas fontes se limita ao pacote da manhã; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.</li><li>Limitação: O SWE-Fuzz é um preprint único, sem replicação independente, focado em programas C e C++ maduros; os autores não podem excluir exposição prévia dos modelos ao código e aos testes públicos, e os custos são preços de tabela.</li><li>Limitação: O Auto-KForge é avaliado pelos próprios autores, sem comparação abrangente com outros agentes; o SOL depende de premissas por workload e hardware, e o ganho de ponta a ponta é medido numa configuração específica.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-13/"><small>&#8592; Edição anterior, 13 de dezembro de 2026</small>Distribuição acelera e segurança vira teste</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612100500"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
