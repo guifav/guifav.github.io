@@ -8,7 +8,7 @@
   <title>Minha conta | Guilherme Favaron</title>
   <meta name="author" content="Guilherme Favaron">
   <link rel="stylesheet" href="/assets/site.css?v=202612092100">
-  <link rel="stylesheet" href="/assets/conta.css?v=202612140010">
+  <link rel="stylesheet" href="/assets/conta.css?v=202612140210">
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
   <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'conta'});</script>
   <!-- Microsoft Clarity (mapas de calor e gravações de sessão; área logada e formulários mascarados), só depois do aceite dos cookies (#68) -->
@@ -95,6 +95,13 @@
             <p class="conta-empty" id="inicio-radar-carregando" role="status">Carregando a edição mais recente...</p>
             <ul class="conta-list" id="inicio-radar-lista" hidden></ul>
             <p class="conta-empty" id="inicio-radar-erro" hidden>Confira a edição mais recente na página do Radar. <a class="conta-more" href="/radar/">Abrir o Radar</a></p>
+            <div class="conta-row conta-radar-email" id="inicio-radar-email">
+              <span class="conta-row-m" id="inicio-radar-sw-label" role="status">Verificando email...</span>
+              <div class="conta-row-act">
+                <button class="conta-lnk" id="inicio-radar-sw-retry" type="button" hidden>Tentar novamente</button>
+                <button class="conta-sw is-pending" id="sw-radar-inicio" type="button" role="switch" aria-checked="false" aria-label="Receber o Radar por email" disabled hidden></button>
+              </div>
+            </div>
           </div>
 
           <div class="conta-blk">
@@ -194,7 +201,11 @@
         <section class="conta-panel" id="p-materiais" hidden>
           <div class="conta-blk conta-blk-first">
             <div class="conta-blk-h"><span class="conta-label">Materiais</span></div>
-            <p class="conta-intro">Clique e enviamos o link para <strong id="materiais-email"></strong>, sem formulário. O link vale por 7 dias.</p>
+            <div id="materiais-perfil-erro" class="conta-alert" role="alert" hidden>
+              <span>Não foi possível carregar seu perfil agora. Tente novamente para ver seu email e usar esta seção.</span>
+              <button class="btn" id="materiais-perfil-recarregar" type="button">Tentar novamente</button>
+            </div>
+            <p class="conta-intro" id="materiais-intro" hidden>Clique e enviamos o link para <strong id="materiais-email"></strong>, sem formulário. O link vale por 7 dias.</p>
             <div id="materiais-erro-load" class="conta-alert" role="alert" hidden>
               <span id="materiais-erro-msg">Não foi possível carregar seu histórico de downloads agora.</span>
               <button class="btn" id="materiais-recarregar" type="button">Tentar novamente</button>
@@ -206,7 +217,7 @@
                   <div class="conta-row-m">Livro em PDF<span id="mat-badge-livro-desbloqueando-a-inteligencia-artificial" hidden></span></div>
                 </div>
                 <div class="conta-row-act">
-                  <button class="conta-btn" type="button" id="mat-btn-livro-desbloqueando-a-inteligencia-artificial" data-material-send="livro-desbloqueando-a-inteligencia-artificial" data-label="Receber link por email">Receber link por email</button>
+                  <button class="conta-btn" type="button" id="mat-btn-livro-desbloqueando-a-inteligencia-artificial" data-material-send="livro-desbloqueando-a-inteligencia-artificial" data-label="Receber link por email" disabled>Receber link por email</button>
                   <span class="conta-mat-status" id="mat-status-livro-desbloqueando-a-inteligencia-artificial" role="status" aria-live="polite" hidden></span>
                 </div>
               </li>
@@ -216,7 +227,7 @@
                   <div class="conta-row-m">Planilha .xlsx<span id="mat-badge-planilha-custos-ia" hidden></span></div>
                 </div>
                 <div class="conta-row-act">
-                  <button class="conta-btn" type="button" id="mat-btn-planilha-custos-ia" data-material-send="planilha-custos-ia" data-label="Receber link por email">Receber link por email</button>
+                  <button class="conta-btn" type="button" id="mat-btn-planilha-custos-ia" data-material-send="planilha-custos-ia" data-label="Receber link por email" disabled>Receber link por email</button>
                   <span class="conta-mat-status" id="mat-status-planilha-custos-ia" role="status" aria-live="polite" hidden></span>
                 </div>
               </li>
@@ -226,7 +237,7 @@
                   <div class="conta-row-m">PDF e .xlsx<span id="mat-badge-mapa-decisao-ia" hidden></span></div>
                 </div>
                 <div class="conta-row-act">
-                  <button class="conta-btn" type="button" id="mat-btn-mapa-decisao-ia" data-material-send="mapa-decisao-ia" data-label="Receber links por email">Receber links por email</button>
+                  <button class="conta-btn" type="button" id="mat-btn-mapa-decisao-ia" data-material-send="mapa-decisao-ia" data-label="Receber links por email" disabled>Receber links por email</button>
                   <span class="conta-mat-status" id="mat-status-mapa-decisao-ia" role="status" aria-live="polite" hidden></span>
                 </div>
               </li>
@@ -283,7 +294,11 @@
         </section>
 
         <section class="conta-panel" id="p-emails" hidden>
-          <p class="conta-intro">Emails enviados para <strong id="emails-email"></strong>. Ao ligar o Radar pela primeira vez, os Expert Insights ligam junto; depois, cada um liga e desliga separadamente. As mudanças valem na hora.</p>
+          <div id="emails-perfil-erro" class="conta-alert" role="alert" hidden>
+            <span>Não foi possível carregar seu perfil agora. Tente novamente para ver seu email e usar esta seção.</span>
+            <button class="btn" id="emails-perfil-recarregar" type="button">Tentar novamente</button>
+          </div>
+          <p class="conta-intro" id="emails-intro" hidden>Emails enviados para <strong id="emails-email"></strong>. Ao ligar o Radar, os Expert Insights ligam junto, a menos que você já os tenha desligado; depois, cada um liga e desliga separadamente. As mudanças valem na hora.</p>
 
           <div id="emails-erro-load" class="conta-alert" role="alert" hidden>
             <span id="emails-erro-msg">Não foi possível verificar suas preferências de email agora.</span>
@@ -317,7 +332,7 @@
             </li>
           </ul>
 
-          <p class="conta-row-m conta-emails-foot">Para sair de tudo, desligue os dois. Os links de material que você pedir continuam chegando.</p>
+          <p class="conta-row-m conta-emails-foot" id="emails-foot" hidden>Para sair de tudo, desligue os dois. Os links de material que você pedir continuam chegando.</p>
         </section>
 
         <section class="conta-panel" id="p-perfil" hidden>
@@ -438,6 +453,6 @@
   <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202612100500"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
-  <script src="/assets/conta.js?v=202612140110"></script>
+  <script src="/assets/conta.js?v=202612140210"></script>
 </body>
 </html>

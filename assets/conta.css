@@ -88,6 +88,8 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 .conta-sw[aria-checked="true"]::after{left:18px;background:#171717}
 .conta-sw:disabled{opacity:.55;cursor:not-allowed}
 .conta-sw.is-pending::after{opacity:0}
+.conta-radar-email{border-top:1px solid var(--border);border-bottom:0}
+.conta-radar-email .conta-row-m{margin-top:0}
 .conta-emails-foot{margin-top:12px}
 
 /* Formulário de perfil */
@@ -123,5 +125,6 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
   nav.conta-tabs{padding-right:24px}
   .conta-row{flex-wrap:wrap}
   .conta-row-act{width:100%;flex-wrap:wrap}
+  .conta-radar-email .conta-row-act{width:auto}
   .conta-bar{width:100%}
 }
