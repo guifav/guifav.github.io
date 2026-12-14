@@ -27,6 +27,7 @@ export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
 export const PROFILE_WEBSITE_MAX = 255;
 export const LGPD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const LGPD_LEASE_MS = 60 * 1000;
 export const DEFAULT_CONTA_FROM = 'Guilherme Favaron | Conta <conta@guifav.dev>';
 
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
@@ -61,10 +62,6 @@ interface ProfileRow {
   company: string | null;
   company_website: string | null;
   updated_at: string;
-}
-
-interface LgpdPedidoRow {
-  pedido_em: string;
 }
 
 const esc = (s: string) =>
@@ -294,6 +291,27 @@ async function handlePutPerfil(
   return json(200, data, h);
 }
 
+async function isConcurrentIdempotent409(res: Response): Promise<boolean> {
+  try {
+    const raw = await readBoundedBytes(res, CONTA_BODY_MAX);
+    if (!raw) {
+      await res.body?.cancel().catch(() => {});
+      return false;
+    }
+    if (raw.byteLength === 0) return false;
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    const parsed: unknown = JSON.parse(text);
+    return (
+      typeof parsed === 'object'
+      && parsed !== null
+      && !Array.isArray(parsed)
+      && (parsed as { name?: unknown }).name === 'concurrent_idempotent_requests'
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function handlePostLgpdRemocao(
   rawBody: Uint8Array,
   email: string,
@@ -330,21 +348,31 @@ async function handlePostLgpdRemocao(
   const nowMs = deps.now();
   const nowIso = new Date(nowMs).toISOString();
   const cutoffIso = new Date(nowMs - LGPD_COOLDOWN_MS).toISOString();
+  const leaseIso = new Date(nowMs - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
   const emailHmac = await lgpdPedidoHmac(email, env.FORGET_HMAC_KEY);
 
-  // Lê a trava de 24 h antes de chamar o Resend: não grava nada antes do envio para não depender de rollback em falha.
-  // Pedidos simultâneos no mesmo dia UTC ficam deduplicados no Resend pela Idempotency-Key determinística.
-  let existing: LgpdPedidoRow | null;
+  // Adquire atomicamente um lease curto de 60 s no D1 (nunca a trava de 24 h) antes de chamar o Resend:
+  // barra pedidos simultâneos entre isolates e na virada do dia UTC, mas em falha do Resend (mesmo se o DELETE
+  // de liberação falhar) expira sozinho em 60 s sem prender o titular por 24 h.
+  let changes: number | undefined;
   try {
-    existing = await env.DB
-      .prepare('SELECT pedido_em FROM lgpd_pedidos WHERE email_hmac = ?')
-      .bind(emailHmac)
-      .first<LgpdPedidoRow>();
+    const res = await env.DB
+      .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
+        VALUES (?, ?)
+        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
+        WHERE lgpd_pedidos.pedido_em <= ?`)
+      .bind(emailHmac, leaseIso, cutoffIso)
+      .run();
+    changes = res?.meta?.changes;
   } catch (e) {
-    console.error(`conta/lgpd-remocao leitura falhou: ${motivo(e)}`);
+    console.error(`conta/lgpd-remocao lease falhou: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
   }
-  if (existing && typeof existing.pedido_em === 'string' && existing.pedido_em > cutoffIso) {
+  if (typeof changes !== 'number') {
+    console.error('conta/lgpd-remocao sem contagem de linhas do D1');
+    return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+  if (changes === 0) {
     return json(429, {
       ok: false,
       erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
@@ -352,11 +380,10 @@ async function handlePostLgpdRemocao(
   }
 
   // Usa apenas a data UTC (AAAA-MM-DD) tanto na Idempotency-Key quanto no corpo do email para manter o payload
-  // 100% idêntico byte a byte em retries e pedidos concorrentes no mesmo dia UTC (o Resend devolve 409 se a mesma
-  // chave chegar com corpo diferente).
+  // 100% idêntico byte a byte em retries no mesmo dia UTC (o Resend devolve 409 se a mesma chave chegar com corpo diferente).
   const dayUtc = nowIso.slice(0, 10);
   const mail = lgpdAlertEmail(email, dayUtc);
-  let sentOk = false;
+  let outcome: 'sent' | 'concurrent' | 'failed' = 'failed';
   try {
     const res = await deps.fetch(RESEND_EMAILS_URL, {
       method: 'POST',
@@ -374,7 +401,9 @@ async function handlePostLgpdRemocao(
       }),
     });
     if (res.ok) {
-      sentOk = true;
+      outcome = 'sent';
+    } else if (res.status === 409 && (await isConcurrentIdempotent409(res))) {
+      outcome = 'concurrent';
     } else {
       console.error(`conta/lgpd-remocao envio falhou: HTTP ${res.status}`);
     }
@@ -382,20 +411,40 @@ async function handlePostLgpdRemocao(
     console.error(`conta/lgpd-remocao envio falhou: ${motivo(e)}`);
   }
 
-  if (!sentOk) {
+  if (outcome === 'concurrent') {
+    // Outro pedido com a mesma Idempotency-Key ainda está em andamento no Resend: não promove para 24 h
+    // (quem promove é o pedido original ao confirmar 2xx) e mantém o lease curto de 60 s para evitar
+    // novas chamadas enquanto o original termina (expirando sozinho em 60 s se o original falhar).
+    return json(429, {
+      ok: false,
+      erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
+    }, h);
+  }
+
+  if (outcome === 'failed') {
+    try {
+      await env.DB
+        .prepare('DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?')
+        .bind(emailHmac, leaseIso)
+        .run();
+    } catch (e) {
+      console.error(`conta/lgpd-remocao liberação do lease falhou: ${motivo(e)}`);
+    }
     return json(502, {
       ok: false,
       erro: 'Não foi possível enviar seu pedido agora. Tente novamente em alguns minutos ou escreva para contact@guifav.dev.',
     }, h);
   }
 
-  // Só grava ou atualiza a trava após 2xx do Resend. Se essa escrita posterior falhar no D1, o alerta já foi enviado
-  // e a Idempotency-Key diária protege contra duplicata, então logamos o erro sanitizado (sem email) e respondemos 200.
+  // Somente após 2xx do Resend promove o lease curto para a trava real de 24 h (monotônica). Se essa escrita
+  // posterior falhar no D1, o alerta já foi enviado e a Idempotency-Key diária protege contra duplicata, então
+  // logamos o erro sanitizado (sem email) e respondemos 200.
   try {
     await env.DB
       .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
         VALUES (?, ?)
-        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em`)
+        ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
+        WHERE lgpd_pedidos.pedido_em < excluded.pedido_em`)
       .bind(emailHmac, nowIso)
       .run();
   } catch (e) {
