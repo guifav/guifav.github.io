@@ -391,6 +391,12 @@ class Fake:
             self.people[pid] = {"id": pid, "createdAt": f"2026-11-27T12:00:{self.n:02d}.000Z", **data}
             return 201, {"data": {"createPerson": {"id": pid}}}
 
+        if u.path.startswith("/rest/people/") and method == "GET":
+            pid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
+            if pid not in self.people:
+                return 404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]}
+            return 200, {"data": {"person": self.people[pid]}}
+
         if u.path.startswith("/rest/people/") and method == "PATCH":
             pid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             for k in data:
