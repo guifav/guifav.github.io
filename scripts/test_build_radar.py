@@ -335,20 +335,27 @@ class ValidateTest(unittest.TestCase):
                     frag |= {i.split("#", 1)[1] for i in ids_ld(json.loads(bloco)) if i.startswith(url + "#")}
         self.assertTrue({"edicao", "trilha", "radar"} <= frag, frag)
         self.assertEqual(frag - B.IDS_RESERVADOS, set())
-        # ids procurados (getElementById) e ids criados pelos scripts com valor fixo (id: '...'; um prefixo
-        # concatenado, como 'aula-' + n, fica fora)
-        padroes = (r"getElementById\(['\"]([^'\"]+)['\"]\)", r"\bid:\s*['\"]([^'\"]+)['\"](?!\s*\+)")
+        # ids procurados (getElementById) e ids criados pelos scripts com valor fixo (id: '...' ou setAttribute('id', '...');
+        # um prefixo concatenado, como 'aula-' + n, fica fora)
+        padroes = (
+            r"getElementById\(['\"]([^'\"]+)['\"]\)",
+            r"\bid:\s*['\"]([^'\"]+)['\"](?!\s*\+)",
+            r"setAttribute\(['\"]id['\"],\s*['\"]([^'\"]+)['\"]\)",
+        )
         js = {m for f in sorted((ROOT / "assets").glob("*.js")) for pat in padroes
               for m in re.findall(pat, f.read_text(encoding="utf-8"))}
-        self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle", "guifav-auth-menu", "guifav-save-article"} <= js)
+        self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle", "guifav-auth-menu", "guifav-save-article",
+                         "inicio-radar-sw-label", "inicio-radar-sw-retry", "sw-radar-inicio"} <= js)
         self.assertEqual(js - B.IDS_RESERVADOS, set())
         # ids reais de conta/index.html (inclui painéis consultados dinamicamente por assets/conta.js, como 'p-' + tab)
         conta_ids = set(B.ids((ROOT / "conta" / "index.html").read_text(encoding="utf-8")))
-        self.assertTrue({"p-inicio", "p-salvos", "p-cursos", "p-materiais", "p-perfil",
+        self.assertTrue({"p-inicio", "p-salvos", "p-cursos", "p-materiais", "p-emails", "p-perfil",
                          "salvos-lista", "conta-toast-undo", "f-site-hint", "lgpd-modal-titulo",
                          "curso-sutskever-carregando", "curso-sutskever-erro", "curso-sutskever-recarregar",
                          "curso-sutskever-cta", "materiais-email", "materiais-erro-load",
-                         "materiais-recarregar"} <= conta_ids, conta_ids)
+                         "materiais-recarregar", "emails-email", "emails-erro-load", "emails-erro-msg",
+                         "emails-recarregar", "emails-bloqueado", "emails-carregando", "emails-lista",
+                         "sw-radar", "sw-ei"} <= conta_ids, conta_ids)
         self.assertEqual(conta_ids - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):
