@@ -1204,7 +1204,6 @@ def _sync_profiles(
             target = fresh_persons[0]
             plan = _evaluate_profile(prof, target, c_idx)
 
-        counts.update(plan["local_counts"])
         patch = plan["patch"]
         new_crm_name = plan["new_crm_name"]
         new_crm_role = plan["new_crm_role"]
@@ -1242,60 +1241,95 @@ def _sync_profiles(
 
         # Releitura fresca e eventual atualização de domínio da Company casada por nome.
         if company_name_match is not None:
-            comp_obj, dom, fill_domain = company_name_match
-            can_fill_domain = fill_domain and dom not in c_idx["trashed_domains"]
             if apply:
-                fresh_comp = _read_record_by_id(c, "companies", "company", comp_obj["id"], "ler empresa")
-                if fresh_comp is None:
-                    _remove_company_from_index(c_idx, comp_obj, to_trash=False)
-                    counts["empresa_ausente"] += 1
-                    patch.pop("companyId", None)
-                    new_crm_company_id = prof["crm_company_id"]
-                    company_aborted = True
-                elif fresh_comp.get("deletedAt"):
-                    comp_obj.clear()
-                    comp_obj.update(fresh_comp)
-                    _remove_company_from_index(c_idx, comp_obj, to_trash=True)
-                    counts["empresa_na_lixeira"] += 1
-                    patch.pop("companyId", None)
-                    new_crm_company_id = prof["crm_company_id"]
-                    company_aborted = True
-                else:
-                    fresh_raw_url = _company_raw_domain_url(fresh_comp)
-                    fresh_dom = _company_domain(fresh_comp)
-                    _reindex_company(c_idx, comp_obj, fresh_comp)
-                    if normalize_company_name(fresh_comp.get("name")) != normalize_company_name(prof["company"]):
-                        counts["empresa_conflito_dominio"] += 1
-                        patch.pop("companyId", None)
-                        new_crm_company_id = prof["crm_company_id"]
-                        company_aborted = True
-                    elif not fresh_raw_url:
-                        if can_fill_domain:
-                            dn_payload = _build_domain_name(dom, fresh_comp)
-                            counts["empresas_a_atualizar"] += 1
-                            c.twenty(
-                                "PATCH",
-                                f"/rest/companies/{urllib.parse.quote(comp_obj['id'])}",
-                                {"domainName": dn_payload},
-                                op="atualizar dominio da empresa",
-                            )
-                            _reindex_company(c_idx, comp_obj, {**comp_obj, "domainName": dn_payload})
-                    elif fresh_dom == dom:
-                        # Já recebeu o mesmo domínio no CRM: vincula sem PATCH redundante na Company.
-                        pass
+                want_norm_name = normalize_company_name(prof["company"])
+                cur_cid = _person_company_id(target)
+                snap_cid = prof["crm_company_id"]
+                can_change_company = (not cur_cid) or (snap_cid is not None and cur_cid == snap_cid)
+                tried_ids: set[str] = set()
+                while company_name_match is not None:
+                    comp_obj, dom, fill_domain = company_name_match
+                    can_fill_domain = fill_domain and dom not in c_idx["trashed_domains"]
+                    cid = comp_obj["id"]
+                    tried_ids.add(cid)
+                    fresh_comp = _read_record_by_id(c, "companies", "company", cid, "ler empresa")
+                    if fresh_comp is None:
+                        _remove_company_from_index(c_idx, comp_obj, to_trash=False)
+                        last_reason = "empresa_ausente"
+                    elif fresh_comp.get("deletedAt"):
+                        comp_obj.clear()
+                        comp_obj.update(fresh_comp)
+                        _remove_company_from_index(c_idx, comp_obj, to_trash=True)
+                        last_reason = "empresa_na_lixeira"
                     else:
-                        counts["empresa_conflito_dominio"] += 1
-                        patch.pop("companyId", None)
-                        new_crm_company_id = prof["crm_company_id"]
-                        company_aborted = True
-            elif can_fill_domain:
-                dn_payload = _build_domain_name(dom, comp_obj)
-                counts["empresas_a_atualizar"] += 1
-                comp_obj["domainName"] = dn_payload
-                dom_list = c_idx["active_by_domain"].setdefault(dom, [])
-                if comp_obj not in dom_list:
-                    dom_list.append(comp_obj)
-                    dom_list.sort(key=_company_sort_key)
+                        fresh_raw_url = _company_raw_domain_url(fresh_comp)
+                        fresh_dom = _company_domain(fresh_comp)
+                        _reindex_company(c_idx, comp_obj, fresh_comp)
+                        if normalize_company_name(fresh_comp.get("name")) != want_norm_name:
+                            last_reason = "empresa_conflito_dominio"
+                        elif not fresh_raw_url:
+                            if can_fill_domain:
+                                dn_payload = _build_domain_name(dom, fresh_comp)
+                                counts["empresas_a_atualizar"] += 1
+                                c.twenty(
+                                    "PATCH",
+                                    f"/rest/companies/{urllib.parse.quote(cid)}",
+                                    {"domainName": dn_payload},
+                                    op="atualizar dominio da empresa",
+                                )
+                                _reindex_company(c_idx, comp_obj, {**comp_obj, "domainName": dn_payload})
+                            break
+                        elif fresh_dom == dom:
+                            # Já recebeu o mesmo domínio no CRM: vincula sem PATCH redundante na Company.
+                            break
+                        else:
+                            last_reason = "empresa_conflito_dominio"
+
+                    # Candidata invalidada na releitura fresca: reavalia candidatas ativas restantes pelo mesmo
+                    # nome normalizado (com releitura fresca fail-closed) antes de abortar o vínculo.
+                    active_same_name = c_idx["active_by_name"].get(want_norm_name) or []
+                    if len(active_same_name) <= 1:
+                        plan["local_counts"].pop("empresa_empate_nome", None)
+                    remaining = [
+                        cand for cand in active_same_name
+                        if cand["id"] not in tried_ids
+                        and (not _company_raw_domain_url(cand) or _company_domain(cand) == dom)
+                        and (cur_cid == cand["id"] or can_change_company)
+                    ]
+                    if remaining:
+                        next_comp = remaining[0]
+                        next_fill = fill_domain and dom not in c_idx["trashed_domains"]
+                        company_name_match = (next_comp, dom, next_fill)
+                        if cur_cid == next_comp["id"]:
+                            patch.pop("companyId", None)
+                        else:
+                            patch["companyId"] = next_comp["id"]
+                        if _full(TWENTY_PERSON_ID, next_comp["id"]):
+                            new_crm_company_id = next_comp["id"]
+                        continue
+
+                    if active_same_name and not any(
+                        not _company_raw_domain_url(cand) or _company_domain(cand) == dom
+                        for cand in active_same_name
+                    ):
+                        last_reason = "empresa_conflito_dominio"
+                    counts[last_reason] += 1
+                    patch.pop("companyId", None)
+                    new_crm_company_id = prof["crm_company_id"]
+                    company_aborted = True
+                    break
+            else:
+                comp_obj, dom, fill_domain = company_name_match
+                if fill_domain and dom not in c_idx["trashed_domains"]:
+                    dn_payload = _build_domain_name(dom, comp_obj)
+                    counts["empresas_a_atualizar"] += 1
+                    comp_obj["domainName"] = dn_payload
+                    dom_list = c_idx["active_by_domain"].setdefault(dom, [])
+                    if comp_obj not in dom_list:
+                        dom_list.append(comp_obj)
+                        dom_list.sort(key=_company_sort_key)
+
+        counts.update(plan["local_counts"])
 
         if company_to_create is not None:
             cname, dom = company_to_create

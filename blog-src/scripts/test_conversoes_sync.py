@@ -3309,6 +3309,115 @@ class PerfilSyncTest(unittest.TestCase):
             run(g, apply=True)
         self.assertEqual((g.twenty_writes(), g.d1_writes()), ([], []))
 
+    def test_trashed_domain_name_tie_falls_back_to_next_active_candidate_on_concurrent_invalidation(self):
+        # Achado P2 (Kimi): com domínio na lixeira e 2 Companies ativas com mesmo nome e sem domínio,
+        # se a mais antiga for invalidada antes da releitura fresca (lixeira, 404, renomeada ou outro domínio),
+        # reavalia e relê a próxima ativa elegível antes de vincular; só conta empresa_na_lixeira se nenhuma restar.
+        for mode in ("trash", "404", "rename", "other_domain"):
+            with self.subTest(invalidation=mode):
+                f = Fake(
+                    people=[bare_person("p1", "ana@dupla.com.br")],
+                    companies=[
+                        company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                        company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                        company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+                    ],
+                )
+                f.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+                st = {"people_gets": 0, "mutated": False}
+
+                def mutate_first(method, path, data, m=mode, s=st, fake=f):
+                    if method == "GET" and path == "/rest/people":
+                        s["people_gets"] += 1
+                        if not s["mutated"] and s["people_gets"] == 2:
+                            s["mutated"] = True
+                            if m == "trash":
+                                fake.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                            elif m == "404":
+                                del fake.companies["c-old"]
+                            elif m == "rename":
+                                fake.companies["c-old"]["name"] = "Outro Nome"
+                            elif m == "other_domain":
+                                fake.companies["c-old"]["domainName"]["primaryLinkUrl"] = "https://outra-dupla.com.br"
+                    return None
+
+                f.fail = mutate_first
+                counts, _ = run(f, apply=True)
+                self.assertEqual(counts["empresa_na_lixeira"], 0)
+                self.assertEqual(counts["empresa_ausente"], 0)
+                self.assertEqual(counts["empresa_conflito_dominio"], 0)
+                self.assertEqual(counts["empresas_a_criar"], 0)
+                self.assertEqual(counts["empresas_a_atualizar"], 0)
+                self.assertEqual(counts["perfis_a_atualizar"], 1)
+                self.assertEqual(f.people["p1"]["companyId"], "c-new")
+                self.assertEqual(f.companies["c-new"]["domainName"]["primaryLinkUrl"], "")
+                self.assertEqual(f.profile_row("ana@dupla.com.br")["crm_company_id"], "c-new")
+                self.assertIsNotNone(f.profile_row("ana@dupla.com.br")["crm_synced_at"])
+                # Ambas foram relidas frescas em ordem antes do PATCH na Person, sem nenhum POST/PATCH em Company.
+                comp_reads = [p for m_c, p, _, _ in f.calls if m_c == "GET" and p.startswith("/rest/companies/")]
+                self.assertEqual(comp_reads, ["/rest/companies/c-old", "/rest/companies/c-new"])
+                self.assertEqual([w for w in f.twenty_writes() if w[1].startswith("/rest/companies")], [])
+
+        # Caso onde AMBAS as candidatas ativas vão para a lixeira antes da releitura -> empresa_na_lixeira == 1,
+        # companyId == None, zero Companies criadas e zero PATCH na Person.
+        g = Fake(
+            people=[bare_person("p1", "ana@dupla.com.br")],
+            companies=[
+                company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+            ],
+        )
+        g.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+        st_both = {"people_gets": 0, "mutated": False}
+
+        def trash_both(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                st_both["people_gets"] += 1
+                if not st_both["mutated"] and st_both["people_gets"] == 2:
+                    st_both["mutated"] = True
+                    g.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                    g.companies["c-new"]["deletedAt"] = "2026-12-10T10:05:01.000Z"
+            return None
+
+        g.fail = trash_both
+        counts_both, _ = run(g, apply=True)
+        self.assertEqual(counts_both["empresa_na_lixeira"], 1)
+        self.assertEqual(counts_both["empresa_empate_nome"], 0)
+        self.assertEqual(counts_both["empresas_a_criar"], 0)
+        self.assertEqual(counts_both["perfis_a_atualizar"], 0)
+        self.assertIsNone(g.people["p1"]["companyId"])
+        self.assertEqual(g.twenty_writes(), [])
+        self.assertIsNone(g.profile_row("ana@dupla.com.br")["crm_synced_at"])
+
+        # Releitura da segunda candidata com HTTP 200 malformado falha fechado sem vincular nem gravar nada.
+        h = Fake(
+            people=[bare_person("p1", "ana@dupla.com.br")],
+            companies=[
+                company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+            ],
+        )
+        h.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+        st_bad = {"people_gets": 0, "mutated": False}
+
+        def trash_first_malform_second(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                st_bad["people_gets"] += 1
+                if not st_bad["mutated"] and st_bad["people_gets"] == 2:
+                    st_bad["mutated"] = True
+                    h.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+            if method == "GET" and path == "/rest/companies/c-new":
+                return 200, {"data": {"company": None}}
+            return None
+
+        h.fail = trash_first_malform_second
+        with self.assertRaisesRegex(S.SyncError, "leitura de company inválida"):
+            run(h, apply=True)
+        self.assertIsNone(h.people["p1"]["companyId"])
+        self.assertEqual((h.twenty_writes(), h.d1_writes()), ([], []))
+
     def test_two_users_same_company_in_same_run_reuse_company_without_duplicates(self):
         f = Fake(
             people=[
