@@ -652,14 +652,14 @@ test('POST /conta/lgpd-remocao: concorrência no mesmo dia UTC (< 60 s) e na vir
     assert.equal(r1.status, 200);
     assert.deepEqual([r1.status, r2.status], [200, 429]);
     assert.equal(s.resendCalls.length, 1);
-    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: NOW_ISO }]);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(NOW + 5_000).toISOString() }]);
   }
 
   // 2) Virada do dia UTC (23:59:59.000Z e 00:00:01.000Z): lease de p1 (00:00:59.000Z) barra p2 no dia seguinte sem chamar Resend.
   {
     const tBeforeMidnight = Date.UTC(2026, 11, 10, 23, 59, 59);
     const tAfterMidnight = Date.UTC(2026, 11, 11, 0, 0, 1);
-    const beforeIso = new Date(tBeforeMidnight).toISOString();
+    const afterIso = new Date(tAfterMidnight).toISOString();
     const expectedLeaseIso = '2026-12-10T00:00:59.000Z';
     assert.equal(new Date(tBeforeMidnight - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString(), expectedLeaseIso);
 
@@ -694,8 +694,55 @@ test('POST /conta/lgpd-remocao: concorrência no mesmo dia UTC (< 60 s) e na vir
     const r1 = await p1;
     assert.equal(r1.status, 200);
     assert.equal(s.resendCalls.length, 1);
-    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: beforeIso }]);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: afterIso }]);
   }
+});
+
+test('POST /conta/lgpd-remocao: latência positiva do Resend (+2 s) grava carimbo pós-2xx e evita replay silencioso na fronteira das 24 h', async () => {
+  let clock = NOW;
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const mock = createResend24hMock(() => clock, async () => {
+    clock += 2_000;
+    return new Response(JSON.stringify({ id: `em_lat_${mock.realSends + 1}` }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+  const s = setup({ now: () => clock, resendHandler: mock.handler });
+  const tok1 = await token({}, Math.floor(NOW / 1000));
+
+  // Pedido 1 inicia em NOW e o Resend conclui em NOW + 2 s: trava gravada deve ser NOW + 2 s (nunca NOW).
+  const r1 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok1 }));
+  assert.equal(r1.status, 200);
+  assert.equal(mock.realSends, 1);
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(NOW + 2_000).toISOString() }]);
+
+  // Em NOW + 24 h (quando a chave de 24 h do Resend ainda tem 2 s de vida): D1 continua bloqueando com 429 sem chamar Resend.
+  const tOldBoundary = NOW + LGPD_COOLDOWN_MS;
+  clock = tOldBoundary;
+  const tokOldBoundary = await token({}, Math.floor(tOldBoundary / 1000));
+  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokOldBoundary }));
+  assert.equal(r2.status, 429, 'não pode liberar antes do vencimento da chave de 24 h no Resend');
+  assert.equal(s.resendCalls.length, 1);
+  assert.equal(mock.realSends, 1);
+
+  // 1 ms antes do vencimento pós-2xx (NOW + 2 s + 24 h - 1 ms): ainda 429 sem chamar Resend.
+  const tMinus1 = NOW + 2_000 + LGPD_COOLDOWN_MS - 1;
+  clock = tMinus1;
+  const tokMinus1 = await token({}, Math.floor(tMinus1 / 1000));
+  const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMinus1 }));
+  assert.equal(r3.status, 429);
+  assert.equal(s.resendCalls.length, 1);
+
+  // Em NOW + 2 s + 24 h: D1 libera, TTL de 24 h do Resend já venceu e o Resend faz o 2o envio real.
+  const tNewBoundary = NOW + 2_000 + LGPD_COOLDOWN_MS;
+  clock = tNewBoundary;
+  const tokNewBoundary = await token({}, Math.floor(tNewBoundary / 1000));
+  const r4 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokNewBoundary }));
+  assert.equal(r4.status, 200);
+  assert.equal(s.resendCalls.length, 2);
+  assert.equal(mock.realSends, 2, 'após t_resposta + 24 h o segundo pedido gera novo envio real');
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tNewBoundary + 2_000).toISOString() }]);
 });
 
 test('POST /conta/lgpd-remocao: 409 concurrent_idempotent_requests (mesmo dia e 23:59:00 -> 00:00:01 UTC) responde 429 mantendo lease curto; outros 409 liberam lease e respondem 502', async () => {
@@ -753,12 +800,12 @@ test('POST /conta/lgpd-remocao: 409 concurrent_idempotent_requests (mesmo dia e 
     assert.equal(r3.status, 429, label);
     assert.equal(s.resendCalls.length, 2, label);
 
-    // Quando p1 conclui com 200, promove monotonicamente lgpd_pedidos para a trava real de 24 h (tFirst) com 1 único envio real.
+    // Quando p1 conclui com 200, promove monotonicamente lgpd_pedidos para o instante pós-2xx (tSecond + 30 s) com 1 único envio real.
     releaseFirst();
     const r1 = await p1;
     assert.equal(r1.status, 200, label);
     assert.equal(mock.realSends, 1, label);
-    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tFirst).toISOString() }], label);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tSecond + 30_000).toISOString() }], label);
   }
 
   // 2) Outros 409 do Resend (invalid_idempotent_request, texto não JSON, array ou corpo acima do limite) liberam o lease e respondem 502.

@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 -- TTL de 24 h no Resend) e payload estável sem data variável no corpo, trata `409 concurrent_idempotent_requests`
 -- como `429` mantendo o lease curto, libera condicionalmente o lease (`DELETE FROM lgpd_pedidos WHERE email_hmac = ?
 -- AND pedido_em = ?`) em outras falhas ou timeout (com expiração automática em 60 s mesmo se o DELETE falhar) e só
--- promove `pedido_em` para a trava real de 24 h (`now`) após `2xx` do Resend (se a promoção pós-envio falhar no D1,
+-- promove `pedido_em` para a trava real de 24 h (carimbo pós-2xx) após `2xx` do Resend (se a promoção pós-envio falhar no D1,
 -- loga sem PII e responde 200).
 -- Remoção: `blog-src/scripts/conversoes_sync.py --forget --apply` apaga a linha pelo `email_hmac`.
 CREATE TABLE IF NOT EXISTS lgpd_pedidos (

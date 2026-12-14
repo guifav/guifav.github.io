@@ -348,7 +348,6 @@ async function handlePostLgpdRemocao(
   }
 
   const nowMs = deps.now();
-  const nowIso = new Date(nowMs).toISOString();
   const cutoffIso = new Date(nowMs - LGPD_COOLDOWN_MS).toISOString();
   const leaseIso = new Date(nowMs - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
   const emailHmac = await lgpdPedidoHmac(email, env.FORGET_HMAC_KEY);
@@ -459,16 +458,18 @@ async function handlePostLgpdRemocao(
     }, h);
   }
 
-  // Somente após 2xx do Resend promove o lease curto para a trava real de 24 h (monotônica). Se essa escrita
-  // posterior falhar no D1, o alerta já foi enviado e a Idempotency-Key de 24 h protege contra duplicata, então
-  // logamos o erro sanitizado (sem email) e respondemos 200.
+  // Somente após 2xx do Resend promove o lease curto para a trava real de 24 h (monotônica), usando o instante
+  // pós-resposta (`Math.max(nowMs, deps.now())`) para que o D1 nunca libere antes do vencimento da chave de 24 h no
+  // Resend sob latência positiva. Se essa escrita posterior falhar no D1, o alerta já foi enviado e a Idempotency-Key
+  // de 24 h protege contra duplicata, então logamos o erro sanitizado (sem email) e respondemos 200.
+  const promotedIso = new Date(Math.max(nowMs, deps.now())).toISOString();
   try {
     await env.DB
       .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
         VALUES (?, ?)
         ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
         WHERE lgpd_pedidos.pedido_em < excluded.pedido_em`)
-      .bind(emailHmac, nowIso)
+      .bind(emailHmac, promotedIso)
       .run();
   } catch (e) {
     console.error(`conta/lgpd-remocao trava não gravada: ${motivo(e)}`);
