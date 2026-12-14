@@ -305,7 +305,7 @@ test('POST /conta/material: mapa de decisão gera 2 links assinados e mensagem p
   assert.equal(ga4(s.calls).length, 0);
 });
 
-test('POST /conta/material: apenas email bloqueado (#214) e lista ilegível (fail-closed) devolvem 200 indistinguível sem enviar nem gravar', async () => {
+test('POST /conta/material: email bloqueado (#214) devolve 200 indistinguível; falha ou timeout no D1 devolve 503 sem enviar nem gravar', async () => {
   const tok = await token();
   const esperado = { ok: true, mensagem: 'Enviamos o link para leitor@exemplo.com. Ele vale por 7 dias.' };
 
@@ -324,22 +324,32 @@ test('POST /conta/material: apenas email bloqueado (#214) e lista ilegível (fai
   assert.equal(emails(sBloq.calls).length, 0);
   assert.equal(ga4(sBloq.calls).length, 0);
 
-  // 2) Falha no D1 de email_bloqueado -> fail-closed, mesma resposta 200, sem email no log.
-  const sErr = setup({ d1Falha: /email_bloqueado/ });
-  const logs = await capturaErros(async () => {
-    const r = await sErr.run(req('/conta/material', {
-      method: 'POST',
-      tok,
-      body: JSON.stringify({ material: 'planilha-custos-ia', ga_cid: '1234567890.1700000000' }),
-    }));
-    assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), esperado);
-    await sErr.settle();
-  });
-  assert.equal((await sErr.conversions()).length, 0);
-  assert.equal(emails(sErr.calls).length, 0);
-  assert.equal(ga4(sErr.calls).length, 0);
-  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+  // 2) Falha ou timeout no D1 ao consultar email_bloqueado -> fail-closed com 503, sem chamar Resend nem gravar, sem email no log.
+  for (const [label, opts] of [
+    ['erro', { d1Falha: /email_bloqueado/ }],
+    ['timeout', { d1Pendura: /email_bloqueado/, forgetTimeoutMs: 20 }],
+  ] as const) {
+    const sErr = setup(opts);
+    const logs = await capturaErros(async () => {
+      const r = await sErr.run(req('/conta/material', {
+        method: 'POST',
+        tok,
+        body: JSON.stringify({ material: 'planilha-custos-ia', ga_cid: '1234567890.1700000000' }),
+      }));
+      assert.equal(r.status, 503, label);
+      assert.equal(r.headers.get('cache-control'), 'no-store', label);
+      assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev', label);
+      assert.deepEqual(await r.json(), {
+        ok: false,
+        erro: 'Não foi possível enviar agora. Tente novamente em instantes.',
+      }, label);
+      await sErr.settle();
+    });
+    assert.equal((await sErr.conversions()).length, 0, label);
+    assert.equal(emails(sErr.calls).length, 0, label);
+    assert.equal(ga4(sErr.calls).length, 0, label);
+    assert.ok(logs.length > 0 && logs.every((l) => !l.includes('leitor@exemplo.com')), `${label}: ${logs.join('|')}`);
+  }
 });
 
 test('POST /conta/material: RL_EMAIL compartilhado com POST /material responde 429 sem gravar nem chamar Resend', async () => {

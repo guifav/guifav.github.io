@@ -45,10 +45,15 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 -- Trava de 1 pedido de remoção LGPD a cada 24 horas por titular (issue #284, corte 1).
 -- Não guarda o email em claro: só o HMAC-SHA256 (64 caracteres hexadecimais minúsculos) de `lgpd-pedido-v1\n` + email
 -- normalizado com FORGET_HMAC_KEY (prefixo próprio, mesmo segredo de `forgotten`, `heating_optout` e `email_bloqueado`).
--- Em POST /conta/lgpd-remocao, o Worker executa primeiro uma reserva condicional atômica
--- (`INSERT ... ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em WHERE lgpd_pedidos.pedido_em <= ?`)
--- antes de chamar o Resend, mantém o registro quando o Resend responde 2xx e executa rollback condicional
--- (`DELETE FROM lgpd_pedidos WHERE email_hmac = ? AND pedido_em = ?`) se o envio ao Resend falhar.
+-- Em POST /conta/lgpd-remocao, o Worker adquire primeiro um lease curto atômico de 60 s (`now - 24 h + 60 s`) com
+-- `INSERT ... ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em WHERE lgpd_pedidos.pedido_em <= ?`
+-- antes de chamar o Resend (respondendo 429 se já houver trava ou lease ativo, inclusive na virada do dia UTC),
+-- envia ao Resend com prazo menor que o lease (30 s < 60 s), `Idempotency-Key` estável por titular (`lgpd-<32 hex>`,
+-- TTL de 24 h no Resend) e payload estável sem data variável no corpo, trata `409 concurrent_idempotent_requests`
+-- como `429` mantendo o lease curto, libera condicionalmente o lease (`DELETE FROM lgpd_pedidos WHERE email_hmac = ?
+-- AND pedido_em = ?`) em outras falhas ou timeout (com expiração automática em 60 s mesmo se o DELETE falhar) e só
+-- promove `pedido_em` para a trava real de 24 h (carimbo pós-2xx) após `2xx` do Resend (se a promoção pós-envio falhar no D1,
+-- loga sem PII e responde 200).
 -- Remoção: `blog-src/scripts/conversoes_sync.py --forget --apply` apaga a linha pelo `email_hmac`.
 CREATE TABLE IF NOT EXISTS lgpd_pedidos (
   email_hmac TEXT PRIMARY KEY NOT NULL

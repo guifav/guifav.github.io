@@ -106,8 +106,8 @@ export function parseWebhookSecret(secret: string | undefined): Uint8Array<Array
   return raw;
 }
 
-/** Lê o corpo da requisição até `maxBytes`; devolve null se passar do limite (antes de ler quando Content-Length já excede). */
-export async function readBoundedBytes(req: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+/** Lê o corpo da requisição ou resposta até `maxBytes`; devolve null se passar do limite (antes de ler quando Content-Length já excede). */
+export async function readBoundedBytes(req: Request | Response, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const cl = req.headers.get('content-length');
   if (cl !== null) {
     const n = Number(cl);

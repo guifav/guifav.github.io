@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
-import { CONTA_BODY_MAX, LGPD_COOLDOWN_MS, PROFILE_TEXT_MAX, normalizeCompanyWebsite } from '../src/conta.ts';
+import { CONTA_BODY_MAX, LGPD_COOLDOWN_MS, LGPD_FETCH_TIMEOUT_MS, LGPD_LEASE_MS, PROFILE_TEXT_MAX, normalizeCompanyWebsite } from '../src/conta.ts';
+import type { D1Like } from '../src/conversoes.ts';
 import { lgpdPedidoHmac } from '../src/forget.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -41,6 +42,74 @@ interface ResendCall {
   headers: Record<string, string>;
   rawBody: string;
   body: Record<string, unknown>;
+  signal: AbortSignal | null;
+}
+
+function createResend24hMock(
+  nowFn: () => number,
+  onNewSend?: (call: ResendCall, idemKey: string) => Promise<Response>,
+) {
+  const inFlightByIdemKey = new Map<string, string>();
+  const completedByIdemKey = new Map<string, { rawBody: string; expiresAt: number }>();
+  let realSends = 0;
+
+  const handler = async (call: ResendCall): Promise<Response> => {
+    const idemKey = call.headers['Idempotency-Key'];
+    assert.ok(idemKey, 'Idempotency-Key obrigatória');
+    const now = nowFn();
+
+    if (inFlightByIdemKey.has(idemKey)) {
+      return new Response(
+        JSON.stringify({
+          statusCode: 409,
+          name: 'concurrent_idempotent_requests',
+          message: 'Another request with the same idempotency key is currently in progress.',
+        }),
+        { status: 409, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    const prev = completedByIdemKey.get(idemKey);
+    if (prev && prev.expiresAt > now) {
+      if (prev.rawBody !== call.rawBody) {
+        return new Response(
+          JSON.stringify({ statusCode: 409, name: 'invalid_idempotent_request', message: 'Payload mismatch.' }),
+          { status: 409, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ id: 'em_replayed' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (prev) completedByIdemKey.delete(idemKey);
+
+    inFlightByIdemKey.set(idemKey, call.rawBody);
+    try {
+      const res = onNewSend
+        ? await onNewSend(call, idemKey)
+        : new Response(JSON.stringify({ id: `em_${realSends + 1}` }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+      if (res.ok) {
+        realSends += 1;
+        completedByIdemKey.set(idemKey, { rawBody: call.rawBody, expiresAt: nowFn() + LGPD_COOLDOWN_MS });
+      }
+      return res;
+    } finally {
+      inFlightByIdemKey.delete(idemKey);
+    }
+  };
+
+  return {
+    handler,
+    get realSends() { return realSends; },
+    markAcceptedServerSide: (idemKey: string, rawBody: string, atMs = nowFn()) => {
+      realSends += 1;
+      completedByIdemKey.set(idemKey, { rawBody, expiresAt: atMs + LGPD_COOLDOWN_MS });
+    },
+  };
 }
 
 function setup(opts: {
@@ -53,10 +122,34 @@ function setup(opts: {
   resendThrows?: boolean;
   resendHandler?: (call: ResendCall) => Promise<Response>;
   d1Falha?: RegExp;
+  d1FalhaFn?: (sql: string) => boolean;
+  lgpdTimeoutMs?: number;
   now?: () => number;
 } = {}) {
   resetJwksCache();
   const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
+  const dbBinding: D1Like = opts.d1FalhaFn
+    ? {
+        prepare: (sql: string) => {
+          const wrap = (st: ReturnType<D1Like['prepare']>): ReturnType<D1Like['prepare']> => ({
+            bind: (...args: unknown[]) => wrap(st.bind(...args)),
+            run: async () => {
+              if (opts.d1FalhaFn!(sql)) throw new Error('D1_ERROR: falha para leitor@exemplo.com');
+              return st.run();
+            },
+            first: async <T>() => {
+              if (opts.d1FalhaFn!(sql)) throw new Error('D1_ERROR: falha para leitor@exemplo.com');
+              return st.first<T>();
+            },
+            all: async <T>() => {
+              if (opts.d1FalhaFn!(sql)) throw new Error('D1_ERROR: falha para leitor@exemplo.com');
+              return st.all<T>();
+            },
+          });
+          return wrap(base.prepare(sql));
+        },
+      }
+    : base;
   const rl: string[] = [];
   const resendCalls: ResendCall[] = [];
   let nowVal = NOW;
@@ -80,7 +173,7 @@ function setup(opts: {
       } else if (!Array.isArray(rawHeaders)) {
         for (const [k, v] of Object.entries(rawHeaders)) headers[k] = String(v);
       }
-      const call: ResendCall = { url, headers, rawBody, body: parsed };
+      const call: ResendCall = { url, headers, rawBody, body: parsed, signal: init?.signal ?? null };
       resendCalls.push(call);
       if (opts.resendHandler) return opts.resendHandler(call);
       if (opts.resendThrows) throw new Error('falha de rede ao enviar para leitor@exemplo.com');
@@ -115,17 +208,19 @@ function setup(opts: {
     RL_IP: { limit: async ({ key }) => (rl.push('ip:' + key), { success: true }) },
     RL_CURSO: { limit: async ({ key }) => (rl.push('curso:' + key), { success: true }) },
     RL_CONTA: { limit: async ({ key }) => (rl.push(key), { success: opts.rlConta ?? true }) },
-    DB: base,
+    DB: dbBinding,
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
 
-  const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: nowFn, waitUntil: () => {} });
+  const run = (req: Request) =>
+    handle(req, env, { fetch: fetchFn as typeof fetch, now: nowFn, waitUntil: () => {}, lgpdTimeoutMs: opts.lgpdTimeoutMs });
   return {
     run,
     env,
     db: base.raw,
     rl,
     resendCalls,
+    getNow: () => nowFn(),
     setNow: (ms: number) => { nowVal = ms; },
     profiles: () => rows(base.raw, 'user_profiles'),
     lgpd: () => rows(base.raw, 'lgpd_pedidos'),
@@ -454,8 +549,10 @@ test('PUT /conta/perfil: validação de content-type, UTF-8, JSON, tipos, limite
   assert.deepEqual(s.profiles(), []);
 });
 
-test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem email em claro, bloqueia repetição < 24 h e libera >= 24 h', async () => {
-  const s = setup();
+test('POST /conta/lgpd-remocao: envia alerta via Resend com chave estável de 24 h, grava trava sem email em claro, bloqueia < 24 h e libera >= 24 h', async () => {
+  let clock = NOW;
+  const mock = createResend24hMock(() => clock);
+  const s = setup({ now: () => clock, resendHandler: mock.handler });
   const tok = await token();
 
   // Pré-popula perfil para provar que o Worker NÃO apaga dados.
@@ -468,18 +565,21 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.equal(j1.ok, true);
   assert.match(j1.mensagem, /15 dias/);
 
-  // Resend recebeu o alerta com remetente próprio, Idempotency-Key por dia UTC, destino CONTACT_FORWARD_TO e instruções operacionais.
+  // Resend recebeu o alerta com remetente próprio, Idempotency-Key estável por titular (TTL 24 h), destino CONTACT_FORWARD_TO e payload estável sem data variável.
   assert.equal(s.resendCalls.length, 1);
+  assert.equal(mock.realSends, 1);
   const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
-  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${NOW_ISO.slice(0, 10)}`);
+  const expectedKey = `lgpd-${expectedHmac.slice(0, 32)}`;
+  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], expectedKey);
   const sent = s.resendCalls[0].body;
   assert.equal(sent.from, tomlVar('CONTA_FROM'));
   assert.deepEqual(sent.to, [DESTINO]);
   assert.match(String(sent.text), /leitor@exemplo\.com/);
   assert.match(String(sent.text), /--forget --apply/);
   assert.match(String(sent.text), /--forget-curso/);
-  assert.match(String(sent.text), new RegExp(`Data do pedido \\(UTC\\): ${NOW_ISO.slice(0, 10)}`));
+  assert.doesNotMatch(String(sent.text), /Data do pedido \(UTC\)/);
   assert.match(String(sent.html), /leitor@exemplo\.com/);
+  assert.doesNotMatch(String(sent.html), /Data do pedido \(UTC\)/);
 
   // Perfil continua intacto (exclusão é só pelo --forget).
   assert.equal(s.profiles().length, 1);
@@ -490,7 +590,7 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
 
   // Fronteira exata de 24 h: 1 ms antes (LGPD_COOLDOWN_MS - 1) -> 429 sem chamar Resend.
   const tMinus1 = NOW + LGPD_COOLDOWN_MS - 1;
-  s.setNow(tMinus1);
+  clock = tMinus1;
   const tokMinus1 = await token({}, Math.floor(tMinus1 / 1000));
   const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMinus1 }));
   assert.equal(r2.status, 429);
@@ -498,130 +598,506 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.equal(j2.ok, false);
   assert.match(j2.erro, /24 horas/);
   assert.equal(s.resendCalls.length, 1, 'não pode chamar Resend sob trava de 24 h');
+  assert.equal(mock.realSends, 1);
 
-  // Exatamente 24 h depois (LGPD_COOLDOWN_MS) -> permite novo pedido, atualiza pedido_em e usa nova Idempotency-Key.
+  // Exatamente 24 h depois (LGPD_COOLDOWN_MS) -> TTL de 24 h do Resend expira, permite novo envio real sem 409 e atualiza pedido_em.
   const t24 = NOW + LGPD_COOLDOWN_MS;
-  s.setNow(t24);
+  clock = t24;
   const tok24h = await token({}, Math.floor(t24 / 1000));
   const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok24h }));
   assert.equal(r3.status, 200);
   assert.equal(s.resendCalls.length, 2);
-  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], `lgpd-${expectedHmac.slice(0, 32)}-${new Date(t24).toISOString().slice(0, 10)}`);
-  assert.notEqual(s.resendCalls[1].headers['Idempotency-Key'], s.resendCalls[0].headers['Idempotency-Key']);
+  assert.equal(mock.realSends, 2, 'após 24 h o TTL do Resend expira e permite novo envio real');
+  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], expectedKey);
+  assert.equal(s.resendCalls[1].rawBody, s.resendCalls[0].rawBody);
   assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t24).toISOString() }]);
 });
 
-test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento resultam em 1x 200, 1x 429 e 1 envio', async () => {
-  let releaseResend!: () => void;
-  const resendGate = new Promise<void>((resolve) => { releaseResend = resolve; });
-  let resendStarted!: () => void;
-  const startedPromise = new Promise<void>((resolve) => { resendStarted = resolve; });
+test('POST /conta/lgpd-remocao: concorrência no mesmo dia UTC (< 60 s) e na virada do dia UTC (23:59:59 -> 00:00:01) barra no lease curto e faz 1 envio', async () => {
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
 
-  const s = setup({
-    resendHandler: async () => {
-      resendStarted();
-      await resendGate;
-      return new Response(JSON.stringify({ id: 'em_conc' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-  });
-  const tok = await token();
+  // 1) Mesmo dia UTC (< 60 s): p1 adquire lease de 60 s (nunca 24 h), p2 recebe 429 no D1 sem chamar Resend, p1 promove para 24 h após 2xx.
+  {
+    let releaseResend!: () => void;
+    const resendGate = new Promise<void>((resolve) => { releaseResend = resolve; });
+    let resendStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => { resendStarted = resolve; });
 
-  // Primeira chamada reserva no D1 e pausa aguardando o Resend.
-  const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-  await startedPromise;
-  // Segunda chamada concorrente enquanto a primeira ainda espera o Resend -> barra no D1 com 429.
-  const p2 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-  const r2 = await p2;
-  releaseResend();
-  const r1 = await p1;
-
-  assert.deepEqual([r1.status, r2.status].sort(), [200, 429]);
-  assert.equal(s.resendCalls.length, 1);
-  assert.equal(s.lgpd().length, 1);
-});
-
-test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollback, retry com relógio avançado reutiliza Idempotency-Key e payload byte a byte idêntico e após 24 h gera nova chave', async () => {
-  const tok = await token();
-
-  for (const mode of ['http500', 'network'] as const) {
-    let attempt = 0;
-    // Mock realista da idempotência do Resend: mesma Idempotency-Key com payload diferente devolve 409;
-    // replay com payload byte a byte idêntico devolve 200 (inclusive após queda de rede na resposta).
-    const seenByIdemKey = new Map<string, string>();
     const s = setup({
-      resendHandler: async (call) => {
-        attempt += 1;
-        const idemKey = call.headers['Idempotency-Key'];
-        assert.ok(idemKey, 'Idempotency-Key obrigatória');
-        if (seenByIdemKey.has(idemKey)) {
-          if (seenByIdemKey.get(idemKey) !== call.rawBody) {
-            return new Response(JSON.stringify({ name: 'invalid_idempotent_request' }), {
-              status: 409,
-              headers: { 'content-type': 'application/json' },
-            });
-          }
-          return new Response(JSON.stringify({ id: 'em_replayed' }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        if (attempt === 1) {
-          if (mode === 'network') {
-            // Simula envio aceito no servidor do Resend seguido de queda da resposta antes de chegar ao Worker.
-            seenByIdemKey.set(idemKey, call.rawBody);
-            throw new Error('falha de rede ao enviar para leitor@exemplo.com');
-          }
-          return new Response('erro', { status: 500 });
-        }
-        seenByIdemKey.set(idemKey, call.rawBody);
-        return new Response(JSON.stringify({ id: `em_retry_${attempt}` }), {
+      resendHandler: async () => {
+        resendStarted();
+        await resendGate;
+        return new Response(JSON.stringify({ id: 'em_conc_same_day' }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
       },
     });
+    const tok = await token();
+    const expectedLeaseIso = new Date(NOW - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
+
+    const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    await startedPromise;
+    // Enquanto o Resend está em voo, lgpd_pedidos contém apenas o lease curto de 60 s, não NOW_ISO (24 h).
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: expectedLeaseIso }]);
+    assert.notEqual(expectedLeaseIso, NOW_ISO);
+
+    s.setNow(NOW + 5_000);
+    const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r2.status, 429);
+    assert.equal(s.resendCalls.length, 1);
+
+    releaseResend();
+    const r1 = await p1;
+    assert.equal(r1.status, 200);
+    assert.deepEqual([r1.status, r2.status], [200, 429]);
+    assert.equal(s.resendCalls.length, 1);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(NOW + 5_000).toISOString() }]);
+  }
+
+  // 2) Virada do dia UTC (23:59:59.000Z e 00:00:01.000Z): lease de p1 (00:00:59.000Z) barra p2 no dia seguinte sem chamar Resend.
+  {
+    const tBeforeMidnight = Date.UTC(2026, 11, 10, 23, 59, 59);
+    const tAfterMidnight = Date.UTC(2026, 11, 11, 0, 0, 1);
+    const afterIso = new Date(tAfterMidnight).toISOString();
+    const expectedLeaseIso = '2026-12-10T00:00:59.000Z';
+    assert.equal(new Date(tBeforeMidnight - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString(), expectedLeaseIso);
+
+    let releaseResend!: () => void;
+    const resendGate = new Promise<void>((resolve) => { releaseResend = resolve; });
+    let resendStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => { resendStarted = resolve; });
+
+    const s = setup({
+      resendHandler: async () => {
+        resendStarted();
+        await resendGate;
+        return new Response(JSON.stringify({ id: 'em_conc_midnight' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    s.setNow(tBeforeMidnight);
+    const tokMid = await token({}, Math.floor(tBeforeMidnight / 1000));
+
+    const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMid }));
+    await startedPromise;
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: expectedLeaseIso }]);
+
+    s.setNow(tAfterMidnight);
+    const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMid }));
+    assert.equal(r2.status, 429);
+    assert.equal(s.resendCalls.length, 1, 'pedido na virada do dia UTC não pode chamar Resend');
+
+    releaseResend();
+    const r1 = await p1;
+    assert.equal(r1.status, 200);
+    assert.equal(s.resendCalls.length, 1);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: afterIso }]);
+  }
+});
+
+test('POST /conta/lgpd-remocao: latência positiva do Resend (+2 s) grava carimbo pós-2xx e evita replay silencioso na fronteira das 24 h', async () => {
+  let clock = NOW;
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const mock = createResend24hMock(() => clock, async () => {
+    clock += 2_000;
+    return new Response(JSON.stringify({ id: `em_lat_${mock.realSends + 1}` }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+  const s = setup({ now: () => clock, resendHandler: mock.handler });
+  const tok1 = await token({}, Math.floor(NOW / 1000));
+
+  // Pedido 1 inicia em NOW e o Resend conclui em NOW + 2 s: trava gravada deve ser NOW + 2 s (nunca NOW).
+  const r1 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tok1 }));
+  assert.equal(r1.status, 200);
+  assert.equal(mock.realSends, 1);
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(NOW + 2_000).toISOString() }]);
+
+  // Em NOW + 24 h (quando a chave de 24 h do Resend ainda tem 2 s de vida): D1 continua bloqueando com 429 sem chamar Resend.
+  const tOldBoundary = NOW + LGPD_COOLDOWN_MS;
+  clock = tOldBoundary;
+  const tokOldBoundary = await token({}, Math.floor(tOldBoundary / 1000));
+  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokOldBoundary }));
+  assert.equal(r2.status, 429, 'não pode liberar antes do vencimento da chave de 24 h no Resend');
+  assert.equal(s.resendCalls.length, 1);
+  assert.equal(mock.realSends, 1);
+
+  // 1 ms antes do vencimento pós-2xx (NOW + 2 s + 24 h - 1 ms): ainda 429 sem chamar Resend.
+  const tMinus1 = NOW + 2_000 + LGPD_COOLDOWN_MS - 1;
+  clock = tMinus1;
+  const tokMinus1 = await token({}, Math.floor(tMinus1 / 1000));
+  const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokMinus1 }));
+  assert.equal(r3.status, 429);
+  assert.equal(s.resendCalls.length, 1);
+
+  // Em NOW + 2 s + 24 h: D1 libera, TTL de 24 h do Resend já venceu e o Resend faz o 2o envio real.
+  const tNewBoundary = NOW + 2_000 + LGPD_COOLDOWN_MS;
+  clock = tNewBoundary;
+  const tokNewBoundary = await token({}, Math.floor(tNewBoundary / 1000));
+  const r4 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokNewBoundary }));
+  assert.equal(r4.status, 200);
+  assert.equal(s.resendCalls.length, 2);
+  assert.equal(mock.realSends, 2, 'após t_resposta + 24 h o segundo pedido gera novo envio real');
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tNewBoundary + 2_000).toISOString() }]);
+});
+
+test('POST /conta/lgpd-remocao: 409 concurrent_idempotent_requests (mesmo dia e 23:59:00 -> 00:00:01 UTC) responde 429 mantendo lease curto; outros 409 liberam lease e respondem 502', async () => {
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const expectedKey = `lgpd-${expectedHmac.slice(0, 32)}`;
+
+  // 1) Mesmo dia UTC (> 60 s) e virada do dia UTC (23:59:00 -> 00:00:01, > 60 s) com o primeiro Resend ainda em voo:
+  //    a segunda chamada envia a mesma Idempotency-Key e payload idêntico, recebe 409 concurrent_idempotent_requests e responde 429.
+  for (const [label, tFirst, tSecond] of [
+    ['mesmo-dia', NOW, NOW + LGPD_LEASE_MS + 1_000],
+    ['virada-utc-23:59:00-00:00:01', Date.UTC(2026, 11, 10, 23, 59, 0), Date.UTC(2026, 11, 11, 0, 0, 1)],
+  ] as const) {
+    let clock = tFirst;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let firstStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((resolve) => { firstStarted = resolve; });
+    const mock = createResend24hMock(() => clock, async () => {
+      firstStarted();
+      await firstGate;
+      return new Response(JSON.stringify({ id: `em_first_${label}` }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const s = setup({ now: () => clock, resendHandler: mock.handler });
+    const tok = await token({}, Math.floor(tFirst / 1000));
+
+    const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    await firstStartedPromise;
+
+    // 61 s depois (após expirar o lease de 60 s no relógio simulado): p2 chama o Resend com a MESMA chave e payload idêntico.
+    const leaseSecondIso = new Date(tSecond - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
+    clock = tSecond;
+    const logs = await capturaErros(async () => {
+      const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(r2.status, 429, `${label}: 409 concurrent_idempotent_requests deve responder 429, nunca 200 nem 502`);
+      assert.deepEqual(await r2.json(), {
+        ok: false,
+        erro: 'Você já enviou um pedido de remoção nas últimas 24 horas. Aguarde antes de enviar outro.',
+      });
+    });
+    assert.deepEqual(logs, [], label);
+    assert.equal(s.resendCalls.length, 2, label);
+    assert.equal(s.resendCalls[0].headers['Idempotency-Key'], expectedKey, label);
+    assert.equal(s.resendCalls[1].headers['Idempotency-Key'], expectedKey, label);
+    assert.equal(s.resendCalls[1].rawBody, s.resendCalls[0].rawBody, label);
+    // Não promoveu para 24 h: mantém apenas o lease curto de 60 s enquanto p1 está em andamento.
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: leaseSecondIso }], label);
+
+    // Enquanto p2 mantém o lease curto, um terceiro pedido (+30 s) é barrado no D1 sem martelar o Resend.
+    clock = tSecond + 30_000;
+    const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r3.status, 429, label);
+    assert.equal(s.resendCalls.length, 2, label);
+
+    // Quando p1 conclui com 200, promove monotonicamente lgpd_pedidos para o instante pós-2xx (tSecond + 30 s) com 1 único envio real.
+    releaseFirst();
+    const r1 = await p1;
+    assert.equal(r1.status, 200, label);
+    assert.equal(mock.realSends, 1, label);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tSecond + 30_000).toISOString() }], label);
+  }
+
+  // 2) Outros 409 do Resend (invalid_idempotent_request, texto não JSON, array ou corpo acima do limite) liberam o lease e respondem 502.
+  const tok = await token();
+  for (const [label, body, ct] of [
+    ['invalid_idempotent_request', JSON.stringify({ statusCode: 409, name: 'invalid_idempotent_request', message: 'Payload mismatch.' }), 'application/json'],
+    ['texto-nao-json', 'conflict plain text', 'text/plain'],
+    ['json-array', '["concurrent_idempotent_requests"]', 'application/json'],
+    ['corpo-grande', 'x'.repeat(CONTA_BODY_MAX + 32), 'text/plain'],
+  ] as const) {
+    const s = setup({
+      resendHandler: async () => new Response(body, { status: 409, headers: { 'content-type': ct } }),
+    });
+    const logs = await capturaErros(async () => {
+      const r = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(r.status, 502, label);
+    });
+    assert.deepEqual(s.lgpd(), [], `lease deve ser liberado em 409 ${label}`);
+    assert.deepEqual(logs, ['conta/lgpd-remocao envio falhou: HTTP 409'], label);
+  }
+});
+
+test('POST /conta/lgpd-remocao: 23:59:00 -> 00:00:01 UTC (> 60 s) após falha na promoção pós-2xx faz replay sem duplicar envio e auto-cura a trava de 24 h', async () => {
+  const t1 = Date.UTC(2026, 11, 10, 23, 59, 0);
+  const t2 = Date.UTC(2026, 11, 11, 0, 0, 1);
+  const t3 = Date.UTC(2026, 11, 11, 0, 0, 5);
+  let clock = t1;
+  let failPromote = true;
+
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const expectedKey = `lgpd-${expectedHmac.slice(0, 32)}`;
+  const mock = createResend24hMock(() => clock);
+  const s = setup({
+    now: () => clock,
+    resendHandler: mock.handler,
+    d1FalhaFn: (sql) => failPromote && /WHERE lgpd_pedidos\.pedido_em < excluded\.pedido_em/.test(sql),
+  });
+  const tok = await token({}, Math.floor(t1 / 1000));
+
+  // p1 às 23:59:00.000Z: Resend responde 200 (1 envio real), promoção no D1 falha -> loga sem PII e responde 200.
+  const logs = await capturaErros(async () => {
+    const r1 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r1.status, 200);
+    assert.deepEqual(await r1.json(), {
+      ok: true,
+      mensagem: 'Pedido recebido. Você receberá a confirmação por email em até 15 dias.',
+    });
+  });
+  assert.equal(mock.realSends, 1);
+  assert.equal(s.resendCalls.length, 1);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao trava não gravada:')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+  assert.deepEqual(s.lgpd(), [{
+    email_hmac: expectedHmac,
+    pedido_em: new Date(t1 - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString(),
+  }]);
+
+  // p2 às 00:00:01.000Z do dia seguinte (> 60 s, lease expirado): mesma Idempotency-Key e payload -> Resend faz replay 200 sem novo envio; D1 auto-cura para 24 h.
+  failPromote = false;
+  clock = t2;
+  const r2 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(r2.status, 200);
+  assert.equal(s.resendCalls.length, 2);
+  assert.equal(s.resendCalls[0].headers['Idempotency-Key'], expectedKey);
+  assert.equal(s.resendCalls[1].headers['Idempotency-Key'], expectedKey);
+  assert.equal(s.resendCalls[1].rawBody, s.resendCalls[0].rawBody);
+  assert.equal(mock.realSends, 1, 'replay dentro do TTL de 24 h na virada UTC não pode disparar segundo email');
+  assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t2).toISOString() }]);
+
+  // p3 às 00:00:05.000Z: trava de 24 h já auto-curada -> 429 sem chamar Resend.
+  clock = t3;
+  const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(r3.status, 429);
+  assert.equal(s.resendCalls.length, 2);
+  assert.equal(mock.realSends, 1);
+});
+
+test('POST /conta/lgpd-remocao: timeout de envio estritamente menor que o lease (AbortSignal, liberação, retry na virada UTC e clamp)', async (t) => {
+  assert.equal(LGPD_FETCH_TIMEOUT_MS, 30_000);
+  assert.ok(LGPD_FETCH_TIMEOUT_MS < LGPD_LEASE_MS);
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const expectedKey = `lgpd-${expectedHmac.slice(0, 32)}`;
+
+  // 1) Resend travado estoura lgpdTimeoutMs (< LGPD_LEASE_MS): dispara AbortSignal, libera lease, responde 502;
+  //    retry imediato na virada UTC usa mesma chave/payload e conclui com 1 único envio real.
+  {
+    const tBefore = Date.UTC(2026, 11, 10, 23, 59, 50);
+    const tAfter = Date.UTC(2026, 11, 11, 0, 0, 1);
+    let clock = tBefore;
+    let attempt = 0;
+    let aborted = false;
+    const mock = createResend24hMock(() => clock, async (call, idemKey) => {
+      attempt += 1;
+      if (attempt === 1) {
+        assert.ok(call.signal, 'fetch do Resend deve receber AbortSignal');
+        return new Promise<Response>((_, reject) => {
+          call.signal!.addEventListener('abort', () => {
+            aborted = true;
+            // Simula envio aceito no servidor do Resend antes da resposta chegar, para provar deduplicação na virada UTC.
+            mock.markAcceptedServerSide(idemKey, call.rawBody, clock);
+            reject(new Error('aborted for leitor@exemplo.com'));
+          }, { once: true });
+        });
+      }
+      return new Response(JSON.stringify({ id: 'em_unexpected' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const s = setup({ now: () => clock, resendHandler: mock.handler, lgpdTimeoutMs: 25 });
+    const tok = await token({}, Math.floor(tBefore / 1000));
+
     const logs = await capturaErros(async () => {
       const rFail = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
       assert.equal(rFail.status, 502);
     });
-    assert.deepEqual(s.lgpd(), [], 'falha no Resend deve fazer rollback da reserva no D1');
+    assert.equal(aborted, true, 'timeout deve acionar AbortController.abort()');
+    assert.deepEqual(s.lgpd(), [], 'timeout deve liberar o lease condicionalmente');
+    assert.ok(logs.some((l) => l === 'conta/lgpd-remocao envio falhou: tempo esgotado (25 ms)'), logs.join('|'));
+    assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+    // Retentativa imediata já no dia UTC seguinte: mesma chave e payload -> replay 200 com realSends === 1.
+    clock = tAfter;
+    const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(rOk.status, 200);
+    assert.equal(s.resendCalls.length, 2);
+    assert.equal(s.resendCalls[0].headers['Idempotency-Key'], expectedKey);
+    assert.equal(s.resendCalls[1].headers['Idempotency-Key'], expectedKey);
+    assert.equal(s.resendCalls[1].rawBody, s.resendCalls[0].rawBody);
+    assert.equal(mock.realSends, 1, 'retry após timeout na virada UTC não duplica envio');
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tAfter).toISOString() }]);
+  }
+
+  // 2) lgpdTimeoutMs acima de LGPD_LEASE_MS é limitado internamente a LGPD_LEASE_MS - 1 (relógio falso).
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => { started = resolve; });
+    let signalRef: AbortSignal | null = null;
+    const s = setup({
+      lgpdTimeoutMs: LGPD_LEASE_MS + 30_000,
+      resendHandler: async (call) => {
+        signalRef = call.signal;
+        started();
+        return new Promise<Response>(() => {});
+      },
+    });
+    const tok = await token();
+
+    let res: Response | undefined;
+    const logs = await capturaErros(async () => {
+      const p = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok })).then((r) => { res = r; });
+      await startedPromise;
+      await Promise.resolve();
+      t.mock.timers.tick(LGPD_LEASE_MS - 2);
+      await Promise.resolve();
+      assert.equal(res, undefined, 'não deve estourar antes de LGPD_LEASE_MS - 1');
+      assert.equal(signalRef?.aborted, false);
+      t.mock.timers.tick(1);
+      await p;
+    });
+    assert.equal(res?.status, 502);
+    assert.equal(signalRef?.aborted, true);
+    assert.deepEqual(s.lgpd(), []);
+    assert.deepEqual(logs, [`conta/lgpd-remocao envio falhou: tempo esgotado (${LGPD_LEASE_MS - 1} ms)`]);
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) libera lease, retry imediato funciona com mesma Idempotency-Key e falha dupla no DELETE expira em 60 s (nunca 24 h)', async () => {
+  const tok = await token();
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const expectedKey = `lgpd-${expectedHmac.slice(0, 32)}`;
+
+  for (const mode of ['http500', 'network'] as const) {
+    let clock = NOW;
+    let attempt = 0;
+    const mock = createResend24hMock(() => clock, async (call, idemKey) => {
+      attempt += 1;
+      if (attempt === 1) {
+        if (mode === 'network') {
+          // Simula envio aceito no servidor do Resend seguido de queda da resposta antes de chegar ao Worker.
+          mock.markAcceptedServerSide(idemKey, call.rawBody, clock);
+          throw new Error('falha de rede ao enviar para leitor@exemplo.com');
+        }
+        return new Response('erro', { status: 500 });
+      }
+      return new Response(JSON.stringify({ id: `em_retry_${attempt}` }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const s = setup({ now: () => clock, resendHandler: mock.handler });
+    const logs = await capturaErros(async () => {
+      const rFail = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+      assert.equal(rFail.status, 502);
+    });
+    assert.deepEqual(s.lgpd(), [], 'falha no Resend deve liberar o lease em lgpd_pedidos');
     assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-    // Retry 5 s depois (relógio avançou no mesmo dia UTC): funciona, reutiliza a MESMA Idempotency-Key e o MESMO corpo JSON byte a byte.
+    // Retentativa imediata (+5 s): funciona, reutiliza a MESMA Idempotency-Key e o MESMO corpo JSON byte a byte.
     const tRetry = NOW + 5_000;
-    s.setNow(tRetry);
+    clock = tRetry;
     const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
     assert.equal(rOk.status, 200, `retry após ${mode} não pode receber 409 do Resend`);
     assert.equal(s.resendCalls.length, 2);
-    assert.equal(
-      s.resendCalls[1].headers['Idempotency-Key'],
-      s.resendCalls[0].headers['Idempotency-Key'],
-      'retry após erro de rede/500 no mesmo dia UTC deve reutilizar a mesma Idempotency-Key',
-    );
+    assert.equal(mock.realSends, 1, `retry após ${mode} deve produzir exatamente 1 envio real`);
+    assert.equal(s.resendCalls[0].headers['Idempotency-Key'], expectedKey);
+    assert.equal(s.resendCalls[1].headers['Idempotency-Key'], expectedKey);
     assert.equal(
       s.resendCalls[1].rawBody,
       s.resendCalls[0].rawBody,
       'payload JSON do retry deve ser idêntico byte a byte para o Resend aceitar a mesma Idempotency-Key',
     );
-    assert.equal(s.lgpd().length, 1);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tRetry).toISOString() }]);
 
-    // Nova tentativa após LGPD_COOLDOWN_MS (24 h depois): dia UTC avança e envia Idempotency-Key diferente.
+    // Nova tentativa após LGPD_COOLDOWN_MS (24 h depois): TTL de 24 h do Resend expira e permite 2o envio real com mesma chave estável.
     const tNextDay = tRetry + LGPD_COOLDOWN_MS;
-    s.setNow(tNextDay);
+    clock = tNextDay;
     const tokNextDay = await token({}, Math.floor(tNextDay / 1000));
     const rNext = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokNextDay }));
     assert.equal(rNext.status, 200);
     assert.equal(s.resendCalls.length, 3);
-    assert.notEqual(
-      s.resendCalls[2].headers['Idempotency-Key'],
-      s.resendCalls[1].headers['Idempotency-Key'],
-      'após 24 h a Idempotency-Key deve mudar',
-    );
+    assert.equal(mock.realSends, 2);
+    assert.equal(s.resendCalls[2].headers['Idempotency-Key'], expectedKey);
+    assert.equal(s.resendCalls[2].rawBody, s.resendCalls[1].rawBody);
+    assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tNextDay).toISOString() }]);
   }
+
+  // Falha do Resend em renovação após 24 h libera o lease e permite retry imediato.
+  const oldIso = new Date(NOW - LGPD_COOLDOWN_MS - 1000).toISOString();
+  let failNext = true;
+  const sRenew = setup({
+    resendHandler: async () => (
+      failNext
+        ? new Response('erro', { status: 500 })
+        : new Response(JSON.stringify({ id: 'em_renew' }), { status: 200, headers: { 'content-type': 'application/json' } })
+    ),
+  });
+  sRenew.db.prepare('INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)').run(expectedHmac, oldIso);
+  await capturaErros(async () => {
+    const rFail = await sRenew.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(rFail.status, 502);
+  });
+  assert.deepEqual(sRenew.lgpd(), []);
+  failNext = false;
+  const rRenewOk = await sRenew.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(rRenewOk.status, 200);
+  assert.deepEqual(sRenew.lgpd(), [{ email_hmac: expectedHmac, pedido_em: NOW_ISO }]);
+
+  // Falha dupla (Resend 500 + D1 DELETE falhando): mantém apenas o lease curto de 60 s (nunca 24 h); +30 s -> 429; +60 s -> 200.
+  let doubleAttempt = 0;
+  const sDouble = setup({
+    d1Falha: /DELETE FROM lgpd_pedidos/,
+    resendHandler: async () => {
+      doubleAttempt += 1;
+      if (doubleAttempt === 1) return new Response('erro', { status: 500 });
+      return new Response(JSON.stringify({ id: 'em_after_lease' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const leaseIso = new Date(NOW - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
+  const doubleLogs = await capturaErros(async () => {
+    const rFail = await sDouble.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(rFail.status, 502);
+  });
+  assert.ok(doubleLogs.some((l) => l === 'conta/lgpd-remocao envio falhou: HTTP 500'), doubleLogs.join('|'));
+  assert.ok(doubleLogs.some((l) => l.startsWith('conta/lgpd-remocao liberação do lease falhou:')), doubleLogs.join('|'));
+  assert.ok(doubleLogs.every((l) => !l.includes('leitor@exemplo.com')), doubleLogs.join('|'));
+  assert.deepEqual(sDouble.lgpd(), [{ email_hmac: expectedHmac, pedido_em: leaseIso }]);
+
+  // Em +30 s e em +59.999 s o lease curto ainda bloqueia (429) sem chamar Resend.
+  sDouble.setNow(NOW + 30_000);
+  assert.equal((await sDouble.run(req('/conta/lgpd-remocao', { method: 'POST', tok }))).status, 429);
+  sDouble.setNow(NOW + LGPD_LEASE_MS - 1);
+  assert.equal((await sDouble.run(req('/conta/lgpd-remocao', { method: 'POST', tok }))).status, 429);
+  assert.equal(sDouble.resendCalls.length, 1);
+
+  // Em exatamente +60 s (LGPD_LEASE_MS), o lease expira sozinho e o retry funciona com 200 e promove para 24 h.
+  const tAfterLease = NOW + LGPD_LEASE_MS;
+  sDouble.setNow(tAfterLease);
+  const rAfterLease = await sDouble.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(rAfterLease.status, 200);
+  assert.equal(sDouble.resendCalls.length, 2);
+  assert.equal(sDouble.resendCalls[1].headers['Idempotency-Key'], sDouble.resendCalls[0].headers['Idempotency-Key']);
+  assert.equal(sDouble.resendCalls[1].rawBody, sDouble.resendCalls[0].rawBody);
+  assert.deepEqual(sDouble.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(tAfterLease).toISOString() }]);
 });
 
 test('POST /conta/lgpd-remocao: falta de configuração (CONTACT_FORWARD_TO, FORGET_HMAC_KEY ou RESEND_API_KEY) responde 500 sem chamar Resend', async () => {
@@ -658,24 +1134,39 @@ test('falhas de D1 em /conta/perfil e /conta/lgpd-remocao nunca vazam email nos 
   });
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-  // Falha de escrita no D1 na reserva: responde 500 ANTES de chamar o Resend, sem vazar email no log.
-  const sLgpdReserve = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
+  // Falha no acquire do lease pré-envio no D1: responde 500 sem chamar o Resend e sem vazar email no log.
+  const sLgpdLease = setup({ d1Falha: /WHERE lgpd_pedidos\.pedido_em <= \?/ });
   logs = await capturaErros(async () => {
-    const r = await sLgpdReserve.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    const r = await sLgpdLease.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
     assert.equal(r.status, 500);
   });
-  assert.equal(sLgpdReserve.resendCalls.length, 0, 'não chama Resend se a reserva no D1 falhou');
-  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao reserva falhou:')), logs.join('|'));
+  assert.equal(sLgpdLease.resendCalls.length, 0, 'não chama Resend se o acquire do lease no D1 falhou');
+  assert.deepEqual(sLgpdLease.lgpd(), []);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao lease falhou:')), logs.join('|'));
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-  // Falha no rollback do D1 após erro do Resend: responde 502 e loga erro sanitizado sem email.
-  const sLgpdRollback = setup({ resendStatus: 500, d1Falha: /DELETE FROM lgpd_pedidos/ });
+  // Falha na promoção pós-2xx no D1: alerta já foi enviado, então loga sem PII, responde 200 e mantém o lease curto.
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  const expectedLeaseIso = new Date(NOW - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
+  const sLgpdPromote = setup({ d1Falha: /WHERE lgpd_pedidos\.pedido_em < excluded\.pedido_em/ });
   logs = await capturaErros(async () => {
-    const r = await sLgpdRollback.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-    assert.equal(r.status, 502);
+    const r = await sLgpdPromote.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), {
+      ok: true,
+      mensagem: 'Pedido recebido. Você receberá a confirmação por email em até 15 dias.',
+    });
   });
-  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao rollback falhou:')), logs.join('|'));
+  assert.equal(sLgpdPromote.resendCalls.length, 1);
+  assert.deepEqual(sLgpdPromote.lgpd(), [{ email_hmac: expectedHmac, pedido_em: expectedLeaseIso }]);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao trava não gravada:')), logs.join('|'));
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  // Lease curto ainda protege contra duplicata imediata (< 60 s) mesmo se a promoção pós-2xx falhou.
+  sLgpdPromote.setNow(NOW + 5_000);
+  const rImmediate = await sLgpdPromote.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(rImmediate.status, 429);
+  assert.equal(sLgpdPromote.resendCalls.length, 1);
 });
 
 test('webhook de heating ignora eventos do remetente CONTA_FROM (conta@guifav.dev)', async () => {

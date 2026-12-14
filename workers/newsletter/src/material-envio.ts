@@ -44,7 +44,7 @@ export interface EnviarMaterialOpts {
   includeInsights?: boolean;
 }
 
-export type EnviarMaterialResult = 'sent' | 'rate_limited' | 'blocked' | 'send_failed';
+export type EnviarMaterialResult = 'sent' | 'rate_limited' | 'blocked' | 'unavailable' | 'send_failed';
 
 function json(status: number, data: unknown, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -113,8 +113,11 @@ export async function enviarMaterial(
 ): Promise<EnviarMaterialResult> {
   // Chave própria e compartilhada entre o fluxo público e a área logada: pedir material não gasta o limite da newsletter.
   if (!(await env.RL_EMAIL.limit({ key: `material:${email}` })).success) return 'rate_limited';
-  // Issue #214: email bloqueado, ou lista ilegível (fail-closed), não recebe o material nem entra no registro.
-  if ((await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs)) !== 'ok') return 'blocked';
+  // Issue #214: email bloqueado não recebe nem entra no registro; lista ilegível (fail-closed) também fecha o envio,
+  // devolvendo 'unavailable' para POST /conta/material responder 503 sem expor bloqueio do CRM.
+  const bloqueio = await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs);
+  if (bloqueio === 'bloqueado') return 'blocked';
+  if (bloqueio !== 'ok') return 'unavailable';
 
   const now = deps.now();
   const page = `${env.SITE_ORIGIN}${m.pagina}`;
@@ -224,6 +227,12 @@ export async function handlePostContaMaterial(
       erro: 'Você acabou de pedir um material. Aguarde um minuto antes de pedir outro.',
     }, h);
   }
+  if (result === 'unavailable') {
+    return json(503, {
+      ok: false,
+      erro: 'Não foi possível enviar agora. Tente novamente em instantes.',
+    }, h);
+  }
   if (result === 'send_failed') {
     return json(502, {
       ok: false,
@@ -231,7 +240,7 @@ export async function handlePostContaMaterial(
     }, h);
   }
 
-  // Apenas email bloqueado (#214) ou falha na leitura da lista de bloqueio devolve 200 indistinguível (sem expor bloqueio do CRM).
+  // Apenas email efetivamente em email_bloqueado (#214) devolve 200 indistinguível (sem expor bloqueio do CRM).
   const plural = m.arquivos.length > 1;
   const mensagem = plural
     ? `Enviamos os links para ${email}. Eles valem por 7 dias.`

@@ -114,6 +114,8 @@ export interface Deps {
   forgetTimeoutMs?: number;
   /** Prazo máximo da busca do JWKS do securetoken em POST /identidade (#197 corte 2); em produção usa JWKS_TIMEOUT_MS. */
   jwksTimeoutMs?: number;
+  /** Prazo máximo do envio ao Resend em POST /conta/lgpd-remocao (#284); em produção usa LGPD_FETCH_TIMEOUT_MS (< LGPD_LEASE_MS). */
+  lgpdTimeoutMs?: number;
 }
 
 const MAX_BODY = 8192;
