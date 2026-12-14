@@ -75,6 +75,7 @@ interface SetupOpts {
   throwOn?: string;
   d1Falha?: RegExp;
   d1FailFn?: (sql: string) => boolean;
+  onD1Run?: (sql: string) => void | Promise<void>;
   d1Pendura?: RegExp;
   forgetTimeoutMs?: number;
   now?: number;
@@ -83,21 +84,22 @@ interface SetupOpts {
 function setup(opts: SetupOpts = {}) {
   resetJwksCache();
   const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com', opts.d1Pendura);
-  const dbLike = opts.d1FailFn
+  const dbLike = (opts.d1FailFn || opts.onD1Run)
     ? {
       prepare: (sql: string) => {
         const wrap = (stmt: ReturnType<typeof base.prepare>): ReturnType<typeof base.prepare> => ({
           bind: (...v: unknown[]) => wrap(stmt.bind(...v)),
           run: async () => {
-            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            if (opts.onD1Run) await opts.onD1Run(sql);
+            if (opts.d1FailFn?.(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
             return stmt.run();
           },
           first: async <T>() => {
-            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            if (opts.d1FailFn?.(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
             return stmt.first<T>();
           },
           all: async <T>() => {
-            if (opts.d1FailFn!(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
+            if (opts.d1FailFn?.(sql)) throw new Error('D1_ERROR: falha dinâmica para leitor@exemplo.com');
             return stmt.all!<T>();
           },
         });
@@ -292,6 +294,7 @@ function setup(opts: SetupOpts = {}) {
   return {
     run,
     env,
+    fetch: fetchFn as typeof fetch,
     db: base.raw,
     calls,
     rl,
@@ -1598,4 +1601,109 @@ test('/conta/emails: CORS, OPTIONS, 405, 413, 429 RL_CONTA, 401 auth, 400 valida
     assert.deepEqual(sErr.conversions(), [], `${nome}: não pode gravar conversão em erro`);
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), `${nome}: ${logs.join('|')}`);
   }
+});
+
+test('corrida cross-isolate (rollback atrasado de A vs sucesso de B): occurred_at monotônico impede DELETE atrasado de apagar prova de B', async () => {
+  const tok = await token();
+  const isolateB = await import('../src/conta-emails.ts?isolate=codex-p2');
+  const expectedId = await contaNewsletterConfirmId('leitor@exemplo.com', ['radar'], '2026-12-10');
+  const tA = new Date(NOW).toISOString();
+
+  // Testa dois cenários críticos: mesmo milissegundo (T_B === T_A) e clock skew negativo (T_B < T_A)
+  for (const [label, nowB] of [
+    ['mesmo milissegundo (T_B === T_A)', NOW],
+    ['clock skew (T_B < T_A)', NOW - 5000],
+  ] as const) {
+    let patchCalls = 0;
+    let markDeleteReached!: () => void;
+    const deleteReached = new Promise<void>((resolve) => {
+      markDeleteReached = resolve;
+    });
+    let releaseDelete!: () => void;
+    const deleteGate = new Promise<void>((resolve) => {
+      releaseDelete = resolve;
+    });
+
+    const s = setup({
+      contact: 'active',
+      segments: ['seg-1'],
+      ei: 'opt_in',
+      radar: 'opt_out',
+      now: NOW,
+      patchTopicsStatus: () => {
+        patchCalls += 1;
+        return patchCalls === 1 ? 500 : 200;
+      },
+      onD1Run: async (sql) => {
+        if (sql.includes('DELETE FROM conversions')) {
+          markDeleteReached();
+          await deleteGate;
+        }
+      },
+    });
+
+    let rA!: Response;
+    let rB!: Response;
+    await capturaErros(async () => {
+      // 1) Isolate A insere prova T_A, falha no Resend (500), confirma 'inativo' e pausa exatamente antes do DELETE de rollback
+      const pA = s.run(makeReq({
+        method: 'PUT',
+        tok,
+        body: JSON.stringify({ lista: 'radar', ativo: true }),
+      }));
+      await deleteReached;
+      assert.equal(s.conversions().length, 1, `${label}: linha de A existe antes do DELETE`);
+      assert.equal(s.conversions()[0].occurred_at, tA);
+
+      // 2) Isolate B (fora do lock de A) recebe 'duplicate', ativa Radar (200) e executa ensureConsentProof monotônico
+      const bodyStr = JSON.stringify({ lista: 'radar', ativo: true });
+      const rawBodyB = new TextEncoder().encode(bodyStr);
+      const reqB = new Request('https://insights.guifav.dev/conta/emails', {
+        method: 'PUT',
+        headers: { origin: 'https://guifav.dev', 'content-type': 'application/json' },
+        body: bodyStr,
+      });
+      rB = await isolateB.handlePutContaEmails(
+        reqB,
+        rawBodyB,
+        'leitor@exemplo.com',
+        s.env,
+        { fetch: s.fetch, now: () => nowB },
+        { 'access-control-allow-origin': 'https://guifav.dev' },
+      );
+
+      // 3) Libera o DELETE atrasado de A (WHERE id = ? AND occurred_at = T_A AND synced_at IS NULL) -> apaga 0 linhas!
+      releaseDelete();
+      rA = await pA;
+    });
+
+    assert.equal(rB.status, 200, `${label}: B deve concluir com 200`);
+    assert.equal(rA.status, 502, `${label}: A deve responder 502`);
+    assert.equal(s.state.radar, 'opt_in', `${label}: Radar ativo no Resend`);
+    const convs = s.conversions();
+    assert.equal(convs.length, 1, `${label}: DELETE atrasado de A NÃO pode apagar a prova de B`);
+    assert.equal(convs[0].id, expectedId);
+    assert.deepEqual(JSON.parse(convs[0].interests), [INTERESSES.AI_RADAR]);
+    assert.ok(convs[0].occurred_at > tA, `${label}: occurred_at (${convs[0].occurred_at}) deve ser estritamente > T_A (${tA})`);
+    assert.match(convs[0].occurred_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  }
+
+  // Controle: Isolate A sozinho (sem B) continua removendo a própria prova no rollback condicional (0 linhas)
+  const sAlone = setup({
+    contact: 'active',
+    segments: ['seg-1'],
+    ei: 'opt_in',
+    radar: 'opt_out',
+    now: NOW,
+    patchTopicsStatus: 500,
+  });
+  await capturaErros(async () => {
+    const rAlone = await sAlone.run(makeReq({
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ lista: 'radar', ativo: true }),
+    }));
+    assert.equal(rAlone.status, 502);
+  });
+  assert.deepEqual(sAlone.conversions(), [], 'A sozinho sem B continua apagando a própria prova no rollback');
 });

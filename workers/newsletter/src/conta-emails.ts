@@ -402,8 +402,9 @@ async function recordConsentProof(
   nowMs: number,
   dayUtc: string,
   origem: Origem,
-): Promise<{ status: RecordResult; id: string }> {
+): Promise<{ status: RecordResult; id: string; occurredAt: string }> {
   const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
+  const occurredAt = new Date(nowMs).toISOString();
   const payload = {
     id,
     acao: 'newsletter_confirm' as const,
@@ -418,14 +419,71 @@ async function recordConsentProof(
   if (status === 'error') {
     status = await recordConversion(db, payload);
   }
-  return { status, id };
+  return { status, id, occurredAt };
 }
 
-async function rollbackConsentProof(db: D1Like, id: string): Promise<void> {
+/**
+ * Garante atomicamente que a prova de consentimento sobreviva contra rollback atrasado de outro isolate:
+ * se a linha já foi removida, insere novamente; se ainda existe (não sincronizada), avança `occurred_at`
+ * de forma estritamente monotônica para que `DELETE ... WHERE id = ? AND occurred_at = T_A` de outro isolate
+ * apague 0 linhas mesmo em chamadas no mesmo milissegundo ou com clock skew.
+ */
+async function ensureConsentProof(
+  db: D1Like,
+  email: string,
+  topicos: readonly EmailLista[],
+  interesses: Interesse[],
+  nowMs: number,
+  dayUtc: string,
+  origem: Origem,
+): Promise<'ok' | 'error'> {
+  const id = await contaNewsletterConfirmId(email, topicos, dayUtc);
+  const occurredAt = new Date(nowMs).toISOString();
+  const sql = `INSERT INTO conversions
+    (id, email, action, material, interests, occurred_at, verified, ga_client_id, ga_session_id, request_id, file,
+     origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path)
+    VALUES (?, ?, 'newsletter_confirm', NULL, ?, ?, 1, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      occurred_at = CASE
+        WHEN excluded.occurred_at > conversions.occurred_at THEN excluded.occurred_at
+        ELSE strftime('%Y-%m-%dT%H:%M:%S.000Z', substr(conversions.occurred_at, 1, 19), '+1 second')
+      END
+    WHERE conversions.synced_at IS NULL`;
+  const runOnce = async (): Promise<'ok' | 'error'> => {
+    try {
+      await db
+        .prepare(sql)
+        .bind(
+          id,
+          email,
+          JSON.stringify(interesses),
+          occurredAt,
+          origem?.canal ?? null,
+          origem?.fonte ?? null,
+          origem?.utmSource ?? null,
+          origem?.utmMedium ?? null,
+          origem?.utmCampaign ?? null,
+          origem?.entrada ?? null,
+        )
+        .run();
+      return 'ok';
+    } catch (e) {
+      console.error(`conta/emails garantia prova falhou: ${motivo(e)}`);
+      return 'error';
+    }
+  };
+  let status = await runOnce();
+  if (status === 'error') {
+    status = await runOnce();
+  }
+  return status;
+}
+
+async function rollbackConsentProof(db: D1Like, id: string, occurredAt: string): Promise<void> {
   try {
     await db
-      .prepare('DELETE FROM conversions WHERE id = ? AND synced_at IS NULL')
-      .bind(id)
+      .prepare('DELETE FROM conversions WHERE id = ? AND occurred_at = ? AND synced_at IS NULL')
+      .bind(id, occurredAt)
       .run();
   } catch (e) {
     console.error(`conta/emails rollback prova falhou: ${motivo(e)}`);
@@ -672,8 +730,8 @@ async function applyPutContaEmails(
       );
       if (confirmed.state === 'ativo') {
         if (proof.status === 'duplicate') {
-          const ensured = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
-          if (ensured.status === 'error') return temporaryError(502, 'atualizar', h);
+          const ensured = await ensureConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+          if (ensured === 'error') return temporaryError(502, 'atualizar', h);
         }
         return json(200, {
           ok: true,
@@ -683,20 +741,21 @@ async function applyPutContaEmails(
         }, h);
       }
       if (confirmed.state === 'inativo' && proof.status === 'inserted') {
-        await rollbackConsentProof(env.DB, proof.id);
+        await rollbackConsentProof(env.DB, proof.id, proof.occurredAt);
       } else if (confirmed.state === 'indeterminado' && proof.status === 'duplicate') {
-        // Garante que a prova siga no D1 caso outro isolate tenha feito rollback enquanto o PATCH pode ter sido aplicado.
-        await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+        // Garante que a prova siga no D1 caso outro isolate tenha feito rollback (ou venha a executar rollback
+        // atrasado) enquanto o PATCH pode ter sido aplicado.
+        await ensureConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
       }
     }
     return temporaryError(writeRes.status, 'atualizar', h);
   }
 
   if (proof.status === 'duplicate') {
-    // Garantia pós-sucesso contra corrida entre isolates: se outro isolate apagou a linha num rollback
-    // entre o Passo 1 e a conclusão no Resend, regrava a prova determinística.
-    const ensured = await recordConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
-    if (ensured.status === 'error') return temporaryError(502, 'atualizar', h);
+    // Garantia pós-sucesso contra corrida entre isolates: regrava se outro isolate já apagou a linha ou avança
+    // `occurred_at` monotonicamente para tornar inócuo um rollback atrasado de outro isolate.
+    const ensured = await ensureConsentProof(env.DB, email, topicos, interesses, nowMs, dayUtc, origem);
+    if (ensured === 'error') return temporaryError(502, 'atualizar', h);
   }
 
   return json(200, {
