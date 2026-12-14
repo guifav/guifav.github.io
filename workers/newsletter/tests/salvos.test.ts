@@ -177,6 +177,9 @@ test('parseValidSavedAt aceita ISO UTC válido não futuro e recusa formatos, ca
   assert.equal(parseValidSavedAt(NOW_ISO, NOW), NOW_ISO);
   assert.equal(parseValidSavedAt('2026-11-05T10:20:30.456Z', NOW), '2026-11-05T10:20:30.456Z');
   assert.equal(parseValidSavedAt('2024-02-29T23:59:59.999Z', NOW), '2024-02-29T23:59:59.999Z');
+  assert.equal(parseValidSavedAt('0001-01-01T00:00:00.000Z', NOW), '0001-01-01T00:00:00.000Z');
+  assert.equal(parseValidSavedAt('0099-12-31T23:59:59.999Z', NOW), '0099-12-31T23:59:59.999Z');
+  assert.equal(parseValidSavedAt('0096-02-29T00:00:00.000Z', NOW), '0096-02-29T00:00:00.000Z');
 
   for (const bad of [
     new Date(NOW + 1).toISOString(),
@@ -192,7 +195,9 @@ test('parseValidSavedAt aceita ISO UTC válido não futuro e recusa formatos, ca
     '2026-13-01T10:00:00.000Z',
     '2026-12-01T24:00:00.000Z',
     '2026-12-01T10:00:60.000Z',
+    '0099-02-29T00:00:00.000Z',
     '0000-01-01T00:00:00.000Z',
+    '0000-00-00T00:00:00.000Z',
     '',
     'ontem',
     null,

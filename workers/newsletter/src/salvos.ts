@@ -37,7 +37,7 @@ export function isValidSavedSlug(raw: unknown): raw is string {
 
 /**
  * Valida `saved_at` no formato exato ISO UTC exigido pelo CHECK de `0024_saved_articles.sql`
- * (`AAAA-MM-DDTHH:MM:SS.mmmZ`), garantindo data de calendário real (round-trip UTC) e não futura (`<= nowMs`).
+ * (`AAAA-MM-DDTHH:MM:SS.mmmZ`, ano >= 0001), garantindo data de calendário real (round-trip UTC) e não futura (`<= nowMs`).
  */
 export function parseValidSavedAt(raw: unknown, nowMs: number): string | null {
   if (typeof raw !== 'string') return null;
@@ -50,10 +50,13 @@ export function parseValidSavedAt(raw: unknown, nowMs: number): string | null {
   const mm = Number(m[5]);
   const ss = Number(m[6]);
   const ms = Number(m[7]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return null;
-  const utcMs = Date.UTC(y, mo - 1, d, hh, mm, ss, ms);
+  if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return null;
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, mo - 1, d);
+  dt.setUTCHours(hh, mm, ss, ms);
+  const utcMs = dt.getTime();
   if (!Number.isFinite(utcMs)) return null;
-  if (new Date(utcMs).toISOString() !== raw) return null;
+  if (dt.toISOString() !== raw) return null;
   if (utcMs > nowMs) return null;
   return raw;
 }
