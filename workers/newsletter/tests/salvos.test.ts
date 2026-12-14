@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CONTA_BODY_MAX } from '../src/conta.ts';
-import { SAVED_MAX_ITEMS, isValidSavedSlug } from '../src/salvos.ts';
+import { SAVED_MAX_ITEMS, isValidSavedSlug, parseValidSavedAt } from '../src/salvos.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
 const NOW = Date.UTC(2026, 11, 10, 4, 0, 0);
@@ -173,6 +173,38 @@ test('isValidSavedSlug aceita slugs válidos e recusa entradas malformadas', () 
   }
 });
 
+test('parseValidSavedAt aceita ISO UTC válido não futuro e recusa formatos, calendários inválidos e futuro', () => {
+  assert.equal(parseValidSavedAt(NOW_ISO, NOW), NOW_ISO);
+  assert.equal(parseValidSavedAt('2026-11-05T10:20:30.456Z', NOW), '2026-11-05T10:20:30.456Z');
+  assert.equal(parseValidSavedAt('2024-02-29T23:59:59.999Z', NOW), '2024-02-29T23:59:59.999Z');
+
+  for (const bad of [
+    new Date(NOW + 1).toISOString(),
+    new Date(NOW + 86_400_000).toISOString(),
+    '2026-12-10T04:00:00Z',
+    '2026-12-10 04:00:00.000Z',
+    '2026-12-10T04:00:00.000+00:00',
+    ' 2026-12-10T04:00:00.000Z ',
+    '2026-02-29T10:00:00.000Z',
+    '2026-02-30T10:00:00.000Z',
+    '2026-02-31T00:00:00.000Z',
+    '2026-04-31T10:00:00.000Z',
+    '2026-13-01T10:00:00.000Z',
+    '2026-12-01T24:00:00.000Z',
+    '2026-12-01T10:00:60.000Z',
+    '0000-01-01T00:00:00.000Z',
+    '',
+    'ontem',
+    null,
+    1700000000000,
+    true,
+    {},
+    [],
+  ]) {
+    assert.equal(parseValidSavedAt(bad, NOW), null, `saved_at inválido aceito: ${String(bad)}`);
+  }
+});
+
 test('OPTIONS, origem, 405, 429 (RL_CONTA), 413 e 401 em /conta/salvos', async () => {
   const s = setup();
   const tok = await token();
@@ -298,6 +330,15 @@ test('PUT e DELETE validam content-type, JSON, slug e read (400)', async () => {
   assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'Maiuscula' }) }))).status, 400);
   assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', read: 'sim' }) }))).status, 400);
   assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', read: 1 }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', only_existing: 'true' }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', only_existing: 1 }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', only_existing: null }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', saved_at: new Date(NOW + 1).toISOString() }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', saved_at: '2026-02-30T10:00:00.000Z' }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', saved_at: '2026-12-01T10:00:00Z' }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', saved_at: null }) }))).status, 400);
+  assert.equal((await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'ok', saved_at: 12345 }) }))).status, 400);
+  assert.equal(s.salvos().length, 0, 'nenhuma validação 400 pode gravar no D1');
 
   // DELETE sem slug ou com slug inválido -> 400.
   assert.equal((await s.run(req('/conta/salvos', { method: 'DELETE', tok }))).status, 400);
@@ -396,4 +437,177 @@ test('falha do D1 em GET, PUT e DELETE devolve 500 e sanitiza email nos logs', a
     assert.ok(!line.includes('leitor@exemplo.com'), `vazou email: ${line}`);
     assert.ok(line.includes('<email>'), `sanitização esperada: ${line}`);
   }
+});
+
+test('PUT com saved_at opcional: aplica data original no INSERT (Desfazer), ordena cronologicamente e ignora no UPDATE', async () => {
+  const s = setup();
+  const tok = await token();
+  const oldSavedAt = '2026-11-15T08:30:00.000Z';
+  const midSavedAt = '2026-12-01T12:00:00.000Z';
+
+  // Salva um artigo hoje (NOW) e depois restaura dois artigos mais antigos com seus saved_at originais.
+  const rToday = await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'post-hoje' }) }));
+  assert.equal(rToday.status, 200);
+
+  const rOld = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ slug: 'post-antigo', read: true, saved_at: oldSavedAt }),
+    }),
+  );
+  assert.equal(rOld.status, 200);
+  assert.deepEqual(await rOld.json(), {
+    ok: true,
+    salvo: { slug: 'post-antigo', read: true, saved_at: oldSavedAt, updated_at: NOW_ISO },
+  });
+
+  const rMid = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ slug: 'post-meio', read: false, saved_at: midSavedAt }),
+    }),
+  );
+  assert.equal(rMid.status, 200);
+
+  // GET /conta/salvos devolve ordenado por saved_at DESC (post-hoje, post-meio, post-antigo).
+  const listRes = await s.run(req('/conta/salvos', { tok }));
+  assert.equal(listRes.status, 200);
+  const list = (await listRes.json()) as { salvos: Array<{ slug: string; saved_at: string }> };
+  assert.deepEqual(
+    list.salvos.map((x) => [x.slug, x.saved_at]),
+    [
+      ['post-hoje', NOW_ISO],
+      ['post-meio', midSavedAt],
+      ['post-antigo', oldSavedAt],
+    ],
+  );
+
+  // UPDATE em linha existente com outro saved_at válido: ignora saved_at do corpo e preserva o valor original no banco.
+  const later = NOW + 60_000;
+  s.setNow(later);
+  const rUpd = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ slug: 'post-antigo', read: false, saved_at: '2026-12-09T00:00:00.000Z' }),
+    }),
+  );
+  assert.equal(rUpd.status, 200);
+  assert.deepEqual(await rUpd.json(), {
+    ok: true,
+    salvo: { slug: 'post-antigo', read: false, saved_at: oldSavedAt, updated_at: new Date(later).toISOString() },
+  });
+
+  // UPDATE em linha existente com saved_at futuro ou malformado ainda falha fechado com 400 sem alterar a linha.
+  const rBadFuture = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ slug: 'post-antigo', read: true, saved_at: new Date(later + 1).toISOString() }),
+    }),
+  );
+  assert.equal(rBadFuture.status, 400);
+  const rowAfterBad = s.salvos().find((r) => r.slug === 'post-antigo');
+  assert.equal(rowAfterBad?.read, 0, 'linha existente permanece intacta quando saved_at falha na validação');
+  assert.equal(rowAfterBad?.saved_at, oldSavedAt);
+});
+
+test('PUT com only_existing: true atualiza existente (200) e responde 404 sem inserir quando artigo foi removido', async () => {
+  const s = setup();
+  const tokA = await token({ sub: 'UidA', email: 'ana@exemplo.com' });
+  const tokB = await token({ sub: 'UidB', email: 'bruno@exemplo.com' });
+
+  // 1) Conta vazia (abaixo do teto de 500): only_existing: true devolve 404 e insere 0 linhas.
+  const r404Empty = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokA,
+      body: JSON.stringify({ slug: 'post-removido', read: true, only_existing: true }),
+    }),
+  );
+  assert.equal(r404Empty.status, 404);
+  assert.deepEqual(await r404Empty.json(), { ok: false, erro: 'Artigo não encontrado nos salvos.' });
+  assert.equal(s.salvos().length, 0);
+
+  // 2) Salva artigo para Ana, depois atualiza read com only_existing: true -> 200 preservando saved_at.
+  const t1 = NOW;
+  s.setNow(t1);
+  await s.run(req('/conta/salvos', { method: 'PUT', tok: tokA, body: JSON.stringify({ slug: 'post-ana' }) }));
+
+  const t2 = NOW + 30_000;
+  s.setNow(t2);
+  const r200 = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokA,
+      body: JSON.stringify({ slug: 'post-ana', read: true, only_existing: true }),
+    }),
+  );
+  assert.equal(r200.status, 200);
+  assert.deepEqual(await r200.json(), {
+    ok: true,
+    salvo: { slug: 'post-ana', read: true, saved_at: new Date(t1).toISOString(), updated_at: new Date(t2).toISOString() },
+  });
+
+  // Bruno tenta only_existing: true no slug de Ana -> 404 e não altera Ana nem cria linha para Bruno.
+  const rCross = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokB,
+      body: JSON.stringify({ slug: 'post-ana', read: false, only_existing: true }),
+    }),
+  );
+  assert.equal(rCross.status, 404);
+  assert.equal(s.salvos().length, 1);
+  assert.equal(s.salvos()[0].read, 1);
+
+  // Ana remove o artigo em outra aba (DELETE) e tenta marcar como não lido com only_existing: true -> 404, 0 linhas no D1.
+  await s.run(req('/conta/salvos?slug=post-ana', { method: 'DELETE', tok: tokA }));
+  const rAfterDel = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokA,
+      body: JSON.stringify({ slug: 'post-ana', read: false, only_existing: true }),
+    }),
+  );
+  assert.equal(rAfterDel.status, 404);
+  assert.equal(s.salvos().length, 0);
+
+  // 3) No teto de 500 itens: only_existing: true em slug ausente responde 404 (não 409) e mantém 500 linhas.
+  const ins = s.db.prepare('INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, 0, ?, ?)');
+  for (let i = 0; i < SAVED_MAX_ITEMS; i++) {
+    ins.run('ana@exemplo.com', `item-${String(i).padStart(3, '0')}`, NOW_ISO, NOW_ISO);
+  }
+  const r404Full = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokA,
+      body: JSON.stringify({ slug: 'item-ausente', read: true, only_existing: true }),
+    }),
+  );
+  assert.equal(r404Full.status, 404);
+  assert.equal(s.salvos().length, SAVED_MAX_ITEMS);
+
+  // 4) only_existing: true com saved_at inválido falha fechado com 400 sem modificar item existente.
+  const r400Invalid = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokA,
+      body: JSON.stringify({ slug: 'item-000', read: true, only_existing: true, saved_at: 'invalido' }),
+    }),
+  );
+  assert.equal(r400Invalid.status, 400);
+  assert.equal(s.salvos().find((r) => r.slug === 'item-000')?.read, 0);
+
+  // 5) only_existing: false explícito preserva comportamento de inserção normal.
+  const rInsFalse = await s.run(
+    req('/conta/salvos', {
+      method: 'PUT',
+      tok: tokB,
+      body: JSON.stringify({ slug: 'post-bruno', read: false, only_existing: false }),
+    }),
+  );
+  assert.equal(rInsFalse.status, 200);
 });

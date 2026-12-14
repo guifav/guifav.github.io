@@ -408,6 +408,7 @@ function setupConta(opts: SetupOpts = {}) {
 
   els['inicio-perfil-nota'].appendChild(els['inicio-perfil-nota-msg']);
   els['inicio-perfil-nota'].appendChild(els['inicio-perfil-agora-nao']);
+  els['salvos-vazio'].appendChild(new El('a', { class: 'conta-more', href: '/blog/' }, onFocus));
   els['conta-toast'].appendChild(els['conta-toast-msg']);
   els['conta-toast'].appendChild(els['conta-toast-undo']);
 
@@ -534,7 +535,7 @@ function setupConta(opts: SetupOpts = {}) {
       return { ok: true, status: 200, json: async () => ({ salvos: state.salvos.map((x) => ({ ...x })) }) };
     }
     if (url === SALVOS_URL && method === 'PUT') {
-      const b = JSON.parse(init?.body ?? '{}') as { slug: string; read?: boolean };
+      const b = JSON.parse(init?.body ?? '{}') as { slug: string; read?: boolean; saved_at?: string; only_existing?: boolean };
       const now = '2026-12-10T04:10:00.000Z';
       const existing = state.salvos.find((x) => x.slug === b.slug);
       if (existing) {
@@ -542,7 +543,11 @@ function setupConta(opts: SetupOpts = {}) {
         existing.updated_at = now;
         return { ok: true, status: 200, json: async () => ({ ok: true, salvo: { ...existing } }) };
       }
-      const created: SavedEntry = { slug: b.slug, read: Boolean(b.read), saved_at: now, updated_at: now };
+      if (b.only_existing === true) {
+        return { ok: false, status: 404, json: async () => ({ ok: false, erro: 'Artigo não encontrado nos salvos.' }) };
+      }
+      const savedAt = (typeof b.saved_at === 'string' && b.saved_at) ? b.saved_at : now;
+      const created: SavedEntry = { slug: b.slug, read: Boolean(b.read), saved_at: savedAt, updated_at: now };
       state.salvos.unshift(created);
       return { ok: true, status: 200, json: async () => ({ ok: true, salvo: { ...created } }) };
     }
@@ -1965,6 +1970,7 @@ test('aba Artigos salvos: alternar lido/não lido, remover com Desfazer (preserv
   assert.deepEqual(JSON.parse(putCall!.init?.body ?? '{}'), {
     slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa',
     read: true,
+    only_existing: true,
   });
   toggleBtn = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
   assert.equal(toggleBtn.textContent, 'Marcar como não lido');
@@ -1991,6 +1997,7 @@ test('aba Artigos salvos: alternar lido/não lido, remover com Desfazer (preserv
   assert.deepEqual(JSON.parse(undoCalls[1].init?.body ?? '{}'), {
     slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa',
     read: true,
+    saved_at: '2026-12-05T10:00:00.000Z',
   });
   assert.equal(s.els['salvos-vazio'].hidden, true);
   assert.equal(s.els['salvos-lista'].hidden, false);
@@ -2139,6 +2146,127 @@ test('aba Artigos salvos (teclado/foco): Remover foca Desfazer, pausa timer sob 
   assert.equal(s.els['conta-toast'].hidden, true);
   const nextRowToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
   assert.equal(s.activeElement(), nextRowToggle, 'fechar toast sem desfazer move foco para a próxima linha da lista');
+});
+
+test('aba Artigos salvos (Desfazer): envia saved_at original, preserva data e posição cronológica sem jogar para hoje', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#salvos',
+    initialSalvos: [
+      { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: true, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
+      { slug: 'rag-contexto-longo-ou-text-to-sql-teste-80-contratos', read: false, saved_at: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-01T10:00:00.000Z' },
+    ],
+  });
+  await flush();
+
+  // Remove o artigo mais antigo (posição 2, salvo em 1 dez).
+  const oldestRow = s.els['salvos-lista'].children[2];
+  assert.equal(oldestRow.getAttribute('data-slug'), 'rag-contexto-longo-ou-text-to-sql-teste-80-contratos');
+  const rmBtn = oldestRow.findAll((e) => e.getAttribute('data-action') === 'remove')[0];
+  rmBtn.focus();
+  rmBtn.dispatch('click');
+  await flush();
+  assert.equal(s.els['salvos-lista'].children.length, 2);
+
+  // Clica em Desfazer: envia saved_at original e devolve o item à posição 2 com a data original.
+  s.els['conta-toast-undo'].dispatch('click');
+  await flush();
+
+  const undoPut = s.fetchCalls.find((c) => c.url === SALVOS_URL && c.init?.method === 'PUT');
+  assert.ok(undoPut);
+  assert.deepEqual(JSON.parse(undoPut!.init?.body ?? '{}'), {
+    slug: 'rag-contexto-longo-ou-text-to-sql-teste-80-contratos',
+    read: false,
+    saved_at: '2026-12-01T10:00:00.000Z',
+  });
+
+  assert.deepEqual(
+    s.els['salvos-lista'].children.map((li) => li.getAttribute('data-slug')),
+    [
+      'mcp-ou-aplicacao-dados-da-empresa-na-ia',
+      'quanto-custa-rodar-ia-sobre-dados-da-empresa',
+      'rag-contexto-longo-ou-text-to-sql-teste-80-contratos',
+    ],
+    'artigo restaurado volta para sua posição cronológica original, não para o topo',
+  );
+  const restoredRow = s.els['salvos-lista'].children[2];
+  const restoredMeta = restoredRow.findAll((e) => e.getAttribute('class') === 'conta-row-m')[0];
+  assert.match(restoredMeta.textContent, /salvo em 1 dez/, 'data original preservada nos metadados');
+  const restoredToggle = restoredRow.findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(s.activeElement(), restoredToggle, 'foco volta ao controle do artigo restaurado');
+  assert.deepEqual(
+    s.els['inicio-salvos-lista'].children.map((li) => li.getAttribute('data-slug')),
+    [
+      'mcp-ou-aplicacao-dados-da-empresa-na-ia',
+      'quanto-custa-rodar-ia-sobre-dados-da-empresa',
+      'rag-contexto-longo-ou-text-to-sql-teste-80-contratos',
+    ],
+  );
+});
+
+test('aba Artigos salvos (only_existing 404): alternar lido de artigo removido em outra aba remove da lista, exibe toast sem Desfazer e move foco', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#salvos',
+    initialSalvos: [
+      { slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia', read: false, saved_at: '2026-12-08T10:00:00.000Z', updated_at: '2026-12-08T10:00:00.000Z' },
+      { slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' },
+    ],
+  });
+  await flush();
+
+  // Simula remoção do primeiro artigo em outra aba (saiu do servidor antes do clique nesta aba).
+  s.state.salvos = s.state.salvos.filter((x) => x.slug !== 'mcp-ou-aplicacao-dados-da-empresa-na-ia');
+
+  const firstToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  firstToggle.focus();
+  firstToggle.dispatch('click');
+  await flush();
+
+  // Enviou only_existing: true e NÃO reinseriu o artigo no servidor.
+  const putCalls = s.fetchCalls.filter((c) => c.url === SALVOS_URL && c.init?.method === 'PUT');
+  assert.equal(putCalls.length, 1);
+  assert.deepEqual(JSON.parse(putCalls[0].init?.body ?? '{}'), {
+    slug: 'mcp-ou-aplicacao-dados-da-empresa-na-ia',
+    read: true,
+    only_existing: true,
+  });
+  assert.deepEqual(s.state.salvos.map((x) => x.slug), ['quanto-custa-rodar-ia-sobre-dados-da-empresa']);
+
+  // Lista e bloco recente atualizados sem o artigo removido; toast sem botão Desfazer.
+  assert.deepEqual(
+    s.els['salvos-lista'].children.map((li) => li.getAttribute('data-slug')),
+    ['quanto-custa-rodar-ia-sobre-dados-da-empresa'],
+  );
+  assert.deepEqual(
+    s.els['inicio-salvos-lista'].children.map((li) => li.getAttribute('data-slug')),
+    ['quanto-custa-rodar-ia-sobre-dados-da-empresa'],
+  );
+  assert.equal(s.els['conta-toast'].hidden, false);
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Este artigo já havia sido removido dos salvos.');
+  assert.equal(s.els['conta-toast-undo'].hidden, true, 'toast de 404 não exibe botão Desfazer');
+
+  // Foco movido para o controle da linha seguinte visível (não fica perdido no body).
+  const remainingToggle = s.els['salvos-lista'].children[0].findAll((e) => e.getAttribute('data-action') === 'toggle-read')[0];
+  assert.equal(s.activeElement(), remainingToggle, 'focusAfterRemoval move foco para a linha restante');
+
+  // Agora o último artigo restante também é removido em outra aba -> 404 leva ao estado vazio e foca o link visível de #salvos-vazio.
+  s.state.salvos = [];
+  remainingToggle.focus();
+  remainingToggle.dispatch('click');
+  await flush();
+
+  assert.equal(s.els['salvos-lista'].hidden, true);
+  assert.equal(s.els['salvos-filtros'].hidden, true);
+  assert.equal(s.els['salvos-vazio'].hidden, false);
+  assert.equal(s.els['conta-toast'].hidden, false);
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Este artigo já havia sido removido dos salvos.');
+  assert.equal(s.els['conta-toast-undo'].hidden, true);
+  const emptyLink = s.els['salvos-vazio'].findAll((e) => e.getAttribute('href') === '/blog/')[0];
+  assert.equal(s.activeElement(), emptyLink, 'quando o último artigo recebe 404, foco vai para o link visível do estado vazio');
 });
 
 test('aba Artigos salvos (corrida A -> B com mesmo slug): .finally atrasado de A não limpa salvosBusy de B', async () => {
