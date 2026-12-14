@@ -2274,30 +2274,43 @@ def forget(
     bq_falhou = False
     sem_cred_enfileirado = False
     if apply:
-        # 2) Apaga no Twenty e relê para provar que nenhuma sobrou; garante `exclusaoSolicitadaEm` se faltar,
-        #    limpa os quatro campos heating* e marca `exclusaoSolicitadaEm` com releitura de confirmação na Pessoa.
+        # 2) Apaga no Twenty e relê para provar que nenhuma sobrou; antes de cada PATCH na Pessoa, relê o registro
+        #    fresco para preservar uma data de exclusão gravada concorrentemente e ignorar registros apagados/na lixeira,
+        #    garante `exclusaoSolicitadaEm` se faltar, limpa heating* e confirma `exclusaoSolicitadaEm` por releitura.
         for x in convs:
             c.twenty("DELETE", f"/rest/{PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar conversão")
         if meta["conv_id"] and any(x.get("eventoId") in ids for x in list_records(c, PLURAL)):
             raise SyncError("ainda há Conversões do email no Twenty; o D1 ficou intacto, rode de novo")
         exclusao_ts = ""
-        if to_mark_exclusao:
-            ensure_exclusao_field(c, meta)
-            now = now_dt or _now()
-            if now.tzinfo is None:
-                now = now.replace(tzinfo=timezone.utc)
-            else:
-                now = now.astimezone(timezone.utc)
-            exclusao_ts = stamp(now)
-        to_clear_ids = {p["id"] for p in to_clear}
-        to_mark_ids = {p["id"] for p in to_mark_exclusao}
+        field_created = 0
+        active_persons_seen = 0
+        kept_email_persons = 0
+        cleared_count = 0
+        marked_count = 0
+        email_person_ids = {p["id"] for p in persons}
         clear_patch = {k: None for k in heating_fields}
         for p in target_persons:
             pid = p["id"]
-            needs_clear = pid in to_clear_ids
-            needs_mark = pid in to_mark_ids
+            fresh_before = _read_record_by_id(c, "people", "person", pid, "reler pessoa antes de atualizar")
+            if fresh_before is None or fresh_before.get("deletedAt"):
+                continue
+            active_persons_seen += 1
+            if pid in email_person_ids:
+                kept_email_persons += 1
+            needs_clear = any(_filled(fresh_before.get(k)) for k in heating_fields)
+            needs_mark = not _has_exclusao(fresh_before)
             if not needs_clear and not needs_mark:
                 continue
+            if needs_mark and not exclusao_ts:
+                if EXCLUSAO_FIELD_NAME not in meta["person"]:
+                    ensure_exclusao_field(c, meta)
+                    field_created = 1
+                now = now_dt or _now()
+                if now.tzinfo is None:
+                    now = now.replace(tzinfo=timezone.utc)
+                else:
+                    now = now.astimezone(timezone.utc)
+                exclusao_ts = stamp(now)
             patch: dict = {}
             if needs_clear:
                 patch.update(clear_patch)
@@ -2318,6 +2331,14 @@ def forget(
                     raise SyncError(
                         "não foi possível confirmar exclusaoSolicitadaEm na Pessoa do Twenty; o D1 ficou intacto, rode de novo"
                     )
+                marked_count += 1
+            if needs_clear:
+                cleared_count += 1
+        counts["pessoas_mantidas"] = kept_email_persons
+        counts["pessoas_heating_limpas"] = cleared_count
+        counts["pessoas_marcadas_exclusao"] = marked_count
+        counts["exclusao_sem_pessoa"] = 0 if active_persons_seen else 1
+        counts["campos_a_criar"] = field_created
         # 3) Apaga as linhas do email em `conversions`, `engagement_events` (site) e `heating` (site) e confirma.
         c.d1("DELETE FROM conversions WHERE email = ?", [email])
         if c.d1("SELECT count(*) AS n FROM conversions WHERE email = ?", [email])[0]["n"] != 0:

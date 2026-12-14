@@ -4153,18 +4153,21 @@ class ForgetExclusaoTest(unittest.TestCase):
         self.assertEqual(p1["siteInteresses"], ["CUSTO_IA"])
         self.assertIs(p1["siteEmailComprovado"], True)
 
-        # Ordem estrita: createOneField -> PATCH /rest/people/p1 -> GET /rest/people/p1 -> DELETEs no D1.
+        # Ordem estrita: GET pré-PATCH -> createOneField -> PATCH -> GET pós-PATCH (confirmação) -> DELETEs no D1.
         new_calls = f.calls[start:]
         create_idx = next(i for i, (m, p, d, _) in enumerate(new_calls) if p == "/metadata" and "createOneField" in d["query"])
         patch_idx = next(i for i, (m, p, d, _) in enumerate(new_calls) if m == "PATCH" and p == "/rest/people/p1")
-        reread_idx = next(i for i, (m, p, d, _) in enumerate(new_calls) if m == "GET" and p == "/rest/people/p1")
+        reread_idxs = [i for i, (m, p, d, _) in enumerate(new_calls) if m == "GET" and p == "/rest/people/p1"]
+        self.assertEqual(len(reread_idxs), 2)
+        reread_before_idx, reread_after_idx = reread_idxs
         first_d1_del_idx = next(
             i for i, (m, p, d, _) in enumerate(new_calls)
             if p.endswith("/query") and d["sql"].lstrip().upper().startswith("DELETE FROM CONVERSIONS")
         )
+        self.assertLess(reread_before_idx, create_idx)
         self.assertLess(create_idx, patch_idx)
-        self.assertLess(patch_idx, reread_idx)
-        self.assertLess(reread_idx, first_d1_del_idx)
+        self.assertLess(patch_idx, reread_after_idx)
+        self.assertLess(reread_after_idx, first_d1_del_idx)
         # D1 apagado depois da confirmação.
         self.assertEqual(self._d1_counts(f, "sigilo@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
         for pii in ("@", "sigilo", "horizonte", "Ana", "Silva"):
@@ -4196,15 +4199,14 @@ class ForgetExclusaoTest(unittest.TestCase):
                     (0, 0, 0),
                 )
                 self.assertEqual(f.people[pid][S.EXCLUSAO_FIELD_NAME], orig)
-                twenty_ops = [
+                twenty_writes = [
                     (m, p) for m, p, d, _ in f.calls[n_calls:]
                     if not p.endswith("/query") and (
                         (m in ("PATCH", "POST", "DELETE") and p != "/metadata")
-                        or p == f"/rest/people/{pid}"
                         or (p == "/metadata" and any(x in d["query"] for x in ("createOne", "updateOne")))
                     )
                 ]
-                self.assertEqual(twenty_ops, [])
+                self.assertEqual(twenty_writes, [])
 
     def test_forget_marks_multiple_active_people_by_email_additional_and_twenty_person_id_ignoring_trash(self):
         from datetime import datetime, timezone
@@ -4279,36 +4281,43 @@ class ForgetExclusaoTest(unittest.TestCase):
         dt = datetime(2026, 12, 14, 18, 20, 0, tzinfo=timezone.utc)
         expected_iso = "2026-12-14T18:20:00.000Z"
 
+        def on_post_patch_get(resp):
+            def factory():
+                st = {"gets": 0}
+
+                def fn(m, p, d):
+                    if m == "GET" and p == "/rest/people/p1":
+                        st["gets"] += 1
+                        if st["gets"] == 2:
+                            return resp
+                    return None
+
+                return fn
+
+            return factory
+
         scenarios = (
-            ("createOneField 500", lambda m, p, d: (500, {"errors": [{"message": "erro"}]})
+            ("createOneField 500", lambda: lambda m, p, d: (500, {"errors": [{"message": "erro"}]})
              if p == "/metadata" and "createOneField" in d["query"] else None),
-            ("createOneField 200 malformado", lambda m, p, d: (200, {"data": {"createOneField": None}})
+            ("createOneField 200 malformado", lambda: lambda m, p, d: (200, {"data": {"createOneField": None}})
              if p == "/metadata" and "createOneField" in d["query"] else None),
-            ("PATCH 500", lambda m, p, d: (500, {"errors": [{"message": "falha patch"}]})
+            ("PATCH 500", lambda: lambda m, p, d: (500, {"errors": [{"message": "falha patch"}]})
              if m == "PATCH" and p == "/rest/people/p1" else None),
-            ("PATCH no-op sem gravar campo", lambda m, p, d: (200, {"data": {}})
+            ("PATCH no-op sem gravar campo", lambda: lambda m, p, d: (200, {"data": {}})
              if m == "PATCH" and p == "/rest/people/p1" else None),
-            ("releitura 500", lambda m, p, d: (500, {"errors": [{"message": "falha get"}]})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura 404", lambda m, p, d: (404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura data divergente", lambda m, p, d: (200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: "2026-01-01T00:00:00.000Z"}}})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura na lixeira", lambda m, p, d: (200, {"data": {"person": {"id": "p1", "deletedAt": "2026-12-14T18:20:01.000Z", S.EXCLUSAO_FIELD_NAME: expected_iso}}})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura 200 data vazio", lambda m, p, d: (200, {"data": {}})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura 200 person null", lambda m, p, d: (200, {"data": {"person": None}})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura 200 id divergente", lambda m, p, d: (200, {"data": {"person": {"id": "p-outro", S.EXCLUSAO_FIELD_NAME: expected_iso}}})
-             if m == "GET" and p == "/rest/people/p1" else None),
-            ("releitura 200 campo nao string", lambda m, p, d: (200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: 12345}}})
-             if m == "GET" and p == "/rest/people/p1" else None),
+            ("releitura pos-PATCH 500", on_post_patch_get((500, {"errors": [{"message": "falha get"}]}))),
+            ("releitura pos-PATCH 404", on_post_patch_get((404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]}))),
+            ("releitura pos-PATCH data divergente", on_post_patch_get((200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: "2026-01-01T00:00:00.000Z"}}}))),
+            ("releitura pos-PATCH na lixeira", on_post_patch_get((200, {"data": {"person": {"id": "p1", "deletedAt": "2026-12-14T18:20:01.000Z", S.EXCLUSAO_FIELD_NAME: expected_iso}}}))),
+            ("releitura pos-PATCH 200 data vazio", on_post_patch_get((200, {"data": {}}))),
+            ("releitura pos-PATCH 200 person null", on_post_patch_get((200, {"data": {"person": None}}))),
+            ("releitura pos-PATCH 200 id divergente", on_post_patch_get((200, {"data": {"person": {"id": "p-outro", S.EXCLUSAO_FIELD_NAME: expected_iso}}}))),
+            ("releitura pos-PATCH 200 campo nao string", on_post_patch_get((200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: 12345}}}))),
         )
 
-        for label, fail_fn in scenarios:
+        for label, fail_factory in scenarios:
             with self.subTest(scenario=label):
-                f = Fake(people=[person("p1", "falha@horizonte.com.br")], fail=fail_fn)
+                f = Fake(people=[person("p1", "falha@horizonte.com.br")], fail=fail_factory())
                 lgpd_h = self._seed_d1(f, "falha@horizonte.com.br", twenty_person_id="p1")
                 with self.assertRaises(S.SyncError) as cm:
                     forget(f, "falha@horizonte.com.br", apply=True, now_dt=dt)
@@ -4331,11 +4340,16 @@ class ForgetExclusaoTest(unittest.TestCase):
         dt = datetime(2026, 12, 14, 18, 0, 0, tzinfo=timezone.utc)
         for variant in ("2026-12-14T18:00:00Z", "2026-12-14T18:00:00.000+00:00"):
             with self.subTest(variant=variant):
-                f = Fake(
-                    people=[person("p1", "iso@x.com")],
-                    fail=lambda m, p, d, v=variant: (200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: v}}})
-                    if m == "GET" and p == "/rest/people/p1" else None,
-                )
+                st = {"gets": 0}
+
+                def return_variant_on_confirm(m, p, d, v=variant, s=st):
+                    if m == "GET" and p == "/rest/people/p1":
+                        s["gets"] += 1
+                        if s["gets"] == 2:
+                            return 200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: v}}}
+                    return None
+
+                f = Fake(people=[person("p1", "iso@x.com")], fail=return_variant_on_confirm)
                 lgpd_h = self._seed_d1(f, "iso@x.com", twenty_person_id="p1")
                 counts, _ = forget(f, "iso@x.com", apply=True, now_dt=dt)
                 self.assertEqual(counts["pessoas_marcadas_exclusao"], 1)
@@ -4381,6 +4395,198 @@ class ForgetExclusaoTest(unittest.TestCase):
             for k, v in old.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
         self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], "2026-12-14T19:00:00.000Z")
+
+    def test_forget_preread_preserves_concurrent_exclusao_date_and_still_clears_heating(self):
+        # Achado P2 (Codex): se outra operação preencher exclusaoSolicitadaEm após a listagem inicial de people
+        # (ex.: durante a listagem/remoção de Conversões), a releitura pré-PATCH preserva a primeira data sem
+        # sobrescrevê-la, limpa heating* se preenchido e conclui a remoção no D1.
+        from datetime import datetime, timezone
+        first_date = "2026-10-01T12:00:00.000Z"
+        dt = datetime(2026, 12, 14, 19, 30, 0, tzinfo=timezone.utc)
+
+        # Subcaso 1: com Conversão e campos heating* preenchidos -> preserva primeira data, limpa heating* e apaga D1.
+        f = Fake(
+            people=[person(
+                "p1", "corrida@x.com",
+                heatingNota=42, heatingFaixa="QUENTE", heatingSinais="Download",
+                heatingCalculadoEm="2026-12-10T10:00:00.000Z",
+            )],
+            schema=True,
+        )
+        for k, t in (("heatingNota", "NUMBER"), ("heatingFaixa", "SELECT"), ("heatingSinais", "TEXT"), ("heatingCalculadoEm", "DATE_TIME")):
+            f.person_fields[k] = {"id": f"pf-{k}", "name": k, "type": t, "options": None}
+        f.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        f.add(1, "corrida@x.com")
+        run(f, apply=True)
+        lgpd_h = S.lgpd_pedido_hmac("corrida@x.com", FORGET_KEY)
+        f.add_profile("corrida@x.com", name="Ana", role="CTO")
+        f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h, "2026-12-10T03:00:00.000Z"))
+        f.db.execute(
+            "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            ("corrida@x.com", "artigo-1", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+        )
+        f.db.commit()
+
+        st = {"mutated": False}
+
+        def fill_exclusao_during_conv_delete(m, p, d):
+            if not st["mutated"] and m == "DELETE" and p.startswith("/rest/siteConversions/"):
+                st["mutated"] = True
+                f.people["p1"][S.EXCLUSAO_FIELD_NAME] = first_date
+            return None
+
+        f.fail = fill_exclusao_during_conv_delete
+        start = len(f.calls)
+        counts, _ = forget(f, "corrida@x.com", apply=True, now_dt=dt)
+        self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], first_date)
+        for k in S.HEATING_PERSON_FIELDS:
+            self.assertIsNone(f.people["p1"][k], k)
+        patches = [d for m, p, d, _ in f.calls[start:] if m == "PATCH" and p == "/rest/people/p1"]
+        self.assertEqual(len(patches), 1)
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, patches[0])
+        self.assertEqual(set(patches[0]), set(S.HEATING_PERSON_FIELDS))
+        self.assertEqual(
+            (counts["pessoas_heating_limpas"], counts["pessoas_marcadas_exclusao"],
+             counts["exclusao_sem_pessoa"], counts["campos_a_criar"]),
+            (1, 0, 0, 0),
+        )
+        self.assertEqual(self._d1_counts(f, "corrida@x.com", lgpd_h), (0, 0, 0, 0))
+
+        # Subcaso 2: sem heating* e sem campo nos metadados iniciais -> outro cliente cria e preenche antes do PATCH ->
+        # não chama createOneField nem envia PATCH, preserva primeira data e limpa o D1.
+        g = Fake(people=[person("p1", "corrida2@x.com")], schema=True)
+        g.add(1, "corrida2@x.com")
+        run(g, apply=True)
+        lgpd_h2 = S.lgpd_pedido_hmac("corrida2@x.com", FORGET_KEY)
+        g.add_profile("corrida2@x.com", name="Bruno")
+        g.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h2, "2026-12-10T03:00:00.000Z"))
+        g.db.execute(
+            "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            ("corrida2@x.com", "artigo-2", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+        )
+        g.db.commit()
+        st2 = {"mutated": False}
+
+        def fill_exclusao_during_conv_list(m, p, d):
+            if not st2["mutated"] and m == "GET" and p == "/rest/siteConversions":
+                st2["mutated"] = True
+                g.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+                    "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+                }
+                g.people["p1"][S.EXCLUSAO_FIELD_NAME] = first_date
+            return None
+
+        g.fail = fill_exclusao_during_conv_list
+        start2 = len(g.calls)
+        counts2, _ = forget(g, "corrida2@x.com", apply=True, now_dt=dt)
+        self.assertEqual(g.people["p1"][S.EXCLUSAO_FIELD_NAME], first_date)
+        self.assertEqual([c for c in g.calls[start2:] if c[0] == "PATCH" and c[1] == "/rest/people/p1"], [])
+        self.assertEqual([c for c in g.calls[start2:] if c[1] == "/metadata" and "createOneField" in c[2]["query"]], [])
+        self.assertEqual(
+            (counts2["pessoas_marcadas_exclusao"], counts2["exclusao_sem_pessoa"], counts2["campos_a_criar"]),
+            (0, 0, 0),
+        )
+        self.assertEqual(self._d1_counts(g, "corrida2@x.com", lgpd_h2), (0, 0, 0, 0))
+
+        # Subcaso 3: exclusaoSolicitadaEm estava preenchido no snapshot inicial, mas foi limpo antes da releitura
+        # pré-PATCH -> grava a data agora e confirma pós-PATCH.
+        h = Fake(people=[person("p1", "limpo@x.com", exclusaoSolicitadaEm=first_date)], schema=True)
+        h.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        lgpd_h3 = self._seed_d1(h, "limpo@x.com", twenty_person_id="p1")
+        st3 = {"mutated": False}
+
+        def clear_exclusao_after_people_list(m, p, d):
+            if not st3["mutated"] and m == "GET" and p == "/rest/siteConversions":
+                st3["mutated"] = True
+                h.people["p1"][S.EXCLUSAO_FIELD_NAME] = None
+            return None
+
+        h.fail = clear_exclusao_after_people_list
+        counts3, _ = forget(h, "limpo@x.com", apply=True, now_dt=dt)
+        self.assertEqual(h.people["p1"][S.EXCLUSAO_FIELD_NAME], "2026-12-14T19:30:00.000Z")
+        self.assertEqual((counts3["pessoas_marcadas_exclusao"], counts3["exclusao_sem_pessoa"]), (1, 0))
+        self.assertEqual(self._d1_counts(h, "limpo@x.com", lgpd_h3), (0, 0, 0, 0))
+
+    def test_forget_preread_ignores_person_trashed_or_deleted_after_initial_listing(self):
+        # Achado P2 (Codex): se a Pessoa for para a lixeira (deletedAt) ou for apagada (404) após a listagem inicial,
+        # --forget --apply não envia PATCH nem cria campo, registra exclusao_sem_pessoa == 1 e conclui a remoção no D1.
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 19, 40, 0, tzinfo=timezone.utc)
+
+        for mode in ("trash", "404"):
+            with self.subTest(mode=mode):
+                f = Fake(people=[person("p1", "sumiu@x.com")], schema=True)
+                f.add(1, "sumiu@x.com")
+                run(f, apply=True)
+                lgpd_h = S.lgpd_pedido_hmac("sumiu@x.com", FORGET_KEY)
+                f.add_profile("sumiu@x.com", name="Carla")
+                f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h, "2026-12-10T03:00:00.000Z"))
+                f.db.execute(
+                    "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    ("sumiu@x.com", "artigo-1", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+                )
+                f.db.commit()
+                st = {"mutated": False}
+
+                def remove_person_after_list(m, p, d, md=mode, s=st, fake=f):
+                    if not s["mutated"] and m == "DELETE" and p.startswith("/rest/siteConversions/"):
+                        s["mutated"] = True
+                        if md == "trash":
+                            fake.people["p1"]["deletedAt"] = "2026-12-14T19:39:00.000Z"
+                        else:
+                            del fake.people["p1"]
+                    return None
+
+                f.fail = remove_person_after_list
+                start = len(f.calls)
+                counts, _ = forget(f, "sumiu@x.com", apply=True, now_dt=dt)
+                self.assertEqual([c for c in f.calls[start:] if c[0] == "PATCH" and c[1] == "/rest/people/p1"], [])
+                self.assertEqual([c for c in f.calls[start:] if c[1] == "/metadata" and "createOneField" in c[2]["query"]], [])
+                self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+                if mode == "trash":
+                    self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.people["p1"])
+                self.assertEqual(
+                    (counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"],
+                     counts["pessoas_mantidas"], counts["campos_a_criar"]),
+                    (0, 1, 0, 0),
+                )
+                self.assertEqual(self._d1_counts(f, "sumiu@x.com", lgpd_h), (0, 0, 0, 0))
+
+    def test_forget_preread_api_error_fails_closed_keeping_d1_intact(self):
+        # Erro da API (não-404) ou 200 malformado na releitura pré-PATCH falha fechado (SyncError) e preserva o D1.
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 19, 50, 0, tzinfo=timezone.utc)
+        expected_iso = "2026-12-14T19:50:00.000Z"
+        errors = (
+            ("HTTP 500", (500, {"errors": [{"message": "erro temporário"}]})),
+            ("200 data vazio", (200, {"data": {}})),
+            ("200 person null", (200, {"data": {"person": None}})),
+            ("200 id divergente", (200, {"data": {"person": {"id": "p-outro"}}})),
+        )
+        for label, resp in errors:
+            with self.subTest(error=label):
+                f = Fake(
+                    people=[person("p1", "erro.pre@horizonte.com.br")],
+                    fail=lambda m, p, d, r=resp: r if m == "GET" and p == "/rest/people/p1" else None,
+                )
+                lgpd_h = self._seed_d1(f, "erro.pre@horizonte.com.br", twenty_person_id="p1")
+                with self.assertRaises(S.SyncError) as cm:
+                    forget(f, "erro.pre@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertNotIn("erro.pre", str(cm.exception).lower())
+                self.assertEqual(f.twenty_writes(), [])
+                self.assertEqual(self._d1_counts(f, "erro.pre@horizonte.com.br", lgpd_h), (1, 1, 1, 1))
+                self.assertEqual([s for s in f.d1_writes() if s.lstrip().upper().startswith("DELETE")], [])
+
+                # Recuperação após o Twenty voltar ao normal.
+                f.fail = None
+                counts, _ = forget(f, "erro.pre@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+                self.assertEqual((counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"]), (1, 0))
+                self.assertEqual(self._d1_counts(f, "erro.pre@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
 
 
 if __name__ == "__main__":
