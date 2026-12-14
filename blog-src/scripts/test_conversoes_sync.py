@@ -285,6 +285,10 @@ class Fake:
             dn = data.get("domainName")
             assert isinstance(dn, dict) and set(dn) == {"primaryLinkUrl", "primaryLinkLabel", "secondaryLinks"}, f"shape de domainName inválido: {dn}"
             assert isinstance(dn["primaryLinkUrl"], str) and isinstance(dn["primaryLinkLabel"], str) and isinstance(dn["secondaryLinks"], list)
+            # Como o Twenty 2.32: domainName.primaryLinkUrl é único inclusive contra registros na lixeira.
+            new_dom = S.normalize_domain(dn["primaryLinkUrl"]) if dn["primaryLinkUrl"] else None
+            if new_dom and any(S._company_domain(comp) == new_dom for comp in self.companies.values()):
+                return 400, {"statusCode": 400, "error": "BadRequestException", "messages": ["A duplicate entry was detected"]}
             self.n += 1
             cid = f"comp-{self.n:04d}"
             self.companies[cid] = {"id": cid, "createdAt": f"2026-12-10T12:00:{self.n:02d}.000Z", **data}
@@ -296,6 +300,9 @@ class Fake:
                 dn = data["domainName"]
                 assert isinstance(dn, dict) and set(dn) == {"primaryLinkUrl", "primaryLinkLabel", "secondaryLinks"}, f"shape de domainName inválido: {dn}"
                 assert isinstance(dn["primaryLinkUrl"], str) and isinstance(dn["primaryLinkLabel"], str) and isinstance(dn["secondaryLinks"], list)
+                new_dom = S.normalize_domain(dn["primaryLinkUrl"]) if dn["primaryLinkUrl"] else None
+                if new_dom and any(oid != cid and S._company_domain(comp) == new_dom for oid, comp in self.companies.items()):
+                    return 400, {"statusCode": 400, "error": "BadRequestException", "messages": ["A duplicate entry was detected"]}
             self.companies[cid].update(data)
             return 200, {"data": {}}
         if u.path == "/rest/siteConversions" and method == "POST":
@@ -349,10 +356,10 @@ def run(fake, apply=False):
     return counts, out.getvalue()
 
 
-def forget(fake, email, apply=False, forget_key=None):
+def forget(fake, email, apply=False, forget_key=None, now_dt=None):
     out = io.StringIO()
     key = FORGET_KEY if forget_key is None else forget_key
-    counts = S.forget(TS.Clients(ENV, fake, sleep=lambda s: None), email, apply=apply, out=out, forget_key=key)
+    counts = S.forget(TS.Clients(ENV, fake, sleep=lambda s: None), email, apply=apply, out=out, forget_key=key, now_dt=now_dt)
     return counts, out.getvalue()
 
 
@@ -848,7 +855,10 @@ class ForgetTest(unittest.TestCase):
         counts, out = forget(f, "a@x.com", apply=True)
         self.assertEqual(sorted(conv_by_event(f)), [hexid(3), hexid(4)])  # b@ (mesma Pessoa) e c@ ficam
         self.assertEqual(f.db.execute("SELECT count(*) FROM conversions WHERE email = 'a@x.com'").fetchone()[0], 0)
-        self.assertEqual(f.people["p1"], before)  # Pessoa e campos site* como estavam
+        # Issue #295: Pessoa é mantida com nome, cargo, emails e campos site* intactos, e recebe exclusaoSolicitadaEm.
+        self.assertRegex(f.people["p1"].get("exclusaoSolicitadaEm", ""), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual({k: v for k, v in f.people["p1"].items() if k != "exclusaoSolicitadaEm"}, before)
+        self.assertEqual((counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"]), (1, 0))
         self.assertNotIn("DELETE", [m for m, p, d, _ in f.calls if p.startswith("/rest/people")])
         # a ordem (r1): o Twenty pelos ids do D1, a releitura e só então o D1 (conversions, engagement_events, heating de site, user_profiles, lgpd_pedidos e saved_articles)
         seq = [("d1" if p.endswith("/query") else "tw") for m, p, d, _ in f.calls
@@ -2021,11 +2031,19 @@ class TwentyPersonIdTest(unittest.TestCase):
         self.assertEqual(f.people["p-lixo"]["heatingNota"], 10)
         self.assertEqual([c for c in f.twenty_writes() if c[1] == "/rest/people/p-lixo"], [])
 
-        # Pessoa com campos '' e None não gera PATCH em --forget.
-        n_before = len(f.twenty_writes())
+        # Pessoa com campos heating '' e None não limpa heating em --forget (só marca exclusaoSolicitadaEm na 1a vez).
+        n_calls_before = len(f.calls)
         counts_v, _ = forget(f, "vazio@x.com", apply=True)
         self.assertEqual(counts_v["pessoas_heating_limpas"], 0)
-        self.assertEqual(len(f.twenty_writes()), n_before)
+        self.assertEqual(counts_v["pessoas_marcadas_exclusao"], 1)
+        patches_v = [d for m, p, d, _ in f.calls[n_calls_before:] if m == "PATCH" and p == "/rest/people/p-vazio"]
+        self.assertEqual(len(patches_v), 1)
+        self.assertEqual(set(patches_v[0]), {S.EXCLUSAO_FIELD_NAME})
+        # Pedido repetido: com exclusaoSolicitadaEm já preenchido e heating vazio, não gera nenhum write no Twenty.
+        n_before_repeat = len(f.twenty_writes())
+        counts_v2, _ = forget(f, "vazio@x.com", apply=True)
+        self.assertEqual((counts_v2["pessoas_heating_limpas"], counts_v2["pessoas_marcadas_exclusao"]), (0, 0))
+        self.assertEqual(len(f.twenty_writes()), n_before_repeat)
 
 
 class ForgetGooglePurgeTest(unittest.TestCase):
@@ -3133,6 +3151,273 @@ class PerfilSyncTest(unittest.TestCase):
         self.assertIsNone(f.people["p-lixo-nome"]["companyId"])
         self.assertEqual(f.people["p-ativa-vence"]["companyId"], "c-active-dup")
 
+    def test_trashed_domain_falls_through_to_active_company_name_match_without_setting_domain(self):
+        # Épico #296 (item 8): domínio só na lixeira não bloqueia o match por nome de Company ativa, nunca grava
+        # o domínio da lixeira na Company ativa (evita 400 de unicidade) e nunca cria Company nova.
+        f = Fake(
+            people=[
+                bare_person("p-match-1", "ana@acme.com.br"),
+                bare_person("p-match-2", "bruno@acme.com.br"),
+                bare_person("p-sem-ativa", "carla@sem-ativa.com.br"),
+                bare_person("p-conflito", "diego@lixo-conf.com.br"),
+                bare_person("p-empate", "elena@dupla-lixo.com.br"),
+                bare_person("p-manual", "fabio@manual-lixo.com.br", companyId="c-manual"),
+                bare_person("p-sem-nome", "gabi@so-dom-lixo.com.br"),
+            ],
+            companies=[
+                # 1) Domínio na lixeira + Company ativa com mesmo nome e sem domínio -> vincula sem gravar domainName.
+                company("c-trash-acme", "Acme Antiga", "https://acme.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-active-acme", "Acme Brasil", ""),
+                # 2) Domínio na lixeira + sem Company ativa com o mesmo nome -> empresa_na_lixeira, não cria.
+                company("c-trash-sem", "Outra", "https://sem-ativa.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                # 3) Domínio na lixeira + Company ativa com mesmo nome e outro domínio -> empresa_conflito_dominio.
+                company("c-trash-conf", "Qualquer", "https://lixo-conf.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-active-conf", "Beta Tech", "https://beta-oficial.com.br"),
+                # 4) Domínio na lixeira + empate por nome em 2 Companies ativas sem domínio -> vincula mais antiga.
+                company("c-trash-tie", "Dupla Antiga", "https://dupla-lixo.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-tie-new", "Dupla Lixo", "", created="2026-02-01T00:00:00.000Z"),
+                company("c-tie-old", "dupla lixo", "", created="2026-01-01T00:00:00.000Z"),
+                # 5) Domínio na lixeira + Company ativa sem domínio, mas Person tem companyId manual no CRM.
+                company("c-manual", "Manual CRM", "https://manual.com.br"),
+                company("c-trash-man", "Manual Lixo", "https://manual-lixo.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-active-man", "Manual Alvo", ""),
+                # 6) Domínio na lixeira + perfil sem nome da empresa -> empresa_na_lixeira (não empresa_sem_nome).
+                company("c-trash-so-dom", "So Dom", "https://so-dom-lixo.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+            ],
+        )
+        f.add_profile("ana@acme.com.br", company="  acme   brasil ", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("bruno@acme.com.br", company="ACME BRASIL", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("carla@sem-ativa.com.br", company="Nova Sem Ativa", updated_at="2026-12-10T10:02:00.000Z")
+        f.add_profile("diego@lixo-conf.com.br", company="beta tech", updated_at="2026-12-10T10:03:00.000Z")
+        f.add_profile("elena@dupla-lixo.com.br", company="Dupla Lixo", updated_at="2026-12-10T10:04:00.000Z")
+        f.add_profile("fabio@manual-lixo.com.br", company="Manual Alvo", updated_at="2026-12-10T10:05:00.000Z")
+        f.add_profile("gabi@so-dom-lixo.com.br", name="Gabi Silva", updated_at="2026-12-10T10:06:00.000Z")
+
+        # Dry-run: zero writes e paridade exata com --apply.
+        dry, _ = run(f, apply=False)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+        self.assertEqual(
+            (dry["empresas_a_criar"], dry["empresas_a_atualizar"], dry["empresa_na_lixeira"],
+             dry["empresa_conflito_dominio"], dry["empresa_empate_nome"], dry["empresa_sem_nome"],
+             dry["conflito_perfil_crm"], dry["perfis_a_atualizar"]),
+            (0, 0, 2, 1, 1, 0, 1, 4),
+        )
+
+        # Apply: vincula Companies ativas sem dar POST nem PATCH em nenhuma Company.
+        counts, out = run(f, apply=True)
+        for k in (
+            "empresas_a_criar", "empresas_a_atualizar", "empresa_na_lixeira",
+            "empresa_conflito_dominio", "empresa_empate_nome", "empresa_sem_nome",
+            "conflito_perfil_crm", "perfis_a_atualizar",
+        ):
+            self.assertEqual(counts[k], dry[k], f"divergência dry-run vs --apply em {k}")
+        self.assertIn(S.EMPATE_NOME_AVISO, out)
+        self.assertEqual([c for c in f.twenty_writes() if c[1].startswith("/rest/companies")], [])
+
+        # Caso 1: ana e bruno vinculados a c-active-acme, sem preencher o domínio da lixeira!
+        self.assertEqual(f.people["p-match-1"]["companyId"], "c-active-acme")
+        self.assertEqual(f.people["p-match-2"]["companyId"], "c-active-acme")
+        self.assertEqual(f.companies["c-active-acme"]["domainName"]["primaryLinkUrl"], "")
+        self.assertEqual(f.profile_row("ana@acme.com.br")["crm_company_id"], "c-active-acme")
+        self.assertIsNotNone(f.profile_row("ana@acme.com.br")["crm_synced_at"])
+        self.assertEqual(f.profile_row("bruno@acme.com.br")["crm_company_id"], "c-active-acme")
+        self.assertIsNotNone(f.profile_row("bruno@acme.com.br")["crm_synced_at"])
+        # Caso 2: sem Company ativa com o mesmo nome -> não vincula nem cria.
+        self.assertIsNone(f.people["p-sem-ativa"]["companyId"])
+        self.assertIsNone(f.profile_row("carla@sem-ativa.com.br")["crm_synced_at"])
+        # Caso 3: Company ativa com mesmo nome e outro domínio -> não vincula nem cria.
+        self.assertIsNone(f.people["p-conflito"]["companyId"])
+        self.assertEqual(f.companies["c-active-conf"]["domainName"]["primaryLinkUrl"], "https://beta-oficial.com.br")
+        self.assertIsNone(f.profile_row("diego@lixo-conf.com.br")["crm_synced_at"])
+        # Caso 4: empate por nome -> vincula a mais antiga sem gravar domínio da lixeira.
+        self.assertEqual(f.people["p-empate"]["companyId"], "c-tie-old")
+        self.assertEqual(f.companies["c-tie-old"]["domainName"]["primaryLinkUrl"], "")
+        # Caso 5: companyId manual no CRM preservado.
+        self.assertEqual(f.people["p-manual"]["companyId"], "c-manual")
+        # Caso 6: sem nome -> atualizou name mas não criou nem vinculou empresa.
+        self.assertEqual(f.people["p-sem-nome"]["name"], {"firstName": "Gabi", "lastName": "Silva"})
+        self.assertIsNone(f.people["p-sem-nome"]["companyId"])
+
+        # Segunda rodada: ana e bruno já vinculados à c-active-acme -> zero escritas no Twenty!
+        n_writes = len(f.twenty_writes())
+        f.db.execute("UPDATE user_profiles SET updated_at = ? WHERE email = ?", ("2026-12-10T11:00:00.000Z", "ana@acme.com.br"))
+        f.db.commit()
+        counts2, _ = run(f, apply=True)
+        self.assertEqual(counts2["empresas_a_atualizar"], 0)
+        self.assertEqual(len(f.twenty_writes()), n_writes)
+
+    def test_trashed_domain_name_match_fresh_reread_aborts_on_concurrent_changes_and_malformed_200(self):
+        # Na releitura fresca de Company casada por nome quando o domínio está na lixeira, mudanças concorrentes
+        # (lixeira, 404, outro domínio ou renomeação) abortam o vínculo; 200 malformado falha fechado.
+        f = Fake(
+            people=[
+                bare_person("p-trash", "a@dom-a.com.br"),
+                bare_person("p-404", "b@dom-b.com.br"),
+                bare_person("p-conf", "c@dom-c.com.br"),
+                bare_person("p-rename", "d@dom-d.com.br"),
+            ],
+            companies=[
+                company("c-t-a", "A Lixo", "https://dom-a.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-a", "Empresa A", ""),
+                company("c-t-b", "B Lixo", "https://dom-b.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-b", "Empresa B", ""),
+                company("c-t-c", "C Lixo", "https://dom-c.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-c", "Empresa C", ""),
+                company("c-t-d", "D Lixo", "https://dom-d.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-d", "Empresa D", ""),
+            ],
+        )
+        f.add_profile("a@dom-a.com.br", company="Empresa A", updated_at="2026-12-10T10:00:00.000Z")
+        f.add_profile("b@dom-b.com.br", company="Empresa B", updated_at="2026-12-10T10:01:00.000Z")
+        f.add_profile("c@dom-c.com.br", company="Empresa C", updated_at="2026-12-10T10:02:00.000Z")
+        f.add_profile("d@dom-d.com.br", company="Empresa D", updated_at="2026-12-10T10:03:00.000Z")
+
+        state = {"people_gets": 0, "mutated": False}
+
+        def mutate_companies(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                state["people_gets"] += 1
+                if not state["mutated"] and state["people_gets"] == 2:
+                    state["mutated"] = True
+                    f.companies["c-a"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                    del f.companies["c-b"]
+                    f.companies["c-c"]["domainName"]["primaryLinkUrl"] = "https://outro-c.com.br"
+                    f.companies["c-d"]["name"] = "Outro Nome D"
+            return None
+
+        f.fail = mutate_companies
+        counts, _ = run(f, apply=True)
+        self.assertEqual(counts["empresa_na_lixeira"], 1)
+        self.assertEqual(counts["empresa_ausente"], 1)
+        self.assertEqual(counts["empresa_conflito_dominio"], 2)
+        self.assertEqual(counts["perfis_a_atualizar"], 0)
+        self.assertEqual(f.twenty_writes(), [])
+        for pid in ("p-trash", "p-404", "p-conf", "p-rename"):
+            self.assertIsNone(f.people[pid]["companyId"], pid)
+
+        # 200 malformado na releitura da Company falha fechado sem escrever nada.
+        g = Fake(
+            people=[bare_person("p1", "ana@acme.com.br")],
+            companies=[
+                company("c-trash", "Acme Velha", "https://acme.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-active", "Acme", ""),
+            ],
+            fail=lambda m, p, d: (200, {"data": {"company": None}}) if m == "GET" and p == "/rest/companies/c-active" else None,
+        )
+        g.add_profile("ana@acme.com.br", company="Acme")
+        with self.assertRaisesRegex(S.SyncError, "leitura de company inválida"):
+            run(g, apply=True)
+        self.assertEqual((g.twenty_writes(), g.d1_writes()), ([], []))
+
+    def test_trashed_domain_name_tie_falls_back_to_next_active_candidate_on_concurrent_invalidation(self):
+        # Achado P2 (Kimi): com domínio na lixeira e 2 Companies ativas com mesmo nome e sem domínio,
+        # se a mais antiga for invalidada antes da releitura fresca (lixeira, 404, renomeada ou outro domínio),
+        # reavalia e relê a próxima ativa elegível antes de vincular; só conta empresa_na_lixeira se nenhuma restar.
+        for mode in ("trash", "404", "rename", "other_domain"):
+            with self.subTest(invalidation=mode):
+                f = Fake(
+                    people=[bare_person("p1", "ana@dupla.com.br")],
+                    companies=[
+                        company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                        company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                        company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+                    ],
+                )
+                f.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+                st = {"people_gets": 0, "mutated": False}
+
+                def mutate_first(method, path, data, m=mode, s=st, fake=f):
+                    if method == "GET" and path == "/rest/people":
+                        s["people_gets"] += 1
+                        if not s["mutated"] and s["people_gets"] == 2:
+                            s["mutated"] = True
+                            if m == "trash":
+                                fake.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                            elif m == "404":
+                                del fake.companies["c-old"]
+                            elif m == "rename":
+                                fake.companies["c-old"]["name"] = "Outro Nome"
+                            elif m == "other_domain":
+                                fake.companies["c-old"]["domainName"]["primaryLinkUrl"] = "https://outra-dupla.com.br"
+                    return None
+
+                f.fail = mutate_first
+                counts, _ = run(f, apply=True)
+                self.assertEqual(counts["empresa_na_lixeira"], 0)
+                self.assertEqual(counts["empresa_ausente"], 0)
+                self.assertEqual(counts["empresa_conflito_dominio"], 0)
+                self.assertEqual(counts["empresas_a_criar"], 0)
+                self.assertEqual(counts["empresas_a_atualizar"], 0)
+                self.assertEqual(counts["perfis_a_atualizar"], 1)
+                self.assertEqual(f.people["p1"]["companyId"], "c-new")
+                self.assertEqual(f.companies["c-new"]["domainName"]["primaryLinkUrl"], "")
+                self.assertEqual(f.profile_row("ana@dupla.com.br")["crm_company_id"], "c-new")
+                self.assertIsNotNone(f.profile_row("ana@dupla.com.br")["crm_synced_at"])
+                # Ambas foram relidas frescas em ordem antes do PATCH na Person, sem nenhum POST/PATCH em Company.
+                comp_reads = [p for m_c, p, _, _ in f.calls if m_c == "GET" and p.startswith("/rest/companies/")]
+                self.assertEqual(comp_reads, ["/rest/companies/c-old", "/rest/companies/c-new"])
+                self.assertEqual([w for w in f.twenty_writes() if w[1].startswith("/rest/companies")], [])
+
+        # Caso onde AMBAS as candidatas ativas vão para a lixeira antes da releitura -> empresa_na_lixeira == 1,
+        # companyId == None, zero Companies criadas e zero PATCH na Person.
+        g = Fake(
+            people=[bare_person("p1", "ana@dupla.com.br")],
+            companies=[
+                company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+            ],
+        )
+        g.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+        st_both = {"people_gets": 0, "mutated": False}
+
+        def trash_both(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                st_both["people_gets"] += 1
+                if not st_both["mutated"] and st_both["people_gets"] == 2:
+                    st_both["mutated"] = True
+                    g.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+                    g.companies["c-new"]["deletedAt"] = "2026-12-10T10:05:01.000Z"
+            return None
+
+        g.fail = trash_both
+        counts_both, _ = run(g, apply=True)
+        self.assertEqual(counts_both["empresa_na_lixeira"], 1)
+        self.assertEqual(counts_both["empresa_empate_nome"], 0)
+        self.assertEqual(counts_both["empresas_a_criar"], 0)
+        self.assertEqual(counts_both["perfis_a_atualizar"], 0)
+        self.assertIsNone(g.people["p1"]["companyId"])
+        self.assertEqual(g.twenty_writes(), [])
+        self.assertIsNone(g.profile_row("ana@dupla.com.br")["crm_synced_at"])
+
+        # Releitura da segunda candidata com HTTP 200 malformado falha fechado sem vincular nem gravar nada.
+        h = Fake(
+            people=[bare_person("p1", "ana@dupla.com.br")],
+            companies=[
+                company("c-trash-dom", "Dupla Antiga", "https://dupla.com.br", deletedAt="2026-12-01T00:00:00.000Z"),
+                company("c-old", "Dupla Tech", "", created="2026-01-01T00:00:00.000Z"),
+                company("c-new", "dupla tech", "", created="2026-02-01T00:00:00.000Z"),
+            ],
+        )
+        h.add_profile("ana@dupla.com.br", company="Dupla Tech", updated_at="2026-12-10T10:00:00.000Z")
+        st_bad = {"people_gets": 0, "mutated": False}
+
+        def trash_first_malform_second(method, path, data):
+            if method == "GET" and path == "/rest/people":
+                st_bad["people_gets"] += 1
+                if not st_bad["mutated"] and st_bad["people_gets"] == 2:
+                    st_bad["mutated"] = True
+                    h.companies["c-old"]["deletedAt"] = "2026-12-10T10:05:00.000Z"
+            if method == "GET" and path == "/rest/companies/c-new":
+                return 200, {"data": {"company": None}}
+            return None
+
+        h.fail = trash_first_malform_second
+        with self.assertRaisesRegex(S.SyncError, "leitura de company inválida"):
+            run(h, apply=True)
+        self.assertIsNone(h.people["p1"]["companyId"])
+        self.assertEqual((h.twenty_writes(), h.d1_writes()), ([], []))
+
     def test_two_users_same_company_in_same_run_reuse_company_without_duplicates(self):
         f = Fake(
             people=[
@@ -3780,6 +4065,528 @@ class PerfilSyncTest(unittest.TestCase):
         self.assertEqual([p for _, p, _, _ in g.calls if not p.endswith("/query")], [])
         for pii in ("@", "sigilo", "Fulano", "Horizonte"):
             self.assertNotIn(pii, out.getvalue() + err.getvalue())
+
+
+class ForgetExclusaoTest(unittest.TestCase):
+    """Issue #295: --forget marca `exclusaoSolicitadaEm` na Pessoa ativa do Twenty e confirma por releitura antes do D1."""
+
+    def _seed_d1(self, f: Fake, email: str, *, key: str = FORGET_KEY, twenty_person_id: str | None = None):
+        now_iso = "2026-12-10T03:00:00.000Z"
+        f.add(1, email, synced=now_iso, twenty_person_id=twenty_person_id)
+        f.add_profile(email, name="Ana Silva", role="CTO", company="Horizonte", company_website="horizonte.com.br", updated_at=now_iso)
+        h = S.lgpd_pedido_hmac(email, key)
+        f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (h, now_iso))
+        f.db.execute(
+            "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (email, "artigo-1", 0, now_iso, now_iso),
+        )
+        f.db.commit()
+        return h
+
+    def _d1_counts(self, f: Fake, email: str, lgpd_hmac: str) -> tuple[int, int, int, int]:
+        return (
+            f.db.execute("SELECT count(*) FROM conversions WHERE email = ?", (email,)).fetchone()[0],
+            f.db.execute("SELECT count(*) FROM user_profiles WHERE email = ?", (email,)).fetchone()[0],
+            f.db.execute("SELECT count(*) FROM saved_articles WHERE email = ?", (email,)).fetchone()[0],
+            f.db.execute("SELECT count(*) FROM lgpd_pedidos WHERE email_hmac = ?", (lgpd_hmac,)).fetchone()[0],
+        )
+
+    def test_forget_creates_exclusao_field_marks_active_person_confirms_reread_and_keeps_profile_fields(self):
+        from datetime import datetime, timedelta, timezone
+        c_horizonte = company("c-hor", "Horizonte", "https://horizonte.com.br")
+        f = Fake(
+            people=[
+                person(
+                    "p1", "sigilo@horizonte.com.br", extra=["alias@horizonte.com.br"],
+                    name={"firstName": "Ana", "lastName": "Silva"},
+                    jobTitle="CTO",
+                    companyId="c-hor",
+                    siteInteresses=["CUSTO_IA"],
+                    siteEmailComprovado=True,
+                ),
+            ],
+            companies=[c_horizonte],
+        )
+        lgpd_h = self._seed_d1(f, "sigilo@horizonte.com.br", twenty_person_id="p1")
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+
+        # Dry-run: nada gravado no Twenty nem no D1; relata novos contadores sem PII.
+        dry, out_dry = forget(f, "SIGILO@horizonte.com.br", apply=False)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+        self.assertEqual(
+            (dry["pessoas_marcadas_exclusao"], dry["exclusao_sem_pessoa"], dry["campos_a_criar"]),
+            (1, 0, 1),
+        )
+        self.assertIn("pessoas_marcadas_exclusao: 1", out_dry)
+        self.assertIn("exclusao_sem_pessoa: 0", out_dry)
+        self.assertIn("campos_a_criar: 1", out_dry)
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+        self.assertEqual(self._d1_counts(f, "sigilo@horizonte.com.br", lgpd_h), (1, 1, 1, 1))
+        for pii in ("@", "sigilo", "horizonte", "Ana", "Silva"):
+            self.assertNotIn(pii.lower(), out_dry.lower())
+
+        # Apply com fuso não-UTC (-03:00): converte para ISO UTC com milissegundos.
+        tz_sp = timezone(timedelta(hours=-3))
+        dt = datetime(2026, 12, 14, 14, 35, 22, 456789, tzinfo=tz_sp)
+        expected_iso = "2026-12-14T17:35:22.456Z"
+        start = len(f.calls)
+        counts, out_apply = forget(f, "sigilo@horizonte.com.br", apply=True, now_dt=dt)
+        self.assertEqual(
+            (counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"], counts["campos_a_criar"]),
+            (1, 0, 1),
+        )
+        # Campo criado via createOneField em person com tipo DATE_TIME e rótulo exato.
+        self.assertIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+        spec = f.person_fields[S.EXCLUSAO_FIELD_NAME]["_spec"]
+        self.assertEqual(spec["objectMetadataId"], "obj-person")
+        self.assertEqual(spec["name"], "exclusaoSolicitadaEm")
+        self.assertEqual(spec["type"], "DATE_TIME")
+        self.assertEqual(spec["label"], "Exclusão solicitada em")
+        self.assertTrue(spec["isNullable"])
+
+        # Pessoa mantida com nome, cargo, empresa e campos site* intactos, e com exclusaoSolicitadaEm gravado.
+        p1 = f.people["p1"]
+        self.assertEqual(p1["exclusaoSolicitadaEm"], expected_iso)
+        self.assertEqual(p1["name"], {"firstName": "Ana", "lastName": "Silva"})
+        self.assertEqual(p1["jobTitle"], "CTO")
+        self.assertEqual(p1["companyId"], "c-hor")
+        self.assertEqual(p1["siteInteresses"], ["CUSTO_IA"])
+        self.assertIs(p1["siteEmailComprovado"], True)
+
+        # Ordem estrita: GET pré-PATCH -> createOneField -> PATCH -> GET pós-PATCH (confirmação) -> DELETEs no D1.
+        new_calls = f.calls[start:]
+        create_idx = next(i for i, (m, p, d, _) in enumerate(new_calls) if p == "/metadata" and "createOneField" in d["query"])
+        patch_idx = next(i for i, (m, p, d, _) in enumerate(new_calls) if m == "PATCH" and p == "/rest/people/p1")
+        reread_idxs = [i for i, (m, p, d, _) in enumerate(new_calls) if m == "GET" and p == "/rest/people/p1"]
+        self.assertEqual(len(reread_idxs), 2)
+        reread_before_idx, reread_after_idx = reread_idxs
+        first_d1_del_idx = next(
+            i for i, (m, p, d, _) in enumerate(new_calls)
+            if p.endswith("/query") and d["sql"].lstrip().upper().startswith("DELETE FROM CONVERSIONS")
+        )
+        self.assertLess(reread_before_idx, create_idx)
+        self.assertLess(create_idx, patch_idx)
+        self.assertLess(patch_idx, reread_after_idx)
+        self.assertLess(reread_after_idx, first_d1_del_idx)
+        # D1 apagado depois da confirmação.
+        self.assertEqual(self._d1_counts(f, "sigilo@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
+        for pii in ("@", "sigilo", "horizonte", "Ana", "Silva"):
+            self.assertNotIn(pii.lower(), out_apply.lower())
+
+    def test_forget_keeps_first_exclusao_date_without_patch_on_repeat(self):
+        from datetime import datetime, timezone
+        first_date = "2026-10-15T08:30:00.123Z"
+        f = Fake(people=[
+            person("p1", "a@x.com", exclusaoSolicitadaEm=first_date),
+            person("p2", "b@x.com", exclusaoSolicitadaEm="2026-10-16T09:00:00Z"),
+        ])
+        f.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        later = datetime(2026, 12, 14, 18, 0, 0, tzinfo=timezone.utc)
+
+        for email, pid, orig in (("a@x.com", "p1", first_date), ("b@x.com", "p2", "2026-10-16T09:00:00Z")):
+            with self.subTest(email=email):
+                dry, _ = forget(f, email, apply=False, now_dt=later)
+                self.assertEqual(
+                    (dry["pessoas_marcadas_exclusao"], dry["exclusao_sem_pessoa"], dry["campos_a_criar"]),
+                    (0, 0, 0),
+                )
+                n_calls = len(f.calls)
+                counts, _ = forget(f, email, apply=True, now_dt=later)
+                self.assertEqual(
+                    (counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"], counts["campos_a_criar"]),
+                    (0, 0, 0),
+                )
+                self.assertEqual(f.people[pid][S.EXCLUSAO_FIELD_NAME], orig)
+                twenty_writes = [
+                    (m, p) for m, p, d, _ in f.calls[n_calls:]
+                    if not p.endswith("/query") and (
+                        (m in ("PATCH", "POST", "DELETE") and p != "/metadata")
+                        or (p == "/metadata" and any(x in d["query"] for x in ("createOne", "updateOne")))
+                    )
+                ]
+                self.assertEqual(twenty_writes, [])
+
+    def test_forget_marks_multiple_active_people_by_email_additional_and_twenty_person_id_ignoring_trash(self):
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 18, 10, 0, 500000, tzinfo=timezone.utc)
+        expected_iso = "2026-12-14T18:10:00.500Z"
+        f = Fake(people=[
+            person("p-add", "outro@x.com", extra=["Alvo@X.com"]),
+            person("p-ref", "trocou@x.com"),
+            person("p-lixo", "alvo@x.com", deletedAt="2026-12-01T00:00:00.000Z"),
+        ])
+        f.add(1, "alvo@x.com", synced="2026-12-10T10:00:00.000Z", twenty_person_id="p-ref")
+        f.add(2, "alvo@x.com", synced="2026-12-10T10:01:00.000Z", twenty_person_id="p-lixo")
+
+        dry, _ = forget(f, "alvo@x.com", apply=False, now_dt=dt)
+        self.assertEqual((dry["pessoas_marcadas_exclusao"], dry["exclusao_sem_pessoa"]), (2, 0))
+        self.assertEqual(f.twenty_writes(), [])
+
+        counts, _ = forget(f, "alvo@x.com", apply=True, now_dt=dt)
+        self.assertEqual((counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"]), (2, 0))
+        self.assertEqual(f.people["p-add"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+        self.assertEqual(f.people["p-ref"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.people["p-lixo"])
+        self.assertEqual([c for c in f.twenty_writes() if c[1] == "/rest/people/p-lixo"], [])
+
+        # Caso misto: 2 Pessoas ativas (uma já marcada, outra sem data) -> só a sem data é marcada.
+        g = Fake(people=[
+            person("p-ja", "misto@x.com", exclusaoSolicitadaEm="2026-11-01T00:00:00.000Z"),
+            person("p-nova", "outro@x.com", extra=["misto@x.com"]),
+        ])
+        g.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        counts_m, _ = forget(g, "misto@x.com", apply=True, now_dt=dt)
+        self.assertEqual((counts_m["pessoas_marcadas_exclusao"], counts_m["exclusao_sem_pessoa"]), (1, 0))
+        self.assertEqual(g.people["p-ja"][S.EXCLUSAO_FIELD_NAME], "2026-11-01T00:00:00.000Z")
+        self.assertEqual(g.people["p-nova"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+        self.assertEqual([c for c in g.twenty_writes() if c[1] == "/rest/people/p-ja"], [])
+
+    def test_forget_without_active_person_or_only_trashed_person_does_not_create_person_and_counts_sem_pessoa(self):
+        # 1) Nenhuma Pessoa no Twenty.
+        f = Fake()
+        lgpd_h = self._seed_d1(f, "ninguem@x.com")
+        dry, out_dry = forget(f, "ninguem@x.com", apply=False)
+        self.assertEqual((dry["pessoas_marcadas_exclusao"], dry["exclusao_sem_pessoa"], dry["campos_a_criar"]), (0, 1, 0))
+        self.assertIn("exclusao_sem_pessoa: 1", out_dry)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+        counts, _ = forget(f, "ninguem@x.com", apply=True)
+        self.assertEqual((counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"], counts["campos_a_criar"]), (0, 1, 0))
+        self.assertEqual(f.people, {})
+        self.assertEqual(f.twenty_writes(), [])
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+        self.assertEqual(self._d1_counts(f, "ninguem@x.com", lgpd_h), (0, 0, 0, 0))
+
+        # 2) Pessoa existe apenas na lixeira (tanto pelo email quanto por twenty_person_id).
+        g = Fake(people=[person("p-lixo", "lixeira@x.com", deletedAt="2026-12-01T00:00:00.000Z")])
+        lgpd_h2 = self._seed_d1(g, "lixeira@x.com", twenty_person_id="p-lixo")
+        before_trash = copy.deepcopy(g.people["p-lixo"])
+
+        dry2, _ = forget(g, "lixeira@x.com", apply=False)
+        self.assertEqual((dry2["pessoas_marcadas_exclusao"], dry2["exclusao_sem_pessoa"], dry2["campos_a_criar"]), (0, 1, 0))
+
+        counts2, _ = forget(g, "lixeira@x.com", apply=True)
+        self.assertEqual((counts2["pessoas_marcadas_exclusao"], counts2["exclusao_sem_pessoa"], counts2["campos_a_criar"]), (0, 1, 0))
+        self.assertEqual(list(g.people), ["p-lixo"])
+        self.assertEqual(g.people["p-lixo"], before_trash)
+        self.assertEqual(g.twenty_writes(), [])
+        self.assertEqual(self._d1_counts(g, "lixeira@x.com", lgpd_h2), (0, 0, 0, 0))
+
+    def test_forget_aborts_keeping_d1_intact_on_field_create_patch_or_reread_failure_and_recovers_on_rerun(self):
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 18, 20, 0, tzinfo=timezone.utc)
+        expected_iso = "2026-12-14T18:20:00.000Z"
+
+        def on_post_patch_get(resp):
+            def factory():
+                st = {"gets": 0}
+
+                def fn(m, p, d):
+                    if m == "GET" and p == "/rest/people/p1":
+                        st["gets"] += 1
+                        if st["gets"] == 2:
+                            return resp
+                    return None
+
+                return fn
+
+            return factory
+
+        scenarios = (
+            ("createOneField 500", lambda: lambda m, p, d: (500, {"errors": [{"message": "erro"}]})
+             if p == "/metadata" and "createOneField" in d["query"] else None),
+            ("createOneField 200 malformado", lambda: lambda m, p, d: (200, {"data": {"createOneField": None}})
+             if p == "/metadata" and "createOneField" in d["query"] else None),
+            ("PATCH 500", lambda: lambda m, p, d: (500, {"errors": [{"message": "falha patch"}]})
+             if m == "PATCH" and p == "/rest/people/p1" else None),
+            ("PATCH no-op sem gravar campo", lambda: lambda m, p, d: (200, {"data": {}})
+             if m == "PATCH" and p == "/rest/people/p1" else None),
+            ("releitura pos-PATCH 500", on_post_patch_get((500, {"errors": [{"message": "falha get"}]}))),
+            ("releitura pos-PATCH 404", on_post_patch_get((404, {"statusCode": 404, "error": "NotFoundException", "messages": ["Record not found"]}))),
+            ("releitura pos-PATCH data divergente", on_post_patch_get((200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: "2026-01-01T00:00:00.000Z"}}}))),
+            ("releitura pos-PATCH na lixeira", on_post_patch_get((200, {"data": {"person": {"id": "p1", "deletedAt": "2026-12-14T18:20:01.000Z", S.EXCLUSAO_FIELD_NAME: expected_iso}}}))),
+            ("releitura pos-PATCH 200 data vazio", on_post_patch_get((200, {"data": {}}))),
+            ("releitura pos-PATCH 200 person null", on_post_patch_get((200, {"data": {"person": None}}))),
+            ("releitura pos-PATCH 200 id divergente", on_post_patch_get((200, {"data": {"person": {"id": "p-outro", S.EXCLUSAO_FIELD_NAME: expected_iso}}}))),
+            ("releitura pos-PATCH 200 campo nao string", on_post_patch_get((200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: 12345}}}))),
+        )
+
+        for label, fail_factory in scenarios:
+            with self.subTest(scenario=label):
+                f = Fake(people=[person("p1", "falha@horizonte.com.br")], fail=fail_factory())
+                lgpd_h = self._seed_d1(f, "falha@horizonte.com.br", twenty_person_id="p1")
+                with self.assertRaises(S.SyncError) as cm:
+                    forget(f, "falha@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertNotIn("falha@horizonte", str(cm.exception).lower())
+                # Marcadores forgotten e heating_optout já gravados (contrato #134/#197), mas dados do D1 100% intactos!
+                self.assertEqual(f.db.execute("SELECT count(*) FROM forgotten").fetchone()[0], 1)
+                self.assertEqual(f.db.execute("SELECT count(*) FROM heating_optout").fetchone()[0], 1)
+                self.assertEqual(self._d1_counts(f, "falha@horizonte.com.br", lgpd_h), (1, 1, 1, 1))
+                self.assertEqual([s for s in f.d1_writes() if s.lstrip().upper().startswith("DELETE")], [])
+
+                # Recuperação: sem a falha, repetir --forget --apply conclui e limpa o D1!
+                f.fail = None
+                counts, _ = forget(f, "falha@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+                self.assertEqual(self._d1_counts(f, "falha@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
+                self.assertEqual(counts["exclusao_sem_pessoa"], 0)
+
+    def test_forget_accepts_reread_iso_variants_and_refuses_wrong_field_type(self):
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 18, 0, 0, tzinfo=timezone.utc)
+        for variant in ("2026-12-14T18:00:00Z", "2026-12-14T18:00:00.000+00:00"):
+            with self.subTest(variant=variant):
+                st = {"gets": 0}
+
+                def return_variant_on_confirm(m, p, d, v=variant, s=st):
+                    if m == "GET" and p == "/rest/people/p1":
+                        s["gets"] += 1
+                        if s["gets"] == 2:
+                            return 200, {"data": {"person": {"id": "p1", S.EXCLUSAO_FIELD_NAME: v}}}
+                    return None
+
+                f = Fake(people=[person("p1", "iso@x.com")], fail=return_variant_on_confirm)
+                lgpd_h = self._seed_d1(f, "iso@x.com", twenty_person_id="p1")
+                counts, _ = forget(f, "iso@x.com", apply=True, now_dt=dt)
+                self.assertEqual(counts["pessoas_marcadas_exclusao"], 1)
+                self.assertEqual(self._d1_counts(f, "iso@x.com", lgpd_h), (0, 0, 0, 0))
+
+        # Campo exclusaoSolicitadaEm existente com tipo errado falha fechado antes de qualquer PATCH ou DELETE no D1.
+        g = Fake(people=[person("p1", "tipo@x.com")])
+        g.person_fields[S.EXCLUSAO_FIELD_NAME] = {"id": "pf-bad", "name": S.EXCLUSAO_FIELD_NAME, "type": "TEXT", "options": None}
+        lgpd_h2 = self._seed_d1(g, "tipo@x.com", twenty_person_id="p1")
+        with self.assertRaisesRegex(S.SyncError, "exclusaoSolicitadaEm existe com outro tipo"):
+            forget(g, "tipo@x.com", apply=True, now_dt=dt)
+        self.assertEqual(g.twenty_writes(), [])
+        self.assertEqual(self._d1_counts(g, "tipo@x.com", lgpd_h2), (1, 1, 1, 1))
+
+    def test_forget_cli_reports_exclusao_counters_without_pii(self):
+        from datetime import datetime, timezone
+        fd, lock_path = tempfile.mkstemp(prefix="conversoes-lock-295-")
+        os.close(fd)
+        self.addCleanup(os.unlink, lock_path)
+        dt = datetime(2026, 12, 14, 19, 0, 0, tzinfo=timezone.utc)
+        f = Fake(people=[person("p1", "privado.295@horizonte.com.br", name={"firstName": "Fulano", "lastName": "Secreto"})])
+        self._seed_d1(f, "privado.295@horizonte.com.br", twenty_person_id="p1")
+
+        keys = [*ENV, "CONVERSOES_SYNC_LOCK", "FORGET_HMAC_KEY"]
+        old = {k: os.environ.get(k) for k in keys}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = lock_path
+        os.environ["FORGET_HMAC_KEY"] = FORGET_KEY
+        try:
+            for args in (["--forget"], ["--forget", "--apply"]):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = S.main(args, transport=f, sleep=lambda s: None, stdin=io.StringIO("privado.295@horizonte.com.br\n"), now_dt=dt)
+                combined = out.getvalue() + err.getvalue()
+                with self.subTest(args=args):
+                    self.assertEqual(rc, 0, combined)
+                    self.assertIn("pessoas_marcadas_exclusao: 1", combined)
+                    self.assertIn("exclusao_sem_pessoa: 0", combined)
+                    self.assertIn("campos_a_criar: 1", combined)
+                    for pii in ("@", "privado", "horizonte", "Fulano", "Secreto"):
+                        self.assertNotIn(pii.lower(), combined.lower())
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], "2026-12-14T19:00:00.000Z")
+
+    def test_forget_preread_preserves_concurrent_exclusao_date_and_still_clears_heating(self):
+        # Achado P2 (Codex): se outra operação preencher exclusaoSolicitadaEm após a listagem inicial de people
+        # (ex.: durante a listagem/remoção de Conversões), a releitura pré-PATCH preserva a primeira data sem
+        # sobrescrevê-la, limpa heating* se preenchido e conclui a remoção no D1.
+        from datetime import datetime, timezone
+        first_date = "2026-10-01T12:00:00.000Z"
+        dt = datetime(2026, 12, 14, 19, 30, 0, tzinfo=timezone.utc)
+
+        # Subcaso 1: com Conversão e campos heating* preenchidos -> preserva primeira data, limpa heating* e apaga D1.
+        f = Fake(
+            people=[person(
+                "p1", "corrida@x.com",
+                heatingNota=42, heatingFaixa="QUENTE", heatingSinais="Download",
+                heatingCalculadoEm="2026-12-10T10:00:00.000Z",
+            )],
+            schema=True,
+        )
+        for k, t in (("heatingNota", "NUMBER"), ("heatingFaixa", "SELECT"), ("heatingSinais", "TEXT"), ("heatingCalculadoEm", "DATE_TIME")):
+            f.person_fields[k] = {"id": f"pf-{k}", "name": k, "type": t, "options": None}
+        f.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        f.add(1, "corrida@x.com")
+        run(f, apply=True)
+        lgpd_h = S.lgpd_pedido_hmac("corrida@x.com", FORGET_KEY)
+        f.add_profile("corrida@x.com", name="Ana", role="CTO")
+        f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h, "2026-12-10T03:00:00.000Z"))
+        f.db.execute(
+            "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            ("corrida@x.com", "artigo-1", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+        )
+        f.db.commit()
+
+        st = {"mutated": False}
+
+        def fill_exclusao_during_conv_delete(m, p, d):
+            if not st["mutated"] and m == "DELETE" and p.startswith("/rest/siteConversions/"):
+                st["mutated"] = True
+                f.people["p1"][S.EXCLUSAO_FIELD_NAME] = first_date
+            return None
+
+        f.fail = fill_exclusao_during_conv_delete
+        start = len(f.calls)
+        counts, _ = forget(f, "corrida@x.com", apply=True, now_dt=dt)
+        self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], first_date)
+        for k in S.HEATING_PERSON_FIELDS:
+            self.assertIsNone(f.people["p1"][k], k)
+        patches = [d for m, p, d, _ in f.calls[start:] if m == "PATCH" and p == "/rest/people/p1"]
+        self.assertEqual(len(patches), 1)
+        self.assertNotIn(S.EXCLUSAO_FIELD_NAME, patches[0])
+        self.assertEqual(set(patches[0]), set(S.HEATING_PERSON_FIELDS))
+        self.assertEqual(
+            (counts["pessoas_heating_limpas"], counts["pessoas_marcadas_exclusao"],
+             counts["exclusao_sem_pessoa"], counts["campos_a_criar"]),
+            (1, 0, 0, 0),
+        )
+        self.assertEqual(self._d1_counts(f, "corrida@x.com", lgpd_h), (0, 0, 0, 0))
+
+        # Subcaso 2: sem heating* e sem campo nos metadados iniciais -> outro cliente cria e preenche antes do PATCH ->
+        # não chama createOneField nem envia PATCH, preserva primeira data e limpa o D1.
+        g = Fake(people=[person("p1", "corrida2@x.com")], schema=True)
+        g.add(1, "corrida2@x.com")
+        run(g, apply=True)
+        lgpd_h2 = S.lgpd_pedido_hmac("corrida2@x.com", FORGET_KEY)
+        g.add_profile("corrida2@x.com", name="Bruno")
+        g.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h2, "2026-12-10T03:00:00.000Z"))
+        g.db.execute(
+            "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            ("corrida2@x.com", "artigo-2", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+        )
+        g.db.commit()
+        st2 = {"mutated": False}
+
+        def fill_exclusao_during_conv_list(m, p, d):
+            if not st2["mutated"] and m == "GET" and p == "/rest/siteConversions":
+                st2["mutated"] = True
+                g.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+                    "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+                }
+                g.people["p1"][S.EXCLUSAO_FIELD_NAME] = first_date
+            return None
+
+        g.fail = fill_exclusao_during_conv_list
+        start2 = len(g.calls)
+        counts2, _ = forget(g, "corrida2@x.com", apply=True, now_dt=dt)
+        self.assertEqual(g.people["p1"][S.EXCLUSAO_FIELD_NAME], first_date)
+        self.assertEqual([c for c in g.calls[start2:] if c[0] == "PATCH" and c[1] == "/rest/people/p1"], [])
+        self.assertEqual([c for c in g.calls[start2:] if c[1] == "/metadata" and "createOneField" in c[2]["query"]], [])
+        self.assertEqual(
+            (counts2["pessoas_marcadas_exclusao"], counts2["exclusao_sem_pessoa"], counts2["campos_a_criar"]),
+            (0, 0, 0),
+        )
+        self.assertEqual(self._d1_counts(g, "corrida2@x.com", lgpd_h2), (0, 0, 0, 0))
+
+        # Subcaso 3: exclusaoSolicitadaEm estava preenchido no snapshot inicial, mas foi limpo antes da releitura
+        # pré-PATCH -> grava a data agora e confirma pós-PATCH.
+        h = Fake(people=[person("p1", "limpo@x.com", exclusaoSolicitadaEm=first_date)], schema=True)
+        h.person_fields[S.EXCLUSAO_FIELD_NAME] = {
+            "id": "pf-excl", "name": S.EXCLUSAO_FIELD_NAME, "type": "DATE_TIME", "options": None,
+        }
+        lgpd_h3 = self._seed_d1(h, "limpo@x.com", twenty_person_id="p1")
+        st3 = {"mutated": False}
+
+        def clear_exclusao_after_people_list(m, p, d):
+            if not st3["mutated"] and m == "GET" and p == "/rest/siteConversions":
+                st3["mutated"] = True
+                h.people["p1"][S.EXCLUSAO_FIELD_NAME] = None
+            return None
+
+        h.fail = clear_exclusao_after_people_list
+        counts3, _ = forget(h, "limpo@x.com", apply=True, now_dt=dt)
+        self.assertEqual(h.people["p1"][S.EXCLUSAO_FIELD_NAME], "2026-12-14T19:30:00.000Z")
+        self.assertEqual((counts3["pessoas_marcadas_exclusao"], counts3["exclusao_sem_pessoa"]), (1, 0))
+        self.assertEqual(self._d1_counts(h, "limpo@x.com", lgpd_h3), (0, 0, 0, 0))
+
+    def test_forget_preread_ignores_person_trashed_or_deleted_after_initial_listing(self):
+        # Achado P2 (Codex): se a Pessoa for para a lixeira (deletedAt) ou for apagada (404) após a listagem inicial,
+        # --forget --apply não envia PATCH nem cria campo, registra exclusao_sem_pessoa == 1 e conclui a remoção no D1.
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 19, 40, 0, tzinfo=timezone.utc)
+
+        for mode in ("trash", "404"):
+            with self.subTest(mode=mode):
+                f = Fake(people=[person("p1", "sumiu@x.com")], schema=True)
+                f.add(1, "sumiu@x.com")
+                run(f, apply=True)
+                lgpd_h = S.lgpd_pedido_hmac("sumiu@x.com", FORGET_KEY)
+                f.add_profile("sumiu@x.com", name="Carla")
+                f.db.execute("INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)", (lgpd_h, "2026-12-10T03:00:00.000Z"))
+                f.db.execute(
+                    "INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    ("sumiu@x.com", "artigo-1", 0, "2026-12-10T03:00:00.000Z", "2026-12-10T03:00:00.000Z"),
+                )
+                f.db.commit()
+                st = {"mutated": False}
+
+                def remove_person_after_list(m, p, d, md=mode, s=st, fake=f):
+                    if not s["mutated"] and m == "DELETE" and p.startswith("/rest/siteConversions/"):
+                        s["mutated"] = True
+                        if md == "trash":
+                            fake.people["p1"]["deletedAt"] = "2026-12-14T19:39:00.000Z"
+                        else:
+                            del fake.people["p1"]
+                    return None
+
+                f.fail = remove_person_after_list
+                start = len(f.calls)
+                counts, _ = forget(f, "sumiu@x.com", apply=True, now_dt=dt)
+                self.assertEqual([c for c in f.calls[start:] if c[0] == "PATCH" and c[1] == "/rest/people/p1"], [])
+                self.assertEqual([c for c in f.calls[start:] if c[1] == "/metadata" and "createOneField" in c[2]["query"]], [])
+                self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.person_fields)
+                if mode == "trash":
+                    self.assertNotIn(S.EXCLUSAO_FIELD_NAME, f.people["p1"])
+                self.assertEqual(
+                    (counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"],
+                     counts["pessoas_mantidas"], counts["campos_a_criar"]),
+                    (0, 1, 0, 0),
+                )
+                self.assertEqual(self._d1_counts(f, "sumiu@x.com", lgpd_h), (0, 0, 0, 0))
+
+    def test_forget_preread_api_error_fails_closed_keeping_d1_intact(self):
+        # Erro da API (não-404) ou 200 malformado na releitura pré-PATCH falha fechado (SyncError) e preserva o D1.
+        from datetime import datetime, timezone
+        dt = datetime(2026, 12, 14, 19, 50, 0, tzinfo=timezone.utc)
+        expected_iso = "2026-12-14T19:50:00.000Z"
+        errors = (
+            ("HTTP 500", (500, {"errors": [{"message": "erro temporário"}]})),
+            ("200 data vazio", (200, {"data": {}})),
+            ("200 person null", (200, {"data": {"person": None}})),
+            ("200 id divergente", (200, {"data": {"person": {"id": "p-outro"}}})),
+        )
+        for label, resp in errors:
+            with self.subTest(error=label):
+                f = Fake(
+                    people=[person("p1", "erro.pre@horizonte.com.br")],
+                    fail=lambda m, p, d, r=resp: r if m == "GET" and p == "/rest/people/p1" else None,
+                )
+                lgpd_h = self._seed_d1(f, "erro.pre@horizonte.com.br", twenty_person_id="p1")
+                with self.assertRaises(S.SyncError) as cm:
+                    forget(f, "erro.pre@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertNotIn("erro.pre", str(cm.exception).lower())
+                self.assertEqual(f.twenty_writes(), [])
+                self.assertEqual(self._d1_counts(f, "erro.pre@horizonte.com.br", lgpd_h), (1, 1, 1, 1))
+                self.assertEqual([s for s in f.d1_writes() if s.lstrip().upper().startswith("DELETE")], [])
+
+                # Recuperação após o Twenty voltar ao normal.
+                f.fail = None
+                counts, _ = forget(f, "erro.pre@horizonte.com.br", apply=True, now_dt=dt)
+                self.assertEqual(f.people["p1"][S.EXCLUSAO_FIELD_NAME], expected_iso)
+                self.assertEqual((counts["pessoas_marcadas_exclusao"], counts["exclusao_sem_pessoa"]), (1, 0))
+                self.assertEqual(self._d1_counts(f, "erro.pre@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
 
 
 if __name__ == "__main__":

@@ -61,10 +61,10 @@ Regras:
   lixeira não ganha Pessoa nova nem Conversão: a linha fica pendente e conta em `pessoa_na_lixeira` (o wrapper alerta),
   porque restaurar ou apagar de vez essa Pessoa é decisão humana.
 
-Remoção (direito do titular), --forget (issue #134 e épico #197, corte 2): lê UM email da entrada padrão (fora do
-histórico do shell e da lista de processos). Exige FORGET_HMAC_KEY (32 caracteres ou mais, igual à do Worker) antes de
-qualquer leitura ou escrita; o sync normal não precisa dela. Logo depois de validar a chave e o email, antes de qualquer
-leitura do D1 ou do Twenty, --forget --apply grava:
+Remoção (direito do titular), --forget (issue #134, épico #197 corte 2 e issue #295): lê UM email da entrada padrão
+(fora do histórico do shell e da lista de processos). Exige FORGET_HMAC_KEY (32 caracteres ou mais, igual à do Worker)
+antes de qualquer leitura ou escrita; o sync normal não precisa dela. Logo depois de validar a chave e o email, antes de
+qualquer leitura do D1 ou do Twenty, --forget --apply grava:
 - o marcador mínimo na tabela `forgotten` do D1 (upsert, fica a data mais recente): `email_hmac` (HMAC-SHA256 em hex
   minúsculo de `forget-v1\\n` + email normalizado, nunca o email em claro) e `forgotten_at` (pelo relógio do próprio D1,
   em ISO UTC com milissegundos). Com esse marcador, o Worker recusa links assinados emitidos antes (ou no instante) da
@@ -92,10 +92,12 @@ diárias enquanto houver tabela adiada, contando `bq_remocao_travada`). Sem `HEA
 apenas apaga `site_identities` (o trigger enfileira para o job diário na KVM), informa `ga4_fila_pendente_total` e sai
 com código 2. Com credencial, se o GA4 responder 403/erro ou se o BigQuery falhar, o item
 permanece pendente em `ga4_purge_queue` para o job diário retomar, com mensagem fixa (sem `uid`) e saída com código 2,
-sem impedir as demais remoções. Uma queda no meio (mesmo na leitura do Twenty ou na limpeza dos campos heating da
-Pessoa) deixa os marcadores (`forgotten` e `heating_optout`) gravados e o D1 intacto, e repetir o comando conclui, mesmo
-que o email da Pessoa tenha mudado no CRM. A Pessoa e os campos site* dela ficam como estão (decisão do Gui, 2026-11-23).
-Simulação sem --apply.
+sem impedir as demais remoções. Uma queda no meio (mesmo na leitura do Twenty, na limpeza dos campos heating ou na
+marcação/releitura de exclusaoSolicitadaEm na Pessoa) deixa os marcadores (`forgotten` e `heating_optout`) gravados e o
+D1 intacto, e repetir o comando conclui, mesmo que o email da Pessoa tenha mudado no CRM. A Pessoa não é apagada e seus
+dados (nome, cargo, empresa e campos site*) ficam intactos; cada Pessoa ativa ligada ao email recebe a data/hora UTC da
+solicitação no campo `exclusaoSolicitadaEm` (DATE_TIME, criado se faltar; mantida a primeira data em pedidos repetidos),
+confirmado por releitura antes de apagar o D1 (issue #295). Simulação sem --apply.
 
 Papéis mínimos da conta de serviço (`HEATING_GCP_SA_FILE`, projeto `mindapps`):
 - BigQuery Job User (`roles/bigquery.jobUser`) no projeto `mindapps`;
@@ -200,6 +202,10 @@ PERSON_FIELDS = OrderedDict([
     ("siteGaClientId", {"type": "TEXT", "label": "client_id do GA4 (site)", "icon": "IconChartLine"}),
 ])
 HEATING_PERSON_FIELDS = ("heatingNota", "heatingFaixa", "heatingSinais", "heatingCalculadoEm")
+EXCLUSAO_FIELD_NAME = "exclusaoSolicitadaEm"
+EXCLUSAO_PERSON_FIELD = OrderedDict([
+    (EXCLUSAO_FIELD_NAME, {"type": "DATE_TIME", "label": "Exclusão solicitada em", "icon": "IconCalendarEvent"}),
+])
 MULTI = {"interesses", "siteInteresses"}
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -509,7 +515,7 @@ def read_metadata(c: TS.Clients) -> dict:
     if conv and conv.get("namePlural") != PLURAL:
         raise SyncError("objeto siteConversion com plural inesperado")
     # Campo com o nome certo e tipo errado: recusa em vez de gravar no lugar errado.
-    for spec, have in ((PERSON_FIELDS, meta["person"]), (CONV_FIELDS, meta["conv"])):
+    for spec, have in ((PERSON_FIELDS, meta["person"]), (EXCLUSAO_PERSON_FIELD, meta["person"]), (CONV_FIELDS, meta["conv"])):
         for k, f in spec.items():
             if k in have and have[k]["type"] != f["type"]:
                 raise SyncError(f"campo {k} existe com outro tipo")
@@ -607,21 +613,34 @@ def conversion_body(r: dict, person_id: str) -> dict:
             "paginaEntrada": o["landing_path"], "pessoaId": person_id}
 
 
+_CREATE_FIELD_MUTATION = "mutation($input: CreateOneFieldMetadataInput!){ createOneField(input:$input){ id name type options } }"
+
+
+def _create_field(c: TS.Clients, object_id: str, name: str, spec: dict, opts: list | None = None) -> dict:
+    f = {"objectMetadataId": object_id, "name": name, "isNullable": True,
+         **{k: v for k, v in spec.items() if k != "options"}}
+    if spec["type"] == "SELECT":
+        f["options"] = spec["options"]
+    if spec["type"] == "MULTI_SELECT":
+        f["options"] = opts or []
+    data = c.twenty("POST", "/metadata", {"query": _CREATE_FIELD_MUTATION, "variables": {"input": {"field": f}}}, op="criar campo")
+    created = ((data.get("data") or {}).get("createOneField")) if isinstance(data, dict) else None
+    if not isinstance(created, dict) or not created.get("id") or created.get("name") != name:
+        raise SyncError(f"criação do campo {name} retornou resposta inválida")
+    return created
+
+
+def ensure_exclusao_field(c: TS.Clients, meta: dict) -> None:
+    """Cria na Pessoa o campo `exclusaoSolicitadaEm` se faltar nos metadados (issue #295). Só roda com --apply."""
+    if EXCLUSAO_FIELD_NAME not in meta["person"]:
+        meta["person"][EXCLUSAO_FIELD_NAME] = _create_field(
+            c, meta["person_id"], EXCLUSAO_FIELD_NAME, EXCLUSAO_PERSON_FIELD[EXCLUSAO_FIELD_NAME]
+        )
+
+
 def ensure_schema(c: TS.Clients, meta: dict, labels: dict[str, str]) -> None:
     """Cria o que falta: objeto, campos, relação, opções novas de interesse e as opções que faltam nos campos de
     SELECT_COMPLETAVEIS (a Ação). Só roda com --apply, depois das leituras."""
-    fm = "mutation($input: CreateOneFieldMetadataInput!){ createOneField(input:$input){ id name type options } }"
-
-    def create(object_id: str, name: str, spec: dict, opts: list | None = None) -> dict:
-        f = {"objectMetadataId": object_id, "name": name, "isNullable": True,
-             **{k: v for k, v in spec.items() if k != "options"}}
-        if spec["type"] == "SELECT":
-            f["options"] = spec["options"]
-        if spec["type"] == "MULTI_SELECT":
-            f["options"] = opts or []
-        data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar campo")
-        return data["data"]["createOneField"]
-
     if not meta["conv_id"]:
         m = "mutation($input: CreateOneObjectInput!){ createOneObject(input:$input){ id } }"
         data = c.twenty("POST", "/metadata", {"query": m, "variables": {"input": {"object": OBJ}}}, op="criar objeto")
@@ -633,13 +652,13 @@ def ensure_schema(c: TS.Clients, meta: dict, labels: dict[str, str]) -> None:
     for obj_key, obj_id, spec in (("person", meta["person_id"], PERSON_FIELDS), ("conv", meta["conv_id"], CONV_FIELDS)):
         for name, f in spec.items():
             if name not in meta[obj_key]:
-                meta[obj_key][name] = create(obj_id, name, f, new_opts(None) if name in MULTI else None)
+                meta[obj_key][name] = _create_field(c, obj_id, name, f, new_opts(None) if name in MULTI else None)
     if RELATION["name"] not in meta["conv"]:
         f = {"objectMetadataId": meta["conv_id"], "name": RELATION["name"], "type": "RELATION", "label": RELATION["label"],
              "icon": RELATION["icon"], "isNullable": True,
              "relationCreationPayload": {"targetObjectMetadataId": meta["person_id"], "targetFieldLabel": RELATION["inverse_label"],
                                          "targetFieldIcon": RELATION["inverse_icon"], "type": "MANY_TO_ONE"}}
-        data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar relação")
+        data = c.twenty("POST", "/metadata", {"query": _CREATE_FIELD_MUTATION, "variables": {"input": {"field": f}}}, op="criar relação")
         meta["conv"][RELATION["name"]] = data["data"]["createOneField"]
     um = "mutation($input: UpdateOneFieldMetadataInput!){ updateOneField(input:$input){ id options } }"
     for obj_key, name in (("person", "siteInteresses"), ("conv", "interesses")):
@@ -1052,7 +1071,7 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
     corp_domain = resolve_corporate_domain(prof["company_website"], prof["email"])
 
     company_domain_match: tuple[dict, str] | None = None
-    company_domain_update: tuple[dict, str] | None = None
+    company_name_match: tuple[dict, str, bool] | None = None
     company_to_create: tuple[str, str] | None = None
 
     if corp_domain is None:
@@ -1075,11 +1094,11 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
                     new_crm_company_id = matched_comp["id"]
             elif has_company_input:
                 local_counts["conflito_perfil_crm"] += 1
-        elif corp_domain in c_idx["trashed_domains"]:
-            if can_change_company or has_company_input:
-                local_counts["empresa_na_lixeira"] += 1
         else:
-            # Prioridade 2: match por nome normalizado em todas as Company ativas
+            domain_in_trash = corp_domain in c_idx["trashed_domains"]
+            # Prioridade 2: match por nome normalizado em todas as Company ativas.
+            # Quando corp_domain só existe na lixeira, ainda tenta vincular Company ativa pelo nome sem preencher
+            # domainName (evita erro 400 de unicidade contra o registro na lixeira) e nunca cria nova Company.
             norm_name = normalize_company_name(want_company_name)
             if norm_name:
                 by_name = c_idx["active_by_name"].get(norm_name) or []
@@ -1090,11 +1109,12 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
                         if len(by_name) > 1:
                             local_counts["empresa_empate_nome"] += 1
                         if cur_cid == matched_comp["id"]:
-                            company_domain_update = (matched_comp, corp_domain)
+                            if not domain_in_trash:
+                                company_name_match = (matched_comp, corp_domain, True)
                             if _full(TWENTY_PERSON_ID, matched_comp["id"]):
                                 new_crm_company_id = matched_comp["id"]
                         elif can_change_company:
-                            company_domain_update = (matched_comp, corp_domain)
+                            company_name_match = (matched_comp, corp_domain, not domain_in_trash)
                             patch["companyId"] = matched_comp["id"]
                             if _full(TWENTY_PERSON_ID, matched_comp["id"]):
                                 new_crm_company_id = matched_comp["id"]
@@ -1102,7 +1122,7 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
                             local_counts["conflito_perfil_crm"] += 1
                     else:
                         local_counts["empresa_conflito_dominio"] += 1
-                elif norm_name in c_idx["trashed_names"]:
+                elif domain_in_trash or norm_name in c_idx["trashed_names"]:
                     local_counts["empresa_na_lixeira"] += 1
                 else:
                     # Prioridade 3: criação de nova Company (somente se Person.companyId não estiver bloqueado pelo CRM)
@@ -1111,9 +1131,10 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
                     else:
                         local_counts["conflito_perfil_crm"] += 1
             else:
-                # Domínio corporativo válido mas sem nome da empresa: nunca usa domínio como nome.
+                # Sem nome da empresa: se o domínio só está na lixeira, conta empresa_na_lixeira;
+                # caso contrário, empresa_sem_nome (nunca usa domínio como nome).
                 if can_change_company or has_company_input:
-                    local_counts["empresa_sem_nome"] += 1
+                    local_counts["empresa_na_lixeira" if domain_in_trash else "empresa_sem_nome"] += 1
 
     return {
         "patch": patch,
@@ -1121,7 +1142,7 @@ def _evaluate_profile(prof: dict, target: dict, c_idx: dict) -> dict:
         "new_crm_role": new_crm_role,
         "new_crm_company_id": new_crm_company_id,
         "company_domain_match": company_domain_match,
-        "company_domain_update": company_domain_update,
+        "company_name_match": company_name_match,
         "company_to_create": company_to_create,
         "local_counts": local_counts,
     }
@@ -1157,7 +1178,7 @@ def _sync_profiles(
         target = persons[0]
 
         plan = _evaluate_profile(prof, target, c_idx)
-        has_twenty_write = bool(plan["patch"] or plan["company_domain_update"] or plan["company_to_create"])
+        has_twenty_write = bool(plan["patch"] or plan["company_name_match"] or plan["company_to_create"])
         snapshot_changed = (
             plan["new_crm_name"] != prof["crm_name"]
             or plan["new_crm_role"] != prof["crm_role"]
@@ -1183,13 +1204,12 @@ def _sync_profiles(
             target = fresh_persons[0]
             plan = _evaluate_profile(prof, target, c_idx)
 
-        counts.update(plan["local_counts"])
         patch = plan["patch"]
         new_crm_name = plan["new_crm_name"]
         new_crm_role = plan["new_crm_role"]
         new_crm_company_id = plan["new_crm_company_id"]
         company_domain_match = plan["company_domain_match"]
-        company_domain_update = plan["company_domain_update"]
+        company_name_match = plan["company_name_match"]
         company_to_create = plan["company_to_create"]
         company_aborted = False
 
@@ -1219,60 +1239,97 @@ def _sync_profiles(
                     new_crm_company_id = prof["crm_company_id"]
                     company_aborted = True
 
-        # Escritas da Company (quando houver), atualizando índices em memória para dedupe na mesma rodada.
-        if company_domain_update is not None:
-            comp_obj, dom = company_domain_update
+        # Releitura fresca e eventual atualização de domínio da Company casada por nome.
+        if company_name_match is not None:
             if apply:
-                fresh_comp = _read_record_by_id(c, "companies", "company", comp_obj["id"], "ler empresa")
-                if fresh_comp is None:
-                    _remove_company_from_index(c_idx, comp_obj, to_trash=False)
-                    counts["empresa_ausente"] += 1
-                    patch.pop("companyId", None)
-                    new_crm_company_id = prof["crm_company_id"]
-                    company_aborted = True
-                elif fresh_comp.get("deletedAt"):
-                    comp_obj.clear()
-                    comp_obj.update(fresh_comp)
-                    _remove_company_from_index(c_idx, comp_obj, to_trash=True)
-                    counts["empresa_na_lixeira"] += 1
-                    patch.pop("companyId", None)
-                    new_crm_company_id = prof["crm_company_id"]
-                    company_aborted = True
-                else:
-                    fresh_raw_url = _company_raw_domain_url(fresh_comp)
-                    fresh_dom = _company_domain(fresh_comp)
-                    _reindex_company(c_idx, comp_obj, fresh_comp)
-                    if normalize_company_name(fresh_comp.get("name")) != normalize_company_name(prof["company"]):
-                        counts["empresa_conflito_dominio"] += 1
-                        patch.pop("companyId", None)
-                        new_crm_company_id = prof["crm_company_id"]
-                        company_aborted = True
-                    elif not fresh_raw_url:
-                        dn_payload = _build_domain_name(dom, fresh_comp)
-                        counts["empresas_a_atualizar"] += 1
-                        c.twenty(
-                            "PATCH",
-                            f"/rest/companies/{urllib.parse.quote(comp_obj['id'])}",
-                            {"domainName": dn_payload},
-                            op="atualizar dominio da empresa",
-                        )
-                        _reindex_company(c_idx, comp_obj, {**comp_obj, "domainName": dn_payload})
-                    elif fresh_dom == dom:
-                        # Já recebeu o mesmo domínio no CRM: vincula sem PATCH redundante na Company.
-                        pass
+                want_norm_name = normalize_company_name(prof["company"])
+                cur_cid = _person_company_id(target)
+                snap_cid = prof["crm_company_id"]
+                can_change_company = (not cur_cid) or (snap_cid is not None and cur_cid == snap_cid)
+                tried_ids: set[str] = set()
+                while company_name_match is not None:
+                    comp_obj, dom, fill_domain = company_name_match
+                    can_fill_domain = fill_domain and dom not in c_idx["trashed_domains"]
+                    cid = comp_obj["id"]
+                    tried_ids.add(cid)
+                    fresh_comp = _read_record_by_id(c, "companies", "company", cid, "ler empresa")
+                    if fresh_comp is None:
+                        _remove_company_from_index(c_idx, comp_obj, to_trash=False)
+                        last_reason = "empresa_ausente"
+                    elif fresh_comp.get("deletedAt"):
+                        comp_obj.clear()
+                        comp_obj.update(fresh_comp)
+                        _remove_company_from_index(c_idx, comp_obj, to_trash=True)
+                        last_reason = "empresa_na_lixeira"
                     else:
-                        counts["empresa_conflito_dominio"] += 1
-                        patch.pop("companyId", None)
-                        new_crm_company_id = prof["crm_company_id"]
-                        company_aborted = True
+                        fresh_raw_url = _company_raw_domain_url(fresh_comp)
+                        fresh_dom = _company_domain(fresh_comp)
+                        _reindex_company(c_idx, comp_obj, fresh_comp)
+                        if normalize_company_name(fresh_comp.get("name")) != want_norm_name:
+                            last_reason = "empresa_conflito_dominio"
+                        elif not fresh_raw_url:
+                            if can_fill_domain:
+                                dn_payload = _build_domain_name(dom, fresh_comp)
+                                counts["empresas_a_atualizar"] += 1
+                                c.twenty(
+                                    "PATCH",
+                                    f"/rest/companies/{urllib.parse.quote(cid)}",
+                                    {"domainName": dn_payload},
+                                    op="atualizar dominio da empresa",
+                                )
+                                _reindex_company(c_idx, comp_obj, {**comp_obj, "domainName": dn_payload})
+                            break
+                        elif fresh_dom == dom:
+                            # Já recebeu o mesmo domínio no CRM: vincula sem PATCH redundante na Company.
+                            break
+                        else:
+                            last_reason = "empresa_conflito_dominio"
+
+                    # Candidata invalidada na releitura fresca: reavalia candidatas ativas restantes pelo mesmo
+                    # nome normalizado (com releitura fresca fail-closed) antes de abortar o vínculo.
+                    active_same_name = c_idx["active_by_name"].get(want_norm_name) or []
+                    if len(active_same_name) <= 1:
+                        plan["local_counts"].pop("empresa_empate_nome", None)
+                    remaining = [
+                        cand for cand in active_same_name
+                        if cand["id"] not in tried_ids
+                        and (not _company_raw_domain_url(cand) or _company_domain(cand) == dom)
+                        and (cur_cid == cand["id"] or can_change_company)
+                    ]
+                    if remaining:
+                        next_comp = remaining[0]
+                        next_fill = fill_domain and dom not in c_idx["trashed_domains"]
+                        company_name_match = (next_comp, dom, next_fill)
+                        if cur_cid == next_comp["id"]:
+                            patch.pop("companyId", None)
+                        else:
+                            patch["companyId"] = next_comp["id"]
+                        if _full(TWENTY_PERSON_ID, next_comp["id"]):
+                            new_crm_company_id = next_comp["id"]
+                        continue
+
+                    if active_same_name and not any(
+                        not _company_raw_domain_url(cand) or _company_domain(cand) == dom
+                        for cand in active_same_name
+                    ):
+                        last_reason = "empresa_conflito_dominio"
+                    counts[last_reason] += 1
+                    patch.pop("companyId", None)
+                    new_crm_company_id = prof["crm_company_id"]
+                    company_aborted = True
+                    break
             else:
-                dn_payload = _build_domain_name(dom, comp_obj)
-                counts["empresas_a_atualizar"] += 1
-                comp_obj["domainName"] = dn_payload
-                dom_list = c_idx["active_by_domain"].setdefault(dom, [])
-                if comp_obj not in dom_list:
-                    dom_list.append(comp_obj)
-                    dom_list.sort(key=_company_sort_key)
+                comp_obj, dom, fill_domain = company_name_match
+                if fill_domain and dom not in c_idx["trashed_domains"]:
+                    dn_payload = _build_domain_name(dom, comp_obj)
+                    counts["empresas_a_atualizar"] += 1
+                    comp_obj["domainName"] = dn_payload
+                    dom_list = c_idx["active_by_domain"].setdefault(dom, [])
+                    if comp_obj not in dom_list:
+                        dom_list.append(comp_obj)
+                        dom_list.sort(key=_company_sort_key)
+
+        counts.update(plan["local_counts"])
 
         if company_to_create is not None:
             cname, dom = company_to_create
@@ -2128,6 +2185,11 @@ def processar_fila_ga4(
     return res
 
 
+def _has_exclusao(person: dict) -> bool:
+    v = person.get(EXCLUSAO_FIELD_NAME)
+    return isinstance(v, str) and bool(v.strip())
+
+
 def forget(
     c: TS.Clients,
     email: str,
@@ -2141,9 +2203,10 @@ def forget(
 ) -> Counter:
     """Grava o marcador `forgotten` (issue #134) e a oposição permanente ao heating em `heating_optout` (decisão do
     Gui, 2026-11-27; épico #197) antes de apagar o resto, apaga as conversões do Twenty e do D1, limpa o heating do
-    contexto `site` no D1 e na Pessoa do Twenty (sem tocar nos contextos de curso), apaga `site_identities` (cujo
-    trigger enfileira os `uid`s em `ga4_purge_queue`), processa a fila imediatamente quando há credencial GCP e limpa
-    marcadores vencidos de `forgotten`."""
+    contexto `site` no D1 e na Pessoa do Twenty (sem tocar nos contextos de curso), marca `exclusaoSolicitadaEm` em
+    cada Pessoa ativa ligada ao email mantendo a primeira data e confirmando por releitura antes de apagar o D1
+    (issue #295), apaga `site_identities` (cujo trigger enfileira os `uid`s em `ga4_purge_queue`), processa a fila
+    imediatamente quando há credencial GCP e limpa marcadores vencidos de `forgotten`."""
     out = out or sys.stdout
     key = c.env.get("FORGET_HMAC_KEY", "") if forget_key is None else forget_key
     email = email.strip().lower()
@@ -2182,17 +2245,26 @@ def forget(
     all_people = list_records(c, "people")
     persons = people_by_email(all_people).get(email) or []
     active_by_id = {p["id"]: p for p in all_people if not p.get("deletedAt")}
-    heating_persons = list(persons)
-    seen_pids = {p["id"] for p in heating_persons}
+    target_persons: list[dict] = []
+    seen_pids: set[str] = set()
+    for p in persons:
+        if p["id"] not in seen_pids:
+            seen_pids.add(p["id"])
+            target_persons.append(p)
     for pid in sorted(ref_pids):
         if pid not in seen_pids and pid in active_by_id:
             seen_pids.add(pid)
-            heating_persons.append(active_by_id[pid])
+            target_persons.append(active_by_id[pid])
     convs = [x for x in list_records(c, PLURAL) if x.get("eventoId") in ids] if meta["conv_id"] else []
     heating_fields = [k for k in HEATING_PERSON_FIELDS if k in meta["person"]]
-    to_clear = [p for p in heating_persons if any(_filled(p.get(k)) for k in heating_fields)]
+    to_clear = [p for p in target_persons if any(_filled(p.get(k)) for k in heating_fields)]
+    to_mark_exclusao = [p for p in target_persons if not _has_exclusao(p)]
+    missing_exclusao_field = 1 if (to_mark_exclusao and EXCLUSAO_FIELD_NAME not in meta["person"]) else 0
     counts["d1_linhas"], counts["conversoes_no_crm"], counts["pessoas_mantidas"] = len(ids), len(convs), len(persons)
     counts["eventos_site"], counts["heating_site"], counts["pessoas_heating_limpas"] = site_events, site_heating, len(to_clear)
+    counts["pessoas_marcadas_exclusao"] = len(to_mark_exclusao)
+    counts["exclusao_sem_pessoa"] = 0 if target_persons else 1
+    counts["campos_a_criar"] = missing_exclusao_field
     counts["identidades_site"] = len(site_uids)
     counts["perfis_conta"] = profile_rows
     counts["pedidos_lgpd"] = lgpd_rows
@@ -2202,15 +2274,71 @@ def forget(
     bq_falhou = False
     sem_cred_enfileirado = False
     if apply:
-        # 2) Apaga no Twenty e relê para provar que nenhuma sobrou; limpa os quatro campos heating* na Pessoa.
+        # 2) Apaga no Twenty e relê para provar que nenhuma sobrou; antes de cada PATCH na Pessoa, relê o registro
+        #    fresco para preservar uma data de exclusão gravada concorrentemente e ignorar registros apagados/na lixeira,
+        #    garante `exclusaoSolicitadaEm` se faltar, limpa heating* e confirma `exclusaoSolicitadaEm` por releitura.
         for x in convs:
             c.twenty("DELETE", f"/rest/{PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar conversão")
         if meta["conv_id"] and any(x.get("eventoId") in ids for x in list_records(c, PLURAL)):
             raise SyncError("ainda há Conversões do email no Twenty; o D1 ficou intacto, rode de novo")
-        if heating_fields:
-            clear_patch = {k: None for k in heating_fields}
-            for p in to_clear:
-                c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(p['id'])}", clear_patch, op="limpar heating da pessoa")
+        exclusao_ts = ""
+        field_created = 0
+        active_persons_seen = 0
+        kept_email_persons = 0
+        cleared_count = 0
+        marked_count = 0
+        email_person_ids = {p["id"] for p in persons}
+        clear_patch = {k: None for k in heating_fields}
+        for p in target_persons:
+            pid = p["id"]
+            fresh_before = _read_record_by_id(c, "people", "person", pid, "reler pessoa antes de atualizar")
+            if fresh_before is None or fresh_before.get("deletedAt"):
+                continue
+            active_persons_seen += 1
+            if pid in email_person_ids:
+                kept_email_persons += 1
+            needs_clear = any(_filled(fresh_before.get(k)) for k in heating_fields)
+            needs_mark = not _has_exclusao(fresh_before)
+            if not needs_clear and not needs_mark:
+                continue
+            if needs_mark and not exclusao_ts:
+                if EXCLUSAO_FIELD_NAME not in meta["person"]:
+                    ensure_exclusao_field(c, meta)
+                    field_created = 1
+                now = now_dt or _now()
+                if now.tzinfo is None:
+                    now = now.replace(tzinfo=timezone.utc)
+                else:
+                    now = now.astimezone(timezone.utc)
+                exclusao_ts = stamp(now)
+            patch: dict = {}
+            if needs_clear:
+                patch.update(clear_patch)
+            if needs_mark:
+                patch[EXCLUSAO_FIELD_NAME] = exclusao_ts
+            if needs_mark and needs_clear:
+                op = "limpar heating e marcar exclusão na pessoa"
+            elif needs_mark:
+                op = "marcar exclusão na pessoa"
+            else:
+                op = "limpar heating da pessoa"
+            c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(pid)}", patch, op=op)
+            if needs_mark:
+                fresh = _read_record_by_id(c, "people", "person", pid, "confirmar exclusão na pessoa")
+                raw_excl = fresh.get(EXCLUSAO_FIELD_NAME) if fresh is not None else None
+                confirmed = isinstance(raw_excl, str) and iso_ms(raw_excl) == exclusao_ts
+                if fresh is None or fresh.get("deletedAt") or not confirmed:
+                    raise SyncError(
+                        "não foi possível confirmar exclusaoSolicitadaEm na Pessoa do Twenty; o D1 ficou intacto, rode de novo"
+                    )
+                marked_count += 1
+            if needs_clear:
+                cleared_count += 1
+        counts["pessoas_mantidas"] = kept_email_persons
+        counts["pessoas_heating_limpas"] = cleared_count
+        counts["pessoas_marcadas_exclusao"] = marked_count
+        counts["exclusao_sem_pessoa"] = 0 if active_persons_seen else 1
+        counts["campos_a_criar"] = field_created
         # 3) Apaga as linhas do email em `conversions`, `engagement_events` (site) e `heating` (site) e confirma.
         c.d1("DELETE FROM conversions WHERE email = ?", [email])
         if c.d1("SELECT count(*) AS n FROM conversions WHERE email = ?", [email])[0]["n"] != 0:
