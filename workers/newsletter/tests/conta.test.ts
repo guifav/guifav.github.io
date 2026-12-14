@@ -511,16 +511,36 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend, grava trava 24 h sem em
   assert.deepEqual(s.lgpd(), [{ email_hmac: expectedHmac, pedido_em: new Date(t24).toISOString() }]);
 });
 
-test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento resultam em 1x 200, 1x 429 e 1 envio', async () => {
+test('POST /conta/lgpd-remocao: pedidos concorrentes no mesmo dia UTC usam a mesma Idempotency-Key e payload idêntico, gravam trava após 2xx e bloqueiam o pedido seguinte', async () => {
   let releaseResend!: () => void;
   const resendGate = new Promise<void>((resolve) => { releaseResend = resolve; });
-  let resendStarted!: () => void;
-  const startedPromise = new Promise<void>((resolve) => { resendStarted = resolve; });
+  let seenCount = 0;
+  let bothInFlight!: () => void;
+  const bothStarted = new Promise<void>((resolve) => { bothInFlight = resolve; });
+  const seenByIdemKey = new Map<string, string>();
+  let realSends = 0;
 
   const s = setup({
-    resendHandler: async () => {
-      resendStarted();
+    resendHandler: async (call) => {
+      seenCount += 1;
+      if (seenCount === 2) bothInFlight();
       await resendGate;
+      const idemKey = call.headers['Idempotency-Key'];
+      assert.ok(idemKey, 'Idempotency-Key obrigatória');
+      if (seenByIdemKey.has(idemKey)) {
+        if (seenByIdemKey.get(idemKey) !== call.rawBody) {
+          return new Response(JSON.stringify({ name: 'invalid_idempotent_request' }), {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ id: 'em_conc' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      seenByIdemKey.set(idemKey, call.rawBody);
+      realSends += 1;
       return new Response(JSON.stringify({ id: 'em_conc' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -529,21 +549,41 @@ test('POST /conta/lgpd-remocao: duas requisições concorrentes com Resend lento
   });
   const tok = await token();
 
-  // Primeira chamada reserva no D1 e pausa aguardando o Resend.
+  // Duas requisições concorrentes em instantes diferentes do mesmo dia UTC.
   const p1 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-  await startedPromise;
-  // Segunda chamada concorrente enquanto a primeira ainda espera o Resend -> barra no D1 com 429.
+  s.setNow(NOW + 5_000);
   const p2 = s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
-  const r2 = await p2;
-  releaseResend();
-  const r1 = await p1;
+  await bothStarted;
 
-  assert.deepEqual([r1.status, r2.status].sort(), [200, 429]);
-  assert.equal(s.resendCalls.length, 1);
+  // Enquanto o Resend ainda não respondeu 2xx, nenhuma trava foi gravada em lgpd_pedidos.
+  assert.deepEqual(s.lgpd(), []);
+
+  releaseResend();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(s.resendCalls.length, 2);
+  assert.equal(
+    s.resendCalls[1].headers['Idempotency-Key'],
+    s.resendCalls[0].headers['Idempotency-Key'],
+    'pedidos concorrentes no mesmo dia UTC devem usar a mesma Idempotency-Key',
+  );
+  assert.equal(
+    s.resendCalls[1].rawBody,
+    s.resendCalls[0].rawBody,
+    'pedidos concorrentes no mesmo dia UTC devem enviar payload JSON idêntico byte a byte',
+  );
+  assert.equal(realSends, 1, 'Resend deduplica os dois pedidos pela Idempotency-Key');
   assert.equal(s.lgpd().length, 1);
+
+  // Após a gravação da trava, pedido seguinte em menos de 24 h responde 429 sem chamar Resend.
+  s.setNow(NOW + 10_000);
+  const r3 = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(r3.status, 429);
+  assert.equal(s.resendCalls.length, 2);
 });
 
-test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollback, retry com relógio avançado reutiliza Idempotency-Key e payload byte a byte idêntico e após 24 h gera nova chave', async () => {
+test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) responde 502 sem gravar trava, retentativa imediata funciona com mesma Idempotency-Key e payload idêntico, e após 24 h gera nova chave', async () => {
   const tok = await token();
 
   for (const mode of ['http500', 'network'] as const) {
@@ -587,11 +627,11 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollba
       const rFail = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
       assert.equal(rFail.status, 502);
     });
-    assert.deepEqual(s.lgpd(), [], 'falha no Resend deve fazer rollback da reserva no D1');
+    assert.deepEqual(s.lgpd(), [], 'falha no Resend não deve gravar nenhuma linha em lgpd_pedidos');
     assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao envio falhou:')), logs.join('|'));
     assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-    // Retry 5 s depois (relógio avançou no mesmo dia UTC): funciona, reutiliza a MESMA Idempotency-Key e o MESMO corpo JSON byte a byte.
+    // Retentativa imediata (relógio avançou no mesmo dia UTC): funciona, reutiliza a MESMA Idempotency-Key e o MESMO corpo JSON byte a byte.
     const tRetry = NOW + 5_000;
     s.setNow(tRetry);
     const rOk = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
@@ -608,8 +648,9 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollba
       'payload JSON do retry deve ser idêntico byte a byte para o Resend aceitar a mesma Idempotency-Key',
     );
     assert.equal(s.lgpd().length, 1);
+    assert.equal(s.lgpd()[0].pedido_em, new Date(tRetry).toISOString());
 
-    // Nova tentativa após LGPD_COOLDOWN_MS (24 h depois): dia UTC avança e envia Idempotency-Key diferente.
+    // Nova tentativa após LGPD_COOLDOWN_MS (24 h depois): dia UTC avança, envia Idempotency-Key diferente e atualiza pedido_em.
     const tNextDay = tRetry + LGPD_COOLDOWN_MS;
     s.setNow(tNextDay);
     const tokNextDay = await token({}, Math.floor(tNextDay / 1000));
@@ -621,7 +662,30 @@ test('POST /conta/lgpd-remocao: falha do Resend (500 ou erro de rede) faz rollba
       s.resendCalls[1].headers['Idempotency-Key'],
       'após 24 h a Idempotency-Key deve mudar',
     );
+    assert.equal(s.lgpd()[0].pedido_em, new Date(tNextDay).toISOString());
   }
+
+  // Falha do Resend em renovação após 24 h preserva a linha vencida sem sobrescrever nem apagar, permitindo retry imediato.
+  const oldIso = new Date(NOW - LGPD_COOLDOWN_MS - 1000).toISOString();
+  let failNext = true;
+  const sRenew = setup({
+    resendHandler: async () => (
+      failNext
+        ? new Response('erro', { status: 500 })
+        : new Response(JSON.stringify({ id: 'em_renew' }), { status: 200, headers: { 'content-type': 'application/json' } })
+    ),
+  });
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  sRenew.db.prepare('INSERT INTO lgpd_pedidos (email_hmac, pedido_em) VALUES (?, ?)').run(expectedHmac, oldIso);
+  await capturaErros(async () => {
+    const rFail = await sRenew.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(rFail.status, 502);
+  });
+  assert.deepEqual(sRenew.lgpd(), [{ email_hmac: expectedHmac, pedido_em: oldIso }]);
+  failNext = false;
+  const rRenewOk = await sRenew.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+  assert.equal(rRenewOk.status, 200);
+  assert.deepEqual(sRenew.lgpd(), [{ email_hmac: expectedHmac, pedido_em: NOW_ISO }]);
 });
 
 test('POST /conta/lgpd-remocao: falta de configuração (CONTACT_FORWARD_TO, FORGET_HMAC_KEY ou RESEND_API_KEY) responde 500 sem chamar Resend', async () => {
@@ -658,24 +722,40 @@ test('falhas de D1 em /conta/perfil e /conta/lgpd-remocao nunca vazam email nos 
   });
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-  // Falha de escrita no D1 na reserva: responde 500 ANTES de chamar o Resend, sem vazar email no log.
-  const sLgpdReserve = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
+  // Falha de leitura no D1 antes do Resend: responde 500 sem chamar o Resend e sem vazar email no log.
+  const sLgpdRead = setup({ d1Falha: /SELECT .* lgpd_pedidos/ });
   logs = await capturaErros(async () => {
-    const r = await sLgpdReserve.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    const r = await sLgpdRead.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
     assert.equal(r.status, 500);
   });
-  assert.equal(sLgpdReserve.resendCalls.length, 0, 'não chama Resend se a reserva no D1 falhou');
-  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao reserva falhou:')), logs.join('|'));
+  assert.equal(sLgpdRead.resendCalls.length, 0, 'não chama Resend se a leitura da trava no D1 falhou');
+  assert.deepEqual(sLgpdRead.lgpd(), []);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao leitura falhou:')), logs.join('|'));
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
 
-  // Falha no rollback do D1 após erro do Resend: responde 502 e loga erro sanitizado sem email.
-  const sLgpdRollback = setup({ resendStatus: 500, d1Falha: /DELETE FROM lgpd_pedidos/ });
+  // Falha de escrita no D1 após Resend 2xx: alerta já foi enviado, então loga sem PII e responde 200.
+  const sLgpdWrite = setup({ d1Falha: /INSERT INTO lgpd_pedidos/ });
   logs = await capturaErros(async () => {
-    const r = await sLgpdRollback.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    const r = await sLgpdWrite.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), {
+      ok: true,
+      mensagem: 'Pedido recebido. Você receberá a confirmação por email em até 15 dias.',
+    });
+  });
+  assert.equal(sLgpdWrite.resendCalls.length, 1);
+  assert.deepEqual(sLgpdWrite.lgpd(), []);
+  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao trava não gravada:')), logs.join('|'));
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+
+  // Erro no Resend não escreve nem executa DELETE em lgpd_pedidos.
+  const sLgpdResendErr = setup({ resendStatus: 500, d1Falha: /INSERT INTO lgpd_pedidos|DELETE FROM lgpd_pedidos/ });
+  logs = await capturaErros(async () => {
+    const r = await sLgpdResendErr.run(req('/conta/lgpd-remocao', { method: 'POST', tok }));
     assert.equal(r.status, 502);
   });
-  assert.ok(logs.some((l) => l.startsWith('conta/lgpd-remocao rollback falhou:')), logs.join('|'));
-  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')), logs.join('|'));
+  assert.deepEqual(logs, ['conta/lgpd-remocao envio falhou: HTTP 500']);
+  assert.deepEqual(sLgpdResendErr.lgpd(), []);
 });
 
 test('webhook de heating ignora eventos do remetente CONTA_FROM (conta@guifav.dev)', async () => {
