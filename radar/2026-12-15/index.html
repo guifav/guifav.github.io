@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="DeepSeek troca o modelo do deepseek-flash, Claude Code 2.1.347 aperta permissões e certificados e a Roblox mostra como mede seu revisor com IA."/>
+  <title>DeepSeek troca modelo e revisão ganha métricas | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="DeepSeek troca modelo e revisão ganha métricas | Guilherme Favaron">
+  <meta property="og:description" content="DeepSeek troca o modelo do deepseek-flash, Claude Code 2.1.347 aperta permissões e certificados e a Roblox mostra como mede seu revisor com IA.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-15/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-15T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-15T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="DeepSeek troca modelo e revisão ganha métricas | Guilherme Favaron"/>
+  <meta name="twitter:description" content="DeepSeek troca o modelo do deepseek-flash, Claude Code 2.1.347 aperta permissões e certificados e a Roblox mostra como mede seu revisor com IA."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-15/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-15T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-15/#edicao","headline":"DeepSeek troca modelo e revisão ganha métricas: AI Intelligence Radar, 15 de dezembro de 2026","description":"DeepSeek troca o modelo do deepseek-flash, Claude Code 2.1.347 aperta permissões e certificados e a Roblox mostra como mede seu revisor com IA.","url":"https://guifav.dev/radar/2026-12-15/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-15/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-15/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-15T07:00:00-03:00","dateModified":"2026-12-15T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214","https://api-docs.deepseek.com/updates/","https://github.com/anthropics/claude-code/releases/tag/v2.1.347","https://arxiv.org/abs/2612.17494"],"about":[{"@type":"Thing","name":"DeepSeek-V4.1-Flash-1214"},{"@type":"Thing","name":"DeepSeek"},{"@type":"Thing","name":"tool calling paralelo"},{"@type":"Thing","name":"Terminal-Bench 4.1"},{"@type":"Thing","name":"computer use"},{"@type":"Thing","name":"Claude Code"},{"@type":"Thing","name":"Anthropic"},{"@type":"Thing","name":"eval-builder"},{"@type":"Thing","name":"code review"},{"@type":"Thing","name":"TLS"},{"@type":"Thing","name":"Roblox"},{"@type":"Thing","name":"merge autônomo"},{"@type":"Thing","name":"raio de impacto"},{"@type":"Thing","name":"prompt cache"}],"keywords":"DeepSeek-V4.1-Flash-1214, DeepSeek, tool calling paralelo, Terminal-Bench 4.1, computer use, Claude Code, Anthropic, eval-builder, code review, TLS, Roblox, merge autônomo, raio de impacto, prompt cache"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-15/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"DeepSeek troca modelo e revisão ganha métricas","item":"https://guifav.dev/radar/2026-12-15/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / DeepSeek troca modelo e revisão ganha métricas</div>
+      <article>
+        <h1>DeepSeek troca modelo e revisão ganha métricas</h1>
+        <p class="meta"><time datetime="2026-12-15">15 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Um modelo aberto trocou de versão por trás de um nome de API, uma ferramenta de agente apertou o que executa sem perguntar e uma empresa publicou como mede o próprio revisor de código com IA. Em 14 de dezembro de 2026, a DeepSeek passou o <code>deepseek-flash</code> para o V4.1-Flash-1214, com pesos sob licença MIT e ganhos em benchmarks de agente medidos por ela, e a Anthropic lançou o Claude Code 2.1.347, com mudanças incompatíveis em permissões, certificados e configuração e um teste para as instruções do revisor de pull requests. Em 9 de dezembro de 2026, engenheiros da Roblox descreveram um agente que faz mais de 30 mil revisões por semana e integra mudanças sozinho dentro de regras definidas pelas equipes. O fio comum é verificação: o que muda por baixo de um nome de modelo, o que deixa de ser executado sem confirmação e como saber se um revisor automático merece confiança.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="deepseek-v4-1-flash-1214">
+            <h3>1. DeepSeek-V4.1-Flash-1214 chega à API sem mudança de preço e com pesos abertos MIT</h3>
+            <p><strong>O que aconteceu.</strong> A DeepSeek publicou em 14 de dezembro de 2026, no registro de mudanças da API, o DeepSeek-V4.1-Flash-1214, atualização do V4.1-Flash e do V4.1-Flash-1017. O modelo passou a responder na web, no aplicativo e na API, com o mesmo método de chamada e o mesmo preço: o nome <code>deepseek-flash</code> agora dá acesso a ele. Os pesos estão no Hugging Face sob licença MIT, com entrada de imagem e texto e janela de contexto de 1M tokens nos parâmetros recomendados. Segundo a empresa, o treino foi feito em conjunto em GPUs NVIDIA e Ascend 950DT. Na tabela da própria DeepSeek, o 1214 vai de 39,2 para 61,1 no Terminal-Bench 4.1, de 11,3 para 46,5 no Terminal-Bench Science 0.1, de 4,9 para 13,1 no SWE-sweep e de 74,9 para 83,3 no OSWorld V2.1, este medido no subconjunto offline de 82 tarefas. Os resultados de coding agent do 1214 foram medidos com o harness do Claude Code. Em relação ao 1017, a empresa diz que o modelo mantém o comprimento total de saída comparável e usa tool calling paralelo para reduzir as idas e voltas de chamadas de ferramenta e a espera, encurtando o tempo de ponta a ponta das tarefas. O card reconhece que o modelo ainda fica atrás dos modelos proprietários líderes; no Terminal-Bench 4.1, a mesma tabela traz 68,2 para o Kimi K3.1 Pro e 66,4 para o Claude Opus 5.5. O repositório inclui uma implementação de referência da codificação de prompts, que prevalece sobre o template Jinja em caso de divergência.</p>
+            <p><strong>O que isso significa.</strong> Para quem chama <code>deepseek-flash</code>, a troca já aconteceu: o mesmo nome passou a responder com outro modelo, sem mudança de preço nem do método de chamada. Isso ajuda quando os ganhos em tarefas de agente se confirmam no caso de uso, mas fluxos calibrados no 1017, como prompts, limites de tempo, leitura das chamadas de ferramenta e avaliações próprias, passam a rodar sobre um comportamento novo. Os números são da DeepSeek e medem benchmarks públicos e privados de agente; não dizem como o modelo se sai no domínio de cada empresa. O tool calling paralelo também muda o perfil de execução, porque o runtime passa a receber várias chamadas no mesmo turno e precisa tratar falhas parciais e dependências entre elas.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um modelo de agente com pesos MIT e preço de API inalterado amplia as opções sem novo contrato, desde que o ganho seja conferido nas tarefas reais antes de trocar o modelo padrão.</li><li><strong>Empresa média e B2B com dado sensível:</strong> os pesos abertos permitem avaliar hospedagem própria para dados que não podem sair do ambiente, com o custo de infraestrutura de servir o modelo e o cuidado de manter a codificação de prompts igual à de referência.</li><li><strong>Empresa grande e B2B2C:</strong> um nome de modelo que passa a apontar para outra versão exige inventário de quem o usa e regressão automática nos fluxos críticos, para que a troca seja percebida nos testes e não pelos clientes.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que usam a API da DeepSeek ou avaliam modelos abertos para agentes de código e de uso do computador, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: pesos, licença MIT e registro de mudanças são artefatos verificáveis; os resultados de benchmark são da própria DeepSeek, sem replicação independente. O OSWorld V2.1 do 1214 e do 1017 usa o subconjunto offline de 82 tarefas, e o THU-ResearchMath, também na tabela, é um conjunto privado de 65 problemas. A redução de idas e voltas e do tempo de ponta a ponta aparece como relato e gráfico da empresa no DeepSWE v1.1 e no Terminal-Bench 4.1.</p>
+            <p><strong>O que fazer.</strong> Listar os sistemas que chamam <code>deepseek-flash</code> e rodar de novo os testes de regressão e as avaliações próprias desses fluxos, comparando com resultados anteriores quando houver. Conferir como o runtime trata várias chamadas de ferramenta no mesmo turno: erro por chamada, limites de tempo e execução em sequência das ações que dependem umas das outras ou que alteram dados. Para hospedagem própria, usar a implementação de referência da pasta <code>encoding</code> em vez do template Jinja e medir custo e latência na infraestrutura disponível antes de trocar de fornecedor. Tratar os resultados de benchmark como ponto de partida, não como garantia no domínio da empresa.</p>
+            <p><strong>O que monitorar.</strong> Replicações independentes dos benchmarks de agente, suporte nos servidores de inferência abertos, quantizações com avaliação publicada e mudanças de preço ou de nome de modelo na API.</p>
+            <p class="fontes">Fontes: <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214" target="_blank" rel="noopener">DeepSeek-V4.1-Flash-1214 no Hugging Face</a> · <a href="https://api-docs.deepseek.com/updates/" target="_blank" rel="noopener">Registro de mudanças da API da DeepSeek</a></p>
+          </div>
+          <div class="sinal" id="claude-code-2-1-347">
+            <h3>2. Claude Code 2.1.347 aperta permissões e certificados e cria teste para o revisor de PRs</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou o Claude Code 2.1.347 na tarde de 14 de dezembro de 2026, no horário de Brasília. Fora do runner auto-hospedado, a versão traz quatro mudanças marcadas como incompatíveis. Regras de permissão como <code>Bash(rm *)</code> e <code>Bash(sed *)</code> deixam de cobrir esses comandos quando o <code>xargs</code> os executa: eles passam a pedir confirmação, ou são recusados no <code>claude -p</code>. Em apps do Agent SDK e nas GitHub Actions do Claude Code, comandos Bash somente de leitura com sintaxe de shell, como <code>$</code> ou colchetes, passam a exigir permissão do app ou uma regra que permita <code>Bash</code>. O TLS passa a recusar certificados raiz e intermediários confiáveis que não estejam marcados como autoridade certificadora ou que estejam limitados a outro uso; a orientação é reemiti-los e remover as cópias antigas. E, com <code>CLAUDE_CONFIG_DIR</code> definido, as instruções de <code>~/.claude</code> deixam de ser carregadas; para mantê-las, é preciso incluir <code>@~/.claude/CLAUDE.md</code> no <code>CLAUDE.md</code> dessa pasta e ligar a pasta <code>rules</code> dela a <code>~/.claude/rules</code>. No runner auto-hospedado, uma quinta mudança incompatível recusa versões antigas do Claude Code iniciadas dentro de sessões com <code>--nested-model-access</code> e configurações gerenciadas pelo servidor. A versão também acrescenta, no macOS, no Linux e no WSL, uma checagem que recusa <code>rm</code> da pasta pessoal, do disco inteiro ou de uma pasta de sistema de primeiro nível, mesmo dentro de um script, exceto em runners auto-hospedados ou com pasta de configuração temporária. Outra novidade é o <code>/eval-builder</code>, em beta nos planos pagos do Claude, que testa o <code>/code-review</code> nos pull requests anteriores do repositório para mostrar se uma mudança no <code>REVIEW.md</code> ajuda. A versão ainda permite login corporativo pelo gerenciamento de dispositivos, com <code>inferenceIdpOidc</code> e <code>ANTHROPIC_BASE_URL</code> nas configurações gerenciadas, sem script <code>apiKeyHelper</code>.</p>
+            <p><strong>O que isso significa.</strong> A maior parte das mudanças incompatíveis estreita o que o agente executa sem perguntar: o <code>xargs</code> deixa de ser um caminho para um comando passar por uma regra estreita, e comandos de leitura com sintaxe de shell deixam de ser liberados sem permissão nas automações do Agent SDK e das GitHub Actions. Em fluxos sem interação, como o <code>claude -p</code>, o que antes rodava pode passar a ser recusado. A mudança de TLS afeta qualquer ambiente que confie em certificados raiz ou intermediários próprios sem essas marcações. O <code>/eval-builder</code> trata as instruções do revisor como algo que se testa contra o histórico, mas as notas não trazem números sobre quanto ele melhora a revisão.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem automatiza tarefas com <code>claude -p</code> ou GitHub Actions pode ver comandos antes liberados passarem a pedir permissão ou a falhar; conferir os pipelines na atualização evita descobrir a quebra em produção.</li><li><strong>Empresa média e B2B com dado sensível:</strong> as regras de permissão ficam mais estreitas e a checagem contra <code>rm</code> amplo reduz o estrago de um comando errado nas estações de trabalho, mas o efeito depende de revisar as regras existentes e testar os fluxos sem interação.</li><li><strong>Empresa grande e B2B2C:</strong> certificados internos sem as marcações exigidas, <code>CLAUDE_CONFIG_DIR</code> em instalações gerenciadas e login pelo provedor de identidade da empresa pedem uma liberação por etapas, com piloto e inventário de configurações antes de chegar a todos.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que usam o Claude Code em estações de trabalho e em automações com <code>claude -p</code>, Agent SDK ou GitHub Actions, inclusive com certificados próprios, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas oficiais da versão no repositório público. As notas não trazem números sobre o efeito do <code>/eval-builder</code>, que está em beta e restrito a planos pagos, nem sobre quantos ambientes as mudanças incompatíveis afetam. A checagem de <code>rm</code> não vale em runners auto-hospedados nem com pasta de configuração temporária.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar automações, procurar regras como <code>Bash(rm *)</code> e <code>Bash(sed *)</code> usadas junto com <code>xargs</code> e rodar em homologação os fluxos de <code>claude -p</code>, Agent SDK e GitHub Actions que executam comandos de leitura com <code>$</code> ou colchetes, acrescentando as permissões necessárias. Conferir se os certificados raiz e intermediários confiáveis da rede interna estão marcados como autoridade certificadora e sem restrição a outro uso, e reemitir os que não estão. Onde <code>CLAUDE_CONFIG_DIR</code> estiver definido, incluir <code>@~/.claude/CLAUDE.md</code> e ligar a pasta <code>rules</code>. Em projetos com Bazel 8 ou anterior que refazem o build quando o desenvolvedor e o Claude se alternam, definir <code>--action_env</code> e <code>--host_action_env</code> com o PATH do usuário, como indicam as notas. Para quem usa o <code>/code-review</code>, testar uma mudança de <code>REVIEW.md</code> no <code>/eval-builder</code> contra pull requests antigos antes de adotá-la.</p>
+            <p><strong>O que monitorar.</strong> Fim do beta do <code>/eval-builder</code>, novas restrições nas regras de permissão, relatos de quebra com certificados internos e a expansão do login pelo provedor de identidade da empresa.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.347" target="_blank" rel="noopener">Claude Code 2.1.347, notas da versão</a></p>
+          </div>
+          <div class="sinal" id="roblox-revisao-codigo-ia">
+            <h3>3. Roblox mede seu revisor de código com IA e separa correção de raio de impacto</h3>
+            <p><strong>O que aconteceu.</strong> Engenheiros da Roblox publicaram no arXiv, na tarde de 9 de dezembro de 2026, no horário de Brasília, um relato sobre o agente de revisão de código da empresa. Até 7 de dezembro de 2026, ele havia revisado mais de 400 mil pull requests, com mais de 350 milhões de linhas, e faz mais de 30 mil revisões por semana em milhares de repositórios. A empresa acompanha duas taxas. A de aceitação, parte dos achados que os engenheiros resolvem com mudança de código, subiu de 24% no lançamento para 73%. O alinhamento de aprovação, parte das aprovações sem achado que se sustentam sem que um revisor humano, outro agente de IA ou outra automação encontre depois um problema que exija mudança de código, está em 91%. Os conjuntos internos de avaliação offline rodam o agente contra mais de 600 pull requests históricos curados: quase 500 com defeitos verificados que ele precisa encontrar e mais de 100 mudanças limpas e casos sutis, confirmados por especialistas, em que precisa ficar em silêncio. Cada revisão usa pelo menos dois modelos de fornecedores diferentes, e os achados candidatos são confrontados e verificados antes de chegar ao autor. Desde o primeiro merge autônomo, em julho de 2026, o agente integrou mais de 15 mil pull requests em repositórios que aderiram. A política avalia, além da correção do código, o raio de impacto em três dimensões, alcance, severidade e recuperabilidade, e só aprova com o escopo atendido, todos os testes e checagens obrigatórios aprovados, nenhum achado sem resolução e os limiares de confiança e de risco cumpridos. Os autores relatam ainda corte de mais de 86% no custo médio por revisão, com latência mediana três vezes melhor.</p>
+            <p><strong>O que isso significa.</strong> O relato mostra um jeito de medir um revisor automático que vai além de comentários resolvidos ou votos: comparar o commit revisado com o que foi integrado e acompanhar se a preocupação foi de fato tratada. Também separa duas perguntas que costumam se misturar, se o código está correto e quanto estrago uma falha causaria. O merge autônomo depende das duas, e a elegibilidade é aplicada por código determinístico, fora do modelo, com chaves para reduzir o escopo ou desligar a autonomia na hora. Os números, porém, são de um único caso, medidos pela própria empresa, e pela definição do artigo uma aprovação conta como sustentada enquanto ninguém encontra um problema depois.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> as duas taxas, achados aceitos e aprovações que se sustentam, podem ser calculadas com o histórico de pull requests, sem plataforma própria, e mostram se o revisor automático ajuda ou só gera ruído.</li><li><strong>Empresa média e B2B com dado sensível:</strong> o desenho de segurança descrito, com checkout efêmero, ferramentas só de leitura, nenhum segredo no ambiente de revisão e testes executados em CI isolada, serve de lista concreta para avaliar qualquer revisor de terceiros.</li><li><strong>Empresa grande e B2B2C:</strong> merge sem humano só se sustenta com política como código, raio de impacto avaliado separado da correção, canário e rollback depois do merge e chave para desligar a autonomia.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Organizações com alto volume de pull requests e muitos repositórios que usam ou avaliam revisão de código com IA e merge automático, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência parcial: relato de engenharia de uma única empresa, com métricas definidas e medidas por ela e sem replicação independente. O artigo não publica os conjuntos de avaliação nem números por equipe, e a afirmação de que o conjunto de modelos de fornecedores diferentes supera ferramentas de um só fornecedor não vem acompanhada de tabela. Os dados de revisão vão até 7 de dezembro de 2026.</p>
+            <p><strong>O que fazer.</strong> Medir o revisor automático em uso com duas taxas: a parte dos achados que viram mudança de código e a parte das aprovações sem achado que não são contestadas depois por outro revisor ou automação. Montar um conjunto de pull requests antigos com defeitos confirmados e outro com mudanças limpas, e rodá-lo antes de trocar modelo ou instruções. Antes de qualquer merge automático, escrever a política como código, com escopo de arquivos, testes obrigatórios, nenhum achado pendente e limiares de risco por alcance, severidade e recuperabilidade, manter a execução de testes fora do ambiente de revisão e garantir um desligamento imediato da autonomia.</p>
+            <p><strong>O que monitorar.</strong> Relatos comparáveis de outras empresas, conjuntos públicos de avaliação de revisão com casos limpos, ferramentas comerciais que exponham essas taxas e incidentes atribuídos a merges autônomos.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.17494" target="_blank" rel="noopener">Scaling Engineering Judgment at Roblox: Building Safe Autonomy into AI Code Review</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Como medir um revisor automático</h2>
+          <p class="sub">Precisão, recall, casos limpos e risco respondem a perguntas diferentes.</p>
+          <p>Um revisor automático erra de dois jeitos: aponta problema onde não há, o que gera ruído para o autor, ou aprova uma mudança com defeito. A primeira medida corresponde à precisão; a segunda, ao recall. No relato da Roblox, a precisão é acompanhada pela taxa de aceitação, a parte dos achados que viram mudança de código, e o recall pelo alinhamento de aprovação, a parte das aprovações sem achado que se sustentam depois. As duas puxam em sentidos opostos: um revisor conservador faz pouco ruído e deixa defeitos passarem; um agressivo encontra mais defeitos e soterra o autor em comentários de pouco valor.</p><p>A medida de produção tem um limite: uma aprovação só conta como errada quando alguém ou alguma automação encontra o problema depois. Por isso a avaliação offline usa pull requests históricos com rótulo conhecido, defeitos verificados que o revisor precisa encontrar e mudanças limpas em que precisa ficar em silêncio. Sem os casos limpos, a avaliação só mede o recall, e uma mudança de instruções que faz o revisor comentar mais parece sempre melhor. Testar instruções contra o histórico também é a proposta do <code>/eval-builder</code> do Claude Code 2.1.347, que roda o <code>/code-review</code> em pull requests passados para mostrar se uma mudança no <code>REVIEW.md</code> ajuda.</p><p>Correção e risco são outra separação. Uma mudança pode estar correta e ainda pedir revisão humana pelo que acontece se uma premissa falhar em produção: o mesmo ajuste de espera entre tentativas num serviço isolado com rollback rápido e numa biblioteca da qual todos os serviços dependem tem riscos muito diferentes. Por isso o raio de impacto entra como eixo próprio, avaliado por alcance, severidade e recuperabilidade. No desenho da Roblox, o modelo produz achados, notas de confiança e avaliação de risco, e código determinístico aplica a política de elegibilidade, as proteções de branch e as chaves de desligamento.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>O repositório routerhub/DeepSeek-V4.1-Flash-1214-abliterated, criado em 14 de dezembro de 2026, promete remover mais de 95% das recusas de segurança do modelo base, mas não traz arquivos de pesos, só configuração, código e links para hospedagem externa; fica fora por falta de artefato verificável.</li><li>Os pré-lançamentos 0.178.0-alpha.6, 0.178.0-alpha.7, 0.179.0-alpha.2 e 0.179.0-alpha.3 do Codex, publicados entre 14 e 15 de dezembro de 2026, trazem no corpo só o nome da versão; ficam fora por falta de mudança verificável.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coletas automáticas de 14 de dezembro de 2026. A da manhã reuniu 910 itens: GitHub 163, arXiv 122, Hugging Face 85, blogs oficiais 251, X 110 e YouTube 179. A da noite reuniu 370 itens: GitHub 163, arXiv 122 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.280 brutos, 1.090 após remover 84 itens já vistos na manhã e 106 na noite, 19 candidatos avaliados e três publicados.</li><li>1280 itens brutos, 1090 novos depois de remover repetidos, 19 candidatos avaliados, 3 publicados.</li><li>Limitação: Na coleta da noite de 14 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, portanto a cobertura dessas fontes se limita à coleta da manhã; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.</li><li>Limitação: Os resultados do DeepSeek-V4.1-Flash-1214 são da própria empresa, sem replicação independente, e parte deles usa um subconjunto offline ou um conjunto privado.</li><li>Limitação: As notas do Claude Code 2.1.347 não medem o efeito do <code>/eval-builder</code> nem quantos ambientes as mudanças incompatíveis afetam.</li><li>Limitação: O relato da Roblox é de uma única empresa, com métricas definidas e medidas por ela e sem os conjuntos de avaliação publicados.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-14/"><small>&#8592; Edição anterior, 14 de dezembro de 2026</small>Agentes ampliam testes e cobertura real</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612100500"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
