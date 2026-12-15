@@ -1,0 +1,156 @@
+{
+ "schema": 2,
+ "data": "2026-12-15",
+ "nome": "DeepSeek troca modelo e revisão ganha métricas",
+ "resumo": "DeepSeek troca o modelo do deepseek-flash, Claude Code 2.1.347 aperta permissões e certificados e a Roblox mostra como mede seu revisor com IA.",
+ "abertura": "Um modelo aberto trocou de versão por trás de um nome de API, uma ferramenta de agente apertou o que executa sem perguntar e uma empresa publicou como mede o próprio revisor de código com IA. Em 14 de dezembro de 2026, a DeepSeek passou o `deepseek-flash` para o V4.1-Flash-1214, com pesos sob licença MIT e ganhos em benchmarks de agente medidos por ela, e a Anthropic lançou o Claude Code 2.1.347, com mudanças incompatíveis em permissões, certificados e configuração e um teste para as instruções do revisor de pull requests. Em 9 de dezembro de 2026, engenheiros da Roblox descreveram um agente que faz mais de 30 mil revisões por semana e integra mudanças sozinho dentro de regras definidas pelas equipes. O fio comum é verificação: o que muda por baixo de um nome de modelo, o que deixa de ser executado sem confirmação e como saber se um revisor automático merece confiança.",
+ "sinais": [
+  {
+   "titulo": "DeepSeek-V4.1-Flash-1214 chega à API sem mudança de preço e com pesos abertos MIT",
+   "ancora": "deepseek-v4-1-flash-1214",
+   "entidades": [
+    "DeepSeek-V4.1-Flash-1214",
+    "DeepSeek",
+    "tool calling paralelo",
+    "Terminal-Bench 4.1",
+    "computer use"
+   ],
+   "o_que_aconteceu": "A DeepSeek publicou em 14 de dezembro de 2026, no registro de mudanças da API, o DeepSeek-V4.1-Flash-1214, atualização do V4.1-Flash e do V4.1-Flash-1017. O modelo passou a responder na web, no aplicativo e na API, com o mesmo método de chamada e o mesmo preço: o nome `deepseek-flash` agora dá acesso a ele. Os pesos estão no Hugging Face sob licença MIT, com entrada de imagem e texto e janela de contexto de 1M tokens nos parâmetros recomendados. Segundo a empresa, o treino foi feito em conjunto em GPUs NVIDIA e Ascend 950DT. Na tabela da própria DeepSeek, frente ao 1017, o 1214 vai de 39,2 para 61,1 no Terminal-Bench 4.1, de 11,3 para 46,5 no Terminal-Bench Science 0.1, de 4,9 para 13,1 no SWE-sweep e de 74,9 para 83,3 no OSWorld V2.1, este medido no subconjunto offline de 82 tarefas. Os resultados de coding agent do 1214 foram medidos com o harness do Claude Code. Em relação ao 1017, a empresa diz que o modelo mantém o comprimento total de saída comparável e usa tool calling paralelo para reduzir as idas e voltas de chamadas de ferramenta e a espera, encurtando o tempo de ponta a ponta das tarefas. O card reconhece que o modelo ainda fica atrás dos modelos proprietários líderes; no Terminal-Bench 4.1, a mesma tabela traz 68,2 para o Kimi K3.1 Pro e 66,4 para o Claude Opus 5.5. O repositório inclui uma implementação de referência da codificação de prompts, que prevalece sobre o template Jinja em caso de divergência.",
+   "o_que_significa": "Para quem chama `deepseek-flash`, a troca já aconteceu: o mesmo nome passou a responder com outro modelo, sem mudança de preço nem do método de chamada. Isso ajuda quando os ganhos em tarefas de agente se confirmam no caso de uso, mas fluxos calibrados no 1017, como prompts, limites de tempo, leitura das chamadas de ferramenta e avaliações próprias, passam a rodar sobre um comportamento novo. Os números são da DeepSeek e vêm de benchmarks de agente e de um conjunto privado de matemática; não dizem como o modelo se sai no domínio de cada empresa. O tool calling paralelo também muda o perfil de execução, porque o runtime passa a receber várias chamadas no mesmo turno e precisa tratar falhas parciais e dependências entre elas.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um modelo de agente com pesos MIT e preço de API inalterado amplia as opções sem novo contrato, desde que o ganho seja conferido nas tarefas reais antes de trocar o modelo padrão."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "os pesos abertos permitem avaliar hospedagem própria para dados que não podem sair do ambiente, com o custo de infraestrutura de servir o modelo e o cuidado de manter a codificação de prompts igual à de referência."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "um nome de modelo que passa a apontar para outra versão exige inventário de quem o usa e regressão automática nos fluxos críticos, para que a troca seja percebida nos testes e não pelos clientes."
+    }
+   ],
+   "segmento": "Equipes que usam a API da DeepSeek ou avaliam modelos abertos para agentes de código e de uso do computador, B2B e B2B2C, global.",
+   "evidencia": "Evidência parcial: pesos, licença MIT e registro de mudanças são artefatos verificáveis; os resultados de benchmark são da própria DeepSeek, sem replicação independente. O OSWorld V2.1 do 1214 e do 1017 usa o subconjunto offline de 82 tarefas, e o THU-ResearchMath, também na tabela, é um conjunto privado de 65 problemas. A redução de idas e voltas e do tempo de ponta a ponta aparece como relato e gráfico da empresa no DeepSWE v1.1 e no Terminal-Bench 4.1.",
+   "o_que_fazer": "Listar os sistemas que chamam `deepseek-flash` e rodar de novo os testes de regressão e as avaliações próprias desses fluxos, comparando com resultados anteriores quando houver. Conferir como o runtime trata várias chamadas de ferramenta no mesmo turno: erro por chamada, limites de tempo e execução em sequência das ações que dependem umas das outras ou que alteram dados. Para hospedagem própria, usar a implementação de referência da pasta `encoding` em vez do template Jinja e medir custo e latência na infraestrutura disponível antes de trocar de fornecedor. Tratar os resultados de benchmark como ponto de partida, não como garantia no domínio da empresa.",
+   "acao": "Rodar de novo os testes dos fluxos que chamam `deepseek-flash`, que passou a dar acesso ao V4.1-Flash-1214.",
+   "o_que_monitorar": "Replicações independentes dos benchmarks de agente, suporte nos servidores de inferência abertos, quantizações com avaliação publicada e mudanças de preço ou de nome de modelo na API.",
+   "fontes": [
+    {
+     "nome": "DeepSeek-V4.1-Flash-1214 no Hugging Face",
+     "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    },
+    {
+     "nome": "Registro de mudanças da API da DeepSeek",
+     "url": "https://api-docs.deepseek.com/updates/"
+    }
+   ]
+  },
+  {
+   "titulo": "Claude Code 2.1.347 aperta permissões e certificados e cria teste para o revisor de PRs",
+   "ancora": "claude-code-2-1-347",
+   "entidades": [
+    "Claude Code",
+    "Anthropic",
+    "eval-builder",
+    "code review",
+    "TLS"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou o Claude Code 2.1.347 na tarde de 14 de dezembro de 2026, no horário de Brasília. Fora do runner auto-hospedado, a versão traz quatro mudanças marcadas como incompatíveis. Regras de permissão como `Bash(rm *)` e `Bash(sed *)` deixam de cobrir esses comandos quando o `xargs` os executa: eles passam a pedir confirmação, ou são recusados no `claude -p`. Em apps do Agent SDK e nas GitHub Actions do Claude Code, comandos Bash somente de leitura com sintaxe de shell, como `$` ou colchetes, passam a exigir permissão do app ou uma regra que permita `Bash`. O TLS passa a recusar certificados raiz e intermediários confiáveis que não estejam marcados como autoridade certificadora ou que estejam limitados a outro uso; a orientação é reemiti-los e remover as cópias antigas. E, com `CLAUDE_CONFIG_DIR` definido, as instruções de `~/.claude` deixam de ser carregadas; para mantê-las, é preciso incluir `@~/.claude/CLAUDE.md` no `CLAUDE.md` dessa pasta e ligar a pasta `rules` dela a `~/.claude/rules`. No runner auto-hospedado, uma quinta mudança incompatível recusa versões antigas do Claude Code iniciadas dentro de sessões com `--nested-model-access` e configurações gerenciadas pelo servidor. A versão também acrescenta, no macOS, no Linux e no WSL, uma checagem que recusa `rm` da pasta pessoal, do disco inteiro ou de uma pasta de sistema de primeiro nível, mesmo dentro de um script, exceto em runners auto-hospedados ou com pasta de configuração temporária. Outra novidade é o `/eval-builder`, em beta nos planos pagos do Claude, que testa o `/code-review` nos pull requests anteriores do repositório para mostrar se uma mudança no `REVIEW.md` ajuda. A versão ainda permite login corporativo pelo gerenciamento de dispositivos, com `inferenceIdpOidc` e `ANTHROPIC_BASE_URL` nas configurações gerenciadas, sem script `apiKeyHelper`.",
+   "o_que_significa": "Duas das quatro mudanças incompatíveis de uso geral estreitam o que o agente executa sem perguntar: o `xargs` deixa de ser um caminho para um comando passar por uma regra estreita, e comandos de leitura com sintaxe de shell deixam de ser liberados sem permissão nas automações do Agent SDK e das GitHub Actions. Em fluxos sem interação, como o `claude -p`, o que antes rodava pode passar a ser recusado. A mudança de TLS afeta qualquer ambiente que confie em certificados raiz ou intermediários próprios sem essas marcações. O `/eval-builder` trata as instruções do revisor como algo que se testa contra o histórico, mas as notas não trazem números sobre quanto ele melhora a revisão.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem automatiza tarefas com `claude -p` ou GitHub Actions pode ver comandos antes liberados passarem a pedir permissão ou a falhar; conferir os pipelines na atualização evita descobrir a quebra em produção."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "as regras de permissão ficam mais estreitas e a checagem contra `rm` amplo reduz o estrago de um comando errado nas estações de trabalho, mas o efeito depende de revisar as regras existentes e testar os fluxos sem interação."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "certificados internos sem as marcações exigidas, `CLAUDE_CONFIG_DIR` em instalações gerenciadas e login pelo provedor de identidade da empresa pedem uma liberação por etapas, com piloto e inventário de configurações antes de chegar a todos."
+    }
+   ],
+   "segmento": "Equipes que usam o Claude Code em estações de trabalho e em automações com `claude -p`, Agent SDK ou GitHub Actions, inclusive com certificados próprios, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas oficiais da versão no repositório público. As notas não trazem números sobre o efeito do `/eval-builder`, que está em beta e restrito a planos pagos, nem sobre quantos ambientes as mudanças incompatíveis afetam. A checagem de `rm` não vale em runners auto-hospedados nem com pasta de configuração temporária.",
+   "o_que_fazer": "Antes de atualizar automações, procurar regras como `Bash(rm *)` e `Bash(sed *)` usadas junto com `xargs` e testar em homologação os fluxos, inclusive os de `claude -p`, que dependem delas. Testar também os apps do Agent SDK e as GitHub Actions do Claude Code que executam comandos de leitura com `$` ou colchetes, acrescentando as permissões necessárias. Conferir se os certificados raiz e intermediários confiáveis da rede interna estão marcados como autoridade certificadora e sem restrição a outro uso, e reemitir os que não estão. Onde `CLAUDE_CONFIG_DIR` estiver definido, incluir `@~/.claude/CLAUDE.md` e ligar a pasta `rules`. Em projetos com Bazel 8 ou anterior que refazem o build quando o desenvolvedor e o Claude se alternam, definir `--action_env` e `--host_action_env` com o PATH do usuário, como indicam as notas. Para quem usa o `/code-review`, testar uma mudança de `REVIEW.md` no `/eval-builder` contra pull requests antigos antes de adotá-la.",
+   "acao": "Testar em homologação as automações com `claude -p`, Agent SDK e GitHub Actions antes de adotar a versão 2.1.347.",
+   "o_que_monitorar": "Fim do beta do `/eval-builder`, novas restrições nas regras de permissão, relatos de quebra com certificados internos e a expansão do login pelo provedor de identidade da empresa.",
+   "fontes": [
+    {
+     "nome": "Claude Code 2.1.347, notas da versão",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.347"
+    }
+   ]
+  },
+  {
+   "titulo": "Roblox mede seu revisor de código com IA e separa correção de raio de impacto",
+   "ancora": "roblox-revisao-codigo-ia",
+   "entidades": [
+    "Roblox",
+    "code review",
+    "merge autônomo",
+    "raio de impacto",
+    "avaliação offline"
+   ],
+   "o_que_aconteceu": "Engenheiros da Roblox publicaram no arXiv, na tarde de 9 de dezembro de 2026, no horário de Brasília, um relato sobre o agente de revisão de código da empresa. Até 7 de dezembro de 2026, ele havia revisado mais de 400 mil pull requests, com mais de 350 milhões de linhas, e faz mais de 30 mil revisões por semana em milhares de repositórios. A empresa acompanha duas taxas. A de aceitação, parte dos achados que os engenheiros resolvem com mudança de código, subiu de 24% no lançamento para 73%. O alinhamento de aprovação, parte das aprovações sem achado que se sustentam sem que um revisor humano, outro agente de IA ou outra automação encontre depois um problema que exija mudança de código, está em 91%. Os conjuntos internos de avaliação offline rodam o agente contra mais de 600 pull requests históricos curados: quase 500 com defeitos verificados que ele precisa encontrar e mais de 100 mudanças limpas e casos sutis, confirmados por especialistas, em que precisa ficar em silêncio. Cada revisão usa pelo menos dois modelos de fornecedores diferentes, e os achados candidatos são confrontados e verificados antes de chegar ao autor. Desde o primeiro merge autônomo, em julho de 2026, o agente integrou mais de 15 mil pull requests em repositórios que aderiram. A política avalia, além da correção do código, o raio de impacto em três dimensões, alcance, severidade e recuperabilidade, e só aprova com o escopo atendido, todos os testes e checagens obrigatórios aprovados, nenhum achado sem resolução e os limiares de confiança e de risco cumpridos. Os autores relatam ainda corte de mais de 86% no custo médio por revisão, com latência mediana três vezes melhor.",
+   "o_que_significa": "O relato mostra um jeito de medir um revisor automático que vai além de comentários resolvidos ou votos: comparar o commit revisado com o que foi integrado e acompanhar se a preocupação foi de fato tratada. Também separa duas perguntas que costumam se misturar, se o código está correto e quanto estrago uma falha causaria. O merge autônomo depende das duas, e a elegibilidade é aplicada por código determinístico, fora do modelo, com chaves para reduzir o escopo ou desligar a autonomia na hora. Os números, porém, são de um único caso, medidos pela própria empresa, e pela definição do artigo uma aprovação conta como sustentada enquanto ninguém encontra um problema depois.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "as duas taxas, achados aceitos e aprovações que se sustentam, podem ser calculadas com o histórico de pull requests, sem plataforma própria, e mostram se o revisor automático ajuda ou só gera ruído."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "o desenho de segurança descrito, com checkout efêmero, ferramentas só de leitura, nenhum segredo no ambiente de revisão e testes executados em CI isolada, serve de lista concreta para avaliar qualquer revisor de terceiros."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "merge sem humano só se sustenta com política como código, raio de impacto avaliado separado da correção, canário e rollback depois do merge e chave para desligar a autonomia."
+    }
+   ],
+   "segmento": "Organizações com alto volume de pull requests e muitos repositórios que usam ou avaliam revisão de código com IA e merge automático, B2B e B2B2C, global.",
+   "evidencia": "Evidência parcial: relato de engenharia de uma única empresa, com métricas definidas e medidas por ela e sem replicação independente. O artigo não publica os conjuntos de avaliação nem números por equipe, e a afirmação de que o conjunto de modelos de fornecedores diferentes supera ferramentas de um só fornecedor não vem acompanhada de tabela. Os dados de revisão vão até 7 de dezembro de 2026.",
+   "o_que_fazer": "Medir o revisor automático em uso com duas taxas: a parte dos achados que viram mudança de código e a parte das aprovações sem achado que não são contestadas depois por outro revisor ou automação. Montar um conjunto de pull requests antigos com defeitos confirmados e outro com mudanças limpas, e rodá-lo antes de trocar modelo ou instruções. Antes de qualquer merge automático, escrever a política como código, com escopo de arquivos, testes obrigatórios, nenhum achado pendente e limiares de risco por alcance, severidade e recuperabilidade, manter a execução de testes fora do ambiente de revisão e garantir um desligamento imediato da autonomia.",
+   "acao": "Medir o revisor de código com IA pela taxa de achados aceitos e pela de aprovações que se sustentam antes de liberar merges automáticos.",
+   "o_que_monitorar": "Relatos comparáveis de outras empresas, conjuntos públicos de avaliação de revisão com casos limpos, ferramentas comerciais que exponham essas taxas e incidentes atribuídos a merges autônomos.",
+   "fontes": [
+    {
+     "nome": "Scaling Engineering Judgment at Roblox: Building Safe Autonomy into AI Code Review",
+     "url": "https://arxiv.org/abs/2612.17494"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Como medir um revisor automático",
+  "subtitulo": "Precisão, recall, casos limpos e risco respondem a perguntas diferentes.",
+  "paragrafos": [
+   "Um revisor automático erra de dois jeitos: aponta problema onde não há, o que gera ruído para o autor, ou aprova uma mudança com defeito. A primeira medida corresponde à precisão; a segunda, ao recall. No relato da Roblox, a precisão é acompanhada pela taxa de aceitação, a parte dos achados que viram mudança de código, e o recall pelo alinhamento de aprovação, a parte das aprovações sem achado que se sustentam depois. As duas puxam em sentidos opostos: um revisor conservador faz pouco ruído e deixa defeitos passarem; um agressivo encontra mais defeitos e soterra o autor em comentários de pouco valor.",
+   "A medida de produção tem um limite: uma aprovação só conta como errada quando alguém ou alguma automação encontra o problema depois. Por isso a avaliação offline usa pull requests históricos com rótulo conhecido, defeitos verificados que o revisor precisa encontrar e mudanças limpas em que precisa ficar em silêncio. Sem os casos limpos, a avaliação só mede o recall, e uma mudança de instruções que faz o revisor comentar mais parece sempre melhor. Testar instruções contra o histórico também é a proposta do `/eval-builder` do Claude Code 2.1.347, que roda o `/code-review` em pull requests passados para mostrar se uma mudança no `REVIEW.md` ajuda.",
+   "Correção e risco são outra separação. Uma mudança pode estar correta e ainda pedir revisão humana pelo que acontece se uma premissa falhar em produção: o mesmo ajuste de espera entre tentativas num serviço isolado com rollback rápido e numa biblioteca da qual todos os serviços dependem tem riscos muito diferentes. Por isso o raio de impacto entra como eixo próprio, avaliado por alcance, severidade e recuperabilidade. No desenho da Roblox, o modelo produz achados, notas de confiança e avaliação de risco, e código determinístico aplica a política de elegibilidade, as proteções de branch e as chaves de desligamento."
+  ]
+ },
+ "ruido": [
+  "O repositório routerhub/DeepSeek-V4.1-Flash-1214-abliterated, criado em 14 de dezembro de 2026, promete remover mais de 95% das recusas de segurança do modelo base, mas não traz arquivos de pesos, só configuração, código e links para hospedagem externa; fica fora por falta de artefato verificável.",
+  "Os pré-lançamentos 0.178.0-alpha.6, 0.178.0-alpha.7, 0.179.0-alpha.2 e 0.179.0-alpha.3 do Codex, publicados entre 14 e 15 de dezembro de 2026, trazem no corpo só o nome da versão; ficam fora por falta de mudança verificável."
+ ],
+ "metodo": {
+  "fontes": "Coletas automáticas de 14 de dezembro de 2026. A da manhã reuniu 910 itens: GitHub 163, arXiv 122, Hugging Face 85, blogs oficiais 251, X 110 e YouTube 179. A da noite reuniu 370 itens: GitHub 163, arXiv 122 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.280 brutos, 1.090 após remover 84 itens já vistos na manhã e 106 na noite, 19 candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 1280,
+   "novos": 1090,
+   "candidatos": 19,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Na coleta da noite de 14 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, portanto a cobertura dessas fontes se limita à coleta da manhã; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.",
+   "Os resultados do DeepSeek-V4.1-Flash-1214 são da própria empresa, sem replicação independente, e parte deles usa um subconjunto offline ou um conjunto privado.",
+   "As notas do Claude Code 2.1.347 não medem o efeito do `/eval-builder` nem quantos ambientes as mudanças incompatíveis afetam.",
+   "O relato da Roblox é de uma única empresa, com métricas definidas e medidas por ela e sem os conjuntos de avaliação publicados."
+  ]
+ },
+ "correcoes": []
+}
