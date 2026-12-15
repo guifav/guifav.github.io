@@ -1508,8 +1508,10 @@
     return items.slice().sort(function (a, b) {
       var ta = String(a.saved_at || '');
       var tb = String(b.saved_at || '');
-      if (ta !== tb) return tb.localeCompare(ta);
-      return String(a.slug || '').localeCompare(String(b.slug || ''));
+      if (ta !== tb) return tb < ta ? -1 : 1;
+      var sa = String(a.slug || '');
+      var sb = String(b.slug || '');
+      return sa < sb ? -1 : (sa > sb ? 1 : 0);
     });
   }
 
@@ -1899,7 +1901,7 @@
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ slug: item.slug, read: nextRead })
+        body: JSON.stringify({ slug: item.slug, read: nextRead, only_existing: true })
       }).then(function (res) {
         if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
@@ -1917,6 +1919,11 @@
                 break;
               }
             }
+            return;
+          }
+          if (res && res.status === 404) {
+            salvosItems = salvosItems.filter(function (x) { return x.slug !== item.slug; });
+            showToast('Este artigo já havia sido removido dos salvos.');
             return;
           }
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
@@ -1958,23 +1965,28 @@
         showToast('Sua sessão expirou. Entre novamente com Google.');
         return;
       }
+      var payload = { slug: removed.slug, read: Boolean(removed.read) };
+      if (typeof removed.saved_at === 'string' && removed.saved_at) {
+        payload.saved_at = removed.saved_at;
+      }
       return w.fetch(SALVOS_URL, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ slug: removed.slug, read: Boolean(removed.read) })
+        body: JSON.stringify(payload)
       }).then(function (res) {
         if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
           if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
-            var restored = (data && data.salvo) || {
-              slug: removed.slug,
-              read: Boolean(removed.read),
-              saved_at: removed.saved_at,
-              updated_at: removed.updated_at
+            var serverItem = (data && data.salvo) || null;
+            var restored = {
+              slug: (serverItem && serverItem.slug) || removed.slug,
+              read: serverItem ? Boolean(serverItem.read) : Boolean(removed.read),
+              saved_at: (serverItem && serverItem.saved_at) || removed.saved_at,
+              updated_at: (serverItem && serverItem.updated_at) || removed.updated_at
             };
             var exists = false;
             for (var i = 0; i < salvosItems.length; i++) {
