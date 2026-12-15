@@ -323,6 +323,10 @@ function setupConta(opts: SetupOpts = {}) {
     'inicio-radar-carregando': new El('p', { id: 'inicio-radar-carregando' }, onFocus),
     'inicio-radar-lista': new El('ul', { id: 'inicio-radar-lista' }, onFocus),
     'inicio-radar-erro': new El('p', { id: 'inicio-radar-erro' }, onFocus),
+    'inicio-radar-email': mkEl('div', { id: 'inicio-radar-email', class: 'conta-row conta-radar-email' }),
+    'inicio-radar-sw-label': mkEl('span', { id: 'inicio-radar-sw-label', class: 'conta-row-m', role: 'status' }),
+    'inicio-radar-sw-retry': mkEl('button', { id: 'inicio-radar-sw-retry', class: 'conta-lnk' }),
+    'sw-radar-inicio': mkEl('button', { id: 'sw-radar-inicio', class: 'conta-sw is-pending', role: 'switch', 'aria-checked': 'false' }),
     'inicio-salvos-carregando': new El('p', { id: 'inicio-salvos-carregando' }, onFocus),
     'inicio-salvos-lista': new El('ul', { id: 'inicio-salvos-lista' }, onFocus),
     'inicio-salvos-vazio': new El('p', { id: 'inicio-salvos-vazio' }, onFocus),
@@ -354,7 +358,10 @@ function setupConta(opts: SetupOpts = {}) {
 
     // Materiais e ferramentas
     'p-materiais': new El('section', { id: 'p-materiais', class: 'conta-panel' }, onFocus),
+    'materiais-intro': new El('p', { id: 'materiais-intro', class: 'conta-intro' }, onFocus),
     'materiais-email': new El('strong', { id: 'materiais-email' }, onFocus),
+    'materiais-perfil-erro': new El('div', { id: 'materiais-perfil-erro', class: 'conta-alert', role: 'alert' }, onFocus),
+    'materiais-perfil-recarregar': new El('button', { id: 'materiais-perfil-recarregar' }, onFocus),
     'materiais-erro-load': new El('div', { id: 'materiais-erro-load' }, onFocus),
     'materiais-erro-msg': new El('span', { id: 'materiais-erro-msg' }, onFocus),
     'materiais-recarregar': new El('button', { id: 'materiais-recarregar' }, onFocus),
@@ -370,13 +377,17 @@ function setupConta(opts: SetupOpts = {}) {
 
     // Emails e Radar
     'p-emails': mkEl('section', { id: 'p-emails', class: 'conta-panel' }),
+    'emails-intro': mkEl('p', { id: 'emails-intro', class: 'conta-intro' }),
     'emails-email': mkEl('strong', { id: 'emails-email' }),
+    'emails-perfil-erro': mkEl('div', { id: 'emails-perfil-erro', class: 'conta-alert', role: 'alert' }),
+    'emails-perfil-recarregar': mkEl('button', { id: 'emails-perfil-recarregar' }),
     'emails-erro-load': mkEl('div', { id: 'emails-erro-load' }),
     'emails-erro-msg': mkEl('span', { id: 'emails-erro-msg' }),
     'emails-recarregar': mkEl('button', { id: 'emails-recarregar' }),
     'emails-bloqueado': mkEl('div', { id: 'emails-bloqueado' }),
     'emails-carregando': mkEl('p', { id: 'emails-carregando' }),
     'emails-lista': mkEl('ul', { id: 'emails-lista' }),
+    'emails-foot': mkEl('p', { id: 'emails-foot' }),
     'sw-radar': mkEl('button', { id: 'sw-radar', class: 'conta-sw is-pending', role: 'switch', 'aria-checked': 'false' }),
     'sw-ei': mkEl('button', { id: 'sw-ei', class: 'conta-sw is-pending', role: 'switch', 'aria-checked': 'false' }),
 
@@ -408,6 +419,13 @@ function setupConta(opts: SetupOpts = {}) {
 
   els['inicio-perfil-nota'].appendChild(els['inicio-perfil-nota-msg']);
   els['inicio-perfil-nota'].appendChild(els['inicio-perfil-agora-nao']);
+  els['inicio-radar-email'].appendChild(els['inicio-radar-sw-label']);
+  els['inicio-radar-email'].appendChild(els['inicio-radar-sw-retry']);
+  els['inicio-radar-email'].appendChild(els['sw-radar-inicio']);
+  els['materiais-intro'].appendChild(els['materiais-email']);
+  els['materiais-perfil-erro'].appendChild(els['materiais-perfil-recarregar']);
+  els['emails-intro'].appendChild(els['emails-email']);
+  els['emails-perfil-erro'].appendChild(els['emails-perfil-recarregar']);
   els['salvos-vazio'].appendChild(new El('a', { class: 'conta-more', href: '/blog/' }, onFocus));
   els['conta-toast'].appendChild(els['conta-toast-msg']);
   els['conta-toast'].appendChild(els['conta-toast-undo']);
@@ -415,15 +433,15 @@ function setupConta(opts: SetupOpts = {}) {
   for (const id of [
     'conta-fora', 'conta-logado', 'conta-entrar-status',
     'inicio-perfil-nota', 'inicio-curso-lista', 'inicio-curso-vazio', 'inicio-curso-erro',
-    'inicio-radar-lista', 'inicio-radar-erro',
+    'inicio-radar-lista', 'inicio-radar-erro', 'inicio-radar-sw-retry', 'sw-radar-inicio',
     'inicio-salvos-lista', 'inicio-salvos-vazio', 'inicio-salvos-erro',
     'p-salvos', 'salvos-erro-load', 'salvos-carregando', 'salvos-filtros', 'salvos-lista', 'salvos-vazio-filtro', 'salvos-vazio',
     'p-cursos', 'curso-sutskever-erro', 'curso-sutskever-recarregar', 'curso-sutskever-prog', 'curso-sutskever-cta',
-    'p-materiais', 'materiais-erro-load',
+    'p-materiais', 'materiais-intro', 'materiais-perfil-erro', 'materiais-erro-load',
     'mat-badge-livro-desbloqueando-a-inteligencia-artificial', 'mat-status-livro-desbloqueando-a-inteligencia-artificial',
     'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
-    'p-emails', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista',
+    'p-emails', 'emails-intro', 'emails-perfil-erro', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista', 'emails-foot',
     'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
   ]) {
     els[id].hidden = true;
@@ -431,6 +449,10 @@ function setupConta(opts: SetupOpts = {}) {
   els['perfil-salvar'].disabled = true;
   els['sw-radar'].disabled = true;
   els['sw-ei'].disabled = true;
+  els['sw-radar-inicio'].disabled = true;
+  els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled = true;
+  els['mat-btn-planilha-custos-ia'].disabled = true;
+  els['mat-btn-mapa-decisao-ia'].disabled = true;
 
   const tabInicio = new El('a', { href: '#inicio', 'data-tab': 'inicio', 'aria-current': 'page' }, onFocus);
   const tabSalvos = new El('a', { href: '#salvos', 'data-tab': 'salvos' }, onFocus);
@@ -742,6 +764,28 @@ test('segurança e estrutura estática de /conta/: sem innerHTML em conta.js, 6 
   assert.ok(CONTA_HTML.includes('href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html"'));
   assert.ok(CONTA_HTML.includes('href="/cursos/chatgpt-no-dia-a-dia"'));
   assert.ok(CONTA_HTML.includes('href="/cursos/matematica-e-estatistica-para-ia/"'));
+  // Item 9: redação da aba Emails alinhada com a Decisão 2 e com a Política.
+  assert.ok(
+    CONTA_HTML.includes(
+      'Emails enviados para <strong id="emails-email"></strong>. Ao ligar o Radar, os Expert Insights ligam junto, a menos que você já os tenha desligado; depois, cada um liga e desliga separadamente. As mudanças valem na hora.',
+    ),
+    'texto da aba Emails deve refletir a regra de desligamento individual dos Expert Insights',
+  );
+  assert.ok(!CONTA_HTML.includes('pela primeira vez'), 'redação antiga "pela primeira vez" não deve mais aparecer');
+  // Item 5: intros com email iniciam ocultas e alertas de falha de perfil trazem o texto aprovado.
+  assert.ok(CONTA_HTML.includes('id="materiais-intro" hidden'));
+  assert.ok(CONTA_HTML.includes('id="emails-intro" hidden'));
+  assert.equal(
+    CONTA_HTML.split('Não foi possível carregar seu perfil agora. Tente novamente para ver seu email e usar esta seção.').length - 1,
+    2,
+    'aviso aprovado de falha de perfil deve constar nas abas Materiais e Emails',
+  );
+  // Item 4: interruptor do Radar no Início é único no DOM e nunca recriado dinamicamente em conta.js.
+  assert.equal(CONTA_HTML.split('id="sw-radar-inicio"').length - 1, 1);
+  assert.equal(CONTA_HTML.split('id="inicio-radar-sw-label"').length - 1, 1);
+  assert.equal(CONTA_HTML.split('id="inicio-radar-sw-retry"').length - 1, 1);
+  assert.ok(!CONTA_SRC.includes("setAttribute('id', 'sw-radar-inicio')"));
+  assert.ok(!CONTA_SRC.includes("setAttribute('id', 'inicio-radar-sw-label')"));
 });
 
 test('sem guifavAuthGate (ex.: prévia local), sai do carregamento no timeout e mostra estado deslogado', () => {
@@ -2689,9 +2733,9 @@ test('aba Emails e Radar e Início: loading e erro ocultam switches (nunca exibe
   await flush();
 
   // Enquanto carrega: #emails-lista e sw-radar-inicio ocultos e desabilitados (nunca mostra switch como desligado).
-  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
-  const labelInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-label')[0];
-  const retryInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-retry')[0];
+  const swInicio = s.els['sw-radar-inicio'];
+  const labelInicio = s.els['inicio-radar-sw-label'];
+  const retryInicio = s.els['inicio-radar-sw-retry'];
   assert.ok(swInicio);
   assert.equal(s.els['emails-carregando'].hidden, false);
   assert.equal(s.els['emails-lista'].hidden, true);
@@ -2764,7 +2808,7 @@ test('aba Emails e Radar e Início: ligar Radar liga Expert Insights junto com t
   });
   await flush();
 
-  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  const swInicio = s.els['sw-radar-inicio'];
   assert.ok(swInicio);
   assert.equal(swInicio.hidden, false);
   assert.equal(swInicio.disabled, false);
@@ -2879,7 +2923,7 @@ test('aba Emails e Radar: falha 502 ou erro de rede no PUT invalida cache, ocult
   s.emitWin('hashchange');
   await flush();
   assert.equal(countGets(), 3, 'trocar de aba após falha indeterminada no PUT deve refazer GET /conta/emails');
-  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
+  const swInicio = s.els['sw-radar-inicio'];
   assert.equal(swInicio.hidden, false);
   assert.equal(swInicio.disabled, false);
   assert.equal(swInicio.getAttribute('aria-checked'), 'false');
@@ -3087,8 +3131,8 @@ test('aba Emails e Radar e Início (teclado/foco): restaura foco no switch após
   await flush();
 
   // 1) Foco no switch do Início: ao desabilitar durante PUT o foco cai para body; ao reabilitar, volta para sw-radar-inicio!
-  const swInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'sw-radar-inicio')[0];
-  const retryInicio = s.els['inicio-radar-lista'].findAll((e) => e.getAttribute('id') === 'inicio-radar-sw-retry')[0];
+  const swInicio = s.els['sw-radar-inicio'];
+  const retryInicio = s.els['inicio-radar-sw-retry'];
   swInicio.focus();
   assert.equal(s.activeElement(), swInicio);
   swInicio.dispatch('click');
@@ -3131,4 +3175,491 @@ test('aba Emails e Radar e Início (teclado/foco): restaura foco no switch após
   await flush();
   assert.equal(retryInicio.hidden, false);
   assert.equal(s.activeElement(), retryInicio, 'em erro 502 no PUT no Início, foco vai para Tentar novamente do Início');
+});
+
+test('Item 1: ready() e guifav-auth-change juntos não duplicam GET /conta/perfil nem descartam a primeira resposta; erro + Tentar novamente dispara novo GET', async () => {
+  // Cena A: ready() resolve -> GET /conta/perfil em andamento -> guifav-auth-change dispara duas vezes -> apenas 1 GET.
+  let resolveFirstPerfil!: (v: FetchResp) => void;
+  let perfilGetsA = 0;
+  const sA = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    token: 'tok-ana',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL && (init?.method ?? 'GET') === 'GET') {
+        perfilGetsA += 1;
+        return new Promise<FetchResp>((r) => { resolveFirstPerfil = r; });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(perfilGetsA, 1);
+  assert.ok(resolveFirstPerfil, 'primeiro GET /conta/perfil pendente');
+
+  sA.emitWin('guifav-auth-change');
+  sA.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(perfilGetsA, 1, 'guifav-auth-change durante GET em voo não pode disparar 2o GET /conta/perfil');
+
+  resolveFirstPerfil({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      email: 'ana@horizonte.com.br',
+      name: 'Ana Mendes',
+      role: 'CTO',
+      company: 'Horizonte',
+      company_website: 'horizonte.com.br',
+      updated_at: '2026-12-10T03:00:00.000Z',
+    }),
+  });
+  await flush();
+  assert.equal(sA.els['conta-logado'].hidden, false);
+  assert.equal(sA.els['conta-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(sA.els['f-nome'].value, 'Ana Mendes');
+  assert.equal(sA.els['perfil-salvar'].disabled, false);
+
+  // Cena B: guifav-auth-change dispara ANTES de ready() resolver -> ready() não pode duplicar GET nem descartar o 1o.
+  let resolveReady!: (v: boolean) => void;
+  let resolvePerfilB!: (v: FetchResp) => void;
+  let perfilGetsB = 0;
+  const sB = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    readyFn: () => new Promise<boolean>((r) => { resolveReady = r; }),
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL && (init?.method ?? 'GET') === 'GET') {
+        perfilGetsB += 1;
+        return new Promise<FetchResp>((r) => { resolvePerfilB = r; });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  sB.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(perfilGetsB, 1);
+  assert.ok(resolvePerfilB);
+
+  resolveReady(true);
+  await flush();
+  assert.equal(perfilGetsB, 1, 'ready() após guifav-auth-change não pode disparar 2o GET /conta/perfil');
+
+  resolvePerfilB({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      email: 'ana@horizonte.com.br',
+      name: 'Ana Mendes',
+      role: 'CTO',
+      company: 'Horizonte',
+      company_website: '',
+      updated_at: null,
+    }),
+  });
+  await flush();
+  assert.equal(sB.els['conta-email'].textContent, 'ana@horizonte.com.br');
+
+  // Cena C: após erro 500, Tentar novamente dispara novo GET; duplo clique enquanto retry está em voo não duplica.
+  let perfilGetsC = 0;
+  let resolveRetryC!: (v: FetchResp) => void;
+  const sC = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL && (init?.method ?? 'GET') === 'GET') {
+        perfilGetsC += 1;
+        if (perfilGetsC === 1) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha temporária.' }) };
+        return new Promise<FetchResp>((r) => { resolveRetryC = r; });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(perfilGetsC, 1);
+  assert.equal(sC.els['perfil-erro-load'].hidden, false);
+
+  sC.els['perfil-recarregar'].dispatch('click');
+  sC.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(perfilGetsC, 2, 'Tentar novamente dispara exatamente 1 novo GET /conta/perfil');
+  assert.ok(resolveRetryC);
+
+  resolveRetryC({
+    ok: true,
+    status: 200,
+    json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+  });
+  await flush();
+  assert.equal(sC.els['perfil-erro-load'].hidden, true);
+  assert.equal(sC.els['conta-email'].textContent, 'ana@x.com');
+  assert.equal(sC.els['perfil-salvar'].disabled, false);
+
+  // Cena D: troca A -> B com GET de A pendente -> .finally atrasado de A não limpa profileLoading de B.
+  let resolveA!: (v: FetchResp) => void;
+  let resolveB!: (v: FetchResp) => void;
+  let getsB = 0;
+  const sD = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      if (url === PERFIL_URL && (init?.method ?? 'GET') === 'GET') {
+        if (init?.headers?.Authorization === 'Bearer tok-A') {
+          return new Promise<FetchResp>((r) => { resolveA = r; });
+        }
+        getsB += 1;
+        return new Promise<FetchResp>((r) => { resolveB = r; });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.ok(resolveA);
+
+  sD.state.uid = 'UidB';
+  sD.state.token = 'tok-B';
+  sD.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(getsB, 1);
+  assert.ok(resolveB);
+
+  // GET atrasado de A finaliza enquanto B ainda está em voo.
+  resolveA({
+    ok: true,
+    status: 200,
+    json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+  });
+  await flush();
+
+  // Evento duplicado para B ainda vê profileLoading=true de B e não duplica o GET de B.
+  sD.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(getsB, 1, '.finally atrasado de A não pode limpar profileLoading de B');
+
+  resolveB({
+    ok: true,
+    status: 200,
+    json: async () => ({ email: 'b@x.com', name: 'Bruno', role: '', company: '', company_website: '', updated_at: null }),
+  });
+  await flush();
+  assert.equal(sD.els['conta-email'].textContent, 'b@x.com');
+});
+
+test('Item 4: falha no RSS (/radar/rss.xml 500 ou erro de rede) mantém interruptor do Radar visível, sincronizado e funcional no Início', async () => {
+  // 1) RSS retorna 500, GET /conta/emails responde OK: fallback do RSS aparece e o interruptor continua funcional.
+  let serverEmails = { expert_insights: false, radar: false, bloqueado: false };
+  const s1 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: 'CTO', company: 'Horizonte', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) {
+        return { ok: false, status: 500, text: async () => 'Internal Server Error' };
+      }
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ...serverEmails }) };
+      }
+      if (url === EMAILS_URL && m === 'PUT') {
+        const b = JSON.parse(init?.body ?? '{}') as { lista?: string; ativo?: boolean };
+        if (b.lista === 'radar' && b.ativo) {
+          serverEmails = { expert_insights: true, radar: true, bloqueado: false };
+          return { ok: true, status: 200, json: async () => ({ ok: true, ...serverEmails, expert_insights_ligado_junto: true }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, ...serverEmails, expert_insights_ligado_junto: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  assert.equal(s1.els['inicio-radar-lista'].hidden, true);
+  assert.equal(s1.els['inicio-radar-lista'].children.length, 0);
+  assert.equal(s1.els['inicio-radar-erro'].hidden, false, 'mensagem de fallback do RSS deve aparecer');
+  assert.equal(s1.els['sw-radar-inicio'].hidden, false, 'interruptor do Radar continua visível mesmo com RSS 500');
+  assert.equal(s1.els['sw-radar-inicio'].disabled, false);
+  assert.equal(s1.els['sw-radar-inicio'].getAttribute('aria-checked'), 'false');
+  assert.equal(s1.els['inicio-radar-sw-label'].textContent, 'Receber às 7h por email');
+  assert.equal(s1.els['inicio-radar-sw-retry'].hidden, true);
+
+  s1.els['sw-radar-inicio'].focus();
+  s1.els['sw-radar-inicio'].dispatch('click');
+  await flush();
+
+  const putCalls = s1.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT');
+  assert.equal(putCalls.length, 1);
+  assert.deepEqual(JSON.parse(putCalls[0].init?.body ?? '{}'), { lista: 'radar', ativo: true });
+  assert.equal(s1.els['sw-radar-inicio'].getAttribute('aria-checked'), 'true');
+  assert.equal(s1.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(s1.els['sw-ei'].getAttribute('aria-checked'), 'true');
+  assert.equal(s1.els['conta-toast-msg'].textContent, 'Radar ligado. Expert Insights também.');
+  assert.equal(s1.activeElement(), s1.els['sw-radar-inicio'], 'foco restaurado no interruptor após PUT com RSS falhando');
+
+  // 2) RSS com erro de rede E GET /conta/emails retornando 503 -> #inicio-radar-sw-retry aparece e recarrega preferências.
+  let emailsCall = 0;
+  const s2 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL) {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: 'CTO', company: 'Horizonte', company_website: '', updated_at: null }) };
+      }
+      if (url === RADAR_RSS_URL) throw new TypeError('Failed to fetch');
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        emailsCall += 1;
+        if (emailsCall === 1) return { ok: false, status: 503, json: async () => ({ ok: false, erro: 'Serviço ocupado.' }) };
+        return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: true, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  assert.equal(s2.els['inicio-radar-erro'].hidden, false);
+  assert.equal(s2.els['sw-radar-inicio'].hidden, true);
+  assert.equal(s2.els['sw-radar-inicio'].disabled, true);
+  assert.equal(s2.els['inicio-radar-sw-label'].textContent, 'Email indisponível');
+  assert.equal(s2.els['inicio-radar-sw-label'].getAttribute('role'), 'alert');
+  assert.equal(s2.els['inicio-radar-sw-retry'].hidden, false, 'botão Tentar novamente deve aparecer mesmo com RSS falhando');
+
+  s2.els['inicio-radar-sw-retry'].dispatch('click');
+  await flush();
+  assert.equal(emailsCall, 2);
+  assert.equal(s2.els['inicio-radar-sw-retry'].hidden, true);
+  assert.equal(s2.els['sw-radar-inicio'].hidden, false);
+  assert.equal(s2.els['sw-radar-inicio'].disabled, false);
+  assert.equal(s2.els['sw-radar-inicio'].getAttribute('aria-checked'), 'true');
+  assert.equal(s2.els['inicio-radar-sw-label'].textContent, 'Receber às 7h por email');
+});
+
+test('Item 5 (Materiais): falha 500 em GET /conta/perfil oculta introdução com email vazio, exibe aviso e bloqueia envios até Tentar novamente', async () => {
+  let failPerfil = true;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (failPerfil) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'ana@horizonte.com.br',
+            name: 'Ana Mendes',
+            role: 'CTO',
+            company: 'Horizonte',
+            company_website: '',
+            updated_at: '2026-12-10T03:00:00.000Z',
+          }),
+        };
+      }
+      if (url === MATERIAIS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-04T10:00:00.000Z' } }) };
+      }
+      if (url === MATERIAL_URL && m === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para ana@horizonte.com.br. Ele vale por 7 dias.' }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Sem perfil carregado: introdução oculta (nunca exibe "para ."), alerta visível e todos os botões desabilitados.
+  assert.equal(s.els['p-materiais'].hidden, false);
+  assert.equal(s.els['materiais-intro'].hidden, true, '#materiais-intro deve ficar oculto quando perfil falha');
+  assert.equal(s.els['materiais-email'].textContent, '');
+  assert.equal(s.els['materiais-perfil-erro'].hidden, false);
+  assert.equal(s.els['materiais-erro-load'].hidden, true);
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAIS_URL).length, 0);
+
+  const matBtns = [
+    s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'],
+    s.els['mat-btn-planilha-custos-ia'],
+    s.els['mat-btn-mapa-decisao-ia'],
+  ];
+  for (const btn of matBtns) {
+    assert.equal(btn.disabled, true, `${btn.getAttribute('id')} deve ficar desabilitado sem perfil carregado`);
+    btn.dispatch('click');
+  }
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAL_URL).length, 0, 'clicar sem perfil não pode disparar POST /conta/material');
+
+  // Clicar em Tentar novamente recarrega perfil -> oculta alerta, mostra intro com email real, reabilita botões e carrega histórico.
+  failPerfil = false;
+  s.els['materiais-perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['materiais-perfil-erro'].hidden, true);
+  assert.equal(s.els['materiais-intro'].hidden, false);
+  assert.equal(s.els['materiais-email'].textContent, 'ana@horizonte.com.br');
+  for (const btn of matBtns) {
+    assert.equal(btn.disabled, false);
+  }
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAIS_URL).length, 1);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].hidden, false);
+  assert.equal(s.els['mat-badge-planilha-custos-ia'].textContent, ' · baixado em 4 dez');
+
+  // Envio funciona normalmente após recuperação; recarregar perfil não reexibe nem reabilita material já enviado.
+  s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAL_URL).length, 1);
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].hidden, true);
+
+  s.els['perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].hidden, true);
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, true);
+  assert.equal(s.els['mat-btn-planilha-custos-ia'].disabled, false);
+});
+
+test('Item 5 (Emails): falha 500 em GET /conta/perfil oculta introdução e controles de #emails até Tentar novamente; inclui troca #inicio -> #emails e logout', async () => {
+  // 1) Abertura direta em #emails com perfil falhando (500).
+  let failPerfil = true;
+  const s1 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#emails',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (failPerfil) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'ana@horizonte.com.br',
+            name: 'Ana Mendes',
+            role: 'CTO',
+            company: 'Horizonte',
+            company_website: '',
+            updated_at: '2026-12-10T03:00:00.000Z',
+          }),
+        };
+      }
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  assert.equal(s1.els['p-emails'].hidden, false);
+  assert.equal(s1.els['emails-intro'].hidden, true, '#emails-intro deve ficar oculto quando perfil falha');
+  assert.equal(s1.els['emails-email'].textContent, '');
+  assert.equal(s1.els['emails-perfil-erro'].hidden, false);
+  assert.equal(s1.els['emails-lista'].hidden, true);
+  assert.equal(s1.els['emails-foot'].hidden, true);
+  assert.equal(s1.els['emails-carregando'].hidden, true);
+  assert.equal(s1.els['emails-erro-load'].hidden, true);
+  assert.equal(s1.els['emails-bloqueado'].hidden, true);
+  assert.equal(s1.els['sw-radar'].disabled, true);
+  assert.equal(s1.els['sw-ei'].disabled, true);
+  assert.equal(s1.fetchCalls.filter((c) => c.url === EMAILS_URL).length, 0);
+
+  s1.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s1.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT').length, 0);
+
+  // Clicar em Tentar novamente recupera perfil -> exibe intro com email real e carrega preferências normalmente.
+  failPerfil = false;
+  s1.els['emails-perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s1.els['emails-perfil-erro'].hidden, true);
+  assert.equal(s1.els['emails-intro'].hidden, false);
+  assert.equal(s1.els['emails-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(s1.els['emails-foot'].hidden, false);
+  assert.equal(s1.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 1);
+  assert.equal(s1.els['emails-lista'].hidden, false);
+  assert.equal(s1.els['sw-ei'].getAttribute('aria-checked'), 'true');
+  assert.equal(s1.els['sw-radar'].getAttribute('aria-checked'), 'false');
+  assert.equal(s1.els['sw-radar'].disabled, false);
+  assert.equal(s1.els['sw-ei'].disabled, false);
+
+  // 2) Abrir #inicio com perfil 500 (GET /conta/emails já resolveu no Início) e mudar para #emails ainda sem perfil.
+  let failPerfil2 = true;
+  const s2 = setupConta({
+    logged: true,
+    uid: 'UidAna',
+    hash: '#inicio',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (failPerfil2) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'ana@horizonte.com.br',
+            name: 'Ana Mendes',
+            role: 'CTO',
+            company: 'Horizonte',
+            company_website: '',
+            updated_at: null,
+          }),
+        };
+      }
+      if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
+      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: true, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(s2.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 1);
+
+  s2.location.hash = '#emails';
+  s2.emitWin('hashchange');
+  await flush();
+  assert.equal(s2.els['emails-perfil-erro'].hidden, false);
+  assert.equal(s2.els['emails-intro'].hidden, true);
+  assert.equal(s2.els['emails-lista'].hidden, true);
+  assert.equal(s2.els['emails-foot'].hidden, true);
+  assert.equal(s2.els['sw-radar'].disabled, true);
+  s2.els['sw-radar'].dispatch('click');
+  await flush();
+  assert.equal(s2.fetchCalls.filter((c) => c.url === EMAILS_URL && c.init?.method === 'PUT').length, 0);
+
+  // Recuperar perfil em #emails exibe intro e reaproveita o cache de GET /conta/emails sem repetir a chamada.
+  failPerfil2 = false;
+  s2.els['emails-perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s2.els['emails-perfil-erro'].hidden, true);
+  assert.equal(s2.els['emails-intro'].hidden, false);
+  assert.equal(s2.els['emails-email'].textContent, 'ana@horizonte.com.br');
+  assert.equal(s2.els['emails-lista'].hidden, false);
+  assert.equal(s2.els['sw-radar'].getAttribute('aria-checked'), 'true');
+  assert.equal(s2.els['sw-radar'].disabled, false);
+  assert.equal(s2.fetchCalls.filter((c) => c.url === EMAILS_URL && (c.init?.method ?? 'GET') === 'GET').length, 1);
+
+  // Logout limpa erros de perfil, oculta intros e desabilita botões de material e switches.
+  s2.els['conta-sair'].dispatch('click');
+  await flush();
+  assert.equal(s2.els['emails-perfil-erro'].hidden, true);
+  assert.equal(s2.els['materiais-perfil-erro'].hidden, true);
+  assert.equal(s2.els['emails-intro'].hidden, true);
+  assert.equal(s2.els['materiais-intro'].hidden, true);
+  assert.equal(s2.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, true);
+  assert.equal(s2.els['sw-radar'].disabled, true);
 });

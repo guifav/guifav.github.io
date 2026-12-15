@@ -345,17 +345,21 @@ class ValidateTest(unittest.TestCase):
         js = {m for f in sorted((ROOT / "assets").glob("*.js")) for pat in padroes
               for m in re.findall(pat, f.read_text(encoding="utf-8"))}
         self.assertTrue({"i18n-en", "lang-toggle", "theme-toggle", "guifav-auth-menu", "guifav-save-article",
-                         "inicio-radar-sw-label", "inicio-radar-sw-retry", "sw-radar-inicio"} <= js)
+                         "inicio-radar-sw-label", "inicio-radar-sw-retry", "sw-radar-inicio",
+                         "materiais-intro", "materiais-perfil-erro", "materiais-perfil-recarregar",
+                         "emails-intro", "emails-perfil-erro", "emails-perfil-recarregar", "emails-foot"} <= js)
         self.assertEqual(js - B.IDS_RESERVADOS, set())
         # ids reais de conta/index.html (inclui painéis consultados dinamicamente por assets/conta.js, como 'p-' + tab)
         conta_ids = set(B.ids((ROOT / "conta" / "index.html").read_text(encoding="utf-8")))
         self.assertTrue({"p-inicio", "p-salvos", "p-cursos", "p-materiais", "p-emails", "p-perfil",
                          "salvos-lista", "conta-toast-undo", "f-site-hint", "lgpd-modal-titulo",
+                         "inicio-radar-email", "inicio-radar-sw-label", "inicio-radar-sw-retry", "sw-radar-inicio",
                          "curso-sutskever-carregando", "curso-sutskever-erro", "curso-sutskever-recarregar",
-                         "curso-sutskever-cta", "materiais-email", "materiais-erro-load",
-                         "materiais-recarregar", "emails-email", "emails-erro-load", "emails-erro-msg",
-                         "emails-recarregar", "emails-bloqueado", "emails-carregando", "emails-lista",
-                         "sw-radar", "sw-ei"} <= conta_ids, conta_ids)
+                         "curso-sutskever-cta", "materiais-intro", "materiais-email", "materiais-perfil-erro",
+                         "materiais-perfil-recarregar", "materiais-erro-load", "materiais-recarregar",
+                         "emails-intro", "emails-email", "emails-perfil-erro", "emails-perfil-recarregar",
+                         "emails-erro-load", "emails-erro-msg", "emails-recarregar", "emails-bloqueado",
+                         "emails-carregando", "emails-lista", "emails-foot", "sw-radar", "sw-ei"} <= conta_ids, conta_ids)
         self.assertEqual(conta_ids - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):
