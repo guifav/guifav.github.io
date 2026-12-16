@@ -190,15 +190,44 @@
   let busy = false;
   let owner = null;
 
-  function local() {
-    const value = read('progress');
-    const map = value.version === 2 ? (value.scope === 'anonymous' && value.progress) : value;
+  function lessons(map) {
     return new Set(ids.flatMap((id, n) => map && map[id] === true ? [n+1] : []));
   }
-
-  function persist(set) {
-    const progress = Object.fromEntries(Array.from(set, n => [ids[n-1], true]));
-    return write('progress', set.size ? { version: 2, scope: 'anonymous', progress } : null);
+  function local() {
+    const value = read('progress');
+    return lessons(value.version === 2 ? value.scope === 'anonymous' && value.progress : value);
+  }
+  function pending() {
+    const value = read('progress');
+    return value.version === 2 && value.pending && typeof value.pending === 'object' ? value.pending : {};
+  }
+  function serialize(set) {
+    return Object.fromEntries(Array.from(set, n => [ids[n-1], true]));
+  }
+  function persist(set, queues = pending()) {
+    return write('progress', set.size || Object.keys(queues).length
+      ? {version:2, scope:'anonymous', progress:serialize(set), pending:queues} : null);
+  }
+  // Reservar o lote para a primeira conta. Se a sincronização falhar ou
+  // mudar a sessão, só essa conta pode retomar as aulas que faltaram.
+  async function claim(session) {
+    if (!local().size && !Object.keys(pending()).length) return null;
+    const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(slug + '/' + owner));
+    if (session !== generation || owner !== uid()) throw new Error();
+    const account = Array.from(new Uint8Array(hash),b => b.toString(16).padStart(2,'0')).join('');
+    const queues = pending();
+    const batch = new Set([...lessons(queues[account]), ...local()]);
+    if (!batch.size) return null;
+    queues[account] = serialize(batch);
+    if (!persist(new Set(),queues)) throw new Error();
+    return account;
+  }
+  function acknowledge(account,aula) {
+    const queues = pending();
+    if (!queues[account]) return;
+    delete queues[account][ids[aula-1]];
+    if (!Object.keys(queues[account]).length) delete queues[account];
+    if (!persist(local(),queues)) throw new Error();
   }
 
   function paint() {
@@ -245,7 +274,12 @@
 
   async function sync() {
     const session = ++generation;
+    const previous = owner;
     owner = uid();
+    if (previous !== owner) {
+      one('.emails [role=status]').textContent = '';
+      mail.reset();
+    }
     done = owner ? new Set() : local();
     emails = false;
     retry.hidden = true;
@@ -257,15 +291,15 @@
     }
     status.textContent = 'Sincronizando as aulas…';
     try {
+      const account = await claim(session);
       const data = await request(session,'progresso?curso=' + slug,'GET');
       done = new Set(data.aulas);
       emails = data.emails;
-      for (const aula of local()) {
+      for (const aula of lessons(account && pending()[account])) {
+        if (!pending()[account]?.[ids[aula-1]]) continue;
         await request(session,'progresso','POST',form({curso:slug, aula, sincronizar:1}));
         done.add(aula);
-        const pending = local();
-        pending.delete(aula);
-        if (!persist(pending)) throw new Error();
+        acknowledge(account,aula);
       }
       status.textContent = 'Progresso salvo na sua conta.';
     } catch (_) {
