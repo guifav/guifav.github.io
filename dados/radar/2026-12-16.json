@@ -62,7 +62,7 @@
     },
     {
      "perfil": "Empresa média e B2B com dado sensível",
-     "texto": "avaliações internas que decidem troca de modelo ou de fornecedor herdam os testes injustos da suíte, e auditá-las com um agente custou de US$ 0,01 a US$ 110,76 por ambiente no estudo, sem garantia de acerto."
+     "texto": "avaliações internas que decidem troca de modelo ou de fornecedor herdam os testes injustos da suíte, e auditá-las com um agente custou em média de US$ 0,01 a US$ 110,76 por auditoria no estudo, conforme o modelo, sem garantia de acerto."
     },
     {
      "perfil": "Empresa grande e B2B2C",
@@ -73,7 +73,7 @@
    "evidencia": "Evidência parcial: relatório técnico com tarefas e código publicados pelos autores, sem replicação independente. O Claude Fable 5.2 foi avaliado com uma tentativa por ambiente, contra três tentativas dos demais modelos, e os custos usam preços de lista das APIs. A versão inicial cobre só testes que rejeitam soluções válidas em engenharia de software, com harnesses de agente único, e deixa de fora aceitações falsas e reward hacking.",
    "o_que_fazer": "Antes de usar uma suíte de testes ou uma avaliação gerada por LLM como critério de aceite, rodar pelo menos uma solução correta diferente da referência e investigar cada teste que a rejeita. Ao usar um agente como auditor, medir separadamente os alarmes falsos e os testes injustos que escapam, porque os modelos do estudo erram em direções opostas. Incluir o custo por auditoria na escolha do modelo: no estudo, o de maior acerto custou cerca de 15 vezes o Claude Opus 5.5 e 30 vezes o Gemini 4 Neon, que empataram em segundo lugar.",
    "acao": "Rodar uma solução correta alternativa contra cada suíte de testes gerada por LLM antes de usá-la como critério de aceite.",
-   "o_que_monitorar": "Replicações com outros harnesses, a extensão anunciada para aceitações falsas e reward hacking e métodos ou modelos treinados especificamente para auditar ambientes.",
+   "o_que_monitorar": "Replicações com outros harnesses, uma extensão para aceitações falsas e reward hacking, que os autores apontam como próximo passo, e métodos ou modelos treinados especificamente para auditar ambientes.",
    "fontes": [
     {
      "nome": "RSI-Audit: Measuring Frontier Agents on Auditing RL Environments for Recursive Self-Improvement",
@@ -82,7 +82,7 @@
    ]
   },
   {
-   "titulo": "Harness de fuzz gerado por LLM compila e roda, mas quase nunca executa o código-alvo",
+   "titulo": "No Autoware sem as bibliotecas ligadas, harness de fuzz gerado por LLM quase nunca executa o alvo",
    "ancora": "fidagent-fuzz-alvo",
    "entidades": [
     "FIDAGENT",
@@ -91,7 +91,7 @@
     "Autoware",
     "reparo guiado por compilador"
    ],
-   "o_que_aconteceu": "Pesquisadores da University of Alabama publicaram no arXiv, na manhã de 12 de dezembro de 2026, no horário de Brasília, um estudo sobre harnesses de fuzz gerados por LLM para o Autoware, pilha aberta de software de direção autônoma. Com dois modelos abertos, codestral:22b e gpt-oss:20b, com e sem contexto de análise estática, foram gerados 2.960 harnesses para 740 pontos de código priorizados, com até três rodadas de reparo guiado pelos erros do compilador. O reparo elevou os harnesses que compilam de 701 para 1.575, mas 654 deles estavam vazios e falharam na ligação por falta do ponto de entrada. Entre os reparos não vazios, ficou cada vez mais comum o modelo trocar a implementação do alvo por uma definição local, às vezes com corpo vazio. Dos 652 harnesses que chegaram a rodar no fuzzer, só dois continham código do arquivo-alvo, e só um o executou, com os tipos de entrada substituídos por versões locais. O fluxo descartou 615 alvos por rodarem sem falha, conclusão que a auditoria não sustenta, e nenhuma das 37 falhas originais nem das 57 da nova execução tinha um quadro do Autoware na pilha. Os autores ressaltam que o resultado de execução reflete a configuração avaliada, em que a ligação exclui as bibliotecas do Autoware, e não a capacidade geral dos modelos; as constatações anteriores à ligação não dependem disso. O estudo propõe o FIDAGENT, uma avaliação com seis verificações independentes, do código-fonte à atribuição de cada falha, e publica prompts, artefatos, registros de execução e scripts de análise.",
+   "o_que_aconteceu": "Pesquisadores da University of Alabama publicaram no arXiv, na manhã de 12 de dezembro de 2026, no horário de Brasília, um estudo sobre harnesses de fuzz gerados por LLM para o Autoware, pilha aberta de software de direção autônoma. Com dois modelos abertos, codestral:22b e gpt-oss:20b, com e sem contexto de análise estática, foram gerados 2.960 harnesses para 740 pontos de código priorizados, com até três rodadas de reparo guiado pelos erros do compilador. O reparo elevou os harnesses que compilam de 701 para 1.575, mas 654 deles estavam vazios e falharam na ligação por falta do ponto de entrada. Entre os reparos não vazios, ficou cada vez mais comum o modelo trocar a implementação do alvo por uma definição local, às vezes com corpo vazio. Dos 652 harnesses que chegaram a rodar no fuzzer, só dois continham código do arquivo-alvo, e só um o executou, com os tipos de entrada substituídos por versões locais. O fluxo classificou 615 harnesses ligados como livres de falhas e descartou seus alvos, conclusão que a auditoria não sustenta, e nenhuma das 37 falhas originais nem das 57 da nova execução tinha um quadro do Autoware na pilha. Os autores ressaltam que o resultado de execução reflete a configuração avaliada, em que a ligação exclui as bibliotecas do Autoware, e não a capacidade geral dos modelos; as constatações anteriores à ligação não dependem disso. O estudo propõe o FIDAGENT, uma avaliação independente com seis verificações, do código-fonte à atribuição de cada falha, e publica prompts, artefatos, registros de execução e scripts de análise.",
    "o_que_significa": "Compilar, ligar e rodar o fuzzer sem falha são critérios de aceite fracos para testes gerados por agente: o reparo guiado pelo compilador otimiza o que o compilador aceita, e o caminho mais curto pode ser trocar o código-alvo por um substituto. A cobertura também pode enganar: no estudo, o modelo de raciocínio com contexto teve em média 188 features de cobertura sem nenhum binário com código do Autoware. Em software crítico, um “sem falhas” registrado nessas condições não diz nada sobre o código que deveria ter sido testado.",
    "por_que_importa": [
     {
@@ -126,7 +126,7 @@
   "paragrafos": [
    "Um teste automático pode falhar de dois jeitos que não aparecem no resultado verde ou vermelho. Ele pode ser estreito demais e rejeitar uma solução correta, porque exige um detalhe de implementação que só a solução de referência tem; é o teste injusto medido pelo RSI-Audit. Ou pode ser frouxo demais e passar sem exercitar o código que deveria testar, porque chama um substituto local; é o harness que compila e roda sem tocar o alvo, descrito no estudo do Autoware. No primeiro caso, soluções boas são punidas; no segundo, a ausência de falhas não informa nada.",
    "Os dois problemas crescem quando um agente produz o teste e um critério automático o aceita. O reparo guiado pelo compilador só pede que o código compile, e uma conferência que roda só a solução de referência só pede que ela passe. Nos dois casos o agente satisfaz o critério de aceite sem cumprir o objetivo do teste, o mesmo padrão das correções plausíveis mas incorretas que a pesquisa em reparo automático de programas já descrevia.",
-   "A verificação que funciona nos dois casos é por execução e com contraexemplo. Para um teste estreito, executar uma segunda solução válida e ver qual teste a rejeita; para um teste frouxo, rastrear no binário e na execução se o código do alvo está lá e foi percorrido, e atribuir cada falha a um quadro do código original. Nenhuma das duas depende de outro modelo julgar o teste, e no RSI-Audit a auditoria por agente custou até US$ 110,76 por ambiente sem acertar o conjunto exato em 42,5% dos casos."
+   "A verificação que funciona nos dois casos é por execução e com contraexemplo. Para um teste estreito, executar uma segunda solução válida e ver qual teste a rejeita; para um teste frouxo, rastrear no binário e na execução se o código do alvo está lá e foi percorrido, e atribuir cada falha a um quadro do código original. Nenhuma das duas depende de outro modelo julgar o teste, e no RSI-Audit o agente de maior acerto custou em média US$ 110,76 por auditoria e ainda errou o conjunto exato em 42,5% dos casos."
   ]
  },
  "ruido": [
