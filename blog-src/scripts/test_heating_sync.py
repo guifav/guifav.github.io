@@ -1671,7 +1671,7 @@ class HeatingSyncTest(unittest.TestCase):
             for slug in (SLUG, "outro"):
                 f.db.execute("INSERT INTO curso_inscricao(curso,email,status,fonte,criada_em) VALUES (?,?,'active','site',?)",
                              (slug, email, NOW_ISO))
-                f.db.execute("INSERT INTO curso_email_envio VALUES (?,?,'boas-vindas','reservado',1,?)", (slug, email, NOW_ISO))
+                f.db.execute("INSERT INTO curso_email_envio(curso,email,chave,estado,tentativas,atualizado_em) VALUES (?,?,'boas-vindas','reservado',1,?)", (slug, email, NOW_ISO))
             if manual:
                 args = (TS.Clients(ENV, f, sleep=lambda s: None), SLUG, email)
                 dry = H.forget_curso(*args, out=io.StringIO(), forget_key=FORGET_KEY)

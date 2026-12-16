@@ -9,6 +9,7 @@ import { handle, type Env } from '../src/index.ts';
 import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { forgetHmac, heatingOptoutHmac } from '../src/forget.ts';
 import { MAX_WEBHOOK_BODY, clickDestino, campanhaDe, mensagemDe, uaClasse } from '../src/resend-webhook.ts';
+import { guardaCurso, CHATGPT } from '../src/curso-estado.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -1472,4 +1473,38 @@ test('W40 (#261): o Radar no heating: abertura e clique de radar@expert.guifav.d
     data: { email: 'leitor@exemplo.com', topics: [{ id: tomlVar('RADAR_TOPIC_ID'), subscription: 'opt_out' }] } }, { id: 'msg_radar_out' }));
   assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
   assert.equal(s.rows('engagement_events').length, 4);
+});
+
+test('#306: bounce permanente e spam do curso suspendem as aulas mesmo com oposição ao heating', async () => {
+  const curso = 'chatgpt-no-dia-a-dia';
+  for (const [type, kind, status] of [
+    ['email.bounced','Permanent','bounced'], ['email.bounced','Transient','active'], ['email.complained',null,'unsubscribed'],
+  ]) {
+    const s = setup({heatingCursos:curso});
+    const email = 'curso@example.org';
+    const iso = new Date(NOW).toISOString();
+    s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+      .run(curso,email,iso);
+    s.db.prepare('INSERT INTO heating_optout(email_hmac,opted_out_at) VALUES (?,?)')
+      .run(await heatingOptoutHmac(email,s.env.FORGET_HMAC_KEY),iso);
+    const payload = { type, created_at:iso, data:{email_id:'curso_1',from:curso+'@guifav.dev',to:[email],bounce:{type:kind}} };
+    assert.equal((await s.run(webhookReq(payload,{sig:'invalida'}))).status,401);
+    assert.equal(s.rows('curso_inscricao')[0].emails,1);
+    assert.equal((await s.run(webhookReq(payload))).status,200);
+    assert.equal(s.rows('curso_inscricao')[0].status,status);
+    assert.equal(s.rows('curso_inscricao')[0].emails,Number(status==='active'));
+    assert.equal(s.rows('engagement_events').length,0);
+  }
+});
+
+test('#306: webhook atrasado não recria o histórico de uma pessoa esquecida no curso', async () => {
+  const s = setup({heatingCursos:CHATGPT});
+  const email = 'curso@example.org';
+  const iso = new Date(NOW).toISOString();
+  s.db.prepare('INSERT INTO curso_esquecido(context,email_hmac,forgotten_at) VALUES (?,?,?)')
+    .run(...await guardaCurso(email,s.env),iso);
+  const payload = {type:'email.opened',created_at:iso,data:{email_id:'curso_1',from:CHATGPT+'@guifav.dev',to:[email]}};
+  assert.equal((await s.run(webhookReq(payload))).status,200);
+  assert.equal(s.rows('engagement_events').length,0);
+  assert.equal(s.rows('curso_inscricao').length,0);
 });

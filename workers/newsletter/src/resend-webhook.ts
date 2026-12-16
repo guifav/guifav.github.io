@@ -1,3 +1,4 @@
+import { CHATGPT, pararCurso, guardaCurso, PERMITIDO } from './curso-estado.ts';
 // Webhook do Resend para o heating de contatos (épico #197, corte 1): POST /resend/webhook.
 // Recebe email.delivered, email.opened, email.clicked e email.complained de todos os envios da conta, verifica a
 // assinatura svix via WebCrypto (sem dependências) sobre `id.ts.` + bytes brutos do corpo, filtra cliques que não
@@ -388,10 +389,11 @@ export interface ResendWebhookEnv {
   DB: D1Like;
 }
 
-const INSERT_EVENTO = `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link,
+const insertEvento = (curso: boolean) => `INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, link,
           campanha, mensagem, ua_classe)
           SELECT ?, ?, ?, ?, 'resend', ?, ?, ?, ?, ?, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
+          ${curso ? 'AND ' + PERMITIDO : ''}
           ON CONFLICT(id) DO NOTHING`;
 
 /** Eventos de contato (sem remetente nem email_id): descadastro e reinscrição no contexto `site`. */
@@ -453,7 +455,7 @@ async function handleContato(
     const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;
     const recordedAt = new Date(now()).toISOString();
     const res = await env.DB
-      .prepare(INSERT_EVENTO)
+      .prepare(insertEvento(false))
       .bind(id, 'site', email, signal, ref, occurredAt, recordedAt, null, null, null, null, hmac)
       .run();
     const changes = res?.meta?.changes;
@@ -583,14 +585,18 @@ export async function handleResendWebhook(
   let gravados = 0;
   try {
     for (const email of emails) {
+      if (context === 'curso:' + CHATGPT && (signal === 'email_bounce' || signal === 'email_spam')) {
+        await pararCurso(env, email, recordedAt, signal === 'email_bounce' ? 'bounced' : 'unsubscribed');
+      }
       const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
       const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;
       // Checa heating_optout e insere na mesma instrução para eliminar a corrida com a oposição (--optout).
       // O WHERE NOT EXISTS também desambigua o ON CONFLICT no parser do SQLite (INSERT ... SELECT).
       // Só a repetição do id (reentrega do Resend) é ignorada; violação de CHECK continua virando erro 500.
+      const guard = context === 'curso:' + CHATGPT ? await guardaCurso(email, env) : [];
       const res = await env.DB
-        .prepare(INSERT_EVENTO)
-        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, destino, campanha, mensagem, ua, hmac)
+        .prepare(insertEvento(guard.length > 0))
+        .bind(id, context, email, signal, emailId, occurredAt, recordedAt, destino, campanha, mensagem, ua, hmac, ...guard)
         .run();
       const changes = res?.meta?.changes;
       if (typeof changes === 'number' && changes > 0) gravados += changes;

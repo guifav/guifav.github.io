@@ -110,6 +110,56 @@ início da importação. Uma conta pendente fica isolada. O comando termina
 com erro sem avançar o checkpoint, mesmo que já tenha importado inscrições
 válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
 
+### Emails do ChatGPT no dia a dia (#306)
+
+[Prévia dos oito modelos](docs/curso-emails.png). A entrega 3 mantém
+`CURSO_EMAILS_ATIVO = "0"`. O cron, os lembretes de progresso e o formulário
+não enviam nada nessa configuração. O descadastro continua disponível.
+
+1. Depois do merge, confira a lista remota em `workers/admin` e aplique
+   a 0026 antes do deploy. Ela acrescenta a opção de email e os dados
+   necessários para repetir o mesmo modelo na mesma aula. Preserve as
+   colunas em caso de rollback.
+2. Configure o segredo `DRIP_HMAC_SECRET` com o valor do app antigo, usando
+   entrada padrão, sem exibir o conteúdo. Ele só verifica pedidos de saída
+   assinados no app. Os links novos usam `CONFIRM_SECRET` com finalidades
+   distintas para entrada e saída.
+3. Publique o Worker com a chave em zero e confira a agenda. No ambiente
+   local, aplique as migrações em `workers/admin` com
+   `wrangler d1 migrations apply blog-admin --local --persist-to <diretório>`.
+   Use a mesma pasta absoluta em `workers/newsletter` com
+   `wrangler dev --test-scheduled --persist-to <diretório>` e acesse
+   `/cdn-cgi/local/scheduled?cron=*/10+12+*+*+*`. Para testar os fluxos de
+   envio com relógio, banco e Resend simulados, use `npm test`.
+4. Teste um único modelo no endereço confirmado do Gui, fora do cron e
+   sem criar inscrição. A ativação em produção fica para a entrega 5,
+   depois da aprovação dos modelos e da virada. Para interromper a fila,
+   publique novamente com a chave em zero.
+
+Com login, o GET de progresso devolve a opção atual. `PUT /curso/emails`
+recebe o ID token e `emails=1` ou `emails=0`. Sem login, `POST /curso/emails`
+recebe o formulário com Turnstile, usa os limites por IP e por endereço e
+responde 202. O link expira em 48 horas. A confirmação acontece por
+`POST /curso/confirmar`. Se houver uma saída antes da primeira inscrição,
+`curso_confirmacao_cancelada` guarda somente o HMAC de remoção do curso
+e a hora da saída. Assim o link anterior não vale mais. A primeira
+rodada após 48 horas apaga o registro, mesmo com os envios desligados.
+A marca de esquecimento também o remove na mesma transação.
+O link de saída não expira e só
+`POST /curso/descadastro` altera a preferência. Nenhum dos dois links abre
+sessão. O webhook assinado suspende os envios em caso de denúncia de spam
+ou devolução permanente, mesmo se a pessoa tiver recusado a pontuação.
+
+O cron roda das 9h às 9h50 de Brasília, de dez em dez minutos. Atende até
+20 pessoas em sequência por rodada. A chave de idempotência inclui o
+curso, o email e o tipo de envio com o identificador da aula ou a data
+local, quando aplicável. Reservas vencidas e falhas podem ser repetidas
+até três vezes dentro das primeiras 24 horas. A limpeza mantém os
+diários por 30 dias mesmo com o envio desligado. A reserva do diário
+também ocupa o dia efetivo da tentativa, incluindo quando a repetição
+acontece no dia seguinte. As demais chaves impedem repetições enquanto a
+inscrição existir. A remoção do curso elimina todas as chaves.
+
 ## Deploy
 
 O deploy é manual, depois do merge, e não está no CI. O DNS de `guifav.dev` só muda com ok do Gui.
