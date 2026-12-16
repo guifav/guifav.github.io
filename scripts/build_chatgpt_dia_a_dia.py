@@ -19,7 +19,6 @@ OUT = ROOT / "cursos" / SLUG
 DATA = ROOT / "dados" / SLUG
 SITE = "https://guifav.dev"
 NAME = "ChatGPT no dia a dia"
-PREVIEW = True
 OS = {"mac": "Mac", "windows": "Windows"}
 SLOTS = {"jobTitle", "workplace"}
 SANDBOX = {f.name: f.read_text() for f in DATA.iterdir() if f.suffix in {".md", ".csv"}}
@@ -230,13 +229,11 @@ def render(parts, program, days, day=None):
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
     body = lesson(day, days) if day else landing(program, days)
-    robots = '<meta name="robots" content="noindex, nofollow">' if PREVIEW else ""
     return f"""<!DOCTYPE html>
 <html lang="pt-BR" data-curso-texto>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {robots}
   <title>{esc(title)}</title>
   <meta name="description" content="{esc(desc)}">
   <meta name="author" content="Guilherme Favaron">

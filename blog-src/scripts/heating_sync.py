@@ -35,8 +35,7 @@ Decisões registradas do desenho:
   a pessoa que entrou").
 - Teto no contexto de curso: as aulas (`curso_aula`) não têm teto somado (só 1 por dia UTC). O teto de 20 da régua
   original existia para o curso não inflar a nota do site; com o contexto próprio, aula é exatamente o que a nota do
-  curso mede. O teto somado de 20 vale para os passivos (`email_aberto` e
-  `curso_aula_aberta`) do curso.
+  curso mede. O teto somado de 20 vale para os passivos (`email_aberto`) do curso.
 - Status desconhecido no curso (Firestore indisponível na rodada ou inscrito ausente do Firestore): os sinais de email
   do curso não contam (bloqueio conservador).
 - Oposição concorrente (`--optout` de outra execução durante a rodada): todo `INSERT` em `engagement_events` e `heating` é
@@ -130,6 +129,7 @@ import time
 import urllib.parse
 from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import conversoes_sync as CS  # noqa: E402
@@ -225,27 +225,20 @@ DESTINOS_CLIQUE: tuple[tuple[str, str], ...] = (
 # - email_aberto (1, 1/dia UTC) e email_clicado (3, 2/dia UTC): mesma regra de robô e HEATING_EMAIL_DESDE;
 #   inscrição `unsubscribed`, `bounced` ou com status desconhecido (Firestore indisponível ou inscrito ausente) perde os
 #   sinais de email (bloqueio conservador).
-# - curso_aula_aberta (1, teto 1/dia UTC) e curso_prompt (2, teto 1/dia UTC): navegação no app do curso (#224, régua do
-#   Gui de 30/11), só eventos depois que a visita ficou ligada à inscrição (login ou inscrição); `day_completed` não entra,
-#   porque a aula concluída já conta pelo progresso (`curso_aula`).
-# - passivos somados (`email_aberto` e `curso_aula_aberta`) param em 20.
+# - Aberturas de email somam até 20. Abertura de aula e cópia de prompt não pontuam (#306).
 PONTOS_CURSO: dict[str, float] = {
     "curso_cadastro": 10.0,
     "curso_aula": 5.0,
-    "curso_aula_aberta": 1.0,
-    "curso_prompt": 2.0,
     "email_aberto": 1.0,
     "email_clicado": 3.0,
     "email_entregue": 0.0,
 }
 TETO_DIA_CURSO: dict[str, int] = {
     "curso_aula": 1,
-    "curso_aula_aberta": 1,
-    "curso_prompt": 1,
     "email_aberto": 1,
     "email_clicado": 2,
 }
-PASSIVOS_CURSO = frozenset({"email_aberto", "curso_aula_aberta"})
+PASSIVOS_CURSO = frozenset({"email_aberto"})
 TETO_PASSIVOS_CURSO = 20.0
 
 # Corte de nota e faixas: nota = min(100, round(soma)); frio < 15, morno 15..39, quente >= 40.
@@ -270,8 +263,6 @@ ROTULOS_SINAIS: dict[str, str] = {
     "site_contato": "Página de contato",
     "curso_cadastro": "Cadastro no curso",
     "curso_aula": "Aula concluída no curso",
-    "curso_aula_aberta": "Aula aberta no curso",
-    "curso_prompt": "Prompt copiado no curso",
 }
 
 # Eventos de navegação do app do curso (`analytics_events`, #224) que viram sinal: tipo -> (sinal, prefixo do id).
@@ -292,7 +283,8 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
-        "fonte": "firestore",
+        "fonte": "d1",
+        "aulas": 31,
         "colecao_inscritos": "drip_subscribers",
         "colecao_usuarios": "users",
     },
@@ -703,6 +695,41 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
 
 # ------------------------------------------------------------------ Leitura do curso (D1 ou Firestore opcional)
 
+def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
+    """Uma linha por inscrição, inclusive para quem recebe só por email.
+
+    O id de evento usa o uid histórico da inscrição e o dayId original. Trocar
+    qualquer um deles pelo login do site ou pelo número duplica o histórico.
+    """
+    catalogo = Path(__file__).resolve().parents[2] / "dados" / (slug + ".json")
+    programa = json.loads(catalogo.read_text(encoding="utf-8"))
+    dias = {dia["aula"]: dia["id"] for semana in programa["weeks"] for dia in semana["days"]}
+    if set(dias) != set(range(1, CURSOS[slug]["aulas"] + 1)) or len(set(dias.values())) != len(dias):
+        raise SyncError("numeração do curso inválida")
+    sql = """SELECT i.email, i.uid, i.status, i.nome, i.fonte, i.criada_em,
+        i.origin_channel, i.origin_source, i.utm_source, i.utm_medium, i.utm_campaign, i.landing_path,
+        p.aula, p.assistida_em
+        FROM curso_inscricao i LEFT JOIN curso_progresso p
+          ON p.curso=i.curso AND p.email=i.email AND p.aula>0
+        WHERE i.curso=? ORDER BY i.email,p.aula"""
+    docs = {}
+    for r in c.d1(sql, [slug]):
+        email = r["email"]
+        if email not in docs:
+            origem = None
+            if r["origin_channel"]:
+                origem = dict(zip(("canal", "fonte", "utmSource", "utmMedium", "utmCampaign", "entrada"),
+                                  (r[k] for k in CS.ORIGEM_COLS)))
+            docs[email] = {"email": email, "googleUid": r["uid"], "name": r["nome"],
+                           "status": r["status"], "createdAt": r["criada_em"], "source": r["fonte"],
+                           "origem": origem, "aulas": []}
+        if r["aula"] is not None:
+            if r["aula"] not in dias or not r["uid"]:
+                raise SyncError("aula sem identificação no D1")
+            docs[email]["aulas"].append({"dayId": dias[r["aula"]], "updatedAt": r["assistida_em"], "completed": True})
+    return list(docs.values())
+
+
 def ler_curso_d1(c, slug: str) -> list[dict]:
     """Lê `curso_progresso` de um curso do site no formato dos documentos do Firestore (#221, parte 2).
 
@@ -713,6 +740,8 @@ def ler_curso_d1(c, slug: str) -> list[dict]:
     cfg = CURSOS.get(slug)
     if not cfg or cfg.get("fonte") != "d1":
         raise SyncError(f"curso sem fonte D1: {slug}")
+    if slug == "chatgpt-no-dia-a-dia":
+        return _ler_chatgpt_d1(c, slug)
     total = cfg["aulas"]
     por_email: dict[str, dict] = {}
     # Aula 0 primeiro; sem ela, a linha mais antiga define a entrada e o uid.
@@ -1406,7 +1435,6 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 if prev is None or upd_iso > prev[1]:
                     aulas_ok[day_id] = (ev_id, upd_iso)
 
-        nav_ok = _parse_navegacao(slug, email, d.get("navegacao"), counts)
         origem = _parse_origem_curso(d.get("origem"), counts)
 
         prev_rec = by_email.get(email)
@@ -1420,7 +1448,6 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 "name": name,
                 "googleUid": uid,
                 "aulas": aulas_ok,
-                "navegacao": nav_ok,
                 "origem": origem,
             }
         else:
@@ -1438,10 +1465,6 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 old_pair = prev_rec["aulas"].get(day_id)
                 if old_pair is None or pair[1] > old_pair[1]:
                     prev_rec["aulas"][day_id] = pair
-            for ev_id, trio in nav_ok.items():
-                old = prev_rec["navegacao"].get(ev_id)
-                if old is None or trio[2] < old[2]:
-                    prev_rec["navegacao"][ev_id] = trio
             if prev_rec["origem"] is None:
                 prev_rec["origem"] = origem
     return by_email
@@ -1742,14 +1765,11 @@ def run(
     people = CS.list_records(c, "people")
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
 
-    # Leitura dos cursos (Firestore ou injetável).
-    # Cursos do site (fonte "d1") sempre leem `curso_progresso`; `ler_curso`, quando injetado, substitui só o Firestore.
+    # A injeção em testes do curso de texto não afeta o Sutskever 30.
     def curso_reader(slug: str) -> list[dict]:
-        if CURSOS[slug].get("fonte") == "d1":
-            return ler_curso_d1(c, slug)
-        if ler_curso is not None:
+        if slug == "chatgpt-no-dia-a-dia" and ler_curso is not None:
             return ler_curso(slug)
-        return ler_curso_firestore(slug, c.env.get("HEATING_GCP_SA_FILE", "").strip())
+        return ler_curso_d1(c, slug)
     cursos_disponiveis: dict[str, dict[str, dict]] = {}  # slug -> {email: insc}
     cursos_indisponiveis: set[str] = set()
     for slug in CURSOS:
@@ -1930,21 +1950,6 @@ def run(
                     "source": "curso",
                     "ref": day_id,
                     "occurred_at": upd_iso,
-                    "recorded_at": now_iso,
-                })
-            # Eventos de navegação (#224): aula aberta e prompt copiado, um por sinal e dia.
-            for ev_id, (sinal, day_id, em_iso) in sorted(insc["navegacao"].items()):
-                if em_iso < retention_cutoff or ev_id in existing_event_ids:
-                    continue
-                existing_event_ids.add(ev_id)
-                new_curso_events.append({
-                    "id": ev_id,
-                    "context": ctx,
-                    "email": email,
-                    "signal": sinal,
-                    "source": "curso",
-                    "ref": day_id,
-                    "occurred_at": em_iso,
                     "recorded_at": now_iso,
                 })
         inscricoes_ativas_por_curso[slug] = kept

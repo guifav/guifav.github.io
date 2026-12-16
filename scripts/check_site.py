@@ -83,8 +83,6 @@ BLOG_EXACT_SUFFIXES = {".html", ".xml"}
 BLOG_MEDIA_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".mp4", ".webm"}
 # Única exceção fora dessas extensões: gerado pelo template blog-src/src/pages/catalogo.json.ts (issue #193).
 BLOG_CATALOG_PATH = "blog/catalogo.json"
-# Rotas sob guifav.dev servidas por Workers na Cloudflare, fora do _site/ do GitHub Pages (#146, #166).
-WORKER_PATHS = frozenset({"/cursos/chatgpt-no-dia-a-dia"})
 
 
 class ResolverError(Exception):
@@ -510,8 +508,6 @@ def check(site: Path, posts: Path, pre_cutover: bool) -> list[str]:
             if pre_cutover and not in_blog and (path == "/blog" or path.startswith(BLOG_PREFIX)):
                 problems.append(f"{rel}: aponta para o blog antes do cutover: {ref}")
                 continue
-            if path in WORKER_PATHS:
-                continue
             ok, dir_without_slash = _resolve(site, path)
             if dir_without_slash:
                 problems.append(f"{rel}: link para pasta sem barra final: {ref}")
@@ -693,7 +689,7 @@ TOOLS_PAGES = {TOOLS_INDEX_PAGE, LLM_RANKING_PAGE}
 COURSES_PAGE = "cursos/index.html"
 COURSES_URL = "/cursos/"
 COURSES_TITLE = "Cursos" + TITLE_SEP + SITE_NAME
-CHATGPT_COURSE_URL = "/cursos/chatgpt-no-dia-a-dia"
+CHATGPT_COURSE_URL = "/cursos/chatgpt-no-dia-a-dia/"
 # Curso Sutskever 30 (#221): páginas geradas por scripts/build_sutskever30.py a partir de dados/sutskever-30.json.
 SUTSKEVER_URL = "/cursos/sutskever-30/"
 SUTSKEVER_DIR = "cursos/sutskever-30"
@@ -1663,7 +1659,6 @@ def check_summary(site: Path, posts: Path) -> list[str]:
 ROOT_INDEX_CHILDREN = [
     SITE_ORIGIN + "/sitemap-site.xml",
     SITE_ORIGIN + "/blog/sitemap.xml",
-    SITE_ORIGIN + "/cursos/chatgpt-no-dia-a-dia/sitemap.xml",
 ]
 
 
@@ -3489,7 +3484,7 @@ def check_legal(site: Path) -> list[str]:
 
 
 LLMS_TXT_NAME = "llms.txt"
-LLMS_REQUIRED_SECTIONS = ("Consultoria", "Ferramentas", "AI Intelligence Radar", "Temas", "Portfólio e Expert Insights")
+LLMS_REQUIRED_SECTIONS = ("Consultoria", "Ferramentas", "Cursos", "AI Intelligence Radar", "Temas", "Portfólio e Expert Insights")
 _MD_LINK_RE = re.compile(r"\[((?:\\.|[^\]])+)\]\(([^)\s]+)\)")
 
 

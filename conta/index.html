@@ -177,13 +177,20 @@
                 <a class="conta-btn" id="curso-sutskever-cta" href="/cursos/sutskever-30/" hidden>Começar</a>
               </div>
             </li>
-            <li class="conta-row">
+            <li class="conta-row" id="curso-row-chatgpt-no-dia-a-dia">
               <div>
                 <div class="conta-row-t">ChatGPT no dia a dia</div>
-                <div class="conta-row-m">Básico &middot; 30 aulas em texto &middot; Em atualização</div>
+                <div class="conta-row-m">Básico &middot; 31 aulas em texto</div>
+                <div class="conta-row-m" id="curso-chatgpt-carregando" role="status">Carregando seu progresso...</div>
+                <div class="conta-row-m" id="curso-chatgpt-erro" role="alert" hidden>Não foi possível carregar seu progresso agora.</div>
+                <div id="curso-chatgpt-prog" hidden>
+                  <div class="conta-bar" aria-hidden="true"><i id="curso-chatgpt-bar"></i></div>
+                  <div class="conta-row-m" id="curso-chatgpt-texto"></div>
+                </div>
               </div>
               <div class="conta-row-act">
-                <a class="conta-btn" href="/cursos/chatgpt-no-dia-a-dia">Abrir curso</a>
+                <button class="conta-btn" id="curso-chatgpt-recarregar" type="button" hidden>Tentar novamente</button>
+                <a class="conta-btn" id="curso-chatgpt-cta" href="/cursos/chatgpt-no-dia-a-dia/" hidden>Começar</a>
               </div>
             </li>
             <li class="conta-row">
@@ -405,7 +412,7 @@
         </ul></div>
         <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
           <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
-            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
             <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
             <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
           </ul></li>
@@ -453,6 +460,6 @@
   <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=202612100500"></script>
   <script src="/assets/consent.js?v=202612092100"></script>
-  <script src="/assets/conta.js?v=202612140210"></script>
+  <script src="/assets/conta.js?v=202612161900"></script>
 </body>
 </html>

@@ -86,7 +86,6 @@ class Base(unittest.TestCase):
         self.w("sitemap.xml", SITEMAP_INDEX.format(
             "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
             "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
-            "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"
         ))
         self.w("sitemap-site.xml", SITEMAP.format(
             "<url><loc>https://guifav.dev/</loc><lastmod>2026-11-12T10:00:00-03:00</lastmod></url>"
@@ -616,11 +615,14 @@ class CheckTest(Base):
         self.w("blog/um-post/index.html", page('<a href="/blog/">b</a>', robots=ROBOTS_INDEX))
         self.assertTrue(any("index: false" in p for p in self.problems(pre_cutover=False)))
 
-    def test_worker_proxied_paths_pass_and_unknown_neighbors_fail(self):
-        # #166: /cursos/chatgpt-no-dia-a-dia é servido por Worker na Cloudflare (fora do _site).
-        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">a</a>', robots=ROBOTS_NOINDEX))
+    def test_curso_precisa_existir_no_site(self):
+        self.w("cursos/chatgpt-no-dia-a-dia/index.html", page("curso", robots=""))
+        sm = self.site / "sitemap-site.xml"
+        sm.write_text(sm.read_text().replace("</urlset>", "<url><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/</loc>"
+                                              "<lastmod>2026-12-16T10:00:00-03:00</lastmod></url></urlset>"))
+        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia/">a</a>', robots=ROBOTS_NOINDEX))
         self.assertEqual(self.problems(pre_cutover=False), [])
-        for bad in ("/cursos/chatgpt-no-dia-a-dia-outro", "/cursos/chatgpt-no-dia-a-dia/",
+        for bad in ("/cursos/chatgpt-no-dia-a-dia-outro",
                     "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
             with self.subTest(bad=bad):
                 self.w("cursos/index.html", page(f'<a href="{bad}">a</a>', robots=ROBOTS_NOINDEX))
@@ -680,7 +682,7 @@ class RootSitemapTest(Base):
     def test_index_must_cite_exactly_all_sitemaps(self):
         for body in ("<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>",
                      "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
-                     "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>",
+                     "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>",
                      "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
                      "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
                      "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"
@@ -1806,14 +1808,14 @@ class TrackingSourcesTest(unittest.TestCase):
         self.assertIn("alguns cliques: contato, agendamento, links do rodapé, troca de idioma e de tema, a "
                       "confirmação da inscrição, o pedido e o download de materiais, a inscrição num curso e o "
                       "download do GIF do diagrama da home (sem o email)", t)
-        # #223: o GA4 mede também os cursos; a inscrição num curso guarda a origem (só com os cookies aceitos), as
-        # visitas registradas pelo curso entram na base legal e no pedido de apagar.
+        # #223: o GA4 mede também os cursos; a inscrição num curso guarda a origem (só com os cookies aceitos).
+        # #306: o curso deixa de registrar visitas e cópia de prompts por conta própria.
         for must in ("mede as visitas às páginas do site, do blog e dos cursos, e alguns cliques:",
                      "entra no site com a sua conta Google pela primeira vez ou se inscreve num curso, guardo",
                      "e no login com a conta Google e na inscrição num curso, quando você aceitou os cookies.",
-                     "para o registro das visitas ao curso, o registro no CRM e a nota do curso.",
-                     "apago a inscrição, o progresso, as visitas registradas pelo curso e, se você pedir, a sua conta "
-                     "de login.",
+                     "para o registro no CRM e a nota de engajamento",
+                     "Apago a inscrição, o progresso e o histórico de envios do curso.",
+                     "A remoção dos dados do site, por si só, preserva os dados do curso.",
                      # #224 (ok texto de 30/11): a origem da inscrição num curso vai ao CRM com a inscrição.
                      "A origem vai junto com o registro para o meu CRM e é apagada com ele, a pedido; a da inscrição num "
                      "curso fica no banco de dados do curso e vai para o meu CRM junto com a inscrição, e é apagada com ela."):
@@ -1853,7 +1855,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 14 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5)
+        self.assertIn("Atualizada em 16 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
@@ -4922,7 +4924,7 @@ class CoursesTest(unittest.TestCase):
     aparece em todos os rodapés (fora /cursos/ e mockups) e nunca no menu principal."""
 
     MSAI = '<a href="/cursos/matematica-e-estatistica-para-ia/">Abrir</a>'
-    BODY = '<a href="/cursos/chatgpt-no-dia-a-dia">Abrir</a><a href="/cursos/sutskever-30/">Abrir</a>' + MSAI
+    BODY = '<a href="/cursos/chatgpt-no-dia-a-dia/">Abrir</a><a href="/cursos/sutskever-30/">Abrir</a>' + MSAI
     SITEMAP = ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                '<url><loc>https://guifav.dev/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
                '<url><loc>https://guifav.dev/cursos/</loc><lastmod>2026-11-24T12:00:00-03:00</lastmod></url>'
@@ -4981,7 +4983,7 @@ class CoursesTest(unittest.TestCase):
         self.w("cursos/index.html", self.courses_doc(robots=ROBOTS_INDEX))
         self.assertEqual(C.check_courses(self.site), [], "index, follow explícito também vale")
         sk = "/cursos/sutskever-30/"
-        chat = '<a href="/cursos/chatgpt-no-dia-a-dia">1</a>'
+        chat = '<a href="/cursos/chatgpt-no-dia-a-dia/">1</a>'
         ms = "/cursos/matematica-e-estatistica-para-ia/"
         for name, kw, needle in (
             ("noindex", {"robots": ROBOTS_NOINDEX}, "não pode ter noindex"),
@@ -5000,10 +5002,10 @@ class CoursesTest(unittest.TestCase):
             ("título errado", {"title": "Cursos de IA | Guilherme Favaron"}, "o título precisa ser"),
             ("sem link do curso", {"body": f'<a href="{sk}">s</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
             ("link antigo da academia", {"body": f'<a href="{sk}">s</a><a href="/cursos/academia-ia">1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso duplicado", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia">1</a><a href="/cursos/chatgpt-no-dia-a-dia">2</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso comentado", {"body": f'<a href="{sk}">s</a><!-- <a href="/cursos/chatgpt-no-dia-a-dia">1</a> -->'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso hidden", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia" hidden>1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
-            ("link do curso nofollow", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia" rel="nofollow">1</a>'}, "rel=nofollow"),
+            ("link do curso duplicado", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia/">1</a><a href="/cursos/chatgpt-no-dia-a-dia/">2</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso comentado", {"body": f'<a href="{sk}">s</a><!-- <a href="/cursos/chatgpt-no-dia-a-dia/">1</a> -->'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso hidden", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia/" hidden>1</a>'}, "/cursos/chatgpt-no-dia-a-dia"),
+            ("link do curso nofollow", {"body": f'<a href="{sk}">s</a><a href="/cursos/chatgpt-no-dia-a-dia/" rel="nofollow">1</a>'}, "rel=nofollow"),
         ):
             with self.subTest(case=name):
                 self.build_valid_site()
@@ -5044,8 +5046,8 @@ class CoursesTest(unittest.TestCase):
                 got = C.check_courses_footer("portfolio/index.html", doc(body))
                 self.assertTrue(any(needle in p for p in got), got)
 
-    def test_worker_paths_without_node(self):
-        # Garante a cobertura de WORKER_PATHS mesmo em ambientes sem Node (mock do resolvedor WHATWG).
+    def test_curso_sem_node(self):
+        # Garante a validação dos links do curso mesmo em ambientes sem Node (mock do resolvedor WHATWG).
         from urllib.parse import urljoin, urlsplit
 
         def fake_resolve(pairs):
@@ -5055,8 +5057,11 @@ class CoursesTest(unittest.TestCase):
                 out.append({"protocol": u.scheme + ":", "hostname": u.hostname or "", "pathname": u.path})
             return out
 
-        self.assertEqual(C.WORKER_PATHS, frozenset({"/cursos/chatgpt-no-dia-a-dia"}))
         self.build_valid_site()
+        self.w("cursos/chatgpt-no-dia-a-dia/index.html", page("curso", robots=""))
+        sm = self.site / "sitemap-site.xml"
+        sm.write_text(sm.read_text().replace("</urlset>", "<url><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/</loc>"
+                                              "<lastmod>2026-12-16T10:00:00-03:00</lastmod></url></urlset>"))
         posts = Path(self.tmp.name) / "posts"
         posts.mkdir()
         self.w("blog/index.html", page('<a href="/cursos/">Cursos</a>'))
@@ -5065,17 +5070,16 @@ class CoursesTest(unittest.TestCase):
         self.w("robots.txt", "User-agent: *\nDisallow: /portfolio/mockups/\n\nSitemap: https://guifav.dev/sitemap.xml\n")
         self.w("sitemap.xml", SITEMAP_INDEX.format(
             "<sitemap><loc>https://guifav.dev/sitemap-site.xml</loc></sitemap>"
-            "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"
-            "<sitemap><loc>https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml</loc></sitemap>"))
+            "<sitemap><loc>https://guifav.dev/blog/sitemap.xml</loc></sitemap>"))
         self.w("index.html", page('<a href="/cursos/">Cursos</a>', robots="", title=HOME_FIXTURE_TITLE))
-        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia">Curso</a>', robots=""))
+        self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia/">Curso</a>', robots=""))
         self.w("404.html", page('<a href="/">home</a>', robots='<meta name="robots" content="noindex">'))
         (self.site / "portfolio/mockups/crm.html").unlink()
         # Páginas mínimas sem GA4: a regra "toda página mede" (#223) tem testes próprios.
         with mock.patch.object(C, "resolve_urls", fake_resolve), \
                 mock.patch.object(C, "check_ga_everywhere", return_value=[]):
             self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
-            for bad in ("/cursos/chatgpt-no-dia-a-dia-errado", "/cursos/chatgpt-no-dia-a-dia/",
+            for bad in ("/cursos/chatgpt-no-dia-a-dia-errado",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
                 with self.subTest(bad=bad):
                     self.w("cursos/index.html", page(f'<a href="{bad}">Curso</a>', robots=""))
@@ -5806,6 +5810,8 @@ class LlmsTxtTest(Base):
         "- [Consultoria](https://guifav.dev/consultoria/): Consultoria em IA.\n\n"
         "## Ferramentas\n\n"
         "- [Ferramentas](https://guifav.dev/ferramentas/): Lista de ferramentas.\n\n"
+        "## Cursos\n\n"
+        "- [Cursos](https://guifav.dev/cursos/): Cursos gratuitos.\n\n"
         "## AI Intelligence Radar\n\n"
         "Edição diária.\n\n"
         "- [AI Intelligence Radar](https://guifav.dev/radar/): O radar.\n\n"
@@ -5827,6 +5833,7 @@ class LlmsTxtTest(Base):
         self.w("blog/um-post/index.html", page("p", robots=""))
         self.w("blog/tema/ia-sobre-dados-da-empresa/index.html", page("t", robots=""))
         self.w("blog/assinar/index.html", page("a", robots=ROBOTS_NOINDEX))
+        self.w("cursos/index.html", page("cursos", robots=""))
         self.w("llms.txt", self.VALID_LLMS)
 
     def test_valid_llms_txt_passes(self):
@@ -6332,31 +6339,25 @@ class PrioritySourcesTest(unittest.TestCase):
     def test_privacy_has_priority_courses_and_cut2_login_sections(self):
         t = (self.REPO / "privacidade/index.html").read_text(encoding="utf-8")
         self.assertEqual(C.check_page_date_placeholder("privacidade/index.html", t), [])
+        self.assertNotIn("Firestore", t)
         for must in (
             '<h2 id="prioridade">Prioridade de contato</h2>',
             '<h2 id="cursos">Cursos</h2>',
-            "Google Identity Platform e Firestore",
+            "Google Identity Platform",
             "as inscrições nos cursos e as notas de prioridade e de engajamento",
             "guifav.dev/cursos/",
             "Aberturas de email, sozinhas, nunca deixam alguém na faixa quente.",
-            "Cada curso tem uma nota de engajamento própria, separada da prioridade de contato do site",
+            "Cada curso tem sua própria nota de engajamento, separada da prioridade de contato do site",
             # 28/11: sem a página de oposição, o Turnstile fica só nas páginas com formulário.
-            "carregado nas páginas que têm formulário: a home, os materiais para baixar, os artigos do blog e o AI Intelligence Radar)",
+            "carregado nas páginas que têm formulário: a home, os materiais para baixar, os artigos do blog, o curso ChatGPT no dia a dia e o AI Intelligence Radar)",
             "o registro de engajamento da prioridade de contato e as marcas de oposição",
-            "Guardo o seu email, o nome que vem da conta Google, a data de entrada e as aulas concluídas num banco de "
-            "dados do Google (Firestore), com a origem da visita da inscrição, se você aceitou os cookies (veja De onde "
-            "você chegou). O curso também registra nesse banco de dados as suas visitas às páginas dele e os prompts que "
-            "você copia numa aula (só qual aula, nunca o texto copiado), com ou sem o aceite dos cookies: dois códigos aleatórios guardados no navegador (não são cookies), sem nome nem email, "
-            "ligam as páginas e aulas abertas; um fica até você limpar os dados do site, e o outro some ao fechar a aba "
-            "e separa uma visita da outra. Quando você entra com a conta Google ou se inscreve, essas visitas ficam "
-            "ligadas à sua inscrição. Esse registro é apagado 90 dias depois. A abertura e o clique nos emails do curso, e as aulas abertas e os prompts "
-            "copiados que entram na nota do curso, ficam no registro de engajamento, "
-            'no Cloudflare, como descrito em <a href="#prioridade">Prioridade de contato</a>. A inscrição no curso, '
-            "com a nota de engajamento e a origem da visita da inscrição, fica no meu CRM, ligada ao seu contato.",
-            # #224 (ok texto do Gui, 30/11): o que entra na nota do curso, e a origem da inscrição vai ao CRM.
-            "fazer o curso não aumenta a outra nota. A nota do curso conta a inscrição, as aulas concluídas, as aulas "
-            "abertas e os prompts copiados depois que você entra com a conta Google ou se inscreve, e a abertura e o "
-            "clique nos emails do curso. As visitas de antes disso não entram na nota.",
+            "Sem login, seu progresso fica no navegador.",
+            "Só entrar no site não cria uma inscrição. Guardo no Cloudflare seu email",
+            "Se você aceitar, guardo também a origem da visita na inscrição",
+            "Sem login, confirme o pedido pelo link que chega ao seu email e vale por 48 horas.",
+            "Contam a inscrição, as aulas concluídas, as aberturas e os cliques nos emails do curso.",
+            "Abrir uma aula ou copiar um prompt não entra na nota.",
+            "Guardo um código derivado do email para impedir que a inscrição seja recriada.",
             "a da inscrição num curso fica no banco de dados do curso e vai para o meu CRM junto com a inscrição, e é "
             "apagada com ela.",
             # 11a: restrição aos emails no parágrafo do registro.
@@ -6407,8 +6408,7 @@ class PrioritySourcesTest(unittest.TestCase):
             "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google "
             "e na inscrição num curso, quando você aceitou os cookies. O link de confirmação",
             # 11d: Firebase Auth, GIS, gstatic, accounts.google.com, apis.google.com no clique, carregamento condicional e cookie g_state.
-            "<strong>Google Identity Platform e Firestore</strong>: o login com a conta Google e o banco de dados com "
-            "os dados do curso (inscrição e progresso). O login do site usa o Firebase Authentication e, para o login "
+            "<strong>Google Identity Platform</strong>: o login com a conta Google. O login do site usa o Firebase Authentication e, para o login "
             "de um toque, o Google Identity Services. Eles só são carregados (de www.gstatic.com e "
             "accounts.google.com; no clique em Entrar ou no material de uma aula, também de apis.google.com) "
             "depois que você responde ao aviso de cookies, se você já entrou antes neste navegador ou se clicar em "

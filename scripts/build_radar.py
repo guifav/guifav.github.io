@@ -82,7 +82,10 @@ IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "font
                             # ids da área logada (conta/index.html, assets/conta.js e assets/salvar-artigo.js)
                             "conta-carregando", "conta-email", "conta-entrar", "conta-entrar-status", "conta-fora",
                             "conta-logado", "conta-main", "conta-page", "conta-sair", "conta-saudacao", "conta-toast",
-                            "conta-toast-msg", "conta-toast-undo", "curso-row-sutskever-30", "curso-sutskever-bar",
+                            "conta-toast-msg", "conta-toast-undo", "curso-row-chatgpt-no-dia-a-dia", "curso-chatgpt-bar",
+                            "curso-chatgpt-carregando", "curso-chatgpt-cta", "curso-chatgpt-erro",
+                            "curso-chatgpt-prog", "curso-chatgpt-recarregar", "curso-chatgpt-texto",
+                            "curso-row-sutskever-30", "curso-sutskever-bar",
                             "curso-sutskever-carregando", "curso-sutskever-cta", "curso-sutskever-erro",
                             "curso-sutskever-prog", "curso-sutskever-recarregar", "curso-sutskever-texto", "cursos-lista",
                             "emails-bloqueado", "emails-carregando", "emails-email", "emails-erro-load",

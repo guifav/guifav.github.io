@@ -485,7 +485,7 @@ def run_job(
         env["HEATING_EMAIL_DESDE"] = email_desde
     if ga4_desde is not None:
         env["HEATING_GA4_DESDE"] = ga4_desde
-    reader = (lambda slug: []) if ler_curso is None else ler_curso
+    reader = ler_curso
     counts = H.run(
         TS.Clients(env, fake, sleep=lambda s: None),
         apply=apply,
@@ -582,30 +582,15 @@ class ReguaTest(unittest.TestCase):
         rc = H.calcular_heating_contexto(CTX_CURSO, evs_c, NOW, email_desde=ago(days=100))
         self.assertEqual((rc["score"], rc["band"]), (20, "morno"))
 
-    def test_navegacao_do_curso_pontos_teto_por_dia_e_passivos(self):
-        # #224 (régua do Gui, 30/11): aula aberta 1 ponto e prompt copiado 2, cada um 1 por dia UTC.
+    def test_abrir_aula_e_copiar_prompt_nao_pontuam(self):
         evs = [
             self._ev("a1", "curso_aula_aberta", seconds=10, context=CTX_CURSO, ref="day-01"),
             self._ev("a2", "curso_aula_aberta", seconds=20, context=CTX_CURSO, ref="day-02"),
             self._ev("p1", "curso_prompt", seconds=10, context=CTX_CURSO, ref="day-01"),
             self._ev("p2", "curso_prompt", seconds=30, context=CTX_CURSO, ref="day-02"),
         ]
-        r = H.calcular_heating_contexto(CTX_CURSO, evs, NOW)
-        self.assertEqual(r["score"], 3)
-        self.assertEqual(
-            [(s["rotulo"], s["pontos"]) for s in r["signals_list"]],
-            [("Prompt copiado no curso", 2.0), ("Aula aberta no curso", 1.0)],
-        )
-        # Os sinais de navegação não contam no site.
+        self.assertIsNone(H.calcular_heating_contexto(CTX_CURSO, evs, NOW))
         self.assertIsNone(H.calcular_heating_contexto("site", [dict(evs[0], context="site")], NOW))
-        # Aula aberta é passiva: 30 dias seguidos de aula aberta + 40 de abertura de email param juntos em 20, na
-        # proporção; prompt copiado não é passivo e fica fora do teto.
-        evs_c = [self._ev(f"ab{d}", "curso_aula_aberta", days=d, context=CTX_CURSO, ref="day-01") for d in range(30)]
-        evs_c += [self._ev(f"oc{d}", "email_aberto", days=d, context=CTX_CURSO, ref=f"em-{d}") for d in range(40)]
-        rc = H.calcular_heating_contexto(CTX_CURSO, evs_c, NOW, email_desde=ago(days=100))
-        self.assertEqual(rc["score"], 20)
-        evs_p = evs_c + [self._ev("pp", "curso_prompt", days=0, context=CTX_CURSO, ref="day-01")]
-        self.assertEqual(H.calcular_heating_contexto(CTX_CURSO, evs_p, NOW, email_desde=ago(days=100))["score"], 22)
 
     def test_material_maior_ponto_e_materiais_distintos(self):
         # Mesmo material: pedido (2) + download (12) -> só 12 conta; dois downloads -> só o mais recente conta.
@@ -1507,10 +1492,10 @@ class HeatingSyncTest(unittest.TestCase):
         self.assertEqual(f.enrolls["e1"], before_enroll)
         self.assertEqual([c for c in f.twenty_writes() if "courseEnrollments" in c[1]], [])
 
-        # Sem ler_curso injetado e sem HEATING_GCP_SA_FILE: também conta curso_indisponivel sem quebrar.
+        # Os dois cursos usam D1 mesmo sem acesso ao Firestore.
         out2 = io.StringIO()
         counts2 = H.run(TS.Clients(ENV, f, sleep=lambda s: None), apply=False, out=out2, now_dt=NOW, forget_key=FORGET_KEY)
-        self.assertEqual(counts2["curso_indisponivel"], 1)
+        self.assertEqual(counts2["curso_indisponivel"], 0)
 
         # Erros que não são de leitura do curso (ex.: RuntimeError de programação) não são engolidos.
         with self.assertRaises(RuntimeError):
@@ -1712,14 +1697,14 @@ class HeatingSyncTest(unittest.TestCase):
         out_dry = io.StringIO()
         c_dry = H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), SLUG, "aluna@corp.com", apply=False, out=out_dry, forget_key=FORGET_KEY)
         self.assertEqual((c_dry["inscricoes_no_crm"], c_dry["notas_apagadas"]), (1, 1))
-        self.assertIn("Firestore e no Identity Platform", out_dry.getvalue())
+        self.assertIn("conta de login do site", out_dry.getvalue())
         self.assertNotIn("aluna", out_dry.getvalue().lower())
 
         # --apply grava curso_esquecido, apaga Inscrição de vez, apaga eventos/nota do curso, preserva site e Pessoa.
         out = io.StringIO()
         H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), SLUG, "aluna@corp.com", apply=True, out=out, forget_key=FORGET_KEY)
         self.assertIn("curso removido", out.getvalue())
-        self.assertIn("Firestore e no Identity Platform", out.getvalue())
+        self.assertIn("conta de login do site", out.getvalue())
         self.assertNotIn("aluna", out.getvalue().lower())
         self.assertEqual(f.enrolls, {})
         self.assertIn("p1", f.people)  # Pessoa preservada
@@ -1742,9 +1727,7 @@ class HeatingSyncTest(unittest.TestCase):
         self.assertIn(("site", "aluna@corp.com"), f.heating_rows())
 
     def test_navegacao_e_origem_do_curso_no_job(self):
-        # #224: aula aberta e prompt copiado depois da ligação viram sinais do curso (um por sinal e dia); as visitas de
-        # antes da ligação, a aula fechada (`gated`) e os eventos fora do formato ficam fora; a origem da inscrição vai
-        # para a Inscrição em curso e nunca é sobrescrita.
+        # #306. Somente a inscrição gera evento. A origem continua no CRM.
         f = Fake(people=[person("p1", "aluna@corp.com")], schema=True)
         ligado = ago(days=3)
         nav = [
@@ -1769,19 +1752,10 @@ class HeatingSyncTest(unittest.TestCase):
         docs = [{"email": "aluna@corp.com", "status": "active", "googleUid": "uid_aluna", "name": "Aluna",
                  "createdAt": ago(days=3), "aulas": [], "navegacao": nav, "origem": origem}]
         counts, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
-        self.assertEqual(counts["curso_navegacao_invalida"], 6)
         self.assertEqual(counts["curso_invalido"], 0)
-        sha16 = H.email_sha256_32("aluna@corp.com")[:16]
-        dia2, dia1 = ago(days=2)[:10].replace("-", ""), ago(days=1)[:10].replace("-", "")
-        evs = {r["id"]: (r["signal"], r["ref"], r["occurred_at"]) for r in
-               f.db.execute("SELECT id, signal, ref, occurred_at FROM engagement_events WHERE signal IN ('curso_aula_aberta','curso_prompt')")}
-        self.assertEqual(evs, {
-            f"cu:{SLUG}:abr:{sha16}:{dia2}": ("curso_aula_aberta", "day-01", ago(days=2, seconds=50)),
-            f"cu:{SLUG}:cop:{sha16}:{dia2}": ("curso_prompt", "day-02", ago(days=2, seconds=5)),
-            f"cu:{SLUG}:cop:{sha16}:{dia1}": ("curso_prompt", "day-03", ago(days=1)),
-        })
+        self.assertEqual(counts["eventos_curso_novos"], 1)
         enr = next(iter(f.enrolls.values()))
-        self.assertEqual(enr["sinais"], "Cadastro no curso; Prompt copiado no curso; Aula aberta no curso")
+        self.assertEqual(enr["sinais"], "Cadastro no curso")
         self.assertEqual(
             {k: enr.get(k) for k in H.ENROLL_ORIGEM_KEYS},
             {"origemCanal": "EMAIL", "origemFonte": None, "utmSource": "expert-insights", "utmMedium": "email",
@@ -2795,9 +2769,38 @@ class CursoSiteD1Test(unittest.TestCase):
         bia = next(e for pid, e in enr.items() if pid != "p1")
         self.assertEqual((bia["status"], bia["aulasConcluidas"]), ("CONCLUIDO", 30))
         self.assertIn((self.CTX, "ana@corp.com"), f.heating_rows())
-        # O curso do Firestore segue com o leitor injetado (aqui vazio) e não ganha nada do D1.
+        # O progresso do Sutskever não aparece no curso de texto.
         self.assertFalse(any(k[0] == "curso:chatgpt-no-dia-a-dia" for k in f.heating_rows()))
         self.assertEqual(counts["curso_indisponivel"], 0)
+
+    def test_chatgpt_le_inscricoes_sem_aula_e_recupera_so_quatorze_eventos(self):
+        f = Fake(schema=True)
+        c = TS.Clients(ENV, f, sleep=lambda s: None)
+        email = "curso@example.org"
+        f.db.execute("""INSERT INTO curso_inscricao(curso,email,uid,status,emails,fonte,criada_em,origin_channel)
+            VALUES(?,?,?,'active',1,'google_login',?,'direto')""", (SLUG,email,"Historico",ago(days=18)))
+        f.db.execute("""INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em,proxima_aula)
+            VALUES(?,?,'active',1,'web_email_form',?,2)""", (SLUG,"semconta@example.org",ago(days=18)))
+        f.db.execute("INSERT INTO curso_progresso VALUES(?,?,1,?,?)", (SLUG,email,"OutroLogin",ago(days=16)))
+        docs = {d["email"]: d for d in H.ler_curso_d1(c,SLUG)}
+        self.assertEqual(len(docs), 2)
+        self.assertEqual(docs[email]["googleUid"], "Historico")
+        self.assertEqual(docs[email]["origem"]["canal"], "direto")
+        self.assertEqual(docs["semconta@example.org"]["aulas"], [])
+        run_job(f, apply=True)
+        before = {r["id"] for r in f.db.execute("SELECT id FROM engagement_events")}
+        self.assertIn(f"cu:{SLUG}:aula:Historico:{H.email_sha256_32(email)[:16]}:week-1-day-0",before)
+        for n in range(2,16):
+            f.db.execute("INSERT INTO curso_progresso VALUES(?,?,?,?,?)", (SLUG,email,n,"OutroLogin",ago(days=16-n)))
+        dry,_ = run_job(f, apply=False)
+        self.assertEqual(dry["eventos_curso_novos"],14)
+        self.assertEqual({r["id"] for r in f.db.execute("SELECT id FROM engagement_events")},before)
+        run_job(f, apply=True)
+        added = [r for r in f.db.execute("SELECT * FROM engagement_events") if r["id"] not in before]
+        self.assertEqual(len(added),14)
+        self.assertEqual({(r["email"],r["signal"]) for r in added},{(email,"curso_aula")})
+        self.assertTrue(all(":Historico:" in r["id"] and r["ref"].startswith("week-") for r in added))
+        self.assertEqual(run_job(f,apply=False)[0]["eventos_curso_novos"],0)
 
     def test_ler_curso_d1_ignora_aula_alem_do_total_e_sem_aula_0_usa_a_mais_antiga(self):
         f = Fake()
@@ -2811,7 +2814,7 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertEqual((d["email"], d["status"], d["createdAt"], d["googleUid"]), ("c@corp.com", "active", "2026-11-20T10:00:00.000Z", "UidS30"))
         self.assertEqual(sorted(a["dayId"] for a in d["aulas"]), ["5", "7"])
         with self.assertRaisesRegex(H.SyncError, "curso sem fonte D1"):
-            H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "chatgpt-no-dia-a-dia")
+            H.ler_curso_d1(TS.Clients(ENV, f, sleep=lambda s: None), "outro-curso")
 
     def test_marca_de_curso_esquecido_sem_evento_apaga_o_progresso_e_oposicao_so_tira_a_nota(self):
         # Marca de curso esquecido gravada antes da primeira rodada do job (sem nenhum evento no D1): o progresso some,
