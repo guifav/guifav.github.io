@@ -1,6 +1,6 @@
 // Login com Google One Tap, conta no menu superior e user_id no GA4 (épico #197, corte 2).
 // Carregado pelo assets/track.js (em idle no restante do site e imediatamente em /conta/), só em guifav.dev e nunca
-// em prévias locais, /admin nem /cursos/chatgpt-no-dia-a-dia.
+// em prévias locais ou em /admin. O curso em texto usa o login só para salvar o progresso e escolher os emails.
 //
 // - Nada do Google (Firebase SDK em gstatic.com nem GIS em accounts.google.com) carrega antes de:
 //   (a) o banner de cookies ter sido respondido (granted ou denied), (b) haver sessão Firebase salva
@@ -630,7 +630,7 @@
     for (var i = 0; i < waiters.length; i++) waiters[i]();
   }
 
-  // Gatilho do curso (#221): o player e o material de cada aula só abrem com a conta Google do site.
+  // Gatilho de login dos cursos (#221 e #306). Cada página decide quando pedir a conta Google.
   // logged() responde na hora, sem carregar nada; require() devolve uma Promise que resolve true com a conta e false
   // quando a pessoa fecha o popup sem conta ou o SDK não carrega. Antes do popup, espera a detecção da sessão salva no
   // IndexedDB (até 4 s), o SDK do Firebase carregar (até 15 s) e a primeira resposta dele (até 4 s); com conta, não abre.
