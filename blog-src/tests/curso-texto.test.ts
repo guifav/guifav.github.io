@@ -33,12 +33,15 @@ function site(legacy: boolean) {
   const events = new Map<string,()=>Promise<void>>();
   const window = {
     addEventListener: (name:string,fn:()=>Promise<void>)=>events.set(name,fn),
+    guifavOrigin:{current:()=>({canal:'busca', fonte:'google', utm_medium:'busca', entrada:'/cursos/'})},
     guifavAuthGate:{uid:()=>user,idToken:async()=>user},
     gtag: (_:string,event:string)=>{if(event==='course_signup') signups++;},
   };
   const calls: string[] = [];
+  const forms: URLSearchParams[] = [];
   const lessons = new Set<number>();
   const fetch = async (_:string,req:any) => {
+    if (req.body) forms.push(req.body);
     const n = Number(req.body?.get('aula'));
     calls.push([req.headers.Authorization,req.method,n].join('/'));
     if (req.method==='GET') return Response.json({aulas:user==='A'?[...lessons]:[],emails:false});
@@ -49,7 +52,7 @@ function site(legacy: boolean) {
   };
   vm.runInNewContext(src,{window,document,location:{hash:''},localStorage,crypto,TextEncoder,URLSearchParams,fetch});
   return {
-    localStorage, calls, lessons, signups:()=>signups, el:document.querySelector,
+    localStorage, calls, forms, lessons, signups:()=>signups, el:document.querySelector,
     change: async (id:string|null)=>{user=id;await events.get('guifav-auth-change')!();},
     retry: ()=>{fail=false;return document.querySelector('#tentar').onclick();},
   };
@@ -81,3 +84,18 @@ for (const legacy of [true,false]) {
     assert.equal(s.calls.at(-1),'Bearer A/DELETE/1');
   });
 }
+
+test('somente o aceite válido envia a origem da inscrição no curso', async()=>{
+  const now = Date.now();
+  for (const consent of [null, {v:'denied',t:now}, {v:'granted',t:now-365*86400000},
+    {v:'granted',t:now+86400000}, {v:'granted',t:now}]) {
+    const s=site(true);
+    if (consent) s.localStorage.setItem('consent-v1',JSON.stringify(consent));
+    await s.change('A');
+    const allowed=consent?.v==='granted' && consent.t===now;
+    assert.equal(s.forms[0].get('origem_canal'),allowed?'busca':null);
+    assert.equal(s.forms[0].get('origem_fonte'),allowed?'google':null);
+    assert.equal(s.forms[0].get('utm_medium'),allowed?'busca':null);
+    assert.equal(s.forms[0].get('origem_entrada'),allowed?'/cursos/':null);
+  }
+});

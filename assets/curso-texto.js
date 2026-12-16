@@ -147,7 +147,14 @@
   }
 
   function origem() {
-    try { return window.guifavOrigin?.current() || {}; } catch (_) { return {}; }
+    // A origem do curso segue a mesma escolha e validade do login do site.
+    try {
+      const c = JSON.parse(localStorage.getItem('consent-v1'));
+      if (c?.v !== 'granted' || !Number.isFinite(c.t)) return {};
+      const age = Date.now() - c.t;
+      if (age < 0 || age >= 365 * 86400000) return {};
+      return window.guifavOrigin?.current() || {};
+    } catch (_) { return {}; }
   }
   function form(data) {
     const o = origem();
