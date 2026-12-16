@@ -762,16 +762,19 @@
         return;
       }
       try { ch.postMessage({ tipo: 'linkedin-oauth-ok', state: state }); } catch (e) { /* ignora */ }
-      if (linkedinTimer !== null) {
-        try { if (typeof w.clearTimeout === 'function') w.clearTimeout(linkedinTimer); } catch (e) { /* ignora */ }
-        linkedinTimer = null;
-      }
       if (linkedinChannel === ch) {
         try { if (typeof ch.close === 'function') ch.close(); } catch (e) { /* ignora */ }
         linkedinChannel = null;
       }
+      var stopTimer = function () {
+        if (linkedinTimer !== null) {
+          try { if (typeof w.clearTimeout === 'function') w.clearTimeout(linkedinTimer); } catch (e) { /* ignora */ }
+          linkedinTimer = null;
+        }
+      };
 
       if (data.error) {
+        stopTimer();
         linkedinAttemptSeq += 1;
         if (data.error === 'user_cancelled_login' || data.error === 'user_cancelled_authorize') {
           setBoxStatus('Login cancelado no LinkedIn.', true);
@@ -782,12 +785,14 @@
       }
 
       if (typeof data.code !== 'string' || !data.code) {
+        stopTimer();
         linkedinAttemptSeq += 1;
         setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
         return;
       }
 
       if (typeof w.fetch !== 'function') {
+        stopTimer();
         linkedinAttemptSeq += 1;
         setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
         return;
@@ -801,16 +806,22 @@
       })).then(function (res) {
         if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
         if (res && res.status === 422) {
+          stopTimer();
+          linkedinAttemptSeq += 1;
           setBoxStatus('O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.', true);
           return;
         }
         if (!res || !res.ok || typeof res.json !== 'function') {
+          stopTimer();
+          linkedinAttemptSeq += 1;
           setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
           return;
         }
         return Promise.resolve(res.json()).then(function (payload) {
           if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+          stopTimer();
           if (!payload || payload.ok !== true || typeof payload.id_token !== 'string' || !payload.id_token) {
+            linkedinAttemptSeq += 1;
             setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
             return;
           }
@@ -865,10 +876,14 @@
           });
         }, function () {
           if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+          stopTimer();
+          linkedinAttemptSeq += 1;
           setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
         });
       }).catch(function () {
         if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+        stopTimer();
+        linkedinAttemptSeq += 1;
         setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
       });
     };

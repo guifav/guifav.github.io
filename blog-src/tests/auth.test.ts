@@ -3634,7 +3634,7 @@ test('#304 PR 1A: mensagem com state errado ou resposta tardia após Cancelar/pr
   await flush();
   assert.equal(s.signInCredCalls.length, 0, 'resposta tardia após Cancelar não chama signInWithCredential');
 
-  // 3. Vencimento de 10 minutos descarta o state
+  // 3. Vencimento de 10 minutos descarta o state (antes do canal e também com /linkedin/entrar pendente)
   const r2 = gateOf(s).require();
   await flush();
   await s.click(lBtn);
@@ -3646,6 +3646,23 @@ test('#304 PR 1A: mensagem com state errado ou resposta tardia após Cancelar/pr
   assert.equal(s.fetchCalls.filter((f) => f.url.includes('/linkedin/entrar')).length, 1);
   await s.click(cBtn);
   assert.equal(await r2, false);
+
+  // 4. Mensagem chega antes de 10 minutos, /linkedin/entrar fica pendente e passa de 10 minutos:
+  //    timeout ainda vence, invalida a tentativa e resposta tardia não chama signInWithCredential.
+  const r3 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state3 = new URL(s.openCalls[2].url).searchParams.get('state')!;
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-pendente-10m', state: state3, error: '' });
+  await flush();
+  assert.equal(s.fetchCalls.filter((f) => f.url.includes('/linkedin/entrar')).length, 2);
+  await s.advance(10 * 60 * 1000 + 1);
+  assert.equal(dlg.findAll((e) => e.attrs.role === 'status')[0].textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  resolveEnter({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.apos-prazo' }) });
+  await flush();
+  assert.equal(s.signInCredCalls.length, 0, 'resposta de /linkedin/entrar após 10 min não chama signInWithCredential');
+  await s.click(cBtn);
+  assert.equal(await r3, false);
   ch.close();
 });
 
@@ -3743,22 +3760,32 @@ test('#304 PR 1A: conta/linkedin/index.html limpa endereço antes de tudo, reenv
   }
   const scriptMatch = LINKEDIN_PAGE_HTML.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch, 'script inline presente em conta/linkedin/index.html');
+  const scriptPos = LINKEDIN_PAGE_HTML.indexOf(scriptMatch[0]);
+  const linkPos = LINKEDIN_PAGE_HTML.indexOf('<link ');
+  const extScriptPos = LINKEDIN_PAGE_HTML.indexOf('<script src=');
+  assert.ok(scriptPos >= 0 && linkPos > scriptPos, 'replaceState roda no <head> antes do primeiro <link>');
+  assert.ok(extScriptPos > scriptPos, 'replaceState roda antes de qualquer script externo (site.js)');
 
   const events: string[] = [];
   const posted: unknown[] = [];
   const listeners: Array<(ev: { data: unknown }) => void> = [];
+  const domListeners: Array<() => void> = [];
   const intervals = new Map<number, () => void>();
   const timeouts = new Map<number, () => void>();
   let nextId = 1;
   let closedChannel = false;
   let closedWindow = false;
+  let bodyParsed = false;
   const statusEl = new El('p');
   statusEl.textContent = 'Volte para a aba anterior para concluir.';
 
   const ctx: Record<string, unknown> = {
     URLSearchParams,
     document: {
-      getElementById: (id: string) => (id === 'linkedin-status' ? statusEl : null),
+      getElementById: (id: string) => (bodyParsed && id === 'linkedin-status' ? statusEl : null),
+      addEventListener: (type: string, fn: () => void) => {
+        if (type === 'DOMContentLoaded') domListeners.push(fn);
+      },
     },
     history: {
       replaceState: (_s: unknown, _t: string, url: string) => {
@@ -3826,11 +3853,13 @@ test('#304 PR 1A: conta/linkedin/index.html limpa endereço antes de tudo, reenv
   assert.equal(closedChannel, false);
   assert.equal(closedWindow, false);
 
-  // ok com o mesmo state encerra canal e janela
+  // ok com o mesmo state encerra canal e janela; se chegou antes do <body>, DOMContentLoaded atualiza #linkedin-status
   for (const fn of [...listeners]) fn({ data: { tipo: 'linkedin-oauth-ok', state: 'estado-pag-1234567890' } });
   assert.equal(closedChannel, true);
   assert.equal(closedWindow, true);
   assert.equal(intervals.size, 0);
   assert.equal(timeouts.size, 0);
+  bodyParsed = true;
+  for (const fn of domListeners) fn();
   assert.equal(statusEl.textContent, 'Concluído. Você pode fechar esta aba.');
 });

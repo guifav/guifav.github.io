@@ -2,6 +2,80 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"/>
+  <script>
+    (function () {
+      var code = '';
+      var state = '';
+      var error = '';
+      try {
+        var params = new URLSearchParams(window.location.search || '');
+        code = params.get('code') || '';
+        state = params.get('state') || '';
+        error = params.get('error') || '';
+      } catch (e) {
+        code = '';
+        state = '';
+        error = '';
+      }
+      try {
+        if (window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState(null, '', window.location.pathname || '/conta/linkedin/');
+        }
+      } catch (e) { /* ignora */ }
+
+      if (!state || typeof BroadcastChannel !== 'function') return;
+
+      var channel = new BroadcastChannel('guifav-linkedin-oauth');
+      var payload = { tipo: 'linkedin-oauth', code: code, state: state, error: error };
+      var done = false;
+      var finishedOk = false;
+      var intervalId = null;
+      var timeoutId = null;
+
+      function showDone() {
+        var statusEl = document.getElementById('linkedin-status');
+        if (statusEl) statusEl.textContent = 'Concluído. Você pode fechar esta aba.';
+      }
+
+      if (document && typeof document.addEventListener === 'function') {
+        document.addEventListener('DOMContentLoaded', function () {
+          if (finishedOk) showDone();
+        });
+      }
+
+      function cleanup() {
+        if (done) return;
+        done = true;
+        if (intervalId !== null) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        try { channel.close(); } catch (e) { /* ignora */ }
+      }
+
+      channel.addEventListener('message', function (ev) {
+        var d = ev && ev.data;
+        if (!d || d.tipo !== 'linkedin-oauth-ok' || d.state !== state) return;
+        finishedOk = true;
+        cleanup();
+        showDone();
+        try { window.close(); } catch (e) { /* ignora */ }
+      });
+
+      function send() {
+        if (done) return;
+        try { channel.postMessage(payload); } catch (e) { /* ignora */ }
+      }
+
+      send();
+      intervalId = setInterval(send, 500);
+      timeoutId = setTimeout(cleanup, 10 * 60 * 1000);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>LinkedIn | Guilherme Favaron</title>
   <meta name="robots" content="noindex, nofollow"/>
@@ -72,67 +146,5 @@
     </footer>
   </div>
   <script src="/assets/site.js?v=202611301500"></script>
-  <script>
-    (function () {
-      var code = '';
-      var state = '';
-      var error = '';
-      try {
-        var params = new URLSearchParams(window.location.search || '');
-        code = params.get('code') || '';
-        state = params.get('state') || '';
-        error = params.get('error') || '';
-      } catch (e) {
-        code = '';
-        state = '';
-        error = '';
-      }
-      try {
-        if (window.history && typeof window.history.replaceState === 'function') {
-          window.history.replaceState(null, '', window.location.pathname || '/conta/linkedin/');
-        }
-      } catch (e) { /* ignora */ }
-
-      if (!state || typeof BroadcastChannel !== 'function') return;
-
-      var channel = new BroadcastChannel('guifav-linkedin-oauth');
-      var payload = { tipo: 'linkedin-oauth', code: code, state: state, error: error };
-      var done = false;
-      var intervalId = null;
-      var timeoutId = null;
-
-      function cleanup() {
-        if (done) return;
-        done = true;
-        if (intervalId !== null) {
-          clearInterval(intervalId);
-          intervalId = null;
-        }
-        if (timeoutId !== null) {
-          clearTimeout(timeoutId);
-          timeoutId = null;
-        }
-        try { channel.close(); } catch (e) { /* ignora */ }
-      }
-
-      channel.addEventListener('message', function (ev) {
-        var d = ev && ev.data;
-        if (!d || d.tipo !== 'linkedin-oauth-ok' || d.state !== state) return;
-        cleanup();
-        var statusEl = document.getElementById('linkedin-status');
-        if (statusEl) statusEl.textContent = 'Concluído. Você pode fechar esta aba.';
-        try { window.close(); } catch (e) { /* ignora */ }
-      });
-
-      function send() {
-        if (done) return;
-        try { channel.postMessage(payload); } catch (e) { /* ignora */ }
-      }
-
-      send();
-      intervalId = setInterval(send, 500);
-      timeoutId = setTimeout(cleanup, 10 * 60 * 1000);
-    })();
-  </script>
 </body>
 </html>
