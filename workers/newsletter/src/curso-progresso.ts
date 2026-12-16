@@ -8,7 +8,7 @@
 // (heating_optout) vale só para a nota do curso, que o heating_sync.py não calcula (decisão A do Gui, 30/11): o
 // progresso segue gravado. Só a remoção do curso (curso_esquecido, --forget-curso) barra, com 409 sem gravar.
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
-// restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até CURSO_BODY_MAX bytes.
+// restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até 256 bytes no Sutskever e 1024 no ChatGPT.
 import { verifyIdToken, extractBearer, type IdentidadeEnv, type IdentidadeDeps } from './identidade.ts';
 
 /** Limite próprio por IP (`RL_CURSO`, 60/min): cada página do curso lê o progresso, e o `RL_IP` (5/min) dos
@@ -28,7 +28,8 @@ export const CHATGPT = 'chatgpt-no-dia-a-dia';
 export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
 
 /** Inclui a origem da visita e a indicação de sincronização no curso de texto. */
-export const CURSO_BODY_MAX = 1024;
+export const CURSO_BODY_MAX = 256;
+const TEXTO_BODY_MAX = 1024;
 
 /** Prefixo do HMAC de `curso_esquecido`, igual ao `curso_esquecido_hmac` do heating_sync.py. */
 const CURSO_ESQUECIDO_PREFIX = 'curso-esquecido-v1\n';
@@ -88,7 +89,7 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
     curso = cursoValido(new URL(req.url).searchParams.get('curso'));
     if (!curso) return plain(400, 'curso inválido', h);
   } else {
-    const raw = await readBoundedBytes(req, CURSO_BODY_MAX);
+    const raw = await readBoundedBytes(req, TEXTO_BODY_MAX);
     if (raw === null) return plain(413, 'corpo grande demais', h);
     let text: string;
     try {
@@ -98,6 +99,7 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
     }
     form = new URLSearchParams(text);
     curso = cursoValido(form.get('curso'));
+    if (curso !== CHATGPT && raw.byteLength > CURSO_BODY_MAX) return plain(413, 'corpo grande demais', h);
     if (!curso) return plain(400, 'curso inválido', h);
     aula = aulaValida(curso, form.get('aula'));
     if (req.method === 'DELETE' && curso !== CHATGPT) {

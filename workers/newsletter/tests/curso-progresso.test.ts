@@ -348,3 +348,13 @@ test('remoção do curso barra gravação e leitura residual, falha no lote não
   assert.ok(logs.every(l => !l.includes('@')));
   assert.deepEqual(rows(fail.db, 'curso_inscricao'), []);
 });
+
+test('O teto de 256 bytes do Sutskever continua separado do corpo de 1024 bytes do ChatGPT', async () => {
+  const s = setup();
+  const body = (curso: string, size: number) => ('curso=' + curso + '&aula=1&x=').padEnd(size, 'x');
+  assert.equal((await post(s, body('sutskever-30', 257))).status, 413);
+  assert.equal(s.prog().length, 0);
+  assert.equal((await post(s, body('sutskever-30', 256))).status, 204);
+  assert.equal((await post(s, body(chat, 1025))).status, 413);
+  assert.equal((await post(s, body(chat, 1024))).status, 200);
+});
