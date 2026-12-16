@@ -9,6 +9,9 @@ CREATE TABLE curso_inscricao (
   nome TEXT,
   uid TEXT CHECK (length(uid) BETWEEN 1 AND 128 AND uid NOT GLOB '*[^0-9A-Za-z]*'),
   criada_em TEXT NOT NULL CHECK (length(criada_em) = 24 AND criada_em IS strftime('%Y-%m-%dT%H:%M:%fZ', criada_em)),
+  -- Na virada, uma decisão no site prevalece sobre o delta do Firestore.
+  -- Um bit por aula (1..31), inclusive quando a linha de progresso já foi apagada.
+  aulas_locais INTEGER NOT NULL DEFAULT 0 CHECK (typeof(aulas_locais) = 'integer' AND aulas_locais BETWEEN 0 AND 2147483647),
   sem_praticar INTEGER NOT NULL DEFAULT 0 CHECK (typeof(sem_praticar) = 'integer' AND sem_praticar >= 0),
   proxima_aula INTEGER CHECK (proxima_aula IS NULL OR
     (uid IS NULL AND typeof(proxima_aula) = 'integer' AND proxima_aula BETWEEN 1 AND 32)),

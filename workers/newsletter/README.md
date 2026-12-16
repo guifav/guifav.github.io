@@ -101,6 +101,11 @@ Em caso de falha, continue com o mesmo arquivo. Para o delta, a varredura
 de metadados usa updateTime do servidor. O script lê os documentos
 alterados e as contrapartes necessárias para unir UIDs e verificar a
 identidade. Os números do delta representam o lote, não o total do D1.
+Cada bit de `aulas_locais` registra uma aula marcada ou desmarcada no site.
+O delta respeita essa escolha mesmo se o app tiver alterado a aula desde o
+início da importação. Uma conta pendente fica isolada. O comando termina
+com erro sem avançar o checkpoint, mesmo que já tenha importado inscrições
+válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
 
 ## Deploy
 

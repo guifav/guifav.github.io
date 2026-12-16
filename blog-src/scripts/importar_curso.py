@@ -73,11 +73,13 @@ def plan(docs, lookup, since=None):
         d.data["googleUid"] for d in subs if d.data.get("googleUid")}
     identities = lookup(uids)
     by_email = defaultdict(set)
+    pending = set()
     for uid in uids:
         email = normalize(identities.get(uid))
         declared = declared_emails.get(uid)
         if not re.fullmatch(r"[a-zA-Z0-9]{1,128}", uid) or not CS.valid_email(email) or (declared and declared != email):
             counts["pendencias"] += 1
+            pending.add(email)
             continue
         by_email[email].add(uid)
     counts.update(uids=len(uids), perfis_curso=len(users), contas=len(by_email),
@@ -87,6 +89,7 @@ def plan(docs, lookup, since=None):
         email, uid = normalize(d.data.get("email")), d.data.get("googleUid")
         if not CS.valid_email(email) or email in enrolled or (uid and uid not in by_email.get(email, ())):
             counts["pendencias"] += 1
+            pending.update((email, normalize(identities.get(uid))))
             continue
         enrolled[email] = d
     grouped = defaultdict(list)
@@ -94,6 +97,7 @@ def plan(docs, lookup, since=None):
         uid, day = d.path[1], d.path[3]
         if day not in mapping or type(d.data.get("completed")) is not bool:
             counts["pendencias"] += 1
+            pending.add(normalize(identities.get(uid)))
             continue
         grouped[normalize(identities.get(uid))].append(d)
 
@@ -101,7 +105,7 @@ def plan(docs, lookup, since=None):
         return since is None or instant(doc.updated) > instant(since)
 
     rows = []
-    for email in sorted(set(enrolled) | set(by_email)):
+    for email in sorted((set(enrolled) | set(by_email)) - pending):
         doc = enrolled.get(email)
         data = doc.data if doc else {}
         owners = by_email[email]
@@ -154,7 +158,7 @@ def write(c, sub, changes, refresh, guard, since):
     params = ", ".join("?" for _ in sub)
     update = """uid=coalesce(curso_inscricao.uid,excluded.uid),
       proxima_aula=CASE WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NULL
-        THEN curso_inscricao.proxima_aula END"""
+        THEN max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
     if refresh:
         update += """, status=CASE
             WHEN curso_inscricao.status='unsubscribed' OR excluded.status='unsubscribed' THEN 'unsubscribed'
@@ -172,12 +176,15 @@ def write(c, sub, changes, refresh, guard, since):
         if at is None:
             if since:
                 c.d1(f"""DELETE FROM curso_progresso WHERE curso=? AND email=? AND aula=?
-                    AND assistida_em <= ? AND {GUARD}""", [*key, n, stamp(since), *guard])
+                    AND assistida_em <= ? AND {GUARD}
+                    AND EXISTS (SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (aulas_locais & ?) = 0)""",
+                     [*key, n, stamp(since), *guard, *key, 1 << (n - 1)])
             continue
         c.d1(f"""INSERT INTO curso_progresso(curso,email,aula,uid,assistida_em)
             SELECT curso,email,?,uid,CASE WHEN ?=0 THEN criada_em ELSE ? END FROM curso_inscricao WHERE curso=? AND email=? AND {GUARD}
+              AND (aulas_locais & ?) = 0
             ON CONFLICT(curso,email,aula) DO UPDATE SET
-              assistida_em=min(curso_progresso.assistida_em,excluded.assistida_em)""", [n, n, at, *key, *guard])
+              assistida_em=min(curso_progresso.assistida_em,excluded.assistida_em)""", [n, n, at, *key, *guard, 1 << (n - 1) if n else 0])
 
 
 def run(c, google, key, since=None, apply=False):
@@ -187,7 +194,7 @@ def run(c, google, key, since=None, apply=False):
     if since and instant(since) > instant(at):
         raise ValueError("checkpoint futuro")
     rows, counts = plan(docs, google.accounts, since)
-    if counts["pendencias"] or (not since and not counts["inscricoes"]):
+    if not since and not counts["inscricoes"]:
         counts["pendencias"] = max(1, counts["pendencias"])
         return at, counts
     marks = {r["email_hmac"] for r in c.d1("SELECT email_hmac FROM curso_esquecido WHERE context=?", [CONTEXT])}

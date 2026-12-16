@@ -211,12 +211,17 @@ async function progressoTexto(
     return json({ inscrito: row.emails !== null, aulas, emails: row.emails === 1 });
   }
 
+  if (!db.batch || !aula) throw new Error('lote inválido');
+  const bit = 2 ** (aula - 1);
   if (method === 'DELETE') {
-    const r = await db.prepare(`DELETE FROM curso_progresso
-      WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO}`)
-      .bind(...key, aula, ...guard).run();
-    if (typeof r.meta?.changes !== 'number') throw new Error('exclusão incompleta');
-    if (!r.meta.changes && await removido()) return empty(409, h);
+    const result = await db.batch([
+      db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
+        WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}`).bind(bit, ...key, ...guard),
+      db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO}`)
+        .bind(...key, aula, ...guard),
+    ]);
+    if (result.length !== 2 || result.some(r => typeof r.meta?.changes !== 'number')) throw new Error('exclusão incompleta');
+    if (!result[1].meta!.changes && await removido()) return empty(409, h);
     return empty(204, h);
   }
 
@@ -229,7 +234,6 @@ async function progressoTexto(
   // Um único batch transacional. Só o primeiro INSERT vencedor sinaliza
   // course_signup ao navegador. Um login no tenant pode ter um uid diferente
   // do original, que continua sendo a chave dos eventos históricos.
-  if (!db.batch) throw new Error('D1 sem batch');
   const o = parseOrigem(form);
   const results = await db.batch([
     db.prepare(`INSERT INTO curso_inscricao
@@ -237,10 +241,11 @@ async function progressoTexto(
       SELECT ?, ?, ?, ?, 'active', 'google_login', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO}
       ON CONFLICT(curso, email) DO NOTHING`)
       .bind(...key, uid, when, o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard),
-    db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL, sem_praticar = 0
-      WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}
-      AND (uid IS NULL OR NOT EXISTS (SELECT 1 FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ?))`)
-      .bind(uid, ...key, ...guard, ...key, aula),
+    db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL, aulas_locais = aulas_locais | ?,
+      sem_praticar = CASE WHEN NOT EXISTS (SELECT 1 FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ?)
+        THEN 0 ELSE sem_praticar END
+      WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}`)
+      .bind(uid, bit, ...key, aula, ...key, ...guard),
     ...[0, aula].map(n => db.prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
       SELECT curso, email, ?, uid, CASE WHEN ? = 0 THEN criada_em ELSE ? END
       FROM curso_inscricao WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}

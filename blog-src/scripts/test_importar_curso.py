@@ -135,14 +135,34 @@ class TestImport(unittest.TestCase):
         self.assertEqual((rows[ALICE]["status"], rows[ALICE]["emails"]), ("lead", 0))
         self.assertEqual(self.d1("SELECT DISTINCT email FROM curso_progresso"), [{"email": ALICE}])
 
-    def test_pendencia_impede_gravacao_inclusive_de_outros(self):
+    def test_pendencia_isola_a_conta_e_nao_perde_inscricoes_validas(self):
         self.source.docs["users"] = [Doc(("users", "U1"), {"email": BOB}, OLD, OLD)]
         self.source.docs["drip_subscribers"].append(signup(None, BOB))
         self.assertGreater(self.apply()["pendencias"], 0)
         self.source.identities.clear()
         self.assertGreater(self.apply()["pendencias"], 0)
-        self.assertFalse(self.d1("SELECT * FROM curso_inscricao"))
+        self.assertEqual(self.d1("SELECT email FROM curso_inscricao"), [{"email": BOB}])
         self.assertFalse(self.progress())
+
+    def test_delta_concorrente_respeita_marca_e_desmarca_no_site(self):
+        self.apply()
+        self.db.executescript("DELETE FROM curso_progresso WHERE aula=1; UPDATE curso_inscricao SET aulas_locais=3;")
+        self.d1("INSERT INTO curso_progresso VALUES(?,?,2,?,?)", [imp.SLUG, ALICE, "U1", OLD])
+        self.source.now = T1
+        self.source.docs["progress"] = [lesson(updated=T1), lesson(day="week-1-day-1", updated=T1, done=False)]
+        self.apply(T0)
+        self.assertEqual([r["aula"] for r in self.progress()], [0, 2])
+
+    def test_delta_sem_conta_avanca_sem_retroceder(self):
+        self.source.docs["drip_subscribers"] = [signup(None, BOB, sentDayIds=[DAY])]
+        self.source.docs["progress"] = []
+        self.apply()
+        self.assertEqual(self.sub()["proxima_aula"], 2)
+        self.source.now = T1
+        for dias in ([DAY, "week-1-day-1"], [DAY]):
+            self.source.docs["drip_subscribers"] = [signup(None, BOB, updated=T1, sentDayIds=dias)]
+            self.apply(T0)
+            self.assertEqual(self.sub()["proxima_aula"], 3)
 
     def test_esquecido_inclusive_entre_leitura_e_gravacao(self):
         rows, _ = imp.plan(self.source.docs, self.source.accounts)

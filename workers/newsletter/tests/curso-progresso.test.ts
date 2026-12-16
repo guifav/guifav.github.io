@@ -287,7 +287,7 @@ test('curso de texto: ler e entrar não inscrevem, primeira aula informa criaç�
   assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
   assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
     curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'google_login', nome: null,
-    uid: 'UidCurso123', criada_em: NOW_ISO, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null,
+    uid: 'UidCurso123', criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null,
     origin_channel: 'busca', origin_source: 'google', utm_source: 'ok', utm_medium: null, utm_campaign: null, landing_path: null,
   }]);
   assert.deepEqual(rows(s.db, 'curso_email_envio'), []);
@@ -305,6 +305,9 @@ test('DELETE só no curso de texto, por email autenticado e sem apagar a inscri�
   for (let i = 0; i < 2; i++) assert.equal((await desmarcar(s, 1)).status, 204);
   assert.deepEqual(s.prog().map(r => r.aula), [0, 2, 0, 1, 0, 1]);
   assert.equal(rows(s.db, 'curso_inscricao').length, 2);
+  s.db.exec('UPDATE curso_inscricao SET aulas_locais=0');
+  assert.equal((await desmarcar(s, 2)).status, 204);
+  assert.deepEqual(rows(s.db, 'curso_inscricao').map(r => r.aulas_locais), [2, 0]);
 });
 
 test('UID da inscrição fica estável, progresso por email, somente aula nova zera o contador e não reativa', async () => {
