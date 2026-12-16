@@ -1,3 +1,4 @@
+import { CHATGPT, pararCurso } from './curso-estado.ts';
 // Webhook do Resend para o heating de contatos (épico #197, corte 1): POST /resend/webhook.
 // Recebe email.delivered, email.opened, email.clicked e email.complained de todos os envios da conta, verifica a
 // assinatura svix via WebCrypto (sem dependências) sobre `id.ts.` + bytes brutos do corpo, filtra cliques que não
@@ -583,6 +584,9 @@ export async function handleResendWebhook(
   let gravados = 0;
   try {
     for (const email of emails) {
+      if (context === 'curso:' + CHATGPT && (signal === 'email_bounce' || signal === 'email_spam')) {
+        await pararCurso(env, email, recordedAt, signal === 'email_bounce' ? 'bounced' : 'unsubscribed');
+      }
       const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
       const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;
       // Checa heating_optout e insere na mesma instrução para eliminar a corrida com a oposição (--optout).

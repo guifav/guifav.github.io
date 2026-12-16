@@ -1,0 +1,41 @@
+// #306. As gravações do curso são independentes da opção de heating.
+import { emailHmac } from './forget.ts';
+import type { D1Like } from './conversoes.ts';
+
+export const CHATGPT = 'chatgpt-no-dia-a-dia';
+export const PERMITIDO = 'NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context=? AND email_hmac=?)';
+type Banco = { DB: D1Like; FORGET_HMAC_KEY: string };
+
+export function cursoEsquecidoHmac(curso: string, email: string, secret: string) {
+  return emailHmac(`curso-esquecido-v1\ncurso:${curso}\n`, email, secret);
+}
+
+export async function guardaCurso(email: string, env: Pick<Banco, 'FORGET_HMAC_KEY'>) {
+  return ['curso:' + CHATGPT, await cursoEsquecidoHmac(CHATGPT, email, env.FORGET_HMAC_KEY)];
+}
+
+// Só vincula inscrições já existentes. O primeiro uid é permanente para o heating.
+export async function vincularCurso(env: Banco, email: string, uid: string) {
+  const guard = await guardaCurso(email, env);
+  if (!env.DB.batch) throw new Error('lote indisponível');
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE curso_inscricao SET uid=?, proxima_aula=NULL
+      WHERE curso=? AND email=? AND uid IS NULL AND ${PERMITIDO}`).bind(uid, CHATGPT, email, ...guard),
+    linhaZero(env, email, guard),
+  ]);
+}
+
+export function linhaZero(env: Banco, email: string, guard: string[]) {
+  return env.DB.prepare(`INSERT INTO curso_progresso (curso,email,aula,uid,assistida_em)
+    SELECT curso,email,0,uid,criada_em FROM curso_inscricao
+    WHERE curso=? AND email=? AND uid IS NOT NULL AND ${PERMITIDO}
+    ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard);
+}
+
+export async function pararCurso(env: Banco, email: string, quando: string, status: 'bounced' | 'unsubscribed') {
+  const guard = await guardaCurso(email, env);
+  await env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
+      opcao_em=max(coalesce(opcao_em,''),?)
+    WHERE curso=? AND email=? AND ${PERMITIDO}`)
+    .bind(status, quando, CHATGPT, email, ...guard).run();
+}

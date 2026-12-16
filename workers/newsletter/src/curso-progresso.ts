@@ -9,20 +9,16 @@
 // progresso segue gravado. Só a remoção do curso (curso_esquecido, --forget-curso) barra, com 409 sem gravar.
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
 // restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até 256 bytes no Sutskever e 1024 no ChatGPT.
-import { verifyIdToken, extractBearer, type IdentidadeEnv, type IdentidadeDeps } from './identidade.ts';
-
-/** Limite próprio por IP (`RL_CURSO`, 60/min): cada página do curso lê o progresso, e o `RL_IP` (5/min) dos
- * formulários barraria quem folheia as aulas e, no mesmo IP, os formulários. */
-export interface CursoProgressoEnv extends IdentidadeEnv {
-  RL_CURSO: { limit(o: { key: string }): Promise<{ success: boolean }> };
-}
-import { emailHmac } from './forget.ts';
+import { verifyIdToken, extractBearer } from './identidade.ts';
+import { CHATGPT, cursoEsquecidoHmac } from './curso-estado.ts';
+import { aposAula } from './curso-envio.ts';
+import type { Env, Deps } from './index.ts';
+export { CHATGPT, cursoEsquecidoHmac } from './curso-estado.ts';
 import { motivo } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
 
-export const CHATGPT = 'chatgpt-no-dia-a-dia';
 
 /** Catálogo dos cursos do site com progresso: slug -> número de aulas (alinhar com CURSOS em heating_sync.py). */
 export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
@@ -31,8 +27,6 @@ export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze(
 export const CURSO_BODY_MAX = 256;
 const TEXTO_BODY_MAX = 1024;
 
-/** Prefixo do HMAC de `curso_esquecido`, igual ao `curso_esquecido_hmac` do heating_sync.py. */
-const CURSO_ESQUECIDO_PREFIX = 'curso-esquecido-v1\n';
 const AULA_RE = /^(0|[1-9][0-9]{0,2})$/;
 
 const plain = (status: number, body: string, extra: Record<string, string> = {}) =>
@@ -57,11 +51,7 @@ export function aulaValida(curso: string, raw: string | null): number | null {
   return n <= CURSOS_PROGRESSO[curso] ? n : null;
 }
 
-export function cursoEsquecidoHmac(curso: string, email: string, secret: string): Promise<string> {
-  return emailHmac(`${CURSO_ESQUECIDO_PREFIX}curso:${curso}\n`, email, secret);
-}
-
-export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv, deps: IdentidadeDeps): Promise<Response> {
+export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): Promise<Response> {
   const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') {
     if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
@@ -124,7 +114,7 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
 
   if (curso === CHATGPT) {
     try {
-      return await progressoTexto(req.method, env, v.email, v.uid, aula, form, new Date(deps.now()).toISOString(), h);
+      return await progressoTexto(req.method, env, deps, v.email, v.uid, aula, form, new Date(deps.now()).toISOString(), h);
     } catch (e) {
       console.error('curso/progresso: falha no curso de texto', (e as Error)?.name);
       return plain(500, 'falha no progresso', h);
@@ -192,7 +182,7 @@ export async function handleCursoProgresso(req: Request, env: CursoProgressoEnv,
 const REMOVIDO = 'EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)';
 
 async function progressoTexto(
-  method: string, env: CursoProgressoEnv, email: string, uid: string, aula: number | null,
+  method: string, env: Env, deps: Deps, email: string, uid: string, aula: number | null,
   form: URLSearchParams, when: string, h: Record<string, string>,
 ): Promise<Response> {
   const db = env.DB;
@@ -255,5 +245,13 @@ async function progressoTexto(
   ]);
   if (results.length !== 4 || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
   if (!results[3].meta!.changes && await removido()) return empty(409, h);
+  if (results[3].meta!.changes === 1) {
+    try {
+      await aposAula(env, deps, email, aula as number, form.has('sincronizar'));
+    } catch {
+      // A aula está gravada. Um erro de email não deve induzir a repetição do POST.
+      console.error('curso: falha na notificação da aula');
+    }
+  }
   return json({ created: results[0].meta!.changes === 1 });
 }

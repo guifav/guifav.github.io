@@ -54,7 +54,12 @@ function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; ent
     } };
   } };
   const rl: string[] = [];
-  const fetchFn = async (input: string | URL | Request) => {
+  const emails: unknown[] = [];
+  const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === 'https://api.resend.com/emails') {
+      emails.push(JSON.parse(String(init?.body)));
+      return new Response('{}');
+    }
     const url = String(input instanceof Request ? input.url : input);
     if (url === JWKS_URL) {
       return new Response(JSON.stringify({ keys: [JWK] }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' } });
@@ -74,7 +79,7 @@ function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; ent
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
   const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: () => {} });
-  return { run, db: base.raw, rl, prog: () => rows(base.raw, 'curso_progresso') };
+  return { run, env, emails, db: base.raw, rl, prog: () => rows(base.raw, 'curso_progresso') };
 }
 
 function req(o: { method?: string; origin?: string | null; tok?: string | null; body?: string | Uint8Array; query?: string; ip?: string } = {}) {
@@ -287,7 +292,7 @@ test('curso de texto: ler e entrar não inscrevem, primeira aula informa criaç�
   assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
   assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
     curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'google_login', nome: null,
-    uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null,
+    uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null, opcao_em: null,
     origin_channel: 'busca', origin_source: 'google', utm_source: 'ok', utm_medium: null, utm_campaign: null, landing_path: null,
   }]);
   assert.deepEqual(rows(s.db, 'curso_email_envio'), []);
@@ -357,4 +362,31 @@ test('O teto de 256 bytes do Sutskever continua separado do corpo de 1024 bytes 
   assert.equal((await post(s, body('sutskever-30', 256))).status, 204);
   assert.equal((await post(s, body(chat, 1025))).status, 413);
   assert.equal((await post(s, body(chat, 1024))).status, 200);
+});
+
+test('Opção no curso com ID token, aula uma vez, pausa, reativação e origem', async () => {
+  const s = setup();
+  const put = async (emails: number, tok?: string) => s.run(new Request(s.env.WORKER_URL + '/curso/emails', {
+    method: 'PUT', headers: { origin: s.env.SITE_ORIGIN, authorization: 'Bearer ' + (tok ?? await token()) },
+    body: 'origem_canal=busca&origem_fonte=google&emails=' + emails,
+  }));
+  assert.equal((await put(1)).status,503);
+  assert.equal(s.emails.length,0);
+  s.env.CURSO_EMAILS_ATIVO='1';
+  assert.equal((await put(1,'invalido')).status,401);
+  assert.deepEqual(await (await put(1)).json(),{created:true, emails:true});
+  assert.equal(rows(s.db,'curso_inscricao')[0].origin_source,'google');
+  assert.equal(s.emails.length,1);
+  await marcar(s,2);
+  await desmarcar(s,2);
+  await marcar(s,2);
+  await marcar(s,3,'&sincronizar=1');
+  assert.equal(s.emails.length,2);
+  await put(0);
+  await marcar(s,4);
+  assert.equal(s.emails.length,2);
+  assert.deepEqual(await (await put(1)).json(),{created:false, emails:true});
+  assert.equal(s.emails.length,2);
+  await marcar(s,5);
+  assert.deepEqual(rows(s.db,'curso_email_envio').map(e=>e.chave),['boas-vindas','aula:2','aula:5']);
 });

@@ -31,6 +31,8 @@ import { checkForgotten } from './forget.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
+import { handleCursoEmails } from './curso-emails.ts';
+import { rodadaCurso } from './curso-envio.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
 import { handleConta } from './conta.ts';
 import { enviarMaterial } from './material-envio.ts';
@@ -57,6 +59,8 @@ export interface Env {
   RESEND_API_KEY: string;
   TURNSTILE_SECRET: string;
   CONFIRM_SECRET: string;
+  CURSO_EMAILS_ATIVO?: string;
+  DRIP_HMAC_SECRET?: string;
   /** Chave do HMAC-SHA256 da tabela `forgotten` (issue #134; 32 caracteres ou mais, igual no wrapper da KVM). */
   FORGET_HMAC_KEY: string;
   /** Destino das mensagens de `contact@guifav.dev` no Email Worker (#253): segredo, nunca no wrangler.toml (repo público). */
@@ -394,6 +398,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   if (url.pathname === '/identidade') {
     return handleIdentidade(req, env, deps);
   }
+  if (['/curso/emails', '/curso/confirmar', '/curso/descadastro'].includes(url.pathname)) {
+    return handleCursoEmails(req, env, deps, turnstileOk);
+  }
   if (url.pathname === '/curso/progresso') {
     return handleCursoProgresso(req, env, deps);
   }
@@ -433,6 +440,9 @@ export function entrypoint(file?: Deps['file']) {
   return {
     fetch: (req: Request, env: Env, ctx: Ctx) =>
       handle(req, env, { fetch: (i, init) => fetch(i, init), now: Date.now, file, waitUntil: (p) => ctx.waitUntil(p) }),
+    scheduled: (event: { scheduledTime: number }, env: Env, ctx: Ctx) => {
+      ctx.waitUntil(rodadaCurso(env, { fetch: (i, init) => fetch(i, init), now: Date.now }, event.scheduledTime));
+    },
     // Email Worker da rota de contact@guifav.dev (#253): encaminha e depois registra só os metadados da resposta.
     email: async (msg: EmailMensagem, env: Env) => {
       await handleEmail(msg, env, Date.now);

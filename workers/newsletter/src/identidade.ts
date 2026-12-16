@@ -1,3 +1,4 @@
+import { vincularCurso } from './curso-estado.ts';
 // Registro do vínculo uid -> email das sessões logadas (épico #197, corte 2): POST /identidade.
 // Verifica o ID token do Firebase (RS256 via WebCrypto contra o JWKS do securetoken, cacheado em memória pelo
 // max-age do Cache-Control, com prazo de 3 s na busca), exige iss, aud, exp no futuro (folga zero), iat no passado
@@ -331,6 +332,9 @@ export async function handleIdentidade(
   const linkedAt = new Date(deps.now()).toISOString();
   let changes: number | undefined;
   try {
+    if ('CURSO_EMAILS_ATIVO' in env && env.CURSO_EMAILS_ATIVO === '1') {
+      await vincularCurso(env, verified.email, verified.uid);
+    }
     const hmac = await heatingOptoutHmac(verified.email, env.FORGET_HMAC_KEY);
     // Checa heating_optout e faz upsert na mesma instrução para eliminar corrida com a oposição (--optout).
     const res = await env.DB
@@ -366,6 +370,9 @@ export async function handleIdentidade(
   if (rawBody.byteLength === 0) return empty(204, cors);
   let convChanges: number | undefined;
   try {
+    if ('CURSO_EMAILS_ATIVO' in env && env.CURSO_EMAILS_ATIVO === '1') {
+      await vincularCurso(env, verified.email, verified.uid);
+    }
     const hmac = await heatingOptoutHmac(verified.email, env.FORGET_HMAC_KEY);
     const convRes = await env.DB
       .prepare(`INSERT INTO conversions

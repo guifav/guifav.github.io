@@ -1473,3 +1473,25 @@ test('W40 (#261): o Radar no heating: abertura e clique de radar@expert.guifav.d
   assert.deepEqual(await r.json(), { ok: true, ignorado: 'outro_topico' });
   assert.equal(s.rows('engagement_events').length, 4);
 });
+
+test('#306: bounce permanente e spam do curso suspendem as aulas mesmo com oposição ao heating', async () => {
+  const curso = 'chatgpt-no-dia-a-dia';
+  for (const [type, kind, status] of [
+    ['email.bounced','Permanent','bounced'], ['email.bounced','Transient','active'], ['email.complained',null,'unsubscribed'],
+  ]) {
+    const s = setup({heatingCursos:curso});
+    const email = 'curso@example.org';
+    const iso = new Date(NOW).toISOString();
+    s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+      .run(curso,email,iso);
+    s.db.prepare('INSERT INTO heating_optout(email_hmac,opted_out_at) VALUES (?,?)')
+      .run(await heatingOptoutHmac(email,s.env.FORGET_HMAC_KEY),iso);
+    const payload = { type, created_at:iso, data:{email_id:'curso_1',from:curso+'@guifav.dev',to:[email],bounce:{type:kind}} };
+    assert.equal((await s.run(webhookReq(payload,{sig:'invalida'}))).status,401);
+    assert.equal(s.rows('curso_inscricao')[0].emails,1);
+    assert.equal((await s.run(webhookReq(payload))).status,200);
+    assert.equal(s.rows('curso_inscricao')[0].status,status);
+    assert.equal(s.rows('curso_inscricao')[0].emails,Number(status==='active'));
+    assert.equal(s.rows('engagement_events').length,0);
+  }
+});

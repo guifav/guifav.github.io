@@ -1,0 +1,122 @@
+// Confirmação e saída têm finalidades diferentes e só POST altera uma opção
+// a partir de um link. A resposta do formulário não revela se há uma conta.
+import type { Env, Deps } from './index.ts';
+import { CHATGPT, guardaCurso, PERMITIDO, linhaZero, pararCurso } from './curso-estado.ts';
+import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from './curso-links.ts';
+import { boasVindas, enviarResend } from './curso-envio.ts';
+import { confirmacaoCurso, CURSO_URL } from './curso-email.ts';
+import { extractBearer, verifyIdToken } from './identidade.ts';
+import { normalizeEmail } from './email.ts';
+import { parseOrigem, type Origem } from './origem.ts';
+import { readBoundedBytes } from './resend-webhook.ts';
+import { checkBloqueado } from './bloqueio.ts';
+
+type Verificar = (token: string, ip: string, env: Env, deps: Deps) => Promise<boolean>;
+
+async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams, verificar: Verificar) {
+  if (env.CURSO_EMAILS_ATIVO !== '1' || !(await env.RL_IP.limit({ key: ip })).success) return;
+  const token = form.get('cf-turnstile-response');
+  const email = normalizeEmail(form.get('email') || '');
+  if (!email || !token || !await verificar(token, ip, env, deps)) return;
+  if (!(await env.RL_EMAIL.limit({ key: email })).success) return;
+  const guard = await guardaCurso(email, env);
+  const ok = await env.DB.prepare(`SELECT 1 AS ok WHERE ${PERMITIDO} AND NOT EXISTS (
+    SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
+    .bind(...guard, CHATGPT, email).first();
+  if (!ok) return;
+  const now = deps.now();
+  const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
+  const sair = await saidaCurso(email, env.CONFIRM_SECRET);
+  const msg = confirmacaoCurso(link, CURSO_URL + 'unsubscribe/?' + sair);
+  await enviarResend(env, deps, email, 'confirmar:' + now, msg, sair);
+}
+
+async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number) {
+  const db = env.DB;
+  if (env.CURSO_EMAILS_ATIVO !== '1' || !db.batch) return null;
+  if (await checkBloqueado(db, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
+  const guard = await guardaCurso(email, env);
+  const when = new Date(deps.now()).toISOString();
+  const key = [CHATGPT, email];
+  const result = await db.batch([
+    db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,emails,fonte,proxima_aula,opcao_em,
+        origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
+      SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${PERMITIDO}
+      ON CONFLICT(curso,email) DO NOTHING`)
+      .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
+        o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard),
+    db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?,
+        uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
+          CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
+      WHERE curso=? AND email=? AND emails=0 AND status NOT IN ('completed','bounced')
+        AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${PERMITIDO}`)
+      .bind(when, uid, uid, ...key, new Date(issued).toISOString(), uid, ...guard),
+    linhaZero(env, email, guard),
+  ]);
+  const created = result[0].meta?.changes === 1;
+  if (!created && !result[1].meta?.changes) {
+    const row = await db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`)
+      .bind(...key, ...guard).first<{emails: number}>();
+    return row?.emails === 1 ? { created: false, emails: true } : null;
+  }
+  // O consentimento já está persistido. Uma falha no envio não o desfaz.
+  try { await boasVindas(env, deps, email); } catch { console.error('curso: boas-vindas indisponíveis'); }
+  return { created, emails: true };
+}
+
+export async function handleCursoEmails(req: Request, env: Env, deps: Deps, verificar: Verificar) {
+  const url = new URL(req.url);
+  const origem = req.headers.get('origin');
+  const sair = url.pathname === '/curso/descadastro';
+  const confirmar = url.pathname === '/curso/confirmar';
+  const metodos = sair || confirmar ? ['POST'] : ['PUT', 'POST'];
+  const headers = {
+    'access-control-allow-origin': sair || confirmar ? '*' : env.SITE_ORIGIN,
+    'access-control-allow-methods': metodos.join(', '),
+    'access-control-allow-headers': 'content-type, authorization',
+    'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+  };
+  const vazio = (status: number) => new Response(null, { status, headers });
+  if (!sair && !confirmar && origem !== env.SITE_ORIGIN) return vazio(403);
+  if (req.method === 'OPTIONS') return vazio(204);
+  if (!metodos.includes(req.method)) return vazio(405);
+  const anonimo = !sair && !confirmar && req.method === 'POST';
+  try {
+    const raw = await readBoundedBytes(req, 4096);
+    if (raw === null) return vazio(anonimo ? 202 : 413);
+    const form = new URLSearchParams(new TextDecoder().decode(raw));
+    const ip = req.headers.get('cf-connecting-ip') ?? 'desconhecido';
+    if (sair) {
+      const email = await validarSaida(url.search ? url.searchParams : form, env);
+      if (!email) return vazio(400);
+      await pararCurso(env, email, new Date(deps.now()).toISOString(), 'unsubscribed');
+      return vazio(204);
+    }
+    if (anonimo) {
+      deps.waitUntil(solicitar(env, deps, ip, form, verificar).catch(() => console.error('curso: confirmação indisponível')));
+      return vazio(202);
+    }
+    if (!(await env.RL_CURSO.limit({ key: ip })).success) return vazio(429);
+    if (confirmar) {
+      const v = await validarEntrada(form, env.CONFIRM_SECRET, deps.now());
+      if (!v) return vazio(400);
+      const r = await ativar(env, deps, v.email, null, v.origem, v.issued);
+      return r ? Response.json(r, { headers }) : vazio(409);
+    }
+    const token = extractBearer(req.headers.get('authorization'));
+    if (!token) return vazio(401);
+    const v = await verifyIdToken(token, deps);
+    if (!v.ok) return vazio(401);
+    if (form.get('emails') === '0') {
+      await pararCurso(env, v.email, new Date(deps.now()).toISOString(), 'unsubscribed');
+      return Response.json({ created: false, emails: false }, { headers });
+    }
+    if (form.get('emails') !== '1') return vazio(400);
+    if (env.CURSO_EMAILS_ATIVO !== '1') return vazio(503);
+    const r = await ativar(env, deps, v.email, v.uid, parseOrigem(form), deps.now());
+    return r ? Response.json(r, { headers }) : vazio(409);
+  } catch {
+    console.error('curso: opção de email indisponível');
+    return vazio(anonimo ? 202 : 500);
+  }
+}
