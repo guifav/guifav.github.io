@@ -20,15 +20,15 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   if (!email || !token || !await verificar(token, ip, env, deps)) return;
   if (!(await env.RL_EMAIL.limit({ key: email })).success) return;
   const guard = await guardaCurso(email, env);
-  const ok = await env.DB.prepare(`SELECT 1 AS ok WHERE ${PERMITIDO} AND NOT EXISTS (
+  const permitido = () => env.DB.prepare(`SELECT 1 AS ok WHERE ${PERMITIDO} AND NOT EXISTS (
     SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
     .bind(...guard, CHATGPT, email).first();
-  if (!ok) return;
+  if (!await permitido()) return;
   const now = deps.now();
   const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
   const sair = await saidaCurso(email, env.CONFIRM_SECRET);
   const msg = confirmacaoCurso(link, CURSO_URL + 'unsubscribe/?' + sair);
-  await enviarResend(env, deps, email, 'confirmar:' + now, msg, sair);
+  await enviarResend(env, deps, email, 'confirmar:' + now, msg, sair, permitido);
 }
 
 async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number) {

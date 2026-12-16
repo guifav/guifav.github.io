@@ -125,7 +125,10 @@ não enviam nada nessa configuração. O descadastro continua disponível.
    assinados no app. Os links novos usam `CONFIRM_SECRET` com finalidades
    distintas para entrada e saída.
 3. Publique o Worker com a chave em zero e confira a agenda. No ambiente
-   local, use `wrangler dev --test-scheduled` e acesse
+   local, aplique as migrações em `workers/admin` com
+   `wrangler d1 migrations apply blog-admin --local --persist-to <diretório>`.
+   Use a mesma pasta absoluta em `workers/newsletter` com
+   `wrangler dev --test-scheduled --persist-to <diretório>` e acesse
    `/cdn-cgi/local/scheduled?cron=*/10+12+*+*+*`. Para testar os fluxos de
    envio com relógio, banco e Resend simulados, use `npm test`.
 4. Teste um único modelo no endereço confirmado do Gui, fora do cron e
@@ -147,7 +150,9 @@ O cron roda das 9h às 9h50 de Brasília, de dez em dez minutos. Atende até
 curso, o email e o tipo de envio com o identificador da aula ou a data
 local, quando aplicável. Reservas vencidas e falhas podem ser repetidas
 até três vezes dentro das primeiras 24 horas. A limpeza mantém os
-diários por 30 dias. As demais chaves impedem repetições enquanto a
+diários por 30 dias mesmo com o envio desligado. A reserva do diário
+também ocupa o dia efetivo da tentativa, incluindo quando a repetição
+acontece no dia seguinte. As demais chaves impedem repetições enquanto a
 inscrição existir. A remoção do curso elimina todas as chaves.
 
 ## Deploy

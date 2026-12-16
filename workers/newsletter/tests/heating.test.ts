@@ -9,6 +9,7 @@ import { handle, type Env } from '../src/index.ts';
 import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { forgetHmac, heatingOptoutHmac } from '../src/forget.ts';
 import { MAX_WEBHOOK_BODY, clickDestino, campanhaDe, mensagemDe, uaClasse } from '../src/resend-webhook.ts';
+import { guardaCurso, CHATGPT } from '../src/curso-estado.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -1494,4 +1495,16 @@ test('#306: bounce permanente e spam do curso suspendem as aulas mesmo com oposi
     assert.equal(s.rows('curso_inscricao')[0].emails,Number(status==='active'));
     assert.equal(s.rows('engagement_events').length,0);
   }
+});
+
+test('#306: webhook atrasado não recria o histórico de uma pessoa esquecida no curso', async () => {
+  const s = setup({heatingCursos:CHATGPT});
+  const email = 'curso@example.org';
+  const iso = new Date(NOW).toISOString();
+  s.db.prepare('INSERT INTO curso_esquecido(context,email_hmac,forgotten_at) VALUES (?,?,?)')
+    .run(...await guardaCurso(email,s.env),iso);
+  const payload = {type:'email.opened',created_at:iso,data:{email_id:'curso_1',from:CHATGPT+'@guifav.dev',to:[email]}};
+  assert.equal((await s.run(webhookReq(payload))).status,200);
+  assert.equal(s.rows('engagement_events').length,0);
+  assert.equal(s.rows('curso_inscricao').length,0);
 });

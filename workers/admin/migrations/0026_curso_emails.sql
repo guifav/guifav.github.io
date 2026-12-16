@@ -7,3 +7,8 @@ ALTER TABLE curso_email_envio ADD COLUMN feitas INTEGER CHECK (feitas BETWEEN 0 
 ALTER TABLE curso_email_envio ADD COLUMN iniciado_em TEXT;
 -- Descadastro ou nova opção invalida links de confirmação anteriores.
 ALTER TABLE curso_inscricao ADD COLUMN opcao_em TEXT;
+
+-- O retry de um diário de ontem também ocupa o dia de hoje em São Paulo.
+-- Os outros modelos usam NULL e podem coexistir com o diário.
+ALTER TABLE curso_email_envio ADD COLUMN dia_envio TEXT;
+CREATE UNIQUE INDEX curso_diario_dia ON curso_email_envio(curso,email,dia_envio);

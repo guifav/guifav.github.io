@@ -220,3 +220,146 @@ test('A última rodada avisa a contagem excedente e atende no máximo vinte por 
   await s.rodada();
   assert.equal(s.mensagens.length,22);
 });
+
+test('o retry do diário anterior consome o dia efetivo até a próxima meia-noite de São Paulo', async () => {
+  const s = montar();
+  s.inscrever();
+  s.avancar(50 * 60000);
+  s.responder(() => new Response('{}', {status: 503}));
+  await capturaErros(s.rodada);
+  s.avancar(DIA - 50 * 60000);
+  s.responder(() => new Response('{}'));
+  await Promise.all([s.rodada(), s.rodada()]);
+  s.avancar(600000);
+  await s.rodada();
+  assert.equal(s.mensagens.length, 2);
+  assert.equal(s.envios().length, 1);
+  assert.equal(s.envios()[0].dia_envio, '2026-12-17');
+  assert.equal(s.inscricoes()[0].sem_praticar, 1);
+  s.avancar(DIA);
+  await s.rodada();
+  assert.equal(s.mensagens.length, 3);
+});
+
+test('vinte diários obsoletos após sincronização não impedem a 21ª pessoa de receber', async () => {
+  const s = montar();
+  for (let n = 0; n < 20; n++) s.inscrever('teste'+n+'@example.org', 'U'+n);
+  s.responder(() => new Response('{}', {status: 503}));
+  await capturaErros(s.rodada);
+  s.avancar(600000);
+  s.raw.prepare(`INSERT INTO curso_progresso SELECT curso,email,1,uid,? FROM curso_inscricao`)
+    .run(new Date(s.deps.now()).toISOString());
+  s.inscrever();
+  s.responder(() => new Response('{}'));
+  await s.rodada();
+  assert.equal(s.mensagens.length, 21);
+  assert.deepEqual(s.mensagens[20].body.to, [um]);
+});
+
+test('conclusão enviada durante desmarcação encerra o curso ao remarcar sem repetir o email', async () => {
+  const s = montar();
+  s.inscrever();
+  for (let n = 1; n < 31; n++) await s.aula(n, true);
+  s.avancar(500);
+  s.responder(() => {
+    s.raw.exec('DELETE FROM curso_progresso WHERE aula=31');
+    return new Response('{}');
+  });
+  await s.aula(31);
+  assert.equal(s.inscricoes()[0].status, 'active');
+  s.avancar(500);
+  await s.aula(31);
+  await s.rodada();
+  assert.equal(s.mensagens.length, 1);
+  assert.equal(s.inscricoes()[0].status, 'completed');
+  assert.equal(s.inscricoes()[0].emails, 0);
+});
+
+test('uma prática durante o envio preserva a data de entrega sem avançar a sequência', async () => {
+  const s = montar();
+  s.inscrever();
+  s.raw.exec('UPDATE curso_inscricao SET sem_praticar=4');
+  s.responder(() => {
+    s.avancar(1000);
+    s.raw.prepare('INSERT INTO curso_progresso VALUES (?,?,?,?,?)').run(CHATGPT,um,1,'Conta1',new Date(s.deps.now()).toISOString());
+    s.raw.exec('UPDATE curso_inscricao SET sem_praticar=0');
+    return new Response('{}');
+  });
+  await s.rodada();
+  const i = s.inscricoes()[0];
+  assert.equal(i.ultimo_email_em, new Date(s.deps.now()).toISOString());
+  assert.equal(i.sem_praticar, 0);
+  assert.equal(i.status, 'active');
+});
+
+test('conclusão silenciosa após saída, inclusive se só a rodada detectar as 31 aulas', async () => {
+  for (const cron of [false, true]) {
+    const s = montar();
+    s.inscrever();
+    await s.rota('descadastro', await saidaCurso(um, secret));
+    for (let n = 1; n <= 30; n++) await s.aula(n, true);
+    if (cron) {
+      s.raw.prepare('INSERT INTO curso_progresso VALUES (?,?,?,?,?)').run(CHATGPT,um,31,'Conta1',new Date(START).toISOString());
+      await s.rodada();
+    } else await s.aula(31);
+    assert.equal(s.inscricoes()[0].status, 'completed');
+    assert.equal(s.inscricoes()[0].emails, 0);
+    assert.equal(s.mensagens.length, 0);
+  }
+});
+
+test('saída durante a consulta de bloqueio impede entrega e remoção impede confirmação', async () => {
+  for (const confirmar of [false,true]) {
+    const s=montar();
+    if (!confirmar) s.inscrever();
+    const guard=await guardaCurso(um,s.env);
+    const prepare=s.env.DB.prepare.bind(s.env.DB);
+    let passou=false;
+    s.env.DB.prepare=(sql:string)=>{
+      if (sql.includes('FROM email_bloqueado')) {
+        passou=true;
+        if (confirmar) {
+          s.raw.prepare('INSERT INTO curso_esquecido(context,email_hmac,forgotten_at) VALUES (?,?,?)')
+            .run(...guard,new Date(START).toISOString());
+        } else s.raw.exec("UPDATE curso_inscricao SET emails=0, status='unsubscribed'");
+      }
+      return prepare(sql);
+    };
+    await capturaErros(async()=>{
+      if (confirmar) await s.rota('emails',new URLSearchParams({email:um,'cf-turnstile-response':'ok'}).toString());
+      else await s.rodada();
+    });
+    assert.equal(passou,true);
+    assert.equal(s.mensagens.length,0);
+    assert.ok(!s.envios().some(e=>e.estado==='enviado'));
+  }
+});
+
+test('envio desligado conserva a limpeza de 30 dias e permite finalizar as 31 aulas', async()=>{
+  const s=montar();
+  s.inscrever();
+  await s.rodada();
+  s.env.CURSO_EMAILS_ATIVO='0';
+  s.avancar(31*DIA);
+  await s.rodada();
+  assert.equal(s.envios().length,0);
+  for(let n=1;n<=31;n++) await s.aula(n,true);
+  assert.equal(s.inscricoes()[0].status,'completed');
+  assert.equal(s.inscricoes()[0].emails,0);
+  assert.equal(s.mensagens.length,1);
+});
+
+test('última rodada conta tanto falhas recentes quanto tentativas esgotadas', async()=>{
+  for (const repeticoes of [0,3]) {
+    const s=montar();
+    s.inscrever();
+    s.responder(()=>new Response('{}',{status:503}));
+    s.avancar((50-10*repeticoes)*60000);
+    await capturaErros(async()=>{
+      for(let n=0;n<repeticoes;n++){ await s.rodada(); s.avancar(600000); }
+    });
+    const logs=await capturaErros(s.rodada);
+    assert.ok(logs.includes('curso: pendentes na última rodada 1'));
+    assert.equal(s.mensagens.length,1+repeticoes);
+  }
+});
