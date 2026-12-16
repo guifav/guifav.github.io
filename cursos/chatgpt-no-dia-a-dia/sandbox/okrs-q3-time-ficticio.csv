@@ -1,0 +1,13 @@
+okr_id,objetivo,kr,owner_apelido,target,actual,progresso_pct,status,risco,notas
+O1-KR1,Reduzir churn de Tier 1,NPS médio Tier 1 >= 55,Pedro,55,42,76,vermelho,"Tendência cai há 3 sprints; correlaciona com TMA",
+O1-KR2,Reduzir churn de Tier 1,Churn mensal Tier 1 <= 1.2%,Pedro,1.2,1.8,67,vermelho,"Cancelamento da TransLogix em abril puxou","Dependência com O2-KR2: contratação de SDR pode ajudar se fechar"
+O1-KR3,Reduzir churn de Tier 1,Tempo de resposta SLA <= 4h,Pedro,4,3.2,100,verde,Bom desempenho,
+O2-KR1,Expandir motor de growth,Leads MQL/mês >= 800,Lia,800,920,100,verde,"Acima do alvo desde fev",
+O2-KR2,Expandir motor de growth,Vagas SDR contratadas (de 5),Lia,5,1,20,vermelho,"4 candidatos finalistas reprovados em referência","Lia mencionou em 1:1 que squad de growth está sobrecarregado"
+O2-KR3,Expandir motor de growth,CAC payback <= 12 meses,Lia,12,14,71,amarelo,"Subiu por causa do baixo conversion no funil",
+O3-KR1,Lançar feature de retenção (Hub),Hub lançado até final de Q3,Marcos,1,1,100,verde,"Lançado na semana 4 do trimestre, 50% mais rápido que estimado",
+O3-KR2,Lançar feature de retenção (Hub),Adoção Hub no Tier 1 >= 40%,Marcos,40,27,68,amarelo,"Subindo, mas tendência puxada pelos contratos novos",
+O3-KR3,Lançar feature de retenção (Hub),NPS de adopters >= 60,Marcos,60,68,100,verde,"Adopters muito felizes; problema é só a base",
+O4-KR1,Performance do time,1:1 quinzenal com 100% do time,Você,100,100,100,verde,Mantido o trimestre todo,
+O4-KR2,Performance do time,Plano de carreira documentado para sêniores,Você,3,1,33,vermelho,"Não priorizei; só fechei com a Lia até agora",
+O4-KR3,Performance do time,Promoções/movimentações intencionais,Você,2,0,0,vermelho,"Pendente revisão de Q4",

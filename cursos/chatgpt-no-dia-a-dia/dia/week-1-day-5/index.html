@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-curso-texto>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Ensine seu padrão com exemplos | ChatGPT no dia a dia | Guilherme Favaron</title>
+  <meta name="description" content="Às vezes você não quer &#x27;as melhores práticas&#x27;; você quer um trabalho que reflita seu gosto, seu julgamento.">
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Ensine seu padrão com exemplos | ChatGPT no dia a dia | Guilherme Favaron">
+  <meta property="og:description" content="Às vezes você não quer &#x27;as melhores práticas&#x27;; você quer um trabalho que reflita seu gosto, seu julgamento.">
+  <meta property="og:url" content="https://guifav.dev/cursos/chatgpt-no-dia-a-dia/dia/week-1-day-5/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <link rel="canonical" href="https://guifav.dev/cursos/chatgpt-no-dia-a-dia/dia/week-1-day-5/">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <link rel="stylesheet" href="/assets/curso-texto.css?v=17dd7c6b425b">
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'cursos'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container wide">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+    <main class="curso-texto" data-dias="week-1-day-0 week-1-day-1 week-1-day-2 week-1-day-3 week-1-day-4 week-1-day-5 week-1-day-6 week-1-day-7 week-2-day-8 week-2-day-9 week-2-day-10 week-2-day-11 week-2-day-12 week-2-day-13 week-2-day-14 week-3-day-15 week-3-day-16 week-3-day-17 week-3-day-18 week-3-day-19 week-3-day-20 week-3-day-21 week-4-day-22 week-4-day-23 week-4-day-24 week-4-day-25 week-4-day-26 week-4-day-27 week-4-day-28 week-4-day-29 week-4-day-30">
+      <div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="/cursos/chatgpt-no-dia-a-dia/">ChatGPT no dia a dia</a></div>
+      <div class="leitura">
+        <article class="dia">
+<a href="/cursos/chatgpt-no-dia-a-dia/#aulas">Todas as aulas</a>
+<header><span class="rotulo">Dia 5 de 30</span>
+<h1>Ensine seu padrão com exemplos</h1><p>Às vezes você não quer &#x27;as melhores práticas&#x27;; você quer um trabalho que reflita seu gosto, seu julgamento. A forma mais simples de ensinar isso à IA é dar exemplos do que você considera bom, e pedir pra ela articular o que esses exemplos têm em comum.</p></header>
+<ol><li>Abra chat.openai.com em duas abas. Em cada uma, o melhor modelo de raciocínio do seu plano no seletor.</li></ol>
+<div class="comparar"><section><h3>Aba 1 — sem padrão</h3><section class="prompt" data-clarity-mask="true"><h3>Cole na Aba 1</h3><div class="prompt-body">Escreva um comunicado de uma CEO para a empresa sobre um trimestre em que erramos a meta de receita por 8%. Não me pergunte nada de volta. Isto é um exemplo hipotético.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
+<p>Não leia ainda. Vá pra Aba 2.</p></section><section><h3>Aba 2 — com 3 exemplos</h3><section class="prompt" data-clarity-mask="true"><h3>Cole na Aba 2</h3><div class="prompt-body">Aqui estão três exemplos de comunicação executiva que considero excelente. O que eles têm em comum? Articule os princípios específicos que fazem os três funcionarem. Seja preciso.
+
+Exemplo 1 — Status mensal de uma diretora de Operações:
+Outubro fechou com NPS subindo de 42 para 51 — primeira vez acima de 50 em 18 meses. Dois movimentos: redução do TMA de 8 para 5 minutos e o playbook novo de retenção que aplica desde o ticket. Risco pra novembro: a curva de contratação de SDR está atrasada — vamos fechar o trimestre com 4 vagas em aberto se não acelerar. Detalho na quinta. Resumo: estou movendo headcount aprovado de marketing pra inside sales por 60 dias.
+
+Exemplo 2 — Comunicado de um head de Engenharia:
+A partir do próximo trimestre, Backend e Plataforma viram um único time sob a Mariana. Motivo: estamos rodando duas squads sobre o mesmo monorepo, com on-call separado e roadmaps que se atropelam toda semana. A consolidação reduz handoffs e dá clareza de prioridade. Ninguém é desligado, e o Felipe (que liderava Backend) assume um novo escopo de DevX. Mariana e eu marcamos 1:1 com todo mundo dos dois times esta semana — se a sua leitura for diferente da minha, é o momento de me dizer.
+
+Exemplo 3 — Diretor de Produto após incidente:
+Na quarta tivemos um problema na ingestão de eventos que durou 1h12 e afetou parcialmente os relatórios de ~30% dos clientes. Causa imediata: alteração no parser que não passou pela validação que adicionamos em julho. Hot fix subiu na quarta à noite. O problema sistêmico não é a alteração — é que nosso review automatizado tinha uma exceção criada há 9 meses pra outro contexto que ninguém revogou. Removemos a exceção e adicionamos lembrete trimestral pra revisar gates ativos. Quem fez a alteração seguiu um caminho que nós deixamos aberto.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
+<p>Leia os princípios que ele extrair. Depois cole o follow-up:</p>
+<section class="prompt" data-clarity-mask="true"><h3>Follow-up na Aba 2</h3><div class="prompt-body">Agora escreva um comunicado de uma CEO para a empresa sobre um trimestre em que erramos a meta de receita por 8%. Aplique aqueles princípios. Não me pergunte nada de volta. Isto é hipotético.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section></section></div>
+<p>Volte pra Aba 1. Leia os dois comunicados lado a lado.</p>
+<p>O primeiro é o que a IA produz por padrão. O segundo foi escrito pra um padrão específico que você definiu via exemplos. Uma vez que seus padrões estão explícitos, você pode reusá-los em qualquer lugar.</p>
+<p>Você terminou por hoje. Amanhã: aprender a destravar.</p>
+<section class="resumo"><h2>Para lembrar</h2><p>Mostre 3 exemplos de trabalho que você considera bom e a IA escreve pra esse padrão.</p></section>
+<details><summary>Por que exemplos funcionam melhor que instruções?</summary><p>Instrução é abstração (&#x27;seja claro e direto&#x27;) que cabe em qualquer interpretação. Exemplo é evidência: a IA pode pattern-match contra os exemplos e replicar características concretas — comprimento de frase, distribuição de detalhe, equilíbrio entre dado e contexto. Você consegue reproduzir o que admira sem precisar nomear o que admira.</p></details><details><summary>Quantos exemplos preciso?</summary><p>Três é o ponto sweet. Um é anedota; dois é coincidência; três força a IA a generalizar (e você consegue ler os princípios extraídos pra ver se está alinhado com o que você queria). Mais que cinco geralmente é retorno decrescente.</p></details>
+<div class="concluir"><button type="button" data-marcar="6" aria-pressed="false" disabled>Marcar como concluída</button></div>
+<nav class="paginacao" aria-label="Aulas"><a href="/cursos/chatgpt-no-dia-a-dia/dia/week-1-day-4/">Dia anterior</a><a class="acao" href="/cursos/chatgpt-no-dia-a-dia/dia/week-1-day-6/">Próximo dia</a></nav>
+</article>
+        <aside class="apoio">
+          <section class="progresso">
+            <h2>Seu progresso</h2>
+            <p id="contagem">31 aulas abertas</p>
+            <progress value="0" max="31" aria-labelledby="contagem"></progress>
+            <p id="estado" role="status">Sem login, o progresso fica neste navegador.</p>
+            <button type="button" id="entrar" hidden>Entrar com Google</button>
+            <button type="button" id="tentar" hidden>Tentar de novo</button>
+          </section>
+          <section class="emails" id="emails" data-clarity-mask="true">
+<h2>Uma aula por email</h2>
+<p>Receba as aulas e os lembretes do curso. Você pode parar quando quiser, aqui ou pelo link em cada email.</p>
+<form id="email-curso" hidden>
+<label>Seu email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<div data-turnstile="0x4AAAAAAF8raRhCn4ciudgW"></div>
+<button>Receber as aulas por email</button>
+</form>
+<button type="button" id="preferencia" hidden>Receber as aulas por email</button>
+<p role="status"></p><a href="/privacidade/#cursos">Como uso seus dados</a>
+</section>
+          <a href="/cursos/chatgpt-no-dia-a-dia/sandbox/">Arquivos para praticar</a>
+        </aside>
+      </div>
+    </main>
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=7ecbad419a2b"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+  <script src="/assets/curso-texto.js?v=fe6b6584fce4"></script>
+</body>
+</html>

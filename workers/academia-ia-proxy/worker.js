@@ -91,10 +91,10 @@ function sessionTarget(next) {
 async function fromPages(request, url, preview) {
   const path = url.pathname.slice(BASE.length);
   const route = path.replace(/\/$/, "");
-  const unsubscribe = route === "/unsubscribe";
+  const privatePage = route === "/unsubscribe" || route === "/confirmar";
   const headers = new Headers({ "Cache-Control": "private, no-store" });
-  if (preview || unsubscribe || NOINDEX) headers.set("X-Robots-Tag", "noindex, nofollow");
-  if (unsubscribe || route === "/api/drip/session") headers.set("Referrer-Policy", "no-referrer");
+  if (preview || privatePage || NOINDEX) headers.set("X-Robots-Tag", "noindex, nofollow");
+  if (privatePage || route === "/api/drip/session") headers.set("Referrer-Policy", "no-referrer");
   if (request.method !== "GET" && request.method !== "HEAD") {
     headers.set("Allow", "GET, HEAD");
     return new Response(null, { status: 405, headers });
@@ -113,14 +113,14 @@ async function fromPages(request, url, preview) {
   // A rota da zona usa o próprio domínio para alcançar a origem (GitHub
   // Pages). O HTML de descadastro lê a query no navegador. Mesmo o 404
   // genérico do site contém analytics, então não o sirva nesse endereço.
-  if (!unsubscribe && path !== "/" && !DAY.test(path) && !path.startsWith("/sandbox/")) {
+  if (!privatePage && path !== "/" && !DAY.test(path) && !path.startsWith("/sandbox/")) {
     return new Response(null, { status: 404, headers });
   }
-  const target = unsubscribe ? BASE + "/unsubscribe/" : url.pathname;
+  const target = privatePage ? BASE + route + "/" : url.pathname;
   const page = await fetch(PUBLIC + target, {
     method: request.method, redirect: "manual", cache: "no-store",
   });
-  if (unsubscribe && page.status !== 200) return new Response(null, { status: 503, headers });
+  if (privatePage && page.status !== 200) return new Response(null, { status: 503, headers });
   const out = new Response(page.body, page);
   headers.forEach((value, key) => out.headers.set(key, value));
   return out;

@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Gera o ChatGPT no dia a dia a partir de dados/. Use --check no CI."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from html import escape as esc
+import json
+from pathlib import Path
+import re
+
+from rodape import rodape
+from build_msai import description, existing, shared_parts, write_tree
+
+ROOT = Path(__file__).resolve().parents[1]
+SLUG = "chatgpt-no-dia-a-dia"
+BASE = "/cursos/" + SLUG + "/"
+OUT = ROOT / "cursos" / SLUG
+DATA = ROOT / "dados" / SLUG
+SITE = "https://guifav.dev"
+NAME = "ChatGPT no dia a dia"
+PREVIEW = True
+OS = {"mac": "Mac", "windows": "Windows"}
+SLOTS = {"jobTitle", "workplace"}
+SANDBOX = {f.name: f.read_text() for f in DATA.iterdir() if f.suffix in {".md", ".csv"}}
+DIAG = json.loads((DATA / "diagnostico.json").read_text())
+TRACKS = {t["id"] for t in DIAG["tracks"]}
+
+
+def asset(name):
+    path = ROOT / "assets" / name
+    return "/assets/" + name + "?v=" + hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def fields(obj, names):
+    check(isinstance(obj, dict) and set(obj) == set(names.split()), f"Campos inesperados, esperado {names}")
+
+
+def plain(s):
+    check(isinstance(s, str) and s.strip(), "Texto vazio")
+    check(not re.search(r"~~|[*{}\x60]|\]\(|<(?!(?:destinatário>))|(?:^|\n)\s*#{1,6}\s|__|(?<!\w)_(?=\S)", s), "Marcação desconhecida")
+    return esc(s)
+
+
+def inline(s):
+    def link(m):
+        name = m[1].rstrip(".")
+        check(name in SANDBOX, "Arquivo desconhecido")
+        url = BASE + "sandbox/" + name
+        return f'<a href="{url}" download>{url}</a>' + m[1][len(name):]
+
+    parts = s.split("**")
+    check(len(parts) % 2 == 1, "Negrito sem fechamento")
+    result = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            check(part.strip(), "Negrito vazio")
+        text = plain(part) if part.strip() else part
+        text = re.sub(BASE + r"sandbox/([a-zA-Z0-9_.-]+)", link, text)
+        result.append(f"<strong>{text}</strong>" if i % 2 else text)
+    return "".join(result)
+
+
+def prompt(b):
+    fields(b, "type label body" + (" slots" if "slots" in b else ""))
+    slots = {}
+    for slot in b.get("slots", []):
+        fields(slot, "key label default")
+        key = slot["key"]
+        check(key in SLOTS and key not in slots, "Campo de prompt desconhecido")
+        slots[key] = slot
+    parts = re.split(r"\{\{([a-zA-Z]+)\}\}", b["body"])
+    check(set(parts[1::2]) == set(slots), "Campos do prompt divergentes")
+    for i in range(1, len(parts), 2):
+        slot = slots[parts[i]]
+        parts[i] = (f'<input data-slot="{slot["key"]}" aria-label="{plain(slot["label"])}" autocomplete="off" '
+                    f'placeholder="{plain(slot["default"])}" size="{min(24,len(slot["default"])+2)}">')
+    text = "".join(x if i % 2 else inline(x) for i, x in enumerate(parts))
+    return (f'<section class="prompt" data-clarity-mask="true"><h3>{plain(b["label"])}</h3>'
+            f'<div class="prompt-body">{text}</div><button type="button" data-copy>Copiar prompt</button>'
+            '<span role="status"></span></section>')
+
+
+def diagnostic():
+    questions = []
+    for q in DIAG["questions"]:
+        answers = "".join(f'<option value="{esc(k)}">{esc(v)}</option>' for k, v in q["options"].items())
+        questions.append(f'<label>{esc(q["label"])}<select name="{q["id"]}" required>'
+                         f'<option value="">Escolha uma opção</option>{answers}</select></label>')
+    tracks = "".join(f'<section data-result="{t["id"]}" hidden><h3>{esc(t["name"])}</h3>'
+                     f'<p>{esc(t["tagline"])}</p></section>' for t in DIAG["tracks"])
+    hints = "".join(f'<p data-hint="{k}" hidden>{esc(v)}</p>' for k, v in DIAG["hints"].items())
+    return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2><form id="diagnostico" hidden>'
+            f'{"".join(questions)}<button>Descobrir minha trilha</button></form>'
+            f'<div id="resultado" tabindex="-1" hidden>{tracks}{hints}'
+            '<button type="button" data-redo>Refazer diagnóstico</button></div>'
+            '<p>A trilha e a data ficam só neste navegador.</p>'
+            '<label>Quando você quer começar? <input type="date" id="compromisso"></label></section>')
+
+
+def block(b):
+    kind = b["type"]
+    if kind == "paragraph":
+        fields(b, "type content")
+        return f'<p>{inline(b["content"])}</p>'
+    if kind == "subheading":
+        fields(b, "type text")
+        return f'<h2>{inline(b["text"])}</h2>'
+    if kind == "numbered":
+        fields(b, "type steps")
+        return "<ol>" + "".join(f"<li>{inline(s)}</li>" for s in b["steps"]) + "</ol>"
+    if kind == "prompt-fillable":
+        return prompt(b)
+    if kind == "diagnostic":
+        fields(b, "type")
+        return diagnostic()
+    if kind in {"callout", "track-callout"}:
+        attr = ""
+        fields(b, "type variant title body" + (" tracks" if kind == "track-callout" else ""))
+        if kind == "track-callout":
+            check(set(b["tracks"]) <= TRACKS, "Trilha desconhecida")
+            attr = f' data-for="{" ".join(b["tracks"])}"'
+        check(b["variant"] in ("warning", "info", "tip"), "Destaque desconhecido")
+        return (f'<aside class="dica {b["variant"]}"{attr}><h3>{inline(b["title"])}</h3>'
+                f'<p>{inline(b["body"])}</p></aside>')
+    if kind == "rubric":
+        fields(b, "type title criteria")
+        items = []
+        for c in b["criteria"]:
+            fields(c, "criterion good bad")
+            items.append(f'<section><h4>{inline(c["criterion"])}</h4><p><b>Bom</b> {inline(c["good"])}</p>'
+                         f'<p><b>Ruim</b> {inline(c["bad"])}</p></section>')
+        return f'<section class="rubrica"><h3>{inline(b["title"])}</h3>{"".join(items)}</section>'
+    if kind == "comparison":
+        fields(b, "type panels")
+        panels = []
+        for p in b["panels"]:
+            fields(p, "label blocks")
+            panels.append(f'<section><h3>{inline(p["label"])}</h3>{blocks(p["blocks"])}</section>')
+        return '<div class="comparar">' + "".join(panels) + "</div>"
+    if kind == "os-tabs":
+        fields(b, "type tabs")
+        buttons, panels = [], []
+        for tab in b["tabs"]:
+            fields(tab, "os blocks")
+            os = tab["os"]
+            label = OS[os]
+            buttons.append(f'<button type="button" id="tab-{os}" role="tab" aria-controls="os-{os}">{label}</button>')
+            panels.append(f'<section role="tabpanel" tabindex="0" aria-labelledby="tab-{os}" id="os-{os}">'
+                          f'<h3>{label}</h3>{blocks(tab["blocks"])}</section>')
+        return f'<div role="tablist" aria-label="Sistema operacional" hidden>{"".join(buttons)}</div>{"".join(panels)}'
+    raise ValueError(f"Bloco desconhecido {kind}")
+
+
+def blocks(items):
+    return "\n".join(block(b) for b in items)
+
+
+def path(day):
+    return BASE + "dia/" + day["id"] + "/"
+
+
+def index(program):
+    weeks = []
+    for w in program["weeks"]:
+        fields(w, "id weekLabel theme summary days")
+        links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
+                        f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}</b>'
+                        '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
+        weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
+                     f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p><ol>{links}</ol></section>')
+    return '<div id="aulas">' + "\n".join(weeks) + '</div>'
+
+
+def optin():
+    key, = re.findall(r'data-sitekey="([A-Za-z0-9_-]+)"', (ROOT / "index.html").read_text())
+    return f"""<section class="emails" id="emails" data-clarity-mask="true">
+<h2>Uma aula por email</h2>
+<p>Receba as aulas e os lembretes do curso. Você pode parar quando quiser, aqui ou pelo link em cada email.</p>
+<form id="email-curso" hidden>
+<label>Seu email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<div data-turnstile="{key}"></div>
+<button>Receber as aulas por email</button>
+</form>
+<button type="button" id="preferencia" hidden>Receber as aulas por email</button>
+<p role="status"></p><a href="/privacidade/#cursos">Como uso seus dados</a>
+</section>"""
+
+
+def lesson(day, days):
+    n = day["aula"]
+    notes = []
+    for item in day.get("explainers", []):
+        fields(item, "title body")
+        notes.append(f'<details><summary>{inline(item["title"])}</summary><p>{inline(item["body"])}</p></details>')
+    prev = f'<a href="{path(days[n-2])}">Dia anterior</a>' if n > 1 else ""
+    nxt = (f'<a class="acao" href="{path(days[n])}">Próximo dia</a>' if n < len(days)
+           else f'<a href="{BASE}">Voltar ao curso</a>')
+    return f"""<article class="dia">
+<a href="{BASE}#aulas">Todas as aulas</a>
+<header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
+<h1>{plain(day["title"])}</h1><p>{inline(day["subtitle"])}</p></header>
+{blocks(day["blocks"])}
+<section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
+{''.join(notes)}
+<div class="concluir"><button type="button" data-marcar="{n}" aria-pressed="false" disabled>Marcar como concluída</button></div>
+<nav class="paginacao" aria-label="Aulas">{prev}{nxt}</nav>
+</article>"""
+
+
+def landing(program, days):
+    return f"""<header class="capa">
+<div><span class="rotulo">Curso gratuito &nbsp; / &nbsp; 4 semanas</span>
+<h1>{NAME}</h1><p>{plain(program['tagline'])}</p>
+<a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
+<a href="#aulas">Ver as 31 aulas</a></div>
+<div class="mapa" aria-hidden="true">{''.join(f'<i data-ponto="{i}">{i-1:02}</i>' for i in range(1,32))}<i>Fim</i></div>
+</header>
+{index(program)}"""
+
+
+def render(parts, program, days, day=None):
+    title = (day["title"] + " | " if day else "") + NAME + " | Guilherme Favaron"
+    desc = description(day["subtitle"] if day else program["tagline"])
+    url = SITE + (path(day) if day else BASE)
+    ids = " ".join(d["id"] for d in days)
+    body = lesson(day, days) if day else landing(program, days)
+    robots = '<meta name="robots" content="noindex, nofollow">' if PREVIEW else ""
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR" data-curso-texto>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {robots}
+  <title>{esc(title)}</title>
+  <meta name="description" content="{esc(desc)}">
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="{esc(title)}">
+  <meta property="og:description" content="{esc(desc)}">
+  <meta property="og:url" content="{url}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <link rel="canonical" href="{url}">
+  {parts['css']}
+  <link rel="stylesheet" href="{asset('curso-texto.css')}">
+{parts['analytics']}
+{parts['icons']}
+</head>
+<body>
+  <div class="container wide">
+{parts['nav']}
+    <main class="curso-texto" data-dias="{ids}">
+      <div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="{BASE}">{NAME}</a></div>
+      <div class="leitura{'' if day else ' abertura'}">
+        {body}
+        <aside class="apoio">
+          <section class="progresso">
+            <h2>Seu progresso</h2>
+            <p id="contagem">31 aulas abertas</p>
+            <progress value="0" max="31" aria-labelledby="contagem"></progress>
+            <p id="estado" role="status">Sem login, o progresso fica neste navegador.</p>
+            <button type="button" id="entrar" hidden>Entrar com Google</button>
+            <button type="button" id="tentar" hidden>Tentar de novo</button>
+          </section>
+          {optin()}
+          <a href="{BASE}sandbox/">Arquivos para praticar</a>
+        </aside>
+      </div>
+    </main>
+{parts['footer']}
+  </div>
+{parts['scripts']}
+  <script src="{asset('curso-texto.js')}"></script>
+</body>
+</html>
+"""
+
+
+def private_page(parts, action):
+    signup = action == "confirmar"
+    title = "Confirmar meu email" if signup else "Parar de receber as aulas"
+    message = ("Confirme para receber as aulas e os lembretes do curso por email." if signup else
+               "Você pode parar de receber os emails do curso e continuar fazendo as aulas. Seu progresso fica salvo.")
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} | {NAME} | Guilherme Favaron</title>
+{parts['css']}
+<link rel="stylesheet" href="{asset('curso-texto.css')}">
+</head>
+<body>
+<main class="container curso-texto" data-opcao="{action}">
+<p class="rotulo">{NAME}</p>
+<h1>{title}</h1>
+<p>{message}</p>
+<button type="button" disabled>{title}</button>
+<p role="status"></p>
+<a href="{BASE}">Voltar ao curso</a>
+</main>
+<div class="container">{rodape(False)}</div>
+<script src="{asset('curso-texto.js')}"></script>
+</body>
+</html>
+"""
+
+
+def build(program=None):
+    if program is None:
+        program = json.loads(DATA.with_suffix(".json").read_text())
+    fields(program, "version productName tagline weeks")
+    check(program["productName"] == NAME and len(program["weeks"]) == 4, "Curso inesperado")
+    days = []
+    for i, w in enumerate(program["weeks"], 1):
+        for d in w["days"]:
+            fields(d, "id weekdayLabel title subtitle blocks takeaway aula" + (" explainers" if "explainers" in d else ""))
+            check(d["aula"] == len(days)+1 and d["id"] == f"week-{i}-day-{len(days)}", "Endereço inválido")
+            days.append(d)
+    check(len(days) == 31 and sum(len(d.get("explainers", [])) for d in days) == 61, "Conteúdo incompleto")
+    parts = shared_parts((ROOT / "cursos/index.html").read_text())
+    # O script em cache de outras páginas bloqueia o login no caminho do
+    # app antigo. As novas aulas precisam da versão que reconhece seu HTML.
+    parts["scripts"] = re.sub(r"/assets/track\.js\?v=\d{12}", asset("track.js"), parts["scripts"])
+    pages = {"index.html": render(parts, program, days)}
+    for d in days:
+        pages[f'dia/{d["id"]}/index.html'] = render(parts, program, days, d)
+    for action in ("unsubscribe", "confirmar"):
+        pages[action + "/index.html"] = private_page(parts, action)
+    pages.update({"sandbox/" + name: text for name, text in SANDBOX.items()})
+    links = "".join(f'<li><a download href="{BASE}sandbox/{name}">{name}</a></li>' for name in sorted(SANDBOX))
+    pages["sandbox/index.html"] = f"""<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arquivos para praticar | {NAME} | Guilherme Favaron</title>{parts["css"]}
+{parts["analytics"]}
+{parts["icons"]}</head>
+<body><div class="container">
+{parts["nav"]}
+<main><h1>Arquivos para praticar</h1>
+<p>Os dados são fictícios. Use os arquivos no lugar de informações do seu trabalho.</p>
+<ul>{links}</ul><a href="{BASE}">Voltar ao curso</a></main>
+{parts["footer"]}</div>
+{parts["scripts"]}
+</body></html>
+"""
+    return pages
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    pages = build()
+    current = existing(OUT)
+    if args.check:
+        diff = sorted(k for k in set(pages) | set(current) if k not in pages or pages[k].encode() != current.get(k))
+        if diff:
+            print("Páginas divergentes", diff)
+            return 1
+    else:
+        check(not (set(current) - set(pages)), "A árvore contém arquivos fora do gerador")
+        write_tree(OUT, pages)
+    print(f"{NAME} — 31 aulas, 61 explicações, {len(pages)} arquivos")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
