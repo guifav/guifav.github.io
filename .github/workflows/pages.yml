@@ -41,6 +41,10 @@ jobs:
         working-directory: blog-src
         run: npm test
 
+      - name: Testes do proxy do curso e do login
+        working-directory: workers/academia-ia-proxy
+        run: npm test
+
       - name: Testes do Worker da newsletter
         working-directory: workers/newsletter
         run: npm test
