@@ -140,7 +140,12 @@ Com login, o GET de progresso devolve a opção atual. `PUT /curso/emails`
 recebe o ID token e `emails=1` ou `emails=0`. Sem login, `POST /curso/emails`
 recebe o formulário com Turnstile, usa os limites por IP e por endereço e
 responde 202. O link expira em 48 horas. A confirmação acontece por
-`POST /curso/confirmar`. O link de saída não expira e só
+`POST /curso/confirmar`. Se houver uma saída antes da primeira inscrição,
+`curso_confirmacao_cancelada` guarda somente o HMAC de remoção do curso
+e a hora da saída. Assim o link anterior não vale mais. A primeira
+rodada após 48 horas apaga o registro, mesmo com os envios desligados.
+A marca de esquecimento também o remove na mesma transação.
+O link de saída não expira e só
 `POST /curso/descadastro` altera a preferência. Nenhum dos dois links abre
 sessão. O webhook assinado suspende os envios em caso de denúncia de spam
 ou devolução permanente, mesmo se a pessoa tiver recusado a pontuação.

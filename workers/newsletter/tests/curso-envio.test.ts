@@ -363,3 +363,65 @@ test('última rodada conta tanto falhas recentes quanto tentativas esgotadas', a
     assert.equal(s.mensagens.length,1+repeticoes);
   }
 });
+
+test('a rodada desligada reconcilia 31 aulas que já estavam no banco',async()=>{
+  const s=montar();
+  s.inscrever();
+  s.env.CURSO_EMAILS_ATIVO='0';
+  const insert=s.raw.prepare('INSERT INTO curso_progresso VALUES (?,?,?,?,?)');
+  for (let n=1;n<=31;n++) insert.run(CHATGPT, um,n,'Conta1',new Date(START).toISOString());
+  await s.rodada();
+  assert.equal(s.inscricoes()[0].status,'completed');
+  assert.equal(s.inscricoes()[0].emails,0);
+  assert.equal(s.mensagens.length,0);
+});
+
+test('nova saída durante a consulta de bloqueio cancela a confirmação solicitada',async()=>{
+  const s=montar();
+  s.inscrever();
+  s.raw.exec("UPDATE curso_inscricao SET status='unsubscribed',emails=0");
+  const prepare=s.env.DB.prepare.bind(s.env.DB);
+  let passou=false;
+  s.env.DB.prepare=(sql:string)=>{
+    if (sql.includes('FROM email_bloqueado')) {
+      passou=true;
+      s.raw.prepare("UPDATE curso_inscricao SET opcao_em=?").run(new Date(START+1).toISOString());
+    }
+    return prepare(sql);
+  };
+  await s.rota('emails',new URLSearchParams({email:um,'cf-turnstile-response':'ok'}).toString());
+  assert.equal(passou,true);
+  assert.equal(s.mensagens.length,0);
+});
+
+test('sair antes da primeira confirmação invalida o link sem criar inscrição',async()=>{
+  const s=montar();
+  const body=new URLSearchParams({email:um,'cf-turnstile-response':'ok'}).toString();
+  await s.rota('emails',body);
+  const link=s.mensagens[0].body.text.match(/confirmar\/#(\S+)/)[1];
+  s.avancar(100);
+  await s.rota('descadastro',await saidaCurso(um,secret));
+  assert.equal((await s.rota('confirmar',link)).status,409);
+  assert.equal(s.inscricoes().length,0);
+  const marca=rows(s.raw,'curso_confirmacao_cancelada')[0];
+  assert.equal(marca.email_hmac,(await guardaCurso(um,s.env))[1]);
+  assert.deepEqual(Object.keys(marca).sort(),['cancelada_em','email_hmac']);
+  s.avancar(100);
+  await s.rota('emails',body);
+  const novo=s.mensagens[1].body.text.match(/confirmar\/#(\S+)/)[1];
+  assert.equal((await s.rota('confirmar',novo)).status,200);
+  s.avancar(2*DIA);
+  await s.rodada();
+  assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,0);
+});
+
+test('esquecer o curso remove também a trava de confirmação anterior à inscrição',async()=>{
+  const s=montar();
+  await s.rota('descadastro',await saidaCurso(um,secret));
+  assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,1);
+  s.raw.prepare('INSERT INTO curso_esquecido(context,email_hmac,forgotten_at) VALUES (?,?,?)')
+    .run(...await guardaCurso(um,s.env),new Date(START).toISOString());
+  assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,0);
+  await s.rota('descadastro',await saidaCurso(um,secret));
+  assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,0);
+});

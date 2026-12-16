@@ -12,3 +12,15 @@ ALTER TABLE curso_inscricao ADD COLUMN opcao_em TEXT;
 -- Os outros modelos usam NULL e podem coexistir com o diário.
 ALTER TABLE curso_email_envio ADD COLUMN dia_envio TEXT;
 CREATE UNIQUE INDEX curso_diario_dia ON curso_email_envio(curso,email,dia_envio);
+
+-- Uma saída antes da primeira confirmação não pode criar inscrição nem
+-- deixar o link de 48 h válido. Só guardamos o HMAC e a data da saída.
+CREATE TABLE curso_confirmacao_cancelada (
+  email_hmac TEXT PRIMARY KEY NOT NULL CHECK(length(email_hmac)=64),
+  cancelada_em TEXT NOT NULL
+);
+CREATE TRIGGER curso_limpar_confirmacao AFTER INSERT ON curso_esquecido
+WHEN NEW.context='curso:chatgpt-no-dia-a-dia'
+BEGIN
+  DELETE FROM curso_confirmacao_cancelada WHERE email_hmac=NEW.email_hmac;
+END;

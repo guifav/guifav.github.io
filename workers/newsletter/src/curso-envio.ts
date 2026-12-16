@@ -1,5 +1,6 @@
 // #306. Reserva por pessoa e chave, revalidação antes do envio e confirmação
 // transacional. O relógio do cron é UTC, a chave do diário é de São Paulo.
+import { TTL_MS } from './token.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { sha256Hex } from './conversoes.ts';
 import { CHATGPT, guardaCurso, PERMITIDO } from './curso-estado.ts';
@@ -260,7 +261,18 @@ export async function rodadaCurso(env: Env, deps: Clock, agendado = deps.now()) 
   const now = deps.now();
   await env.DB.prepare(`DELETE FROM curso_email_envio WHERE curso=? AND chave LIKE 'diario:%' AND atualizado_em<?`)
     .bind(CHATGPT, iso(now - 30 * DIA)).run();
-  if (env.CURSO_EMAILS_ATIVO !== '1') return;
+  await env.DB.prepare('DELETE FROM curso_confirmacao_cancelada WHERE cancelada_em<=?')
+    .bind(iso(now - TTL_MS)).run();
+  if (env.CURSO_EMAILS_ATIVO !== '1') {
+    const sql = env.DB.prepare(`${LEITURA} WHERE i.curso=? AND i.status!='completed'
+      AND (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND p.aula>0)=?
+      ORDER BY i.email LIMIT ?`).bind(CHATGPT, TOTAL, LIMITE);
+    if (!sql.all) throw new Error('consulta indisponível');
+    const { results } = await sql.all<Inscricao>();
+    if (!results) throw new Error('fila indisponível');
+    for (const i of results) await concluir(env, i);
+    return;
+  }
   const lote = await fila(env, now);
   let erros = 0;
   for (const item of lote) {

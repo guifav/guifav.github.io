@@ -34,8 +34,16 @@ export function linhaZero(env: Banco, email: string, guard: string[]) {
 
 export async function pararCurso(env: Banco, email: string, quando: string, status: 'bounced' | 'unsubscribed') {
   const guard = await guardaCurso(email, env);
-  await env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
+  if (!env.DB.batch) throw new Error('lote indisponível');
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO curso_confirmacao_cancelada(email_hmac,cancelada_em)
+      SELECT ?,? WHERE ${PERMITIDO} AND NOT EXISTS (
+        SELECT 1 FROM curso_inscricao WHERE curso=? AND email=?)
+      ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
+      .bind(guard[1], quando, ...guard, CHATGPT, email),
+    env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
       opcao_em=max(coalesce(opcao_em,''),?)
     WHERE curso=? AND email=? AND ${PERMITIDO}`)
-    .bind(status, quando, CHATGPT, email, ...guard).run();
+      .bind(status, quando, CHATGPT, email, ...guard),
+  ]);
 }
