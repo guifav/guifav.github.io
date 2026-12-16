@@ -153,6 +153,71 @@ class TestImport(unittest.TestCase):
         self.apply(T0)
         self.assertEqual([r["aula"] for r in self.progress()], [0, 2])
 
+    def conferir_retomada(self, since):
+        self.source.now = T1
+        self.source.docs["progress"] = [lesson(updated=T1)]
+        self.source.docs["drip_subscribers"].append(signup("U2", BOB, T1))
+        self.assertGreater(self.apply(since)["pendencias"], 0)
+        self.assertEqual([r["aula"] for r in self.progress()], [0, 1])
+        self.source.identities["U2"] = BOB
+        self.source.docs["progress"] = [lesson(updated=T1, done=False)]
+        self.assertEqual(self.apply(since)["pendencias"], 0)
+        self.assertEqual([r["aula"] for r in self.progress()], [0, 0])
+
+    def test_retomada_de_lote_inicial_apos_desmarcacao_no_app(self):
+        self.conferir_retomada(None)
+
+    def test_retomada_de_delta_apos_desmarcacao_no_app(self):
+        self.conferir_retomada(T0)
+
+    def test_checkpoint_novo_com_inscricao_da_previa(self):
+        from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        self.d1("""INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,fonte,aulas_locais)
+                VALUES(?,?,?,?,'active','site',3)""", [imp.SLUG, ALICE, "UidDoSite", imp.stamp(T1)])
+        for n in [0, 2]:
+            self.d1("INSERT INTO curso_progresso VALUES(?,?,?,?,?)", [imp.SLUG, ALICE, n, "UidDoSite", imp.stamp(T1)])
+        with TemporaryDirectory() as d:
+            path = Path(d) / "checkpoint"
+            with (patch.object(imp.TS, "Clients", return_value=self),
+                  patch.object(imp, "Google", return_value=self.source),
+                  patch.object(imp, "access_token", return_value=None),
+                  patch.dict(imp.os.environ, FORGET_HMAC_KEY=self.key),
+                  patch.object(imp.sys, "argv", ["importador", "--checkpoint", str(path), "--apply"]),
+                  patch("builtins.print")):
+                self.assertEqual(imp.main(), 0)
+                self.assertEqual(path.read_text().strip(), T0)
+                self.assertEqual(imp.main(), 0)
+        self.assertEqual(self.sub()["uid"], "U1")
+        self.assertEqual(self.sub()["criada_em"], OLD)
+        self.assertEqual(self.sub()["emails"], 1)
+        self.assertEqual([r["aula"] for r in self.progress()], [0, 2])
+        self.assertEqual([r["uid"] for r in self.progress()], ["U1", "U1"])
+
+    def test_uid_historico_no_delta_prevalece_sobre_login_do_site(self):
+        self.d1("""INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,fonte)
+                VALUES(?,?,?,?,'unsubscribed','site')""", [imp.SLUG, ALICE, "UidDoSite", OLD])
+        self.d1("INSERT INTO curso_progresso VALUES(?,?,0,?,?)", [imp.SLUG, ALICE, "UidDoSite", OLD])
+        self.source.now = T1
+        self.source.docs["progress"] = [lesson(updated=T1)]
+        self.apply(T0)
+        self.assertEqual(self.sub()["uid"], "U1")
+        self.assertEqual(self.sub()["status"], "unsubscribed")
+        self.assertEqual([r["uid"] for r in self.progress()], ["U1", "U1"])
+        self.source.identities["U2"] = ALICE
+        self.source.docs["drip_subscribers"] = [signup("U2", updated=T1)]
+        self.apply(T0)
+        self.assertEqual(self.sub()["uid"], "U1")
+
+    def test_campos_invalidos_isolam_apenas_a_inscricao_afetada(self):
+        for invalid in (dict(origem={"canal": "invalido"}), dict(sentDayIds=None),
+                        dict(lastSentAt="inválido"), dict(createdAt=None), dict(name=["inválido"])):
+            self.source.docs["drip_subscribers"] = [signup(**invalid), signup(None, BOB)]
+            self.assertGreater(self.apply()["pendencias"], 0)
+            self.assertEqual(self.d1("SELECT email FROM curso_inscricao"), [{"email": BOB}])
+            self.assertFalse(self.progress())
+
     def test_delta_sem_conta_avanca_sem_retroceder(self):
         self.source.docs["drip_subscribers"] = [signup(None, BOB, sentDayIds=[DAY])]
         self.source.docs["progress"] = []
@@ -169,7 +234,7 @@ class TestImport(unittest.TestCase):
         self.forget()
         self.assertEqual(self.apply()["esquecidos"], 1)
         digest = imp.HS.curso_esquecido_hmac(imp.CONTEXT, ALICE, self.key)
-        imp.write(self, *rows[0], [imp.CONTEXT, digest], None)
+        imp.write(self, *rows[0], [imp.CONTEXT, digest])
         self.assertFalse(self.d1("SELECT * FROM curso_inscricao"))
         self.assertFalse(self.progress())
 

@@ -8,6 +8,9 @@ CREATE TABLE curso_inscricao (
   fonte TEXT NOT NULL CHECK (fonte IN ('web_email_form', 'google_login', 'site')),
   nome TEXT,
   uid TEXT CHECK (length(uid) BETWEEN 1 AND 128 AND uid NOT GLOB '*[^0-9A-Za-z]*'),
+  -- O primeiro uid confirmado na origem substitui o da prévia. Logins
+  -- posteriores nunca alteram essa referência dos eventos de heating.
+  uid_importado INTEGER NOT NULL DEFAULT 0 CHECK (uid_importado IN (0,1) AND (uid_importado=0 OR uid IS NOT NULL)),
   criada_em TEXT NOT NULL CHECK (length(criada_em) = 24 AND criada_em IS strftime('%Y-%m-%dT%H:%M:%fZ', criada_em)),
   -- Na virada, uma decisão no site prevalece sobre o delta do Firestore.
   -- Um bit por aula (1..31), inclusive quando a linha de progresso já foi apagada.

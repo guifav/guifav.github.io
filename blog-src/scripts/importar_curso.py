@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+from contextlib import nullcontext
 import os
 import re
 import sys
@@ -52,6 +53,8 @@ def stamp(value):
 
 def origin(raw):
     fields = ("canal", "fonte", "utmSource", "utmMedium", "utmCampaign", "entrada")
+    if raw is not None and not isinstance(raw, dict):
+        raise ValueError("origem inválida")
     data = dict(zip(CS.ORIGEM_COLS, ((raw or {}).get(k) for k in fields)))
     if CS.parse_origem(data) is None:
         raise ValueError("origem inválida")
@@ -59,7 +62,7 @@ def origin(raw):
 
 
 def normalize(value):
-    return (value or "").strip().lower()
+    return value.strip().lower() if isinstance(value, str) else ""
 
 
 def plan(docs, lookup, since=None):
@@ -70,7 +73,7 @@ def plan(docs, lookup, since=None):
     declared_emails = {d.path[1]: normalize(d.data.get("email")) for d in docs["users"]}
     users = {d.path[1]: d for d in docs["users"] if d.data and set(d.data) <= COURSE_FIELDS}
     uids = set(users) | {d.path[1] for d in progress} | {
-        d.data["googleUid"] for d in subs if d.data.get("googleUid")}
+        d.data["googleUid"] for d in subs if isinstance(d.data.get("googleUid"), str) and d.data["googleUid"]}
     identities = lookup(uids)
     by_email = defaultdict(set)
     pending = set()
@@ -87,6 +90,10 @@ def plan(docs, lookup, since=None):
     enrolled = {}
     for d in subs:
         email, uid = normalize(d.data.get("email")), d.data.get("googleUid")
+        if uid is not None and not isinstance(uid, str):
+            counts["pendencias"] += 1
+            pending.add(email)
+            continue
         if not CS.valid_email(email) or email in enrolled or (uid and uid not in by_email.get(email, ())):
             counts["pendencias"] += 1
             pending.update((email, normalize(identities.get(uid))))
@@ -114,74 +121,93 @@ def plan(docs, lookup, since=None):
             counts["pendencias"] += 1  # não escolher um uid histórico arbitrariamente
             continue
         uid = uid or next(iter(owners), None)
-        status = data.get("status") if doc else "lead"
-        if status not in STATES or (doc and data.get("source") not in ("google_login", "web_email_form")):
+        # Valide o documento inteiro antes de incluí-lo nas contagens ou
+        # escrever qualquer parte da conta. Erros de rede e D1 continuam fatais.
+        try:
+            if data.get("name") is not None and not isinstance(data["name"], str):
+                raise ValueError("nome inválido")
+            status = data.get("status") if doc else "lead"
+            if status not in STATES or (doc and data.get("source") not in ("google_login", "web_email_form")):
+                counts["pendencias"] += 1
+                continue
+            sent = data.get("sentDayIds", [])
+            if not isinstance(sent, list) or any(day not in mapping for day in sent):
+                counts["pendencias"] += 1
+                continue
+            records = grouped[email]
+            profile_docs = [users[u] for u in owners if u in users]
+            if doc:
+                created = stamp(data.get("createdAt"))
+            else:
+                created = min(stamp(d.created) for d in profile_docs + records)
+            done, touched = {}, set()
+            for d in records:
+                n = mapping[d.path[3]]
+                if changed(d):
+                    touched.add(n)
+                if d.data["completed"]:
+                    at = stamp(d.data.get("updatedAt"))
+                    done[n] = min(done.get(n, at), at)
+            sub = dict(curso=SLUG, email=email, status=status, emails=int(status == "active"),
+                       fonte=data.get("source", "google_login"), nome=data.get("name"), uid=uid,
+                       uid_importado=int(bool(uid)), criada_em=created,
+                       sem_praticar=0, proxima_aula=None if uid else 1 + max((mapping[x] for x in sent), default=0),
+                       ultimo_email_em=stamp(data["lastSentAt"]) if data.get("lastSentAt") else None,
+                       **origin(data.get("origem")))
+            counts[status] += 1
+            counts["aulas"] += len(done)
+            counts["com_progresso"] += bool(done)
+            if not (touched or (doc and changed(doc)) or any(changed(d) for d in profile_docs)):
+                continue
+        except (TypeError, ValueError, AttributeError, OverflowError):
             counts["pendencias"] += 1
             continue
-        sent = data.get("sentDayIds", [])
-        if any(day not in mapping for day in sent):
-            counts["pendencias"] += 1
-            continue
-        records = grouped[email]
-        profile_docs = [users[u] for u in owners if u in users]
-        if doc:
-            created = stamp(data.get("createdAt"))
-        else:
-            created = min(stamp(d.created) for d in profile_docs + records)
-        done, touched = {}, set()
-        for d in records:
-            n = mapping[d.path[3]]
-            if changed(d):
-                touched.add(n)
-            if d.data["completed"]:
-                at = stamp(d.data.get("updatedAt"))
-                done[n] = min(done.get(n, at), at)
-        counts[status] += 1
-        counts["aulas"] += len(done)
-        counts["com_progresso"] += bool(done)
-        if not (touched or (doc and changed(doc)) or any(changed(d) for d in profile_docs)):
-            continue
-        sub = dict(curso=SLUG, email=email, status=status, emails=int(status == "active"),
-                   fonte=data.get("source", "google_login"), nome=data.get("name"), uid=uid, criada_em=created,
-                   sem_praticar=0, proxima_aula=None if uid else 1 + max((mapping[x] for x in sent), default=0),
-                   ultimo_email_em=stamp(data["lastSentAt"]) if data.get("lastSentAt") else None,
-                   **origin(data.get("origem")))
         rows.append((sub, {n: done.get(n) for n in sorted(touched)}, bool(doc and changed(doc))))
     counts["inscricoes"] = len(set(enrolled) | set(by_email))
     counts["no_lote"] = len(rows)
     return rows, counts
 
 
-def write(c, sub, changes, refresh, guard, since):
+def write(c, sub, changes, refresh, guard):
     # Nenhum caminho de importação reativa alguém que saiu pelo site.
     columns = ", ".join(sub)
     params = ", ".join("?" for _ in sub)
-    update = """uid=coalesce(curso_inscricao.uid,excluded.uid),
+    update = """uid=CASE WHEN curso_inscricao.uid_importado=1 THEN curso_inscricao.uid
+        ELSE coalesce(excluded.uid,curso_inscricao.uid) END,
+      uid_importado=max(curso_inscricao.uid_importado,excluded.uid_importado),
+      criada_em=min(curso_inscricao.criada_em,excluded.criada_em),
       proxima_aula=CASE WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NULL
         THEN max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
     if refresh:
         update += """, status=CASE
             WHEN curso_inscricao.status='unsubscribed' OR excluded.status='unsubscribed' THEN 'unsubscribed'
             WHEN curso_inscricao.status='bounced' THEN 'bounced' ELSE excluded.status END,
-          emails=min(curso_inscricao.emails,excluded.emails),
-          nome=coalesce(excluded.nome,curso_inscricao.nome),
+          emails=CASE WHEN curso_inscricao.status IN ('unsubscribed','bounced') THEN 0
+            WHEN curso_inscricao.uid_importado=0 AND curso_inscricao.uid IS NOT NULL
+              AND curso_inscricao.status='active' THEN excluded.emails
+            ELSE min(curso_inscricao.emails,excluded.emails) END,
+          fonte=excluded.fonte, nome=coalesce(excluded.nome,curso_inscricao.nome),
           ultimo_email_em=coalesce(max(curso_inscricao.ultimo_email_em,excluded.ultimo_email_em),
             curso_inscricao.ultimo_email_em,excluded.ultimo_email_em)"""
+        update += "".join(f", {k}=excluded.{k}" for k in CS.ORIGEM_COLS)
     c.d1(f"""INSERT INTO curso_inscricao ({columns}) SELECT {params} WHERE {GUARD}
         ON CONFLICT(curso,email) DO UPDATE SET {update}""", [*sub.values(), *guard])
-    if not sub["uid"]:
-        return
     key = [SLUG, sub["email"]]
+    # Inclusive aulas locais: a decisão e a data ficam, só muda a chave
+    # histórica. Repetir reconcilia também um lote interrompido no upsert.
+    c.d1(f"""UPDATE curso_progresso AS p SET uid=i.uid FROM curso_inscricao AS i
+        WHERE p.curso=? AND p.email=? AND i.curso=p.curso AND i.email=p.email
+          AND i.uid IS NOT NULL AND p.uid<>i.uid AND {GUARD}""", [*key, *guard])
     for n, at in {0: sub["criada_em"], **changes}.items():
         if at is None:
-            if since:
-                c.d1(f"""DELETE FROM curso_progresso WHERE curso=? AND email=? AND aula=?
-                    AND assistida_em <= ? AND {GUARD}
-                    AND EXISTS (SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (aulas_locais & ?) = 0)""",
-                     [*key, n, stamp(since), *guard, *key, 1 << (n - 1)])
+            # Um lote interrompido pode ter gravado a aula depois do checkpoint.
+            # O bit local, e não a data da aula, identifica escolhas feitas no site.
+            c.d1(f"""DELETE FROM curso_progresso WHERE curso=? AND email=? AND aula=? AND {GUARD}
+                AND EXISTS (SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (aulas_locais & ?) = 0)""",
+                 [*key, n, *guard, *key, 1 << (n - 1)])
             continue
         c.d1(f"""INSERT INTO curso_progresso(curso,email,aula,uid,assistida_em)
-            SELECT curso,email,?,uid,CASE WHEN ?=0 THEN criada_em ELSE ? END FROM curso_inscricao WHERE curso=? AND email=? AND {GUARD}
+            SELECT curso,email,?,uid,CASE WHEN ?=0 THEN criada_em ELSE ? END FROM curso_inscricao WHERE curso=? AND email=? AND uid IS NOT NULL AND {GUARD}
               AND (aulas_locais & ?) = 0
             ON CONFLICT(curso,email,aula) DO UPDATE SET
               assistida_em=min(curso_progresso.assistida_em,excluded.assistida_em)""", [n, n, at, *key, *guard, 1 << (n - 1) if n else 0])
@@ -206,7 +232,7 @@ def run(c, google, key, since=None, apply=False):
         counts["inscricoes_previstas"] += 1
         counts["aulas_previstas"] += sum(x is not None for x in changes.values())
         if apply:
-            write(c, sub, changes, refresh, [CONTEXT, digest], since)
+            write(c, sub, changes, refresh, [CONTEXT, digest])
     return at, counts
 
 
@@ -223,28 +249,26 @@ def main():
     path = args.checkpoint
     if path and path.resolve().is_relative_to(PROGRAM.parents[1]):
         raise ValueError("checkpoint deve ficar fora do repositório")
-    if args.apply:
-        lock = path.with_suffix(path.suffix + ".lock").open("a")
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    since = path.read_text().strip() if path and path.exists() else None
-    if since == "inicial":
-        since = None  # lote inicial interrompido antes da virada, repetir é idempotente
-    elif since is not None:
-        instant(since)
-    elif args.apply:
-        if db.d1("SELECT 1 FROM curso_inscricao WHERE curso=? LIMIT 1", [SLUG]):
-            raise ValueError("D1 já contém inscrições, confira o checkpoint")
-        with path.open("x") as first:
-            first.write("inicial")
-    at, counts = run(db, google, key, since, args.apply)
-    print(json.dumps(dict(counts), sort_keys=True))
-    if counts["pendencias"]:
-        return 1
-    if args.apply:
-        temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(at + "\n")
-        temp.replace(path)
-    return 0
+    with (path.with_suffix(path.suffix + ".lock").open("a") if args.apply else nullcontext()) as lock:
+        if lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        since = path.read_text().strip() if path and path.exists() else None
+        if since == "inicial":
+            since = None  # lote inicial interrompido antes da virada, repetir é idempotente
+        elif since is not None:
+            instant(since)
+        elif args.apply:
+            with path.open("x") as first:
+                first.write("inicial")
+        at, counts = run(db, google, key, since, args.apply)
+        print(json.dumps(dict(counts), sort_keys=True))
+        if counts["pendencias"]:
+            return 1
+        if args.apply:
+            temp = path.with_suffix(path.suffix + ".tmp")
+            temp.write_text(at + "\n")
+            temp.replace(path)
+        return 0
 
 
 if __name__ == "__main__":

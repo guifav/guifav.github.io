@@ -129,14 +129,19 @@ class Google:
         # a inscrição de um uid que praticou depois da primeira importação.
         links = self.query("drip_subscribers", at, ("email", "googleUid"))
         touched = {p[1] for p in delta["progress"] | delta["users"]}
-        changed_emails = {d.data.get("email", "").strip().lower() for d in links if d.path in delta["drip_subscribers"]}
+        def email(d):
+            value = d.data.get("email")
+            return value.strip().lower() if isinstance(value, str) else ""
+
+        changed_emails = {email(d) for d in links if d.path in delta["drip_subscribers"]}
         all_ids = {d.path[1] for d in index["progress"] + index["users"]}
-        all_ids.update(d.data["googleUid"] for d in links if d.data.get("googleUid"))
+        all_ids.update(d.data["googleUid"] for d in links if isinstance(d.data.get("googleUid"), str) and d.data["googleUid"])
         identities = self.accounts(all_ids)
         changed_emails.update(identities[u] for u in touched if u in identities)
         touched.update(u for u, email in identities.items() if email in changed_emails)
         for d in links:
-            if d.data.get("googleUid") in touched or d.data.get("email", "").strip().lower() in changed_emails:
+            if ((isinstance(d.data.get("googleUid"), str) and d.data["googleUid"] in touched)
+                    or email(d) in changed_emails):
                 delta["drip_subscribers"].add(d.path)
         delta["users"].update(d.path for d in index["users"] if d.path[1] in touched)
         pairs = {(identities.get(p[1]), p[3]) for p in delta["progress"]}
