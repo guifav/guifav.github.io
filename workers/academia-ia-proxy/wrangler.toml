@@ -1,0 +1,15 @@
+name = "academia-ia-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "guifav.dev/cursos/chatgpt-no-dia-a-dia*", zone_name = "guifav.dev" },
+  { pattern = "guifav.dev/cursos/academia-ia*", zone_name = "guifav.dev" },
+  { pattern = "guifav.dev/academia-ia*", zone_name = "guifav.dev" },
+  { pattern = "guifav.dev/__/auth/*", zone_name = "guifav.dev" },
+  { pattern = "guifav.dev/__/firebase/*", zone_name = "guifav.dev" }
+]
+
+[vars]
+CURSO_ORIGEM = "app"
