@@ -1,7 +1,7 @@
 {
  "fonte": {
   "repositorio": "guifav/math-statistics-for-ai",
-  "commit": "2700b301fdecf2ecc8a0bf80f4332e8e77da4fc9"
+  "commit": "acc0bcb6196ef4e9bc03d8601e9b10b8b1f3d9fe"
  },
  "modulos": [
   {
@@ -67,7 +67,7 @@
     4
    ],
    "pre": [],
-   "celulas": 47,
+   "celulas": 36,
    "exercicios": 0,
    "topicos": [
     "Por que Matemática para ML?",
@@ -95,7 +95,7 @@
      "aula": "pre-calculo-funcoes-ml-parte-1"
     }
    ],
-   "celulas": 27,
+   "celulas": 33,
    "exercicios": 4,
    "topicos": [
     "Funções Logarítmicas → Cross-Entropy e Entropia",
@@ -194,7 +194,7 @@
      "aula": "algebra-linear-matrizes"
     }
    ],
-   "celulas": 69,
+   "celulas": 55,
    "exercicios": 3,
    "topicos": [
     "Introdução e Motivação",
@@ -233,7 +233,7 @@
      "aula": "calculo-derivadas"
     }
    ],
-   "celulas": 73,
+   "celulas": 58,
    "exercicios": 5,
    "topicos": [
     "Introdução e Motivação",
@@ -271,8 +271,8 @@
      "aula": "calculo-integrais-series"
     }
    ],
-   "celulas": 63,
-   "exercicios": 6,
+   "celulas": 59,
+   "exercicios": 3,
    "topicos": [
     "Introdução: Probabilidade como linguagem da incerteza",
     "Espaço amostral, eventos e axiomas de Kolmogorov",
@@ -317,8 +317,8 @@
      "aula": "probabilidade-fundamentos"
     }
    ],
-   "celulas": 60,
-   "exercicios": 4,
+   "celulas": 56,
+   "exercicios": 3,
    "topicos": [
     "Introdução: De probabilidade básica a modelos generativos",
     "Distribuições conjuntas e marginais",
@@ -433,9 +433,6 @@
    ],
    "pre": [
     {
-     "aula": "calculo-integrais-series"
-    },
-    {
      "aula": "probabilidade-fundamentos"
     },
     {
@@ -455,7 +452,7 @@
     "Teste Qui-Quadrado",
     "ANOVA: Comparar 3+ Grupos",
     "A/B Testing Completo",
-    "Bootstrap: Estimação Sem Pressupostos",
+    "Bootstrap: Estimação Não Paramétrica (Reamostragem)",
     "Teste de Correlação",
     "Múltiplos Testes e Correção de Bonferroni"
    ]
@@ -758,6 +755,12 @@
      "aula": "algebra-linear-matrizes"
     },
     {
+     "aula": "probabilidade-fundamentos"
+    },
+    {
+     "aula": "probabilidade-avancada"
+    },
+    {
      "aula": "otimizacao-ml"
     },
     {
@@ -980,7 +983,7 @@
     }
    ],
    "celulas": 38,
-   "exercicios": 3,
+   "exercicios": 4,
    "topicos": [
     "Neurônio Artificial e Funções de Ativação",
     "Perceptron: O Neurônio que Aprende (Do Zero vs PyTorch)",
@@ -1193,7 +1196,7 @@
    "slug": "classificacao-imagens",
    "codigo": "5A_2",
    "titulo": "Classificação de Imagens: Pipeline Completo",
-   "descricao": "Dados de imagem, augmentations, desbalanceamento, avaliação e interpretabilidade.",
+   "descricao": "Transfer learning, training recipes, loss functions, desbalanceamento, métricas e calibração.",
    "modulo": "05A",
    "tempo_h": [
     8,
@@ -1290,7 +1293,7 @@
    "slug": "vision-transformers",
    "codigo": "5A_5",
    "titulo": "Vision Transformers e Modelos Modernos",
-   "descricao": "Patches, self-attention visual, ViT, Swin, DETR e modelos vision-language.",
+   "descricao": "Patches, self-attention visual, ViT, Swin, DeiT, MAE, self-supervised learning, CLIP e foundation models (SAM).",
    "modulo": "05A",
    "tempo_h": [
     12,
@@ -1900,7 +1903,7 @@
      "aula": "ml-series-temporais-parte-2"
     }
    ],
-   "celulas": 83,
+   "celulas": 49,
    "exercicios": 6,
    "topicos": [
     "Introdução: Por que Deep Learning para Séries Temporais?",
@@ -2026,7 +2029,7 @@
    "slug": "pipelines-automatizados",
    "codigo": "6_4",
    "titulo": "Pipelines de ML Automatizados",
-   "descricao": "CI/CD, testes, orquestração, feature stores, DVC e pipelines end-to-end.",
+   "descricao": "CI/CD, testes, orquestração DAG, quality gates, MLflow registry, princípio do DVC e pipelines end-to-end.",
    "modulo": "06",
    "tempo_h": [
     8,
