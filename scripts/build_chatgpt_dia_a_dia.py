@@ -43,7 +43,7 @@ def fields(obj, names):
 
 def plain(s):
     check(isinstance(s, str) and s.strip(), "Texto vazio")
-    check(not re.search(r"~~|[*{}\x60]|\]\(|<(?!(?:destinatário>))|(?:^|\n)\s*#{1,6}\s|__\S+__", s), "Marcação desconhecida")
+    check(not re.search(r"~~|[*{}\x60]|\]\(|<(?!(?:destinatário>))|(?:^|\n)\s*#{1,6}\s|__|(?<!\w)_(?=\S)", s), "Marcação desconhecida")
     return esc(s)
 
 

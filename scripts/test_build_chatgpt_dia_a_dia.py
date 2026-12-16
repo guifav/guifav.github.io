@@ -47,6 +47,9 @@ class TestCurso(unittest.TestCase):
                         {"type":"prompt-fillable", "label":"teste", "body":"{{empresa}}"},
                         {"type":"paragraph", "content":"[link](https://example.org)"},
                         {"type":"paragraph", "content":"<script>"},
+                        {"type":"paragraph", "content":"__texto com espaços__"},
+                        {"type":"paragraph", "content":"__linha 1\nlinha 2__"},
+                        {"type":"paragraph", "content":"_itálico sem suporte_"},
                         {"type":"paragraph", "content":"texto", "extra":"ignorado"}]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 curso.block(invalid)

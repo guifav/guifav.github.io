@@ -208,6 +208,31 @@
     const value = read('progress');
     return value.version === 2 && value.pending && typeof value.pending === 'object' ? value.pending : {};
   }
+  // A fila contém apenas marcações feitas sem login neste navegador.
+  // Elas continuam visíveis aqui até a confirmação, mas só a conta que
+  // iniciou o lote pode enviá-las. Nunca copiar a projeção para progress.
+  function anonymous() {
+    const visible = local();
+    for (const queue of Object.values(pending())) {
+      for (const n of lessons(queue)) visible.add(n);
+    }
+    return visible;
+  }
+  function toggleLocal(aula, remove) {
+    const current = local();
+    const queues = pending();
+    if (remove) {
+      current.delete(aula);
+      // Uma desmarcação anônima cancela só a marcação local não enviada.
+      // O progresso que já está no servidor nunca é alterado sem login.
+      for (const [account,queue] of Object.entries(queues)) {
+        if (!queue?.[ids[aula-1]]) continue;
+        delete queue[ids[aula-1]];
+        if (!Object.keys(queue).length) delete queues[account];
+      }
+    } else current.add(aula);
+    return persist(current,queues);
+  }
   function serialize(set) {
     return Object.fromEntries(Array.from(set, n => [ids[n-1], true]));
   }
@@ -287,7 +312,7 @@
       one('.emails [role=status]').textContent = '';
       mail.reset();
     }
-    done = owner ? new Set() : local();
+    done = owner ? local() : anonymous();
     emails = false;
     retry.hidden = true;
     busy = !!owner;
@@ -299,13 +324,16 @@
     status.textContent = 'Sincronizando as aulas…';
     try {
       const account = await claim(session);
+      if (session !== generation || owner !== uid()) return;
+      const batch = lessons(account && pending()[account]);
+      done = new Set(batch);
+      paint();
       const data = await request(session,'progresso?curso=' + slug,'GET');
-      done = new Set(data.aulas);
+      done = new Set([...data.aulas, ...batch]);
       emails = data.emails;
-      for (const aula of lessons(account && pending()[account])) {
+      for (const aula of batch) {
         if (!pending()[account]?.[ids[aula-1]]) continue;
         await request(session,'progresso','POST',form({curso:slug, aula, sincronizar:1}));
-        done.add(aula);
         acknowledge(account,aula);
       }
       status.textContent = 'Progresso salvo na sua conta.';
@@ -326,7 +354,7 @@
     try {
       if (owner) await request(session,'progresso',remove ? 'DELETE' : 'POST',form({curso:slug,aula}));
       if (remove) done.delete(aula); else done.add(aula);
-      if (!owner && !persist(done)) status.textContent = 'Seu navegador não conseguiu salvar o progresso.';
+      if (!owner && !toggleLocal(aula,remove)) status.textContent = 'Seu navegador não conseguiu salvar o progresso.';
     } catch (_) {
       if (session === generation) failure();
     } finally {
@@ -348,7 +376,7 @@
   window.addEventListener('storage',e => {
     if (e.key === key('slots')) updateSlots();
     if (e.key === key('profile')) profile(read('profile'));
-    if (e.key === key('progress') && !owner) { done = local(); paint(); }
+    if (e.key === key('progress') && !owner) { done = anonymous(); paint(); }
   });
   sync();
 

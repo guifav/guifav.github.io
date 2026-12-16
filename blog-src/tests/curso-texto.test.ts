@@ -64,6 +64,7 @@ for (const legacy of [true,false]) {
     assert.match(s.el('#contagem').textContent,/^10 de 31/);
     await s.change('A');
     assert.equal(s.lessons.size,3);
+    assert.match(s.el('#contagem').textContent,/^10 de 31/);
     assert.equal(s.el('#tentar').hidden,false);
     assert.equal(s.el('[data-marcar]').disabled,true);
     const queued=s.localStorage.getItem(key);
@@ -74,6 +75,7 @@ for (const legacy of [true,false]) {
     assert.match(s.el('#contagem').textContent,/^0 de 31/);
     await s.change(null);
     assert.equal(s.localStorage.getItem(key),queued);
+    assert.match(s.el('#contagem').textContent,/^7 de 31/);
     await s.change('A');
     await s.retry();
     assert.equal(s.lessons.size,10);
@@ -98,4 +100,23 @@ test('somente o aceite válido envia a origem da inscrição no curso', async()=
     assert.equal(s.forms[0].get('utm_medium'),allowed?'busca':null);
     assert.equal(s.forms[0].get('origem_entrada'),allowed?'/cursos/':null);
   }
+});
+
+test('marcar após logout não transfere as aulas pendentes para a próxima conta',async()=>{
+  const s=site(true);
+  await s.change('A');
+  await s.change(null);
+  const mark=s.el('[data-marcar]');
+  mark.dataset.marcar='11';
+  await mark.onclick();
+  assert.match(s.el('#contagem').textContent,/^8 de 31/);
+  mark.dataset.marcar='5';
+  await mark.onclick();
+  assert.match(s.el('#contagem').textContent,/^7 de 31/);
+  await s.change('B');
+  assert.deepEqual(s.calls.filter(c=>c.startsWith('Bearer B')),['Bearer B/GET/NaN','Bearer B/POST/11']);
+  const stored=JSON.parse(s.localStorage.getItem(key)!);
+  assert.deepEqual(Object.keys(Object.values(stored.pending)[0] as object),days.slice(3,10).filter(id=>id!==days[4]));
+  await s.change(null);
+  assert.match(s.el('#contagem').textContent,/^6 de 31/);
 });
