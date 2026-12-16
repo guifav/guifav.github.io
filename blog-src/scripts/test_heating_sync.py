@@ -2979,6 +2979,31 @@ class CliAndOutputTest(unittest.TestCase):
         self.assertEqual(sum(sleeps), 600.0)
         self.assertEqual(f.calls, [])
 
+    def test_cli_forget_curso_e_reimportacao_completa(self):
+        import importar_curso as imp
+        from test_importar_curso import ALICE, Source
+
+        fake = Fake(schema=True)
+        client = TS.Clients(ENV, fake, sleep=lambda s: None)
+        source = Source()
+        args = (client, source, FORGET_KEY)
+        imp.run(*args, apply=True)
+        fake.db.execute("""INSERT INTO curso_email_envio(curso,email,chave,estado,tentativas,atualizado_em)
+                           VALUES (?,?,'boas-vindas','enviado',1,?)""", (imp.SLUG, ALICE, NOW_ISO))
+
+        def totais():
+            return [fake.db.execute(f"SELECT count(*) FROM {table} WHERE curso=?", (imp.SLUG,)).fetchone()[0]
+                    for table in ("curso_inscricao", "curso_progresso", "curso_email_envio")]
+
+        self.assertEqual(totais(), [1, 2, 1])
+        rc, txt = self._cli(fake, "--forget-curso", imp.SLUG, "--apply", stdin=ALICE + "\n")
+        self.assertEqual(rc, 0, txt)
+        self.assertNotIn(ALICE, txt)
+        self.assertEqual(totais(), [0, 0, 0])
+        _, counts = imp.run(*args, apply=True)
+        self.assertEqual(counts["esquecidos"], 1)
+        self.assertEqual(totais(), [0, 0, 0])
+
     def test_cli_optout_e_forget_curso_exigem_exatamente_um_email(self):
         f = Fake(schema=True)
         for flag in (("--optout",), ("--forget-curso", SLUG)):
