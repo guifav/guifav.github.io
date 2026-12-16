@@ -23,10 +23,10 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   if (!(await env.RL_EMAIL.limit({ key: email })).success) return;
   const guard = await guardaCurso(email, env);
   const now = deps.now();
-  const opcao = () => env.DB.prepare(`SELECT (SELECT opcao_em FROM curso_inscricao WHERE curso=? AND email=?) AS versao
+  const opcao = () => env.DB.prepare(`SELECT (SELECT opcao_versao FROM curso_inscricao WHERE curso=? AND email=?) AS versao
     WHERE ${PERMITIDO} AND ${VIGENTE} AND NOT EXISTS (
       SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
-    .bind(CHATGPT, email, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, email).first<{ versao: string | null }>();
+    .bind(CHATGPT, email, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, email).first<{ versao: number | null }>();
   const antes = await opcao();
   if (!antes) return;
   const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
@@ -55,7 +55,7 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
     // Separar primeira adesão de reativação, inclusive para quem saiu
     // no app antigo e ainda não tem histórico de envios no D1.
     ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
-      db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?,
+      db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?, opcao_versao=opcao_versao+1,
         uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
           CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
       WHERE curso=? AND email=? AND emails=0 AND ${elegivel}

@@ -42,7 +42,7 @@ export async function pararCurso(env: Banco, email: string, quando: string, stat
       ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
       .bind(guard[1], quando, ...guard, CHATGPT, email),
     env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
-      opcao_em=max(coalesce(opcao_em,''),?)
+      opcao_versao=opcao_versao+1, opcao_em=max(coalesce(opcao_em,''),?)
     WHERE curso=? AND email=? AND ${PERMITIDO}`)
       .bind(status, quando, CHATGPT, email, ...guard),
   ]);

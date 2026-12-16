@@ -292,7 +292,7 @@ test('curso de texto: ler e entrar não inscrevem, primeira aula informa criaç�
   assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
   assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
     curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'google_login', nome: null,
-    uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null, opcao_em: null,
+    uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null, opcao_em: null, opcao_versao: 0,
     origin_channel: 'busca', origin_source: 'google', utm_source: 'ok', utm_medium: null, utm_campaign: null, landing_path: null,
   }]);
   assert.deepEqual(rows(s.db, 'curso_email_envio'), []);

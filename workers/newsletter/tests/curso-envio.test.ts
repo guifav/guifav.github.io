@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { d1, rows, capturaErros } from './d1.ts';
 import { handle, type Env, type Deps } from '../src/index.ts';
 import { aposAula, rodadaCurso, boasVindas } from '../src/curso-envio.ts';
-import { CHATGPT, guardaCurso, vincularCurso } from '../src/curso-estado.ts';
+import { CHATGPT, guardaCurso, pararCurso, vincularCurso } from '../src/curso-estado.ts';
 import { createHmac } from 'node:crypto';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { saidaCurso } from '../src/curso-links.ts';
@@ -376,22 +376,31 @@ test('a rodada desligada reconcilia 31 aulas que já estavam no banco',async()=>
   assert.equal(s.mensagens.length,0);
 });
 
-test('nova saída durante a consulta de bloqueio cancela a confirmação solicitada',async()=>{
-  const s=montar();
-  s.inscrever();
-  s.raw.exec("UPDATE curso_inscricao SET status='unsubscribed',emails=0");
-  const prepare=s.env.DB.prepare.bind(s.env.DB);
-  let passou=false;
-  s.env.DB.prepare=(sql:string)=>{
-    if (sql.includes('FROM email_bloqueado')) {
-      passou=true;
-      s.raw.prepare("UPDATE curso_inscricao SET opcao_em=?").run(new Date(START+1).toISOString());
-    }
-    return prepare(sql);
-  };
-  await s.rota('emails',new URLSearchParams({email:um,'cf-turnstile-response':'ok'}).toString());
-  assert.equal(passou,true);
-  assert.equal(s.mensagens.length,0);
+test('duas saídas no mesmo milissegundo invalidam a confirmação durante a consulta de bloqueio',async()=>{
+  for (const delta of [0,1]) {
+    const s=montar();
+    s.inscrever();
+    await s.rota('descadastro',await saidaCurso(um,secret));
+    const prepare=s.env.DB.prepare.bind(s.env.DB);
+    s.env.DB.prepare=(sql:string)=>{
+      const stmt=prepare(sql);
+      if (!sql.includes('FROM email_bloqueado')) return stmt;
+      const bind=stmt.bind;
+      stmt.bind=(...args:unknown[])=>{
+        const query=bind(...args);
+        const first=query.first;
+        query.first=async <T>()=>{
+          await pararCurso(s.env,um,new Date(START+delta).toISOString(),'unsubscribed');
+          return first<T>();
+        };
+        return query;
+      };
+      return stmt;
+    };
+    await s.rota('emails',new URLSearchParams({email:um,'cf-turnstile-response':'ok'}).toString());
+    assert.equal(s.inscricoes()[0].opcao_versao,2);
+    assert.equal(s.mensagens.length,0);
+  }
 });
 
 test('sair antes da primeira confirmação invalida o link sem criar inscrição',async()=>{
@@ -424,4 +433,18 @@ test('esquecer o curso remove também a trava de confirmação anterior à inscr
   assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,0);
   await s.rota('descadastro',await saidaCurso(um,secret));
   assert.equal(rows(s.raw,'curso_confirmacao_cancelada').length,0);
+});
+
+test('uma nova opção no mesmo instante não repete reserva da anterior', async () => {
+  const s=montar();
+  s.inscrever();
+  s.responder(()=>new Response(null,{status:503}));
+  await s.rodada();
+  assert.equal(s.envios()[0].estado,'falhou');
+  await s.rota('descadastro',await saidaCurso(um,secret));
+  s.raw.exec("UPDATE curso_inscricao SET status='active',emails=1,opcao_versao=opcao_versao+1");
+  s.avancar(600000);
+  await s.rodada();
+  assert.equal(s.envios()[0].tentativas,1);
+  assert.equal(s.mensagens.length,1);
 });
