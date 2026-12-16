@@ -182,3 +182,11 @@ test('configuração de produção mantém o app e as cinco rotas', async () => 
     'guifav.dev/__/auth/*', 'guifav.dev/__/firebase/*',
   ].sort());
 });
+
+test('a confirmação usa só o HTML sem rastreadores e não repassa a query', async t => {
+  const { calls, get } = setup(t);
+  const r = await get(base + '/confirmar/?teste=exemplo', preview, { cookie });
+  assert.equal(calls[0].url, origin + base + '/confirmar/');
+  assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(r.headers.get('x-robots-tag'), /noindex/);
+});

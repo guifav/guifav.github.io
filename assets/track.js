@@ -445,6 +445,8 @@
     var p = String(loc.pathname || '/');
     for (var i = 0; i < NO_AUTH_PREFIXES.length; i++) {
       var x = NO_AUTH_PREFIXES[i];
+      if (x === '/cursos/chatgpt-no-dia-a-dia' && d.documentElement &&
+          d.documentElement.hasAttribute && d.documentElement.hasAttribute('data-curso-texto')) continue;
       if (p === x || p.indexOf(x + '/') === 0) return;
     }
     var load = function () {

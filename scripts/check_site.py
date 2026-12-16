@@ -725,6 +725,7 @@ RADAR_FORM_ACTION = "https://insights.guifav.dev/subscribe"
 RADAR_TURNSTILE_JS = "https://challenges.cloudflare.com/turnstile/v0/api.js"
 RADAR_TURNSTILE_SITEKEY = "0x4AAAAAAF8raRhCn4ciudgW"  # a mesma do formulário do blog (blog-src/src/consts.ts)
 COURSE_SUBPAGE_RE = re.compile(r"cursos/(?:sutskever-30/(?:[0-9]{2}-[a-z0-9][a-z0-9-]*/)?"
+                               r"|chatgpt-no-dia-a-dia/(?:(?:sandbox|dia/week-[1-4]-day-[0-9]{1,2})/)?"
                                r"|matematica-e-estatistica-para-ia/(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?)index\.html")
 # Link de YouTube nos rodapés (#166): todo link de YouTube dentro de <footer> aponta para @ia-para-leigos.
 YOUTUBE_FOOTER_URL = "https://www.youtube.com/@ia-para-leigos"
@@ -1198,10 +1199,23 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
 # track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
 # a 404 (noindex, fora de grupo de conteúdo) e as telas de exemplo do portfólio, que aparecem dentro do portfólio.
 GA_EXEMPT_PAGES = frozenset({"404.html"})
+COURSE_SIGNED_PAGES = frozenset({
+    "cursos/chatgpt-no-dia-a-dia/unsubscribe/index.html",
+    "cursos/chatgpt-no-dia-a-dia/confirmar/index.html",
+})
 
 
 def check_ga_everywhere(rel: str, html: str) -> list[str]:
     """#223: página do site sem o GA4 (fora da 404 e das telas de exemplo do portfólio)."""
+    if rel in COURSE_SIGNED_PAGES:
+        # Só o script local que remove os parâmetros e faz o POST explícito.
+        scripts = _live_scripts(html)
+        if (len(scripts) != 1 or not re.fullmatch(r"/assets/curso-texto\.js\?v=[0-9a-f]{12}", scripts[0][0].get("src", ""))
+                or scripts[0][1].strip() or GA4_TAG in html or "clarity" in html.lower()
+                or _meta_contents(html, "referrer") != ["no-referrer"]
+                or not _robots_noindex_nofollow(_meta_contents(html, "robots"))):
+            return [f"{rel}: link assinado requer noindex, no-referrer e somente o script local do curso"]
+        return []
     if rel in GA_EXEMPT_PAGES or rel.startswith(TITLE_EXEMPT_PREFIXES):
         return []
     if not _has_live_gtag(html):
