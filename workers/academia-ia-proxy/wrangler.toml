@@ -10,6 +10,3 @@ routes = [
   { pattern = "guifav.dev/__/auth/*", zone_name = "guifav.dev" },
   { pattern = "guifav.dev/__/firebase/*", zone_name = "guifav.dev" }
 ]
-
-[vars]
-CURSO_ORIGEM = "site"

@@ -1,7 +1,7 @@
 """Calcula o heating (temperatura de engajamento) dos contatos no D1 `blog-admin` e leva para o Twenty (crm.guifav.dev).
 Épico #197, cortes 1 e 2.
 
-Simulação por padrão: lê o D1, o Firestore (curso), o BigQuery (export do GA4 do site) e o Twenty e mostra só contagens.
+Simulação por padrão: lê o D1 (inclusive cursos), o BigQuery (export do GA4 do site) e o Twenty e mostra só contagens.
 Grava apenas com --apply.
 
 Contextos separados (decisão do Gui, 2026-11-27):
@@ -36,7 +36,7 @@ Decisões registradas do desenho:
 - Teto no contexto de curso: as aulas (`curso_aula`) não têm teto somado (só 1 por dia UTC). O teto de 20 da régua
   original existia para o curso não inflar a nota do site; com o contexto próprio, aula é exatamente o que a nota do
   curso mede. O teto somado de 20 vale para os passivos (`email_aberto`) do curso.
-- Status desconhecido no curso (Firestore indisponível na rodada ou inscrito ausente do Firestore): os sinais de email
+- Status desconhecido no curso (curso indisponível na rodada ou inscrição ausente): os sinais de email
   do curso não contam (bloqueio conservador).
 - Oposição concorrente (`--optout` de outra execução durante a rodada): todo `INSERT` em `engagement_events` e `heating` é
   condicional na mesma instrução (`WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ...)`), e no fim
@@ -60,11 +60,10 @@ Decisões registradas do desenho:
   `heating_ga4_ultimo_dia`. O marcador só avança depois de gravar os eventos do dia.
 
 Dependências e papéis da conta de serviço na KVM (`HEATING_GCP_SA_FILE`, projeto `mindapps`):
-- Usa `google-auth`, `google-cloud-firestore` e `google-cloud-bigquery` (3.43.0), já instalados no Python do sistema da
+- Usa `google-auth` e `google-cloud-bigquery` (3.43.0), já instalados no Python do sistema da
   KVM (importados dentro das funções de produção). Se faltarem (ou se `HEATING_GCP_SA_FILE` estiver ausente ou falhar),
-  o job marca `curso_indisponivel` e/ou `ga4_indisponivel` sem derrubar as demais fontes.
+  o job marca `ga4_indisponivel` sem derrubar as demais fontes.
 - Papéis mínimos da conta de serviço (`guifav-heating@mindapps`):
-  - `roles/datastore.viewer` no projeto `mindapps` (leitura do Firestore do curso);
   - BigQuery Job User (`roles/bigquery.jobUser`) no projeto `mindapps`;
   - WRITER no dataset `analytics_341040810` (leitura diária e DELETE por tabela em `events_*`, `users_*` e `pseudonymous_users_*`);
   - Editor na propriedade GA4 `341040810` (para `properties.submitUserDeletion` na fila de remoção).
@@ -95,7 +94,7 @@ Modos:
   403/erro ou o BigQuery falhar, o item fica pendente na fila para o job diário, imprime mensagem fixa (sem `uid`) e
   sai com código 2, sem impedir as outras remoções.
 - Esquecimento de curso (`heating_sync.py --forget-curso <slug> [--apply]`): lê UM email da entrada padrão, grava a
-  marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore e novas aulas do
+  marca permanente em `curso_esquecido` (migração 0012) para impedir recriação da inscrição e novas aulas do
   curso do site (o Worker responde 409), apaga de vez a Inscrição no Twenty (inclusive da lixeira) conferindo na
   releitura e apaga eventos, nota, inscrição, envios e `curso_progresso` daquele curso no D1, sem
   apagar a Pessoa nem tocar no contexto `site`, em `heating_optout` nem no GA4/BigQuery.
@@ -223,7 +222,7 @@ DESTINOS_CLIQUE: tuple[tuple[str, str], ...] = (
 # - curso_aula (5, teto 1/dia UTC): sem teto somado (o teto de 20 da régua original existia para o curso não inflar a
 #   nota do site; com o contexto próprio, aula é exatamente o que a nota do curso mede).
 # - email_aberto (1, 1/dia UTC) e email_clicado (3, 2/dia UTC): mesma regra de robô e HEATING_EMAIL_DESDE;
-#   inscrição `unsubscribed`, `bounced` ou com status desconhecido (Firestore indisponível ou inscrito ausente) perde os
+#   inscrição `unsubscribed`, `bounced` ou com status desconhecido (curso indisponível ou inscrito ausente) perde os
 #   sinais de email (bloqueio conservador).
 # - Aberturas de email somam até 20. Abertura de aula e cópia de prompt não pontuam (#306).
 PONTOS_CURSO: dict[str, float] = {
@@ -265,12 +264,6 @@ ROTULOS_SINAIS: dict[str, str] = {
     "curso_aula": "Aula concluída no curso",
 }
 
-# Eventos de navegação do app do curso (`analytics_events`, #224) que viram sinal: tipo -> (sinal, prefixo do id).
-NAVEGACAO_SINAIS: dict[str, tuple[str, str]] = {
-    "day_view": ("curso_aula_aberta", "abr"),
-    "prompt_copied": ("curso_prompt", "cop"),
-}
-
 CONV_SIGNAL_MAP: dict[str, str] = {
     "material_request": "material_pedido",
     "material_download": "material_baixado",
@@ -278,15 +271,12 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 }
 
 # Catálogo de cursos: manter alinhado com HEATING_CURSO_LABELS em workers/admin/src/painel.ts e HEATING_CURSOS no Worker.
-# `fonte`: "firestore" (app do curso, coleções abaixo) ou "d1" (cursos servidos pelo próprio site: tabela
-# `curso_progresso`, gravada pelo POST /curso/progresso do Worker; `aulas` é o total, alinhado a CURSOS_PROGRESSO).
+# Os cursos usam o D1. O total de aulas acompanha CURSOS_PROGRESSO no Worker.
 CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
         "fonte": "d1",
         "aulas": 31,
-        "colecao_inscritos": "drip_subscribers",
-        "colecao_usuarios": "users",
     },
     "sutskever-30": {
         "rotulo": "Sutskever 30",
@@ -430,7 +420,6 @@ RUN_COUNT_KEYS = (
     "bq_sessoes_excedidas",
     "conversao_invalida",
     "curso_invalido",
-    "curso_navegacao_invalida",
     "curso_origem_invalida",
     "curso_indisponivel",
     "oposicao_aplicada",
@@ -471,15 +460,8 @@ FORGET_CURSO_AVISO_D1 = (
     "Aviso: a Pessoa no Twenty e a conta de login do site (Identity Platform, tenant guifav-dev-g6dp4) não foram "
     "apagadas; o conversoes_sync.py --forget apaga os dados do site, mas não a conta, que sai pelo console do Firebase."
 )
-FORGET_CURSO_AVISO = (
-    "Aviso: a Pessoa no Twenty e os dados do curso no Firestore e no Identity Platform não foram apagados; "
-    "a inscrição, o progresso, as visitas registradas pelo curso e, se pedida, a conta saem por "
-    "scripts/apagar-dados-do-curso.ts no repo guifav/academia-ia, se o pedido incluir isso."
-)
-
-
 class CursoIndisponivel(Exception):
-    """Falha na leitura do Firestore ou ausência de HEATING_GCP_SA_FILE."""
+    """Leitura indisponível para este curso."""
 
 
 class Ga4Indisponivel(Exception):
@@ -523,7 +505,7 @@ def inscricao_id(slug: str, email: str) -> str:
 
 
 def curso_iso_ms(value) -> str:
-    """Normaliza string ISO ou datetime (ex.: Timestamp do Firestore) para ISO UTC com milissegundos; '' se inválido."""
+    """Normaliza string ISO ou datetime para ISO UTC com milissegundos; '' se inválido."""
     if value is None:
         return ""
     if isinstance(value, datetime):
@@ -693,7 +675,7 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
     return out
 
 
-# ------------------------------------------------------------------ Leitura do curso (D1 ou Firestore opcional)
+# ------------------------------------------------------------------ Leitura dos cursos no D1
 
 def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
     """Uma linha por inscrição, inclusive para quem recebe só por email.
@@ -731,7 +713,7 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
 
 
 def ler_curso_d1(c, slug: str) -> list[dict]:
-    """Lê `curso_progresso` de um curso do site no formato dos documentos do Firestore (#221, parte 2).
+    """Lê `curso_progresso` de um curso do site no formato comum das inscrições (#221, parte 2).
 
     Uma inscrição por email: `createdAt` é a linha da aula 0 (ou a mais antiga, se faltar), `googleUid` o uid dessa
     linha, `aulas` as aulas de 1 ao total como concluídas. Status (decisão 5A do Gui): `completed` com todas as aulas,
@@ -762,96 +744,6 @@ def ler_curso_d1(c, slug: str) -> list[dict]:
         if len({a["dayId"] for a in doc["aulas"]}) >= total:
             doc["status"] = "completed"
     return list(por_email.values())
-
-
-def ler_curso_firestore(slug: str, sa_file: str | None = None) -> list[dict]:
-    """Lê inscritos e progresso de um curso no Firestore do projeto `mindapps` (import opcional da biblioteca)."""
-    cfg = CURSOS.get(slug)
-    if not cfg:
-        raise SyncError(f"curso desconhecido: {slug}")
-    path = sa_file if sa_file is not None else os.environ.get("HEATING_GCP_SA_FILE", "").strip()
-    if not path:
-        raise CursoIndisponivel("HEATING_GCP_SA_FILE ausente")
-    try:
-        from google.cloud import firestore  # type: ignore[import-not-found]
-        from google.oauth2 import service_account  # type: ignore[import-not-found]
-    except ImportError as e:
-        raise CursoIndisponivel("biblioteca do Firestore ausente") from e
-    try:
-        creds = service_account.Credentials.from_service_account_file(path)
-        db = firestore.Client(project="mindapps", credentials=creds)
-        # Navegação (#224): visitantes ligados a uma inscrição (pelo formulário, `linkedSubscriberKey` = id do documento
-        # da inscrição) ou a uma conta (`linkedUid`), e os eventos deles que viram sinal. Leitura inteira das duas
-        # coleções (o TTL de 90 dias as mantém pequenas); o filtro "depois da ligação" fica em _parse_curso_docs.
-        visitantes_raw = [(vdoc.id, vdoc.to_dict() or {}) for vdoc in db.collection("analytics_visitors").stream()]
-        eventos_por_visitante: dict[str, list[dict]] = {}
-        for edoc in db.collection("analytics_events").stream():
-            ed = edoc.to_dict() or {}
-            tipo = ed.get("type")
-            # Tipo fora do formato segue para _parse_navegacao, que o conta em `curso_navegacao_invalida`.
-            if (isinstance(tipo, str) and tipo not in NAVEGACAO_SINAIS) or not isinstance(ed.get("visitorId"), str):
-                continue
-            props = ed.get("props") if isinstance(ed.get("props"), dict) else {}
-            eventos_por_visitante.setdefault(ed["visitorId"], []).append({
-                "tipo": ed.get("type"),
-                "dayId": props.get("day_id"),
-                "gated": props.get("gated"),
-                "em": ed.get("receivedAt"),
-            })
-        inscritos = [(doc.id, doc.to_dict() or {}) for doc in db.collection(cfg["colecao_inscritos"]).stream()]
-        # Cada visitante vai para uma inscrição só: a da chave (`linkedSubscriberKey`), se existir; senão, a única
-        # inscrição com o uid (`linkedUid`). uid de mais de uma inscrição é ambíguo e o visitante não conta.
-        ids_inscritos = {did for did, _ in inscritos}
-        por_uid: dict[str, list[str]] = {}
-        for did, d in inscritos:
-            if isinstance(d.get("googleUid"), str) and d["googleUid"]:
-                por_uid.setdefault(d["googleUid"], []).append(did)
-        vis_por_inscricao: dict[str, list[tuple[str, object]]] = {}
-        for vid, vd in visitantes_raw:
-            chave, vuid = vd.get("linkedSubscriberKey"), vd.get("linkedUid")
-            if isinstance(chave, str) and chave in ids_inscritos:
-                dono = chave
-            elif isinstance(vuid, str) and len(por_uid.get(vuid, [])) == 1:
-                dono = por_uid[vuid][0]
-            else:
-                continue
-            vis_por_inscricao.setdefault(dono, []).append((vid, vd.get("linkedAt")))
-        out: list[dict] = []
-        for doc_id, d in inscritos:
-            uid = d.get("googleUid")
-            aulas: list[dict] = []
-            if isinstance(uid, str) and CS._full(CURSO_ID_RE, uid):
-                prog = db.collection(cfg["colecao_usuarios"]).document(uid).collection("progress").stream()
-                for pdoc in prog:
-                    pd = pdoc.to_dict() or {}
-                    aulas.append({"dayId": pdoc.id, "completed": pd.get("completed"), "updatedAt": pd.get("updatedAt")})
-            navegacao = [
-                {**ev, "ligadoEm": ligado}
-                for vid, ligado in sorted(vis_por_inscricao.get(doc_id, []))
-                for ev in eventos_por_visitante.get(vid, [])
-            ]
-            out.append({
-                "email": d.get("email"),
-                "status": d.get("status"),
-                "source": d.get("source"),
-                "googleUid": uid,
-                "name": d.get("name"),
-                "createdAt": d.get("createdAt"),
-                "startISODate": d.get("startISODate"),
-                "aulas": aulas,
-                "navegacao": navegacao,
-                "origem": d.get("origem"),
-            })
-        return out
-    except CursoIndisponivel:
-        raise
-    except Exception as e:  # noqa: BLE001
-        # Erros de leitura/autenticação/rede/JSON do Firestore deixam o curso indisponível nesta rodada.
-        name = type(e).__name__
-        mod = type(e).__module__ or ""
-        if isinstance(e, (OSError, ValueError)) or mod.startswith(("google.", "grpc")):
-            raise CursoIndisponivel(f"leitura do Firestore falhou ({name})") from e
-        raise
 
 
 # ------------------------------------------------------------------ Leitura do export do GA4 (BigQuery opcional)
@@ -1470,44 +1362,6 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
     return by_email
 
 
-def _parse_navegacao(slug: str, email: str, raw, counts: Counter) -> dict[str, tuple[str, str, str]]:
-    """Eventos de navegação do app do curso (#224) -> {id do evento: (sinal, dayId, occurred_at)}, um por sinal e dia UTC.
-
-    Só conta evento feito depois que a visita ficou ligada à inscrição (`em` >= `ligadoEm`, os dois pelo relógio do
-    servidor do app): as visitas anônimas de antes do login ou da inscrição ficam fora (decisão (a) do Gui, 30/11). Aula
-    aberta só com `gated` falso (a aula de fato abriu, não a tela de login). Entrada fora do formato conta em
-    `curso_navegacao_invalida` e não derruba a inscrição. Id `cu:<slug>:<abr|cop>:<sha16 do email>:<AAAAMMDD>`, com o
-    primeiro evento do dia como `occurred_at` e a sua aula como `ref`.
-    """
-    out: dict[str, tuple[str, str, str]] = {}
-    if raw is None:
-        return out
-    if not isinstance(raw, list):
-        counts["curso_navegacao_invalida"] += 1
-        return out
-    sha16 = email_sha256_32(email)[:16]
-    for ev in raw:
-        if not isinstance(ev, dict) or not isinstance(ev.get("tipo"), str) or ev["tipo"] not in NAVEGACAO_SINAIS:
-            counts["curso_navegacao_invalida"] += 1
-            continue
-        day_id = ev.get("dayId")
-        em = curso_iso_ms(ev.get("em"))
-        ligado = curso_iso_ms(ev.get("ligadoEm"))
-        if not isinstance(day_id, str) or not CS._full(CURSO_ID_RE, day_id) or not em or not ligado:
-            counts["curso_navegacao_invalida"] += 1
-            continue
-        if em < ligado:
-            continue
-        if ev["tipo"] == "day_view" and ev.get("gated") is not False:
-            continue
-        sinal, prefixo = NAVEGACAO_SINAIS[ev["tipo"]]
-        ev_id = f"cu:{slug}:{prefixo}:{sha16}:{em[:10].replace('-', '')}"
-        old = out.get(ev_id)
-        if old is None or em < old[2]:
-            out[ev_id] = (sinal, day_id, em)
-    return out
-
-
 def _parse_origem_curso(raw, counts: Counter) -> dict | None:
     """Origem gravada na inscrição pelo app (`drip_subscribers.origem`, guifav/academia-ia#86) -> campos da Inscrição em
     curso no Twenty, com as mesmas listas e formatos da Conversão do site. Ausente: None. Fora do formato: None e
@@ -1909,12 +1763,10 @@ def run(
     for slug, docs_by_email in cursos_disponiveis.items():
         ctx = f"curso:{slug}"
         kept: dict[str, dict] = {}
-        do_site = CURSOS[slug].get("fonte") == "d1"
         for email, insc in docs_by_email.items():
             if is_curso_esquecido(ctx, email):
                 # Curso do site: o progresso que sobrou (remoção interrompida, gravação antes da marca) é apagado.
-                if do_site:
-                    esquecido_d1_delete.add((ctx, email))
+                esquecido_d1_delete.add((ctx, email))
                 continue
             kept[email] = insc
             if is_optout(email):
@@ -2084,7 +1936,7 @@ def run(
         else:
             slug = ctx[6:]
             insc = (inscricoes_ativas_por_curso.get(slug) or {}).get(email)
-            # Bloqueio conservador: sem status conhecido (Firestore indisponível ou inscrito ausente), sinais de email não contam.
+            # Bloqueio conservador: sem status conhecido (curso indisponível ou inscrito ausente), sinais de email não contam.
             email_blocked = (insc is None) or (insc["status"] in ("unsubscribed", "bounced"))
         res = calcular_heating_contexto(ctx, evs, now_dt, email_desde=email_desde_iso, email_bloqueado=email_blocked)
         if res is not None:
@@ -2640,7 +2492,7 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     counts: Counter = Counter()
 
     if apply:
-        # Grava a marca permanente antes de ler o Twenty: impede rematerialização a partir do Firestore.
+        # Grava a marca permanente antes de ler o Twenty: impede a recriação de dados do curso.
         c.d1(
             f"INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, {CS._D1_NOW_SQL}) "
             f"ON CONFLICT(context, email_hmac) DO UPDATE SET forgotten_at = max(curso_esquecido.forgotten_at, {CS._D1_NOW_SQL})",
@@ -2674,7 +2526,7 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
-    print(FORGET_CURSO_AVISO_D1 if CURSOS.get(slug, {}).get("fonte") == "d1" else FORGET_CURSO_AVISO, file=out)
+    print(FORGET_CURSO_AVISO_D1, file=out)
     print("curso removido" if apply else "simulação: nada foi apagado (use --apply)", file=out)
     return counts
 
