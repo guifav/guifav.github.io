@@ -47,7 +47,7 @@ database_id = "f54f10dc-960e-468a-aca1-2c74c4c6dc4d"
 crons = ["*/10 12 * * *"]
 
 [vars]
-CURSO_EMAILS_ATIVO = "0"
+CURSO_EMAILS_ATIVO = "1"
 FROM = "Guilherme Favaron | Expert Insights <insights@guifav.dev>"
 # Remetente do email com o link dos materiais do canal (planilha, mapa de decisão), no mesmo domínio verificado.
 MATERIAL_FROM = "Guilherme Favaron <insights@guifav.dev>"

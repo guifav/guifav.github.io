@@ -50,3 +50,20 @@ Até o desligamento, volte a `app` para desfazer a virada e reverta o PR
 correspondente. Se o próprio proxy apresentar regressão, restaure a versão
 anterior com `npx wrangler@4 rollback <ID>` e confira novamente curso,
 redirecionamentos, login Google e One Tap. Nunca remova este Worker.
+
+
+### Ordem da entrega 5
+
+A primeira importação e a conferência de totais precedem a mudança de
+origem. Na versão já publicada da entrega 4, use
+`npx wrangler@4 deploy --var CURSO_ORIGEM:site` no checkout do merge
+daquela entrega. Teste os endereços, o login e a conta. Repita a importação
+com o mesmo checkpoint, compare os totais e simule o heating antes de
+integrar o PR da virada. O arquivo de configuração deste PR registra a
+mesma origem. O job do heating acompanha a main na atualização diária.
+
+Confira a publicação do Pages e o IndexNow. Só então publique o
+blog-newsletter do merge da entrega 5 para ativar os envios. Para
+interrompê-los use `npx wrangler@4 deploy --var CURSO_EMAILS_ATIVO:0`
+no diretório desse Worker. A retomada exige nova conferência das reservas
+da rodada para evitar envios repetidos.

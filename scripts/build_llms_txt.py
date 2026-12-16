@@ -4,10 +4,11 @@ Lê as páginas publicadas em _site/ e o frontmatter dos posts em blog-src/src/c
 selecionando somente páginas indexáveis (sem noindex, sem index: false, sem podcasts, sem
 404, sem canonical para outra URL e fora dos Disallow do robots.txt).
 
-Formato: título H1, citação curta, abertura fixa e cinco seções H2 com listas de links e
+Formato: título H1, citação curta, abertura fixa e seis seções H2 com listas de links e
 uma linha de descrição:
 - Consultoria (/consultoria/);
 - Ferramentas (páginas indexáveis sob /ferramentas/);
+- Cursos (abertura e 31 aulas do ChatGPT no dia a dia)
 - AI Intelligence Radar (/radar/, as 10 edições indexáveis mais recentes e a Como funciona);
 - Temas (cada /blog/tema/<id>/ com os seus posts principais e o summary do frontmatter);
 - Portfólio e Expert Insights (/portfolio/ e /blog/).
