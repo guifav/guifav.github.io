@@ -55,6 +55,12 @@ class TestCurso(unittest.TestCase):
         with self.assertRaises(ValueError):
             curso.build(modified)
 
+    def test_paginas_de_curso_carregam_o_login_atual(self):
+        for path, page in self.pages.items():
+            if path == "index.html" or path.startswith("dia/"):
+                self.assertIn("data-curso-texto", page)
+                self.assertIn(curso.asset("track.js"), page)
+
     def test_paginas_assinadas_sem_rastreadores(self):
         for action in ("confirmar", "unsubscribe"):
             page = self.pages[action + "/index.html"]

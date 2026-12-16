@@ -326,6 +326,9 @@ def build(program=None):
             days.append(d)
     check(len(days) == 31 and sum(len(d.get("explainers", [])) for d in days) == 61, "Conteúdo incompleto")
     parts = shared_parts((ROOT / "cursos/index.html").read_text())
+    # O script em cache de outras páginas bloqueia o login no caminho do
+    # app antigo. As novas aulas precisam da versão que reconhece seu HTML.
+    parts["scripts"] = re.sub(r"/assets/track\.js\?v=\d{12}", asset("track.js"), parts["scripts"])
     pages = {"index.html": render(parts, program, days)}
     for d in days:
         pages[f'dia/{d["id"]}/index.html'] = render(parts, program, days, d)
