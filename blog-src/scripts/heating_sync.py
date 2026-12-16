@@ -98,7 +98,7 @@ Modos:
 - Esquecimento de curso (`heating_sync.py --forget-curso <slug> [--apply]`): lê UM email da entrada padrão, grava a
   marca permanente em `curso_esquecido` (migração 0012) para impedir rematerialização do Firestore e novas aulas do
   curso do site (o Worker responde 409), apaga de vez a Inscrição no Twenty (inclusive da lixeira) conferindo na
-  releitura e apaga eventos, nota e `curso_progresso` daquele curso no D1, sem
+  releitura e apaga eventos, nota, inscrição, envios e `curso_progresso` daquele curso no D1, sem
   apagar a Pessoa nem tocar no contexto `site`, em `heating_optout` nem no GA4/BigQuery.
 
 Lock compartilhado: usa o mesmo arquivo de lock do `conversoes_sync.py` (`CONVERSOES_SYNC_LOCK`, padrão
@@ -1842,6 +1842,14 @@ def run(
     optout_seen: set[str] = set()
     esquecido_d1_delete: set[tuple[str, str]] = set()
 
+    # #306. Mesmo antes da virada da fonte para D1, uma remoção pode
+    # ter sido interrompida sem haver evento nem aula (inscrição por email).
+    if forgotten_courses:
+        for r in c.d1("SELECT curso, email FROM curso_inscricao UNION SELECT curso, email FROM curso_progresso"):
+            ctx = "curso:" + r["curso"]
+            if is_curso_esquecido(ctx, r["email"]):
+                esquecido_d1_delete.add((ctx, r["email"]))
+
     # Passo 1: conversões -> eventos de engagement_events
     new_conv_events: list[dict] = []
     for r in raw_convs:
@@ -2323,7 +2331,7 @@ def run(
                 c.d1(f"DELETE FROM site_identities WHERE email IN ({','.join('?' * len(part))})", part)
         for ctx, email in sorted(esquecido_d1_delete):
             c.d1("DELETE FROM engagement_events WHERE context = ? AND email = ?", [ctx, email])
-            c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [ctx[len("curso:"):], email])
+            _apagar_dados_curso(c, ctx[len("curso:"):], email)
         if retention_delete_count:
             c.d1("DELETE FROM engagement_events WHERE occurred_at < ?", [retention_cutoff])
 
@@ -2601,9 +2609,20 @@ def optout(
     return counts
 
 
+_DADOS_CURSO = {"curso_email_envio": "envios_apagados", "curso_inscricao": "inscricoes_apagadas",
+                "curso_progresso": "progresso_apagado"}
+
+
+def _apagar_dados_curso(c, slug, email):
+    for tabela in _DADOS_CURSO:
+        c.d1(f"DELETE FROM {tabela} WHERE curso = ? AND email = ?", [slug, email])
+        if c.d1(f"SELECT count(*) AS n FROM {tabela} WHERE curso = ? AND email = ?", [slug, email])[0]["n"] != 0:
+            raise SyncError(f"o D1 ainda tem dados do curso em {tabela} depois da remoção")
+
+
 def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, out=None, forget_key: str | None = None) -> Counter:
     """Remove os dados de um curso específico: grava marca permanente em `curso_esquecido`, apaga de vez a Inscrição
-    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos, nota e `curso_progresso` do contexto no
+    no Twenty (inclusive da lixeira) conferindo na releitura, e apaga eventos, nota, inscrição, envios e `curso_progresso` do contexto no
     D1."""
     out = out or sys.stdout
     if not isinstance(slug, str) or not CS._full(CS.SLUG, slug):
@@ -2631,8 +2650,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     counts["eventos_apagados"] = ev_count
     counts["notas_apagadas"] = heat_count
-    counts["progresso_apagado"] = int(c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?",
-                                            [context[len("curso:"):], norm])[0]["n"])
+    for tabela, campo in _DADOS_CURSO.items():
+        counts[campo] = int(c.d1(f"SELECT count(*) AS n FROM {tabela} WHERE curso = ? AND email = ?", [slug, norm])[0]["n"])
     counts["inscricoes_no_crm"] = len(enrolls)
 
     if apply:
@@ -2646,9 +2665,7 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
         c.d1("DELETE FROM heating WHERE context = ? AND email = ?", [context, norm])
         if c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"] != 0:
             raise SyncError("o D1 ainda tem nota do curso depois da remoção")
-        c.d1("DELETE FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])
-        if c.d1("SELECT count(*) AS n FROM curso_progresso WHERE curso = ? AND email = ?", [context[len("curso:"):], norm])[0]["n"] != 0:
-            raise SyncError("o D1 ainda tem progresso do curso depois da remoção")
+        _apagar_dados_curso(c, slug, norm)
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)

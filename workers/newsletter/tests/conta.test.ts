@@ -576,7 +576,10 @@ test('POST /conta/lgpd-remocao: envia alerta via Resend com chave estável de 24
   assert.deepEqual(sent.to, [DESTINO]);
   assert.match(String(sent.text), /leitor@exemplo\.com/);
   assert.match(String(sent.text), /--forget --apply/);
-  assert.match(String(sent.text), /--forget-curso/);
+  for (const body of [sent.text, sent.html]) {
+    assert.match(String(body), /--forget-curso sutskever-30 --apply/);
+    assert.match(String(body), /--forget-curso chatgpt-no-dia-a-dia --apply/);
+  }
   assert.doesNotMatch(String(sent.text), /Data do pedido \(UTC\)/);
   assert.match(String(sent.html), /leitor@exemplo\.com/);
   assert.doesNotMatch(String(sent.html), /Data do pedido \(UTC\)/);

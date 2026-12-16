@@ -34,7 +34,21 @@ export function d1(falha?: RegExp, mensagem = 'D1_ERROR: UNIQUE constraint faile
       return { results: JSON.parse(JSON.stringify(r)) as T[] };
     },
   });
-  return { raw: db, prepare: (sql: string) => stmt(sql) };
+  return {
+    raw: db, prepare: (sql: string) => stmt(sql),
+    batch: async (statements: D1Stmt[]) => {
+      db.exec('BEGIN');
+      try {
+        const results = [];
+        for (const st of statements) results.push(await st.run());
+        db.exec('COMMIT');
+        return results;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
 }
 
 export function d1Arquivo(caminho: string): D1Like & { raw: DatabaseSync } {

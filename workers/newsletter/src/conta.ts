@@ -159,6 +159,7 @@ function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; 
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
     '2. Apagar dados de cursos (se aplicável, para cada curso do titular):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
+    '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply',
     '3. Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.',
   ].join('\n');
   const html = `<!doctype html>
@@ -171,7 +172,7 @@ function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; 
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
 <li>Dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
-<li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code></li>
+<li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
 <li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
 </ol>
 </div>

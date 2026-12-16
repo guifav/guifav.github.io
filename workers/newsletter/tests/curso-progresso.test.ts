@@ -115,7 +115,7 @@ test('migração 0018: curso_progresso aceita só curso, aula, email, uid e data
 });
 
 test('catálogo: sutskever-30 com 30 aulas e o HMAC de curso_esquecido igual ao do heating_sync.py', async () => {
-  assert.deepEqual({ ...CURSOS_PROGRESSO }, { 'sutskever-30': 30 });
+  assert.deepEqual({ ...CURSOS_PROGRESSO }, { 'sutskever-30': 30, 'chatgpt-no-dia-a-dia': 31 });
   // Vetor calculado com heating_sync.curso_esquecido_hmac('curso:sutskever-30', 'leitor@exemplo.com', FORGET_KEY).
   assert.equal(await cursoEsquecidoHmac('sutskever-30', 'Leitor@Exemplo.com', FORGET_KEY),
     '902d608e5366e650f1bfab4b11bb9341419350e8ffe02d4cb931cc698d48a0c8');
@@ -158,7 +158,7 @@ test('GET devolve só o progresso do email do token, em ordem numérica', async 
 
 test('curso fora do catálogo ou aula fora de 0..30 responde 400 sem gravar', async () => {
   const s = setup();
-  for (const body of ['curso=chatgpt-no-dia-a-dia&aula=0', 'curso=Sutskever-30&aula=0', 'curso=&aula=0', 'aula=0',
+  for (const body of ['curso=inexistente&aula=0', 'curso=Sutskever-30&aula=0', 'curso=&aula=0', 'aula=0',
     'curso=sutskever-30%20&aula=0', 'curso=constructor&aula=0', 'curso=__proto__&aula=0', 'curso=toString&aula=0']) {
     const r = await post(s, body);
     assert.equal(r.status, 400, body);
@@ -170,7 +170,7 @@ test('curso fora do catálogo ou aula fora de 0..30 responde 400 sem gravar', as
     assert.equal(await r.text(), 'aula inválida', aula);
   }
   assert.equal((await post(s, 'curso=sutskever-30')).status, 400);
-  for (const q of ['', '?curso=chatgpt-no-dia-a-dia', '?curso=SUTSKEVER-30', '?curso=hasOwnProperty']) {
+  for (const q of ['', '?curso=inexistente', '?curso=SUTSKEVER-30', '?curso=hasOwnProperty']) {
     const r = await get(s, q);
     assert.equal(r.status, 400, q);
   }
@@ -223,11 +223,11 @@ test('curso esquecido (--forget-curso): 409 sem gravar nesse curso; marca de out
   assert.deepEqual(s.prog(), []);
 });
 
-test('CORS: OPTIONS só da origem do site; outra origem ou sem origem é 403; método fora de GET/POST é 405', async () => {
+test('CORS: OPTIONS só da origem do site; outra origem ou sem origem é 403; método fora de GET/POST/DELETE é 405', async () => {
   const s = setup();
   const pre = await s.run(req({ method: 'OPTIONS' }));
   assert.equal(pre.status, 204);
-  assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, POST');
+  assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, POST, DELETE');
   assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
   assert.equal((await s.run(req({ method: 'OPTIONS', origin: 'https://evil.example' }))).status, 403);
   assert.equal((await s.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), origin: 'https://evil.example' }))).status, 403);
@@ -235,7 +235,7 @@ test('CORS: OPTIONS só da origem do site; outra origem ou sem origem é 403; m�
   assert.equal((await s.run(req({ method: 'GET', query: '?curso=sutskever-30', tok: await token(), origin: null }))).status, 403);
   const put = await s.run(req({ method: 'PUT', body: 'x', tok: await token() }));
   assert.equal(put.status, 405);
-  assert.equal(put.headers.get('allow'), 'GET, POST, OPTIONS');
+  assert.equal(put.headers.get('allow'), 'GET, POST, DELETE, OPTIONS');
   assert.deepEqual(s.prog(), []);
 });
 
@@ -263,4 +263,85 @@ test('falha do D1 ao gravar ou ler: 500, com log sem o email', async () => {
   logs = await capturaErros(async () => assert.equal((await get(s)).status, 500));
   assert.ok(logs.some((l) => l.startsWith('curso/progresso não lido: ')), logs.join('|'));
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});
+
+const chat = 'chatgpt-no-dia-a-dia';
+const marcar = async (s: ReturnType<typeof setup>, aula: number, extra = '', uid = 'UidCurso123') =>
+  post(s, `curso=${chat}&aula=${aula}${extra}`, await token({ sub: uid }));
+const desmarcar = async (s: ReturnType<typeof setup>, aula: number, curso = chat) =>
+  s.run(req({ method: 'DELETE', body: `curso=${curso}&aula=${aula}`, tok: await token() }));
+
+test('curso de texto: ler e entrar não inscrevem, primeira aula informa criação uma vez e valida a origem', async () => {
+  const s = setup();
+  const ler = async () => (await get(s, '?curso=' + chat)).json();
+  assert.deepEqual(await ler(), { inscrito: false, aulas: [], emails: false });
+  assert.equal((await marcar(s, 0)).status, 400);
+  assert.equal((await marcar(s, 32)).status, 400);
+  assert.equal((await marcar(s, 2, '&sincronizar=0')).status, 400);
+  assert.equal(rows(s.db, 'curso_inscricao').length, 0);
+  const first = await marcar(s, 1, '&origem_canal=busca&origem_fonte=google&utm_source=ok&utm_medium=inv%40lido');
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { created: true });
+  assert.deepEqual(await (await marcar(s, 1)).json(), { created: false });
+  assert.deepEqual(await (await marcar(s, 31, '&sincronizar=1')).json(), { created: false });
+  assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
+  assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
+    curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'google_login', nome: null,
+    uid: 'UidCurso123', criada_em: NOW_ISO, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null,
+    origin_channel: 'busca', origin_source: 'google', utm_source: 'ok', utm_medium: null, utm_campaign: null, landing_path: null,
+  }]);
+  assert.deepEqual(rows(s.db, 'curso_email_envio'), []);
+});
+
+test('DELETE só no curso de texto, por email autenticado e sem apagar a inscrição', async () => {
+  const s = setup();
+  await marcar(s, 1);
+  await marcar(s, 2);
+  await post(s, `curso=${chat}&aula=1`, await token({ email: 'outra@exemplo.com', sub: 'Outro' }));
+  await post(s, 'curso=sutskever-30&aula=1');
+  assert.equal((await desmarcar(s, 0)).status, 400);
+  assert.equal((await desmarcar(s, 1, 'sutskever-30')).status, 405);
+  assert.equal((await s.run(req({ method: 'DELETE', body: `curso=${chat}&aula=1` }))).status, 401);
+  for (let i = 0; i < 2; i++) assert.equal((await desmarcar(s, 1)).status, 204);
+  assert.deepEqual(s.prog().map(r => r.aula), [0, 2, 0, 1, 0, 1]);
+  assert.equal(rows(s.db, 'curso_inscricao').length, 2);
+});
+
+test('UID da inscrição fica estável, progresso por email, somente aula nova zera o contador e não reativa', async () => {
+  const s = setup();
+  await marcar(s, 2);
+  s.db.exec("UPDATE curso_inscricao SET status='unsubscribed', sem_praticar=3");
+  await marcar(s, 2, '', 'NovoUid');
+  assert.equal(rows(s.db, 'curso_inscricao')[0].sem_praticar, 3);
+  await marcar(s, 3, '&sincronizar=1', 'NovoUid');
+  const [i] = rows(s.db, 'curso_inscricao');
+  assert.deepEqual([i.status, i.emails, i.uid, i.sem_praticar], ['unsubscribed', 0, 'UidCurso123', 0]);
+  assert.deepEqual(s.prog().map(r => r.uid), ['UidCurso123', 'UidCurso123', 'UidCurso123']);
+});
+
+test('inscrição sem conta ganha uid e aula zero, preservando criação e opção de emails', async () => {
+  const s = setup();
+  const inicio = '2026-10-01T00:00:00.000Z';
+  s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em,proxima_aula) VALUES (?,?,'active',1,'web_email_form',?,4)")
+    .run(chat, 'leitor@exemplo.com', inicio);
+  assert.deepEqual(await (await marcar(s, 7)).json(), { created: false });
+  const [i] = rows(s.db, 'curso_inscricao');
+  assert.deepEqual([i.uid, i.emails, i.proxima_aula, i.criada_em], ['UidCurso123', 1, null, inicio]);
+  assert.equal(s.prog()[0].assistida_em, inicio);
+  assert.deepEqual(await (await get(s, '?curso=' + chat)).json(), { inscrito: true, aulas: [7], emails: true });
+});
+
+test('remoção do curso barra gravação e leitura residual, falha no lote não deixa inscrição parcial', async () => {
+  const s = setup();
+  await marcar(s, 3);
+  s.db.prepare('INSERT INTO curso_esquecido (context,email_hmac,forgotten_at) VALUES (?,?,?)')
+    .run('curso:' + chat, await cursoEsquecidoHmac(chat, 'leitor@exemplo.com', FORGET_KEY), NOW_ISO);
+  assert.equal((await marcar(s, 4)).status, 409);
+  assert.equal((await desmarcar(s, 3)).status, 409);
+  assert.equal((await get(s, '?curso=' + chat)).status, 409);
+  assert.deepEqual(s.prog().map(r => r.aula), [0, 3]);
+  const fail = setup({ d1Falha: /INSERT INTO curso_progresso/ });
+  const logs = await capturaErros(async () => assert.equal((await marcar(fail, 2)).status, 500));
+  assert.ok(logs.every(l => !l.includes('@')));
+  assert.deepEqual(rows(fail.db, 'curso_inscricao'), []);
 });
