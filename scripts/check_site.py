@@ -746,6 +746,7 @@ ACCOUNT_URL = "/conta/"
 ACCOUNT_TITLE = "Minha conta" + TITLE_SEP + SITE_NAME
 ACCOUNT_CSS = "/assets/conta.css"
 ACCOUNT_JS = "/assets/conta.js"
+LINKEDIN_CALLBACK_PAGE = "conta/linkedin/index.html"
 # Página de oposição ao heating (#197) removida por decisão do Gui (2026-11-28): a oposição é pedida por email
 # (contact@guifav.dev). O caminho não pode voltar ao site montado, aos sitemaps nem a links das páginas.
 REMOVED_PRIORITY_PAGE = "prioridade/index.html"
@@ -1021,7 +1022,7 @@ def check_titles_and_groups(rel: str, html: str) -> list[str]:
 TRACK_PATH = "/assets/track.js"
 AUTH_PATH = "/assets/auth.js"
 GIS_CLIENT_URL = "accounts.google.com/gsi/client"
-NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html", ACCOUNT_PAGE)
+NO_ONE_TAP_PAGES = ("404.html", "privacidade/index.html", "termos/index.html", ACCOUNT_PAGE, LINKEDIN_CALLBACK_PAGE)
 NO_ONE_TAP_AUTH_PREFIXES = ("/privacidade", "/termos", "/404", "/conta")
 CTA_LOCATIONS = ("hero", "projetos", "consultoria", "chamada-final", "consultoria-pagina", "como-contratar")  # as duas últimas: #136
 SIGNUP_PAGE = "blog/inscricao-confirmada/index.html"
@@ -1198,7 +1199,7 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
 # Medição em toda página (#223): toda página HTML do site montado leva o GA4 (e, pelas regras acima, o consent.js, o
 # track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
 # a 404 (noindex, fora de grupo de conteúdo) e as telas de exemplo do portfólio, que aparecem dentro do portfólio.
-GA_EXEMPT_PAGES = frozenset({"404.html"})
+GA_EXEMPT_PAGES = frozenset({"404.html", LINKEDIN_CALLBACK_PAGE})
 COURSE_SIGNED_PAGES = frozenset({
     "cursos/chatgpt-no-dia-a-dia/unsubscribe/index.html",
     "cursos/chatgpt-no-dia-a-dia/confirmar/index.html",
@@ -4670,6 +4671,39 @@ def check_account(site: Path) -> list[str]:
     return problems
 
 
+def check_linkedin_callback(site: Path) -> list[str]:
+    """#304: /conta/linkedin/ existe, tem noindex+nofollow, referrer no-referrer, e não carrega GA4, Clarity, track.js, consent.js, auth.js nem GIS."""
+    problems: list[str] = []
+    page = site / LINKEDIN_CALLBACK_PAGE
+    if not page.is_file():
+        return [f"{LINKEDIN_CALLBACK_PAGE}: página de retorno do LinkedIn ausente no site montado (site-manifest.txt)"]
+
+    html = page.read_text(encoding="utf-8")
+    p = _Page()
+    p.feed(html)
+    p.close()
+    if not _robots_noindex_nofollow(p.robots):
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: precisa de meta robots com noindex, nofollow (achado: {p.robots!r})")
+
+    referrers = [v.lower() for v in _meta_contents(html, "referrer", attrs=("name",))]
+    if "no-referrer" not in referrers:
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: precisa de meta referrer com no-referrer")
+
+    if _has_live_gtag(html) or GA4_TAG in html:
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar o GA4")
+    if any(m in html for m in CLARITY_MARKERS):
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar o Microsoft Clarity")
+    if _track_loads(html, TRACK_PATH):
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar {TRACK_PATH}")
+    if _track_loads(html, CONSENT_PATH):
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar {CONSENT_PATH}")
+    if _track_loads(html, AUTH_PATH):
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar {AUTH_PATH}")
+    if GIS_CLIENT_URL in html:
+        problems.append(f"{LINKEDIN_CALLBACK_PAGE}: não pode carregar o Google Identity Services (One Tap)")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Verifica o site montado em _site/ antes do deploy.")
     ap.add_argument("--site", default="_site")
@@ -4694,6 +4728,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_llm_ranking(Path(args.site))
         problems += check_legal(Path(args.site))
         problems += check_account(Path(args.site))
+        problems += check_linkedin_callback(Path(args.site))
         problems += check_priority_removed(Path(args.site))
         problems += check_auth(Path(args.site))
         problems += check_date_placeholder(Path(args.site))
