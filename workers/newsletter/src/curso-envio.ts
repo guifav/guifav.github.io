@@ -16,8 +16,9 @@ const ATIVO = "status='active' AND emails=1";
 const CADASTRO = 'curso=? AND email=?';
 const ENTREGA = CADASTRO + ' AND chave=?';
 const iso = (ms: number) => new Date(ms).toISOString();
-const dataSP = (ms: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(ms);
-export type Clock = Pick<Deps, 'fetch' | 'now' | 'forgetTimeoutMs'>;
+const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const dataSP = (ms: number) => calendario.format(ms);
+export type Clock = Pick<Deps, 'fetch' | 'now' | 'forgetTimeoutMs'> & { pausa?: () => Promise<void> };
 type Inscricao = {
   email: string; uid: string | null; emails: number; status: string; opcao_em: string | null;
   ultimo_email_em: string | null; proxima_aula: number | null; sem_praticar: number;
@@ -100,6 +101,7 @@ async function entregar(env: Env, deps: Clock, i: Inscricao, plano: Plano, retry
   if (!env.DB.batch || env.CURSO_EMAILS_ATIVO !== '1' || !await reservar(env, email, plano, guard, now, retry)) return;
   const atual = await ler(env, email, guard);
   if (!atual || atual.status !== 'active' || !atual.emails || atual.opcao_em !== i.opcao_em) return;
+  if (atual.uid !== i.uid || atual.aulas !== i.aulas || atual.sem_praticar !== i.sem_praticar) return;
   const sair = await saidaCurso(email, env.CONFIRM_SECRET);
   const msg = cursoEmail(plano.modelo, plano.aula, plano.feitas, CURSO_URL + 'unsubscribe/?' + sair);
   const ok = await enviarResend(env, deps, email, plano.chave, msg, sair);
@@ -138,14 +140,14 @@ async function concluir(env: Env, i: Inscricao) {
     .bind(CHATGPT, i.email, ...guard, CHATGPT, i.email, TOTAL).run();
 }
 
-export async function aposAula(env: Env, deps: Clock, email: string, aula: number, sincronizar: boolean) {
+export async function aposAula(env: Env, deps: Clock, email: string, aula: number, sincronizar: boolean, primeira = true) {
   const i = await ler(env, email, await guardaCurso(email, env));
   if (!i || i.status !== 'active') return;
   const { feitas } = proxima(i);
   if (feitas === TOTAL && !i.emails) return concluir(env, i);
   if (sincronizar || !i.emails || env.CURSO_EMAILS_ATIVO !== '1') return;
   if (feitas === TOTAL) return entregar(env, deps, i, { chave: 'conclusao', modelo: 'conclusao', aula, feitas });
-  if (aula !== TOTAL) await entregar(env, deps, i, { chave: 'aula:' + aula, modelo: 'aula', aula, feitas });
+  if (primeira && aula !== TOTAL) await entregar(env, deps, i, { chave: 'aula:' + aula, modelo: 'aula', aula, feitas });
 }
 
 export async function boasVindas(env: Env, deps: Clock, email: string) {
@@ -158,19 +160,19 @@ export async function boasVindas(env: Env, deps: Clock, email: string) {
 
 // Só entram na fila reservas da opção vigente. Um descadastro seguido de
 // reinscrição não pode reabrir um lembrete ou despedida de outra sequência.
+type Item = Pick<Inscricao, 'email' | 'opcao_em'> & { repetir: string | null };
 const PENDENTE = `e.curso=i.curso AND e.email=i.email AND e.estado IN ('reservado','falhou')
   AND e.tentativas<4 AND e.iniciado_em>? AND (i.opcao_em IS NULL OR e.iniciado_em>=i.opcao_em)`;
 
-async function fila(env: Env, now: number) {
+async function fila(env: Env, now: number, contar = false) {
   // Não aplicar LIMIT antes dos filtros de prática e de email do dia.
   const inicio = dataSP(now) + 'T03:00:00.000Z';
   const chave = 'diario:' + dataSP(now);
   const corte = iso(now - DIA);
-  const query = env.DB.prepare(`SELECT * FROM (
-    SELECT dados.*, (SELECT e.chave FROM curso_email_envio e WHERE ${PENDENTE}
+  const query = env.DB.prepare(`SELECT email,opcao_em,repetir,count(*) OVER () AS total FROM (
+    SELECT i.*, (SELECT e.chave FROM curso_email_envio e WHERE ${PENDENTE}
       AND e.atualizado_em<? ORDER BY e.iniciado_em,e.chave LIMIT 1) AS repetir
-    FROM (${LEITURA} WHERE i.curso=? AND i.status='active') dados
-    JOIN curso_inscricao i ON i.curso=dados.curso AND i.email=dados.email
+    FROM (${LEITURA} WHERE i.curso=? AND i.status='active') i
   ) fila WHERE
     (length(aulas)-length(replace(aulas,',',''))+1=? AND (emails=0 OR repetir='conclusao'
       OR NOT EXISTS (SELECT 1 FROM curso_email_envio e WHERE e.curso=fila.curso AND e.email=fila.email AND e.chave='conclusao')))
@@ -180,15 +182,15 @@ async function fila(env: Env, now: number) {
       AND NOT EXISTS (SELECT 1 FROM curso_email_envio e WHERE e.curso=fila.curso AND e.email=fila.email
         AND (e.chave IN (?, 'conclusao') OR (e.estado!='enviado' AND e.iniciado_em>? AND e.tentativas<4
           AND (fila.opcao_em IS NULL OR e.iniciado_em>=fila.opcao_em))))
-    ))) ORDER BY repetir IS NULL, ultimo_email_em,email`)
-    .bind(corte, iso(now - LEASE), CHATGPT, TOTAL, TOTAL, inicio, corte, chave, corte);
+    ))) ORDER BY repetir IS NULL, ultimo_email_em,email LIMIT ?`)
+    .bind(corte, iso(now - LEASE), CHATGPT, TOTAL, TOTAL, inicio, corte, chave, corte, contar ? 1 : LIMITE);
   if (!query.all) throw new Error('consulta indisponível');
-  const { results } = await query.all<Inscricao & { repetir: string | null }>();
+  const { results } = await query.all<Item & { total: number }>();
   if (!results) throw new Error('fila indisponível');
   return results;
 }
 
-async function processar(env: Env, deps: Clock, item: Inscricao & { repetir: string | null }) {
+async function processar(env: Env, deps: Clock, item: Item) {
   const { email, repetir } = item;
   const guard = await guardaCurso(email, env);
   const i = await ler(env, email, guard);
@@ -220,7 +222,8 @@ export async function rodadaCurso(env: Env, deps: Clock, agendado = deps.now()) 
     .bind(CHATGPT, iso(now - 30 * DIA)).run();
   const lote = await fila(env, now);
   let erros = 0;
-  for (const item of lote.slice(0, LIMITE)) {
+  for (const item of lote) {
+    if (item !== lote[0]) await deps.pausa?.();
     try {
       await processar(env, deps, item);
     } catch {
@@ -229,7 +232,7 @@ export async function rodadaCurso(env: Env, deps: Clock, agendado = deps.now()) 
   }
   if (erros) console.error('curso: falhas na rodada', erros);
   if (new Date(agendado).getUTCMinutes() === 50) {
-    const restam = (await fila(env, deps.now())).length;
+    const restam = (await fila(env, deps.now(), true))[0]?.total ?? 0;
     if (restam) console.error('curso: pendentes na última rodada', restam);
   }
 }

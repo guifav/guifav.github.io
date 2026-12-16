@@ -60,6 +60,7 @@ export function resetJwksCache(): void {
 }
 
 export interface IdentidadeEnv {
+  CURSO_EMAILS_ATIVO?: string;
   SITE_ORIGIN: string;
   FORGET_HMAC_KEY: string;
   RL_IP: { limit(o: { key: string }): Promise<{ success: boolean }> };
@@ -332,7 +333,7 @@ export async function handleIdentidade(
   const linkedAt = new Date(deps.now()).toISOString();
   let changes: number | undefined;
   try {
-    if ('CURSO_EMAILS_ATIVO' in env && env.CURSO_EMAILS_ATIVO === '1') {
+    if (env.CURSO_EMAILS_ATIVO === '1') {
       await vincularCurso(env, verified.email, verified.uid);
     }
     const hmac = await heatingOptoutHmac(verified.email, env.FORGET_HMAC_KEY);
@@ -370,9 +371,6 @@ export async function handleIdentidade(
   if (rawBody.byteLength === 0) return empty(204, cors);
   let convChanges: number | undefined;
   try {
-    if ('CURSO_EMAILS_ATIVO' in env && env.CURSO_EMAILS_ATIVO === '1') {
-      await vincularCurso(env, verified.email, verified.uid);
-    }
     const hmac = await heatingOptoutHmac(verified.email, env.FORGET_HMAC_KEY);
     const convRes = await env.DB
       .prepare(`INSERT INTO conversions

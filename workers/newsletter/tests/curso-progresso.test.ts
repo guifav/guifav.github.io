@@ -381,6 +381,8 @@ test('Opção no curso com ID token, aula uma vez, pausa, reativação e origem'
   await desmarcar(s,2);
   await marcar(s,2);
   await marcar(s,3,'&sincronizar=1');
+  await desmarcar(s,3);
+  await marcar(s,3);
   assert.equal(s.emails.length,2);
   await put(0);
   await marcar(s,4);
@@ -389,4 +391,18 @@ test('Opção no curso com ID token, aula uma vez, pausa, reativação e origem'
   assert.equal(s.emails.length,2);
   await marcar(s,5);
   assert.deepEqual(rows(s.db,'curso_email_envio').map(e=>e.chave),['boas-vindas','aula:2','aula:5']);
+});
+
+test('Reativar uma inscrição importada não repete as boas-vindas nem troca o uid', async () => {
+  const s = setup();
+  s.env.CURSO_EMAILS_ATIVO = '1';
+  s.db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,status,emails,fonte,criada_em,sem_praticar)
+    VALUES (?,?,'Historico','churned',0,'site',?,4)`).run(chat,'leitor@exemplo.com',NOW_ISO);
+  const r = await s.run(new Request(s.env.WORKER_URL + '/curso/emails', {
+    method: 'PUT', headers: { origin: s.env.SITE_ORIGIN, authorization: 'Bearer ' + await token() }, body: 'emails=1',
+  }));
+  assert.deepEqual(await r.json(),{created:false,emails:true});
+  const [i] = rows(s.db,'curso_inscricao');
+  assert.deepEqual([i.status,i.sem_praticar,i.uid],['active',0,'Historico']);
+  assert.equal(s.emails.length,0);
 });

@@ -441,7 +441,10 @@ export function entrypoint(file?: Deps['file']) {
     fetch: (req: Request, env: Env, ctx: Ctx) =>
       handle(req, env, { fetch: (i, init) => fetch(i, init), now: Date.now, file, waitUntil: (p) => ctx.waitUntil(p) }),
     scheduled: (event: { scheduledTime: number }, env: Env, ctx: Ctx) => {
-      ctx.waitUntil(rodadaCurso(env, { fetch: (i, init) => fetch(i, init), now: Date.now }, event.scheduledTime));
+      ctx.waitUntil(rodadaCurso(env, {
+        fetch: (i, init) => fetch(i, init), now: Date.now,
+        pausa: () => new Promise(resolve => setTimeout(resolve, 125)),
+      }, event.scheduledTime));
     },
     // Email Worker da rota de contact@guifav.dev (#253): encaminha e depois registra só os metadados da resposta.
     email: async (msg: EmailMensagem, env: Env) => {

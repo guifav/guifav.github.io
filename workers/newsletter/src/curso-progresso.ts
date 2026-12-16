@@ -19,7 +19,6 @@ import { parseOrigem } from './origem.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
 
-
 /** Catálogo dos cursos do site com progresso: slug -> número de aulas (alinhar com CURSOS em heating_sync.py). */
 export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
 
@@ -233,21 +232,26 @@ async function progressoTexto(
       SELECT ?, ?, ?, ?, 'active', 'google_login', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO}
       ON CONFLICT(curso, email) DO NOTHING`)
       .bind(...key, uid, when, o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard),
-    db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL, aulas_locais = aulas_locais | ?,
+    // Uma aula já sincronizada, apagada ou marcada antes da opção de email
+    // não deve gerar uma notificação quando for marcada novamente.
+    db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
+      WHERE curso = ? AND email = ? AND (aulas_locais & ?) = 0 AND NOT ${REMOVIDO}`)
+      .bind(bit, ...key, bit, ...guard),
+    db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL,
       sem_praticar = CASE WHEN NOT EXISTS (SELECT 1 FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ?)
         THEN 0 ELSE sem_praticar END
       WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}`)
-      .bind(uid, bit, ...key, aula, ...key, ...guard),
+      .bind(uid, ...key, aula, ...key, ...guard),
     ...[0, aula].map(n => db.prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
       SELECT curso, email, ?, uid, CASE WHEN ? = 0 THEN criada_em ELSE ? END
       FROM curso_inscricao WHERE curso = ? AND email = ? AND NOT ${REMOVIDO}
       ON CONFLICT(curso, email, aula) DO NOTHING`).bind(n, n, when, ...key, ...guard)),
   ]);
-  if (results.length !== 4 || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
-  if (!results[3].meta!.changes && await removido()) return empty(409, h);
-  if (results[3].meta!.changes === 1) {
+  if (results.length !== 5 || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
+  if (!results[4].meta!.changes && await removido()) return empty(409, h);
+  if (results[4].meta!.changes === 1) {
     try {
-      await aposAula(env, deps, email, aula as number, form.has('sincronizar'));
+      await aposAula(env, deps, email, aula, form.has('sincronizar'), results[1].meta!.changes === 1);
     } catch {
       // A aula está gravada. Um erro de email não deve induzir a repetição do POST.
       console.error('curso: falha na notificação da aula');

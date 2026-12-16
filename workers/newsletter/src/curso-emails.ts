@@ -45,15 +45,19 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
       ON CONFLICT(curso,email) DO NOTHING`)
       .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
         o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard),
-    db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?,
+    // Separar primeira adesão de reativação, inclusive para quem saiu
+    // no app antigo e ainda não tem histórico de envios no D1.
+    ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
+      db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?,
         uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
           CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
-      WHERE curso=? AND email=? AND emails=0 AND status NOT IN ('completed','bounced')
+      WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
         AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${PERMITIDO}`)
-      .bind(when, uid, uid, ...key, new Date(issued).toISOString(), uid, ...guard),
+      .bind(when, uid, uid, ...key, new Date(issued).toISOString(), uid, ...guard)),
     linhaZero(env, email, guard),
   ]);
   const created = result[0].meta?.changes === 1;
+  if (result[2].meta?.changes === 1) return { created: false, emails: true };
   if (!created && !result[1].meta?.changes) {
     const row = await db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`)
       .bind(...key, ...guard).first<{emails: number}>();
