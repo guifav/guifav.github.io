@@ -1,7 +1,11 @@
-"""Inventário do legado (#306). Simulação. Nunca imprime IDs nem campos pessoais."""
+"""Inventário do legado (#306). Por padrão, só simula. Nunca imprime IDs nem campos pessoais."""
 from __future__ import annotations
 
+import argparse
 from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
 import sys
 
 import curso_firestore as cf
@@ -89,20 +93,72 @@ def inventario(google, at, docs):
     return contagem, excluir, preservar
 
 
+def assinatura(excluir, preservar):
+    # O manifesto fica fora do git e não contém caminhos, IDs ou dados de perfil.
+    lotes = [sorted(d.items()) for d in (excluir, preservar)]
+    return sha256(json.dumps(lotes, separators=(",", ":")).encode()).hexdigest()
+
+
+def conferir(excluir, preservar, desde, at):
+    marco = imp.instant(desde)
+    if marco > imp.instant(at) or any(imp.instant(t) > marco for t in excluir.values()):
+        raise ValueError("há mudanças após a segunda importação")
+    if len(preservar) != 2 or set(preservar).intersection(excluir):
+        raise ValueError("perfis compartilhados divergentes")
+
+
+def aplicar(google, excluir, preservar, esperado):
+    if assinatura(excluir, preservar) != esperado:
+        raise ValueError("inventário mudou desde a simulação")
+    # Deixe inscrições e progresso para o fim, no mesmo commit dos perfis.
+    historico = sorted(p for p in excluir if p[0] not in {"users", "drip_subscribers"})
+    curso = sorted(set(excluir).difference(historico), key=lambda p: (-len(p), p))
+    if not curso or len(curso) > 400 or not any(p[0] == "drip_subscribers" for p in curso):
+        raise ValueError("lote do curso divergente")
+    lotes = [historico[i:i+400] for i in range(0, len(historico), 400)] + [curso]
+    for lote in lotes:
+        writes = [{"delete": cf.ROOT + "/".join(path),
+                   "currentDocument": {"updateTime": excluir[path]}} for path in lote]
+        result = google.post(DOCS + ":commit", {"writes": writes})
+        if not result.get("commitTime") or len(result["writeResults"]) != len(lote):
+            raise ValueError("resultado incerto, conferir nova simulação")
+        print("Exclusões confirmadas no lote", len(lote), flush=True)
+    at, docs = google.snapshot()
+    totais, sobras, perfis = inventario(google, at, docs)
+    if sobras or perfis != preservar:
+        raise ValueError("inventário após a exclusão diverge")
+    print("Conferência final", dict(totais))
+
+
 def main():
-    if len(sys.argv) != 1:
-        sys.exit("Somente simulação")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desde", help="readTime da segunda importação")
+    parser.add_argument("--manifesto", type=Path, help="arquivo privado criado pela simulação")
+    parser.add_argument("--apply", action="store_true", help="só após as conferências da entrega 6")
+    args = parser.parse_args()
+    path = args.manifesto
+    if args.apply and not path or path and not args.desde:
+        parser.error("a exclusão requer --manifesto e --desde")
+    if path and (path.is_symlink() or path.resolve().is_relative_to(imp.PROGRAM.parents[1])):
+        parser.error("use um arquivo privado fora do checkout")
     google = cf.Google(cf.access_token())
     at, docs = google.snapshot()
     _, dados = imp.plan(docs, google.accounts)
     if dados["pendencias"]:
         sys.exit(f"Pendências de identidade ou importação: {dados['pendencias']}")
-    totais, _, _ = inventario(google, at, docs)
-    print("Simulação", dict(totais))
+    totais, excluir, preservar = inventario(google, at, docs)
+    print("Inventário", dict(totais))
+    if args.desde:
+        conferir(excluir, preservar, args.desde, at)
+    if args.apply:
+        aplicar(google, excluir, preservar, path.read_text().strip())
+    elif path:
+        with path.open("x") as f:
+            f.write(assinatura(excluir, preservar))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        sys.exit("Inventário interrompido. Nenhum dado foi excluído.")
+    except Exception as exc:
+        sys.exit(f"Operação interrompida ({type(exc).__name__}). Confira o inventário antes de prosseguir.")
