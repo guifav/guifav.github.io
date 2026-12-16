@@ -8,6 +8,7 @@ import vm from 'node:vm';
 const AUTH_SRC = readFileSync(new URL('../../assets/auth.js', import.meta.url), 'utf8');
 const CONSENT_SRC = readFileSync(new URL('../../assets/consent.js', import.meta.url), 'utf8');
 const TRACK_SRC = readFileSync(new URL('../../assets/track.js', import.meta.url), 'utf8');
+const LINKEDIN_PAGE_HTML = readFileSync(new URL('../../conta/linkedin/index.html', import.meta.url), 'utf8');
 const DAY = 24 * 3600 * 1000;
 const MIN = 60 * 1000;
 const NOW = Date.UTC(2026, 10, 27, 15, 0, 0);
@@ -64,6 +65,7 @@ class El {
   // Texto como no DOM: atribuir textContent troca os filhos por um nó #text; ler concatena o texto dos filhos.
   private rawText = '';
   hidden = false;
+  disabled = false;
   async = false;
   focused = false;
   handlers: Record<string, Array<{ fn: (e: unknown) => void; once?: boolean }>> = {};
@@ -213,6 +215,7 @@ interface FakeUser {
   tenantId: string | null;
   displayName?: string | null;
   email?: string | null;
+  emailVerified?: boolean;
   photoURL?: string | null;
   getIdToken?: () => Promise<string>;
 }
@@ -231,6 +234,7 @@ type FakeIdbMode =
 interface SetupOpts {
   hostname?: string;
   pathname?: string;
+  search?: string;
   title?: string;
   now?: number;
   consent?: unknown;
@@ -247,9 +251,13 @@ interface SetupOpts {
   identityStatus?: number;
   identityThrow?: boolean;
   identityFetch?: () => Promise<{ ok: boolean; status: number }>;
+  enterFetch?: (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>;
   idbMode?: FakeIdbMode;
   signOutFn?: () => Promise<void>;
   signInPopupFn?: () => Promise<unknown>;
+  signInCredFn?: (cred: unknown) => Promise<unknown>;
+  linkWithCredentialFn?: (u: FakeUser, cred: unknown) => Promise<unknown>;
+  openFn?: (url: string, name: string, feat: string) => unknown;
   withConsentScript?: boolean;
   // Página sem o menu superior (sem #theme-toggle): o auth.js não mostra botão de conta.
   noHeader?: boolean;
@@ -353,8 +361,19 @@ async function setupAuth(opts: SetupOpts = {}) {
   const oneTapDisableAutoSelects: number[] = [];
   const signInCredCalls: Array<{ tenantId: string | null; cred: unknown }> = [];
   const signInPopupCalls: Array<{ tenantId: string | null; resolver: unknown }> = [];
+  const linkCalls: Array<{ u: FakeUser; cred: unknown }> = [];
+  const openCalls: Array<{ url: string; name: string; feat: string }> = [];
   const initializeAuthCalls: Array<{ app: unknown; deps: Record<string, unknown> | undefined }> = [];
   const apiJsRequests: string[] = [];
+  const channelsByName = new Map<string, Set<{
+    closed: boolean;
+    onmessage: ((ev: { data: unknown }) => void) | null;
+    listeners: Array<(ev: { data: unknown }) => void>;
+    postMessage: (data: unknown) => void;
+    addEventListener: (type: string, fn: (ev: { data: unknown }) => void) => void;
+    close: () => void;
+  }>>();
+  const broadcastMessages: Array<{ channel: string; data: unknown }> = [];
   let getAuthCalls = 0;
   let signOutCalls = 0;
   let currentNow = opts.now ?? NOW;
@@ -454,7 +473,19 @@ async function setupAuth(opts: SetupOpts = {}) {
       ),
       signInWithCredential: async (a: { tenantId: string | null }, cred: unknown) => {
         signInCredCalls.push({ tenantId: a.tenantId, cred });
+        if (opts.signInCredFn) return opts.signInCredFn(cred);
         return { user: opts.initialUser };
+      },
+      OAuthProvider: function FakeOAuthProvider(providerId: string) {
+        return {
+          providerId,
+          credential: (c: { idToken?: string }) => ({ providerId, ...c }),
+        };
+      },
+      linkWithCredential: async (u: FakeUser, cred: unknown) => {
+        linkCalls.push({ u, cred });
+        if (opts.linkWithCredentialFn) return opts.linkWithCredentialFn(u, cred);
+        return { user: u };
       },
       signInWithPopup: async (a: { tenantId: string | null }, _provider: unknown, resolver?: unknown) => {
         signInPopupCalls.push({ tenantId: a.tenantId, resolver });
@@ -510,11 +541,60 @@ async function setupAuth(opts: SetupOpts = {}) {
     location: {
       hostname: opts.hostname ?? 'guifav.dev',
       pathname: opts.pathname ?? '/',
+      search: opts.search ?? '',
       reload: () => {},
     },
     JSON,
     Promise,
     URL,
+    URLSearchParams,
+    btoa: (s: string) => Buffer.from(s, 'latin1').toString('base64'),
+    crypto: {
+      getRandomValues: (arr: Uint8Array) => {
+        for (let i = 0; i < arr.length; i++) arr[i] = (i * 17 + 42) & 255;
+        return arr;
+      },
+    },
+    BroadcastChannel: class FakeBroadcastChannel {
+      name: string;
+      closed = false;
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      listeners: Array<(ev: { data: unknown }) => void> = [];
+      constructor(name: string) {
+        this.name = name;
+        let set = channelsByName.get(name);
+        if (!set) {
+          set = new Set();
+          channelsByName.set(name, set);
+        }
+        set.add(this);
+      }
+      addEventListener(type: string, fn: (ev: { data: unknown }) => void) {
+        if (type === 'message') this.listeners.push(fn);
+      }
+      postMessage(data: unknown) {
+        if (this.closed) return;
+        broadcastMessages.push({ channel: this.name, data: JSON.parse(JSON.stringify(data)) });
+        const peers = [...(channelsByName.get(this.name) ?? [])].filter((c) => c !== this && !c.closed);
+        Promise.resolve().then(() => {
+          for (const peer of peers) {
+            if (peer.closed) continue;
+            const ev = { data };
+            peer.onmessage?.(ev);
+            for (const fn of [...peer.listeners]) fn(ev);
+          }
+        });
+      }
+      close() {
+        this.closed = true;
+        channelsByName.get(this.name)?.delete(this);
+      }
+    },
+    open: (url: string, name: string, feat: string) => {
+      openCalls.push({ url, name, feat });
+      if (opts.openFn) return opts.openFn(url, name, feat);
+      return { closed: false, close() {} };
+    },
     Date: { now: () => currentNow },
     setTimeout: (fn: () => void, ms: number) => {
       const id = nextTimerId++;
@@ -542,6 +622,9 @@ async function setupAuth(opts: SetupOpts = {}) {
     },
     fetch: async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, init: init ? JSON.parse(JSON.stringify(init)) : undefined });
+      if (url === 'https://insights.guifav.dev/linkedin/entrar' && opts.enterFetch) {
+        return opts.enterFetch(url, init);
+      }
       if (opts.identityThrow) throw new Error('NetworkError');
       if (opts.identityFetch) return opts.identityFetch();
       const status = opts.identityStatus ?? 204;
@@ -659,6 +742,14 @@ async function setupAuth(opts: SetupOpts = {}) {
     oneTapDisableAutoSelects,
     signInCredCalls,
     signInPopupCalls,
+    linkCalls,
+    openCalls,
+    broadcastMessages,
+    openChannel: (name: string) => new (ctx.BroadcastChannel as new (n: string) => {
+      postMessage: (d: unknown) => void;
+      close: () => void;
+      listeners: Array<(ev: { data: unknown }) => void>;
+    })(name),
     initializeAuthCalls,
     apiJsRequests,
     getAuthCalls: () => getAuthCalls,
@@ -702,10 +793,10 @@ async function setupAuth(opts: SetupOpts = {}) {
     clickOutside,
     findClass,
     triggerPromptMoment: (n: Record<string, unknown>) => promptCb?.(n),
-    keydown: (key: string, target?: El) => {
+    keydown: (key: string, target?: El, extra: { shiftKey?: boolean } = {}) => {
       let prevented = false;
       for (const fn of docHandlers.keydown ?? []) {
-        fn({ key, target: target ?? activeElement, preventDefault: () => { prevented = true; } });
+        fn({ key, shiftKey: Boolean(extra.shiftKey), target: target ?? activeElement, preventDefault: () => { prevented = true; } });
       }
       return prevented;
     },
@@ -3306,4 +3397,440 @@ test('#284: guifavAuthGate.signOut(), ready(), firstName() sem email e track.js 
   assert.equal(idleCalls.length, 0, 'em /conta/ não espera idle');
   assert.equal(appended.length, 1, 'em /conta/ injeta auth.js na hora');
   assert.match(appended[0].attrs.src, /^\/assets\/auth\.js\?v=\d{12}$/);
+});
+
+test('#304 PR 1A: com ?linkedin=1, require() abre a caixa, resolve pelo Google, LinkedIn, Cancelar, Esc, concorrência e sessão externa', async () => {
+  // 1. Inativo por padrão: LINKEDIN_LOGIN = false
+  assert.match(AUTH_SRC, /\bvar LINKEDIN_LOGIN = false;/);
+
+  // 2. Com ?linkedin=1, require() abre a caixa com Google, LinkedIn e Cancelar; duas chamadas usam a mesma caixa; Cancelar e Esc resolvem false.
+  const s1 = await setupAuth({ search: '?linkedin=1', initialUser: null });
+  const r1 = gateOf(s1).require();
+  const r2 = gateOf(s1).require();
+  await flush();
+  const dialogs = s1.body.findAll((e) => e.attrs.role === 'dialog');
+  assert.equal(dialogs.length, 1);
+  const backdrop = dialogs[0].parent!;
+  assert.equal(backdrop.hidden, false);
+  assert.equal(s1.openCalls.length, 0, 'nada do LinkedIn carrega antes do clique');
+
+  const btnByText = (txt: string) => dialogs[0].findAll((e) => e.tag === 'button' && e.textContent === txt)[0];
+  const gBtn = btnByText('Entrar com Google');
+  const lBtn = btnByText('Entrar com LinkedIn');
+  const cBtn = btnByText('Cancelar');
+  assert.ok(gBtn && lBtn && cBtn);
+  assert.equal(s1.activeElement(), gBtn);
+
+  // Foco preso dentro da caixa com Tab / Shift+Tab (gBtn -> lBtn -> cBtn -> gBtn)
+  assert.equal(s1.keydown('Tab'), true);
+  assert.equal(s1.activeElement(), lBtn);
+  assert.equal(s1.keydown('Tab'), true);
+  assert.equal(s1.activeElement(), cBtn);
+  assert.equal(s1.keydown('Tab'), true);
+  assert.equal(s1.activeElement(), gBtn);
+  assert.equal(s1.keydown('Tab', gBtn, { shiftKey: true }), true);
+  assert.equal(s1.activeElement(), cBtn);
+
+  await s1.click(cBtn);
+  assert.equal(await r1, false);
+  assert.equal(await r2, false);
+  assert.equal(backdrop.hidden, true);
+
+  // Esc fecha e resolve false
+  const rEsc = gateOf(s1).require();
+  await flush();
+  assert.equal(backdrop.hidden, false);
+  s1.keydown('Escape');
+  await flush();
+  assert.equal(await rEsc, false);
+  assert.equal(backdrop.hidden, true);
+
+  // 3. Login pelo Google dentro da caixa resolve true
+  const googleUser = makeUser({ emailVerified: true });
+  const sGoogle = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    signInPopupFn: async () => {
+      await sGoogle.emitAuth(googleUser);
+      return { user: googleUser };
+    },
+  });
+  const rg = gateOf(sGoogle).require();
+  await flush();
+  const gBtn2 = sGoogle.body.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0];
+  await sGoogle.click(gBtn2);
+  assert.equal(await rg, true);
+  assert.equal(sGoogle.signInPopupCalls.length, 1);
+
+  // 4. Sessão externa que aparece com a caixa aberta fecha a caixa e resolve true
+  const sExt = await setupAuth({ search: '?linkedin=1', idbMode: 'empty' });
+  const rExt = gateOf(sExt).require();
+  await flush();
+  assert.equal(sExt.body.findAll((e) => e.attrs.role === 'dialog')[0].parent!.hidden, false);
+  await sExt.emitAuth(makeUser());
+  assert.equal(await rExt, true);
+  assert.equal(sExt.body.findAll((e) => e.attrs.role === 'dialog')[0].parent!.hidden, true);
+
+  // 5. Falha ao carregar Firebase na caixa mostra mensagem e botão Tentar novamente
+  let failLoad = true;
+  const sRetry = await setupAuth({
+    search: '?linkedin=1',
+    idbMode: 'empty',
+  });
+  // Força abertura antes de qualquer loadFirebase (sem consent e sem IDB); simula falha substituindo load via firebaseFail em setup dedicado
+  const sFail = await setupAuth({ search: '?linkedin=1', firebaseFail: true, idbMode: 'empty' });
+  const rFail = gateOf(sFail).require();
+  await flush();
+  const dlgFail = sFail.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const retryBtn = dlgFail.findAll((e) => e.tag === 'button' && e.textContent === 'Tentar novamente')[0];
+  assert.equal(retryBtn.hidden, false);
+  assert.equal(dlgFail.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0].disabled, true);
+  await sFail.click(dlgFail.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0]);
+  assert.equal(await rFail, false);
+  assert.ok(sRetry);
+});
+
+test('#304 PR 1A: LinkedIn abre popup no mesmo turno do clique, trata bloqueio, mensagens de erro, trava Cancelar/Esc e conclui login', async () => {
+  // 1. window.open retorna null -> mensagem exata de popup bloqueado
+  const sBlocked = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    openFn: () => null,
+  });
+  const rBlk = gateOf(sBlocked).require();
+  await flush();
+  const dlgBlk = sBlocked.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const lBlk = dlgBlk.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0];
+  await sBlocked.click(lBlk);
+  assert.equal(sBlocked.openCalls.length, 1);
+  const stBlk = dlgBlk.findAll((e) => e.attrs.role === 'status')[0];
+  assert.equal(stBlk.textContent, 'O navegador bloqueou a janela do LinkedIn. Libere popups para guifav.dev e tente de novo.');
+  await sBlocked.click(dlgBlk.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0]);
+  assert.equal(await rBlk, false);
+
+  // 2. Fluxo completo do LinkedIn: window.open síncrono, BroadcastChannel -> /linkedin/entrar -> signInWithCredential;
+  //    enquanto signInWithCredential está pendente, Cancelar e Esc não fecham a caixa.
+  let resolveCred!: (v: unknown) => void;
+  const credPromise = new Promise((res) => { resolveCred = res; });
+  const linkedinUser = makeUser({ uid: 'UidLinkedin99', emailVerified: true });
+  const sOk = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: async (_url, init) => {
+      assert.equal(init?.body, JSON.stringify({ code: 'AQ-code-ok' }));
+      return { ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.id.token' }) };
+    },
+    signInCredFn: () => credPromise,
+  });
+  const rOk = gateOf(sOk).require();
+  await flush();
+  const dlgOk = sOk.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const lOk = dlgOk.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0];
+  const cOk = dlgOk.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0];
+
+  // Clique sem await antes: window.open precisa ocorrer imediatamente no turno síncrono
+  lOk.emit('click', { target: lOk });
+  assert.equal(sOk.openCalls.length, 1, 'window.open chamado sincronamente no turno do clique');
+  const authPopupUrl = new URL(sOk.openCalls[0].url);
+  assert.equal(`${authPopupUrl.origin}${authPopupUrl.pathname}`, 'https://insights.guifav.dev/linkedin/autorizar');
+  assert.equal(authPopupUrl.searchParams.get('finalidade'), 'entrar');
+  const state = authPopupUrl.searchParams.get('state')!;
+  assert.ok(state.length >= 16);
+
+  const peer = sOk.openChannel('guifav-linkedin-oauth');
+  peer.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-code-ok', state, error: '' });
+  await flush();
+
+  assert.ok(sOk.broadcastMessages.some((m) => (m.data as { tipo?: string; state?: string }).tipo === 'linkedin-oauth-ok' && (m.data as { state?: string }).state === state));
+  assert.equal(sOk.signInCredCalls.length, 1);
+  assert.equal(sOk.signInCredCalls[0].tenantId, TENANT_ID);
+  assert.deepEqual(sOk.signInCredCalls[0].cred, { providerId: 'oidc.linkedin', idToken: 'li.id.token' });
+
+  // Durante signInWithCredential em curso, Cancelar e Esc ficam desativados
+  assert.equal(cOk.disabled, true);
+  await sOk.click(cOk);
+  sOk.keydown('Escape');
+  await flush();
+  assert.equal(dlgOk.parent!.hidden, false, 'não fecha durante signInWithCredential');
+
+  resolveCred({ user: linkedinUser });
+  await sOk.emitAuth(linkedinUser);
+  assert.equal(await rOk, true);
+  assert.equal(dlgOk.parent!.hidden, true);
+  peer.close();
+
+  // 3. Cancelamento no LinkedIn e erros 422 / 502 / emailVerified falso
+  const sErr = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { code?: string };
+      if (parsed.code === 'code-422') return { ok: false, status: 422 };
+      if (parsed.code === 'code-502') return { ok: false, status: 502 };
+      return { ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.unverified' }) };
+    },
+    signInCredFn: async () => ({ user: makeUser({ emailVerified: false }) }),
+  });
+  const rErr = gateOf(sErr).require();
+  await flush();
+  const dlgErr = sErr.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const lErr = dlgErr.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0];
+  const stErr = dlgErr.findAll((e) => e.attrs.role === 'status')[0];
+  const chErr = sErr.openChannel('guifav-linkedin-oauth');
+
+  const enviar = async (msg: Record<string, unknown>) => {
+    const before = sErr.openCalls.length;
+    await sErr.click(lErr);
+    const st = new URL(sErr.openCalls[before].url).searchParams.get('state')!;
+    chErr.postMessage({ tipo: 'linkedin-oauth', state: st, ...msg });
+    await flush();
+  };
+
+  await enviar({ error: 'user_cancelled_login', code: '' });
+  assert.equal(stErr.textContent, 'Login cancelado no LinkedIn.');
+  await enviar({ error: 'user_cancelled_authorize', code: '' });
+  assert.equal(stErr.textContent, 'Login cancelado no LinkedIn.');
+  await enviar({ error: '', code: 'code-422' });
+  assert.equal(stErr.textContent, 'O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.');
+  await enviar({ error: '', code: 'code-502' });
+  assert.equal(stErr.textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  await enviar({ error: '', code: 'code-unverified' });
+  assert.equal(sErr.signOutCalls(), 1, 'emailVerified false encerra a sessão');
+  assert.equal(stErr.textContent, 'O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.');
+
+  chErr.close();
+  await sErr.click(dlgErr.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0]);
+  assert.equal(await rErr, false);
+});
+
+test('#304 PR 1A: mensagem com state errado ou resposta tardia após Cancelar/prazo não faz login', async () => {
+  let resolveEnter!: (v: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
+  const s = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: () => new Promise((res) => { resolveEnter = res; }),
+  });
+
+  // 1. State errado é ignorado
+  const r1 = gateOf(s).require();
+  await flush();
+  const dlg = s.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const lBtn = dlg.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0];
+  const cBtn = dlg.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0];
+  await s.click(lBtn);
+  const state1 = new URL(s.openCalls[0].url).searchParams.get('state')!;
+  const ch = s.openChannel('guifav-linkedin-oauth');
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-errado', state: 'state-diferente-123456', error: '' });
+  await flush();
+  assert.equal(s.fetchCalls.filter((f) => f.url.includes('/linkedin/entrar')).length, 0);
+
+  // 2. State certo inicia POST /linkedin/entrar; pessoa cancela antes de responder; resposta tardia não loga
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-tardio', state: state1, error: '' });
+  await flush();
+  assert.equal(s.fetchCalls.filter((f) => f.url.includes('/linkedin/entrar')).length, 1);
+  await s.click(cBtn);
+  assert.equal(await r1, false);
+  resolveEnter({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.tardio' }) });
+  await flush();
+  assert.equal(s.signInCredCalls.length, 0, 'resposta tardia após Cancelar não chama signInWithCredential');
+
+  // 3. Vencimento de 10 minutos descarta o state
+  const r2 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state2 = new URL(s.openCalls[1].url).searchParams.get('state')!;
+  await s.advance(10 * 60 * 1000 + 1);
+  assert.equal(dlg.findAll((e) => e.attrs.role === 'status')[0].textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-apos-10m', state: state2, error: '' });
+  await flush();
+  assert.equal(s.fetchCalls.filter((f) => f.url.includes('/linkedin/entrar')).length, 1);
+  await s.click(cBtn);
+  assert.equal(await r2, false);
+  ch.close();
+});
+
+test('#304 PR 1A: account-exists-with-different-credential vincula com email igual, recusa email diferente e preserva sessão Google se vínculo falhar', async () => {
+  const errExists = (email: string) => Object.assign(new Error('account exists'), {
+    code: 'auth/account-exists-with-different-credential',
+    customData: { email },
+  });
+
+  // 1. Mesmo email (case-insensitive) -> vincula com linkWithCredential e resolve true
+  const uMatch = makeUser({ email: 'Ana@Exemplo.com', emailVerified: true });
+  const sMatch = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.match' }) }),
+    signInCredFn: async () => { throw errExists('ana@exemplo.com'); },
+    signInPopupFn: async () => {
+      await sMatch.emitAuth(uMatch);
+      return { user: uMatch };
+    },
+  });
+  const rMatch = gateOf(sMatch).require();
+  await flush();
+  const dlgMatch = sMatch.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  await sMatch.click(dlgMatch.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0]);
+  const st1 = new URL(sMatch.openCalls[0].url).searchParams.get('state')!;
+  const ch1 = sMatch.openChannel('guifav-linkedin-oauth');
+  ch1.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-1', state: st1, error: '' });
+  await flush();
+  assert.match(dlgMatch.findAll((e) => e.attrs.role === 'status')[0].textContent, /Entrar com Google/);
+  await sMatch.click(dlgMatch.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0]);
+  assert.equal(await rMatch, true);
+  assert.equal(sMatch.linkCalls.length, 1);
+  assert.deepEqual(sMatch.linkCalls[0].cred, { providerId: 'oidc.linkedin', idToken: 'li.match' });
+  ch1.close();
+
+  // 2. Email diferente -> NÃO chama linkWithCredential, avisa e mantém sessão Google
+  const uDiff = makeUser({ email: 'outra@exemplo.com', emailVerified: true });
+  const sDiff = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.diff' }) }),
+    signInCredFn: async () => { throw errExists('ana@exemplo.com'); },
+    signInPopupFn: async () => {
+      await sDiff.emitAuth(uDiff);
+      return { user: uDiff };
+    },
+  });
+  const rDiff = gateOf(sDiff).require();
+  await flush();
+  const dlgDiff = sDiff.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  await sDiff.click(dlgDiff.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0]);
+  const st2 = new URL(sDiff.openCalls[0].url).searchParams.get('state')!;
+  const ch2 = sDiff.openChannel('guifav-linkedin-oauth');
+  ch2.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-2', state: st2, error: '' });
+  await flush();
+  await sDiff.click(dlgDiff.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0]);
+  assert.equal(sDiff.linkCalls.length, 0, 'não vincula email diferente');
+  assert.match(dlgDiff.findAll((e) => e.attrs.role === 'status')[0].textContent, /não foi vinculado/);
+  await sDiff.click(dlgDiff.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0]);
+  assert.equal(await rDiff, true, 'sessão Google continua ativa');
+  ch2.close();
+
+  // 3. Falha no linkWithCredential -> mantém sessão Google e resolve true
+  const uLinkErr = makeUser({ email: 'ana@exemplo.com', emailVerified: true });
+  const sLinkErr = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    enterFetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.linkerr' }) }),
+    signInCredFn: async () => { throw errExists('ana@exemplo.com'); },
+    signInPopupFn: async () => {
+      await sLinkErr.emitAuth(uLinkErr);
+      return { user: uLinkErr };
+    },
+    linkWithCredentialFn: async () => { throw new Error('link failed'); },
+  });
+  const rLinkErr = gateOf(sLinkErr).require();
+  await flush();
+  const dlgLinkErr = sLinkErr.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  await sLinkErr.click(dlgLinkErr.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0]);
+  const st3 = new URL(sLinkErr.openCalls[0].url).searchParams.get('state')!;
+  const ch3 = sLinkErr.openChannel('guifav-linkedin-oauth');
+  ch3.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-3', state: st3, error: '' });
+  await flush();
+  await sLinkErr.click(dlgLinkErr.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0]);
+  assert.equal(await rLinkErr, true);
+  assert.equal(sLinkErr.linkCalls.length, 1);
+  assert.equal(gateOf(sLinkErr).logged(), true);
+  ch3.close();
+});
+
+test('#304 PR 1A: conta/linkedin/index.html limpa endereço antes de tudo, reenvia até o ok e não carrega medição', async () => {
+  for (const forbidden of ['googletagmanager.com', 'clarity.ms', '/assets/track.js', '/assets/consent.js', '/assets/auth.js', 'accounts.google.com/gsi/client']) {
+    assert.equal(LINKEDIN_PAGE_HTML.includes(forbidden), false, `conta/linkedin não pode conter ${forbidden}`);
+  }
+  const scriptMatch = LINKEDIN_PAGE_HTML.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'script inline presente em conta/linkedin/index.html');
+
+  const events: string[] = [];
+  const posted: unknown[] = [];
+  const listeners: Array<(ev: { data: unknown }) => void> = [];
+  const intervals = new Map<number, () => void>();
+  const timeouts = new Map<number, () => void>();
+  let nextId = 1;
+  let closedChannel = false;
+  let closedWindow = false;
+  const statusEl = new El('p');
+  statusEl.textContent = 'Volte para a aba anterior para concluir.';
+
+  const ctx: Record<string, unknown> = {
+    URLSearchParams,
+    document: {
+      getElementById: (id: string) => (id === 'linkedin-status' ? statusEl : null),
+    },
+    history: {
+      replaceState: (_s: unknown, _t: string, url: string) => {
+        events.push(`replace:${url}`);
+      },
+    },
+    BroadcastChannel: class FakePageChannel {
+      constructor(name: string) {
+        events.push(`channel:${name}`);
+      }
+      addEventListener(type: string, fn: (ev: { data: unknown }) => void) {
+        if (type === 'message') listeners.push(fn);
+      }
+      postMessage(data: unknown) {
+        events.push('post');
+        posted.push(data);
+      }
+      close() {
+        closedChannel = true;
+      }
+    },
+    setInterval: (fn: () => void, ms: number) => {
+      assert.equal(ms, 500);
+      const id = nextId++;
+      intervals.set(id, fn);
+      return id;
+    },
+    clearInterval: (id: number) => intervals.delete(id),
+    setTimeout: (fn: () => void, ms: number) => {
+      assert.equal(ms, 10 * 60 * 1000);
+      const id = nextId++;
+      timeouts.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id: number) => timeouts.delete(id),
+    close: () => {
+      closedWindow = true;
+    },
+    location: {
+      pathname: '/conta/linkedin/',
+      search: '?code=AQ-pag-123&state=estado-pag-1234567890',
+    },
+  };
+  ctx.window = ctx;
+
+  vm.runInContext(scriptMatch[1], vm.createContext(ctx));
+
+  // replaceState rodou antes de abrir/postar no canal
+  assert.equal(events[0], 'replace:/conta/linkedin/');
+  assert.equal(events[1], 'channel:guifav-linkedin-oauth');
+  assert.equal(posted.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(posted[0])), {
+    tipo: 'linkedin-oauth',
+    code: 'AQ-pag-123',
+    state: 'estado-pag-1234567890',
+    error: '',
+  });
+
+  // Reenvia a cada 500 ms enquanto não chega o ok
+  for (const fn of [...intervals.values()]) fn();
+  assert.equal(posted.length, 2);
+
+  // ok com state diferente é ignorado
+  for (const fn of [...listeners]) fn({ data: { tipo: 'linkedin-oauth-ok', state: 'outro-state' } });
+  assert.equal(closedChannel, false);
+  assert.equal(closedWindow, false);
+
+  // ok com o mesmo state encerra canal e janela
+  for (const fn of [...listeners]) fn({ data: { tipo: 'linkedin-oauth-ok', state: 'estado-pag-1234567890' } });
+  assert.equal(closedChannel, true);
+  assert.equal(closedWindow, true);
+  assert.equal(intervals.size, 0);
+  assert.equal(timeouts.size, 0);
+  assert.equal(statusEl.textContent, 'Concluído. Você pode fechar esta aba.');
 });
