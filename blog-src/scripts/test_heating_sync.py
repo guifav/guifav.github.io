@@ -1664,6 +1664,27 @@ class HeatingSyncTest(unittest.TestCase):
         self.assertEqual(f.heating_rows(), {})
         self.assertEqual(f.db.execute("SELECT count(*) FROM heating_optout").fetchone()[0], 1)
 
+    def test_remocao_do_curso_sem_aula_nem_evento_inclui_envios(self):
+        for manual in (False, True):
+            f = Fake(schema=True)
+            email = "curso@example.org"
+            for slug in (SLUG, "outro"):
+                f.db.execute("INSERT INTO curso_inscricao(curso,email,status,fonte,criada_em) VALUES (?,?,'active','site',?)",
+                             (slug, email, NOW_ISO))
+                f.db.execute("INSERT INTO curso_email_envio VALUES (?,?,'boas-vindas','reservado',1,?)", (slug, email, NOW_ISO))
+            if manual:
+                args = (TS.Clients(ENV, f, sleep=lambda s: None), SLUG, email)
+                dry = H.forget_curso(*args, out=io.StringIO(), forget_key=FORGET_KEY)
+                self.assertEqual((dry["inscricoes_apagadas"], dry["envios_apagados"]), (1, 1))
+                self.assertEqual(f.db.execute("SELECT count(*) FROM curso_email_envio").fetchone()[0], 2)
+                H.forget_curso(*args, apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+            else:
+                f.db.execute("INSERT INTO curso_esquecido VALUES (?, ?, ?)",
+                             (CTX_CURSO, H.curso_esquecido_hmac(CTX_CURSO, email, FORGET_KEY), NOW_ISO))
+                run_job(f, apply=True)
+            for table in ("curso_inscricao", "curso_email_envio"):
+                self.assertEqual([r[0] for r in f.db.execute(f"SELECT curso FROM {table}")], ["outro"])
+
     def test_forget_curso_impede_rematerializacao_e_preserva_site(self):
         f = Fake(people=[person("p1", "aluna@corp.com")], schema=True)
         f.add_conv(1, "aluna@corp.com", action="material_download", material="planilha-custos-ia", when=ago(days=0))

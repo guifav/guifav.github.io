@@ -19,6 +19,7 @@ export interface D1Stmt {
 }
 export interface D1Like {
   prepare(sql: string): D1Stmt;
+  batch?(stmts: D1Stmt[]): Promise<D1RunResult[]>;
 }
 
 export type Acao = 'material_request' | 'material_download' | 'newsletter_confirm' | 'site_login';
