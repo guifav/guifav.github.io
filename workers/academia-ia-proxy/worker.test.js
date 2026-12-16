@@ -30,14 +30,27 @@ function setup(t, reply = () => new Response('ok')) {
 test('app por padrão, com ou sem chave e sem prévia válida', async t => {
   const { calls, get } = setup(t);
   for (const env of [{}, { CURSO_ORIGEM: 'app' }, { CURSO_ORIGEM: 'erro' }, preview]) {
+    const before = calls.length;
     const r = await get(base + '?q=a', env, { cookie: 'outro=1; __Secure-curso-previa=invalido' });
+    assert.equal(r.status, 200);
+    assert.equal(calls.length, before + 1);
     assert.equal(calls.at(-1).url, app + base + '?q=a');
     assert.equal(calls.at(-1).headers.get('cookie'), 'outro=1');
     assert.equal(r.headers.get('X-Robots-Tag'), null);
   }
-  await get(base, {}, { cookie });
-  await get(base, preview, { cookie: cookie + '; ' + cookie });
-  assert.ok(calls.every(c => c.url.startsWith(app)));
+  for (const [env, header] of [
+    [{}, cookie],
+    [{ CURSO_ORIGEM: 'app' }, cookie],
+    [{ ...preview, CURSO_ORIGEM: 'erro' }, cookie],
+    [preview, cookie + '; ' + cookie],
+  ]) {
+    const before = calls.length;
+    const r = await get(base, env, { cookie: header });
+    assert.equal(r.status, 200);
+    assert.equal(calls.length, before + 1);
+    assert.equal(calls.at(-1).url, app + base);
+    assert.equal(calls.at(-1).headers.get('cookie'), null);
+  }
 });
 
 test('Cloud Run mantém POST, parâmetros, cookies do curso e Location público', async t => {
@@ -102,11 +115,13 @@ test('prévia só com cookie correto, sem cache compartilhado ou indexação', a
   assert.equal(r.headers.get('cache-control'), 'private, no-store');
   assert.match(r.headers.get('x-robots-tag'), /noindex/);
   assert.equal((await get(base, preview, { cookie })).status, 302);
-  await get(path, preview);
-  assert.equal(calls.at(-1).url, app + path);
   const other = randomBytes(32).toString('hex');
-  await get(path, preview, { cookie: cookie.replace(value, other) });
-  assert.equal(calls.at(-1).url, app + path);
+  for (const headers of [{}, { cookie: cookie.replace(value, other) }]) {
+    const before = calls.length;
+    assert.equal((await get(path, preview, headers)).status, 200);
+    assert.equal(calls.length, before + 1);
+    assert.equal(calls.at(-1).url, app + path);
+  }
 });
 
 test('site canonicaliza páginas, mantém sandbox e não redireciona POST', async t => {
