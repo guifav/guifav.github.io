@@ -252,36 +252,64 @@ export async function handlePostVinculos(
 
   const token = randomBase64UrlToken();
   const tokenHash = await sha256Hex(token);
+  let alvoPrincipal = principal;
   try {
-    const insRes = await env.DB
-      .prepare(
-        `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
-         SELECT ?, ?, ?, ?, ?, NULL
-         WHERE (SELECT count(*) FROM conta_email_pedido WHERE principal = ? AND criado_em >= ?) < ?
-           AND NOT EXISTS (SELECT 1 FROM conta_email WHERE principal = ? AND email = ?)
-           AND (SELECT count(*) FROM conta_email WHERE principal = ?) < ?`,
-      )
-      .bind(
-        tokenHash,
-        principal,
-        targetEmail,
-        nowIso,
-        expiraIso,
-        principal,
-        windowStartIso,
-        VINCULO_MAX_PEDIDOS_24H,
-        principal,
-        targetEmail,
-        principal,
-        VINCULO_MAX_ADICIONAIS,
-      )
-      .run();
-    const changes = insRes?.meta?.changes;
-    if (typeof changes !== 'number') {
-      throw new Error('D1 sem contagem de linhas no INSERT de pedido');
-    }
-    if (changes === 0) {
-      const atual = await listarAdicionais(env.DB, principal);
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      if (tentativa > 0) {
+        if (targetEmail === alvoPrincipal) {
+          return errJson(409, 'Este email já faz parte desta conta.', 'ja_na_conta', h);
+        }
+        const adds = await listarAdicionais(env.DB, alvoPrincipal);
+        if (adds.some((a) => a.email === targetEmail)) {
+          return errJson(409, 'Este email já faz parte desta conta.', 'ja_na_conta', h);
+        }
+        if (adds.length >= VINCULO_MAX_ADICIONAIS) {
+          return errJson(409, `Você já atingiu o limite de ${VINCULO_MAX_ADICIONAIS} emails adicionais.`, 'limite', h);
+        }
+        const rec = await env.DB
+          .prepare('SELECT count(*) AS n FROM conta_email_pedido WHERE principal = ? AND criado_em >= ?')
+          .bind(alvoPrincipal, windowStartIso)
+          .first<{ n: number }>();
+        if ((rec?.n ?? 0) >= VINCULO_MAX_PEDIDOS_24H) {
+          return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
+        }
+      }
+      const insRes = await env.DB
+        .prepare(
+          `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+           SELECT ?, ?, ?, ?, ?, NULL
+           WHERE (SELECT count(*) FROM conta_email_pedido WHERE principal = ? AND criado_em >= ?) < ?
+             AND NOT EXISTS (SELECT 1 FROM conta_email WHERE principal = ? AND email = ?)
+             AND (SELECT count(*) FROM conta_email WHERE principal = ?) < ?
+             AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)`,
+        )
+        .bind(
+          tokenHash,
+          alvoPrincipal,
+          targetEmail,
+          nowIso,
+          expiraIso,
+          alvoPrincipal,
+          windowStartIso,
+          VINCULO_MAX_PEDIDOS_24H,
+          alvoPrincipal,
+          targetEmail,
+          alvoPrincipal,
+          VINCULO_MAX_ADICIONAIS,
+          alvoPrincipal,
+        )
+        .run();
+      const changes = insRes?.meta?.changes;
+      if (typeof changes !== 'number') {
+        throw new Error('D1 sem contagem de linhas no INSERT de pedido');
+      }
+      if (changes > 0) break;
+      const proxPrincipal = await resolverConta(env.DB, alvoPrincipal);
+      if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
+        alvoPrincipal = proxPrincipal;
+        continue;
+      }
+      const atual = await listarAdicionais(env.DB, alvoPrincipal);
       if (atual.some((a) => a.email === targetEmail)) {
         return errJson(409, 'Este email já faz parte desta conta.', 'ja_na_conta', h);
       }
@@ -296,7 +324,7 @@ export async function handlePostVinculos(
   }
 
   const link = `${siteOrigin}/conta/unir/#t=${token}`;
-  const mail = vinculoConfirmacaoEmail(principal, targetEmail, link);
+  const mail = vinculoConfirmacaoEmail(alvoPrincipal, targetEmail, link);
   let sent = false;
   try {
     const res = await deps.fetch(RESEND_EMAILS_URL, {
@@ -361,42 +389,54 @@ export async function handleDeleteVinculos(
   }
 
   try {
-    let changes: number | undefined;
-    if (typeof db.batch === 'function') {
-      const res = await db.batch([
-        db
-          .prepare(
-            `UPDATE conta_email_pedido
-             SET usado_em = ?
-             WHERE principal = ? AND email = ? AND usado_em IS NULL
-               AND EXISTS (SELECT 1 FROM conta_email WHERE email = ? AND principal = ?)`,
-          )
-          .bind(nowIso, principal, targetEmail, targetEmail, principal),
-        db
-          .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
-          .bind(targetEmail, principal),
-      ]);
-      changes = res?.[1]?.meta?.changes;
-    } else {
-      const res = await db
-        .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
-        .bind(targetEmail, principal)
-        .run();
-      changes = res?.meta?.changes;
-      if (typeof changes === 'number' && changes > 0) {
-        await db
-          .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE principal = ? AND email = ? AND usado_em IS NULL')
-          .bind(nowIso, principal, targetEmail)
-          .run();
+    let alvoPrincipal = principal;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      if (targetEmail === alvoPrincipal) {
+        return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
       }
-    }
-    if (typeof changes !== 'number') {
-      throw new Error('D1 sem contagem de linhas no DELETE');
-    }
-    if (changes === 0) {
+      let changes: number | undefined;
+      if (typeof db.batch === 'function') {
+        const res = await db.batch([
+          db
+            .prepare(
+              `UPDATE conta_email_pedido
+               SET usado_em = ?
+               WHERE principal = ? AND email = ? AND usado_em IS NULL
+                 AND EXISTS (SELECT 1 FROM conta_email WHERE email = ? AND principal = ?)`,
+            )
+            .bind(nowIso, alvoPrincipal, targetEmail, targetEmail, alvoPrincipal),
+          db
+            .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
+            .bind(targetEmail, alvoPrincipal),
+        ]);
+        changes = res?.[1]?.meta?.changes;
+      } else {
+        const res = await db
+          .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
+          .bind(targetEmail, alvoPrincipal)
+          .run();
+        changes = res?.meta?.changes;
+        if (typeof changes === 'number' && changes > 0) {
+          await db
+            .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE principal = ? AND email = ? AND usado_em IS NULL')
+            .bind(nowIso, alvoPrincipal, targetEmail)
+            .run();
+        }
+      }
+      if (typeof changes !== 'number') {
+        throw new Error('D1 sem contagem de linhas no DELETE');
+      }
+      if (changes > 0) {
+        return json(200, { ok: true }, h);
+      }
+      const proxPrincipal = await resolverConta(db, alvoPrincipal);
+      if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
+        alvoPrincipal = proxPrincipal;
+        continue;
+      }
       return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
     }
-    return json(200, { ok: true }, h);
+    return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
   } catch (e) {
     console.error(`conta/vinculos remoção falhou: ${motivo(e)}`);
     return errJson(500, 'Falha ao remover o email adicional.', 'erro_interno', h);

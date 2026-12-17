@@ -31,7 +31,8 @@ export function linhaZero(env: Banco, email: string, guard: string[]) {
   return env.DB.prepare(`INSERT INTO curso_progresso (curso,email,aula,uid,assistida_em)
     SELECT curso,email,0,uid,criada_em FROM curso_inscricao
     WHERE curso=? AND email=? AND uid IS NOT NULL AND ${PERMITIDO}
-    ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard);
+      AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?)
+    ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard, email);
 }
 
 export async function pararCurso(

@@ -4483,6 +4483,38 @@ class UniaoHeatingTest(unittest.TestCase):
         self.assertIn("e-p", f.enrolls)
         self.assertEqual(f.enrolls["e-p"]["aulasConcluidas"], 2)
 
+    def test_cen12_heating_nao_cria_pessoa_em_conta_ambigua_ou_com_lixeira(self):
+        # 1) P sem Pessoa no Twenty + 2 adicionais com Pessoas ativas distintas -> heating NÃO cria 3ª Pessoa.
+        P, A1, A2 = "p@amb.com", "a1@amb.com", "a2@amb.com"
+        f_amb = Fake(people=[person("p1", A1), person("p2", A2)], schema=True)
+        f_amb.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (A1, P, NOW_ISO))
+        f_amb.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (A2, P, NOW_ISO))
+        f_amb.db.execute(
+            "INSERT INTO curso_inscricao (curso, email, status, emails, fonte, criada_em) VALUES (?, ?, 'active', 1, 'site', ?)",
+            (SLUG, P, ago(days=1)),
+        )
+        f_amb.db.commit()
+
+        c_amb, _ = run_job(f_amb, apply=True)
+        self.assertEqual(c_amb["pessoas_criadas"], 0)
+        self.assertEqual(c_amb["inscricoes_criadas"], 0)
+        self.assertEqual(len(f_amb.people), 2)
+
+        # 2) Conta com email só na lixeira -> heating NÃO cria Pessoa para o principal e conta em pessoa_na_lixeira.
+        Pt, At = "p@lixo.com", "a@lixo.com"
+        f_trash = Fake(people=[person("pt", At, deletedAt=ago(days=1))], schema=True)
+        f_trash.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (At, Pt, NOW_ISO))
+        f_trash.db.execute(
+            "INSERT INTO curso_inscricao (curso, email, status, emails, fonte, criada_em) VALUES (?, ?, 'active', 1, 'site', ?)",
+            (SLUG, Pt, ago(days=1)),
+        )
+        f_trash.db.commit()
+
+        c_trash, _ = run_job(f_trash, apply=True)
+        self.assertEqual(c_trash["pessoas_criadas"], 0)
+        self.assertEqual(c_trash["pessoa_na_lixeira"], 1)
+        self.assertEqual(len(f_trash.people), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

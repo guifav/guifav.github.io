@@ -41,48 +41,61 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
 async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email) {
   const db = env.DB;
   if (env.CURSO_EMAILS_ATIVO !== '1' || !db.batch) return null;
-  if (await checkBloqueado(db, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
   if (emailOrigem !== email && await checkBloqueado(db, emailOrigem, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
-  const guard = await guardaCurso(email, env);
   const when = new Date(deps.now()).toISOString();
-  const key = [CHATGPT, email];
   const issuedIso = new Date(issued).toISOString();
-  const origemHmac = !uid && emailOrigem !== email ? await cursoEsquecidoHmac(CHATGPT, emailOrigem, env.FORGET_HMAC_KEY) : null;
-  const vigente = origemHmac ? `${VIGENTE} AND ${VIGENTE}` : VIGENTE;
-  const entrada = uid ? PERMITIDO : `${PERMITIDO} AND ${vigente}`;
-  const prova = uid
-    ? guard
-    : origemHmac
-      ? [...guard, guard[1], issuedIso, origemHmac, issuedIso]
-      : [...guard, guard[1], issuedIso];
-  const result = await db.batch([
-    db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,emails,fonte,proxima_aula,opcao_em,
-        origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
-      SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${entrada}
-      ON CONFLICT(curso,email) DO NOTHING`)
-      .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
-        o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...prova),
-    // Separar primeira adesão de reativação, inclusive para quem saiu
-    // no app antigo e ainda não tem histórico de envios no D1.
-    ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
-      db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?, opcao_versao=opcao_versao+1,
-        uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
-          CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
-      WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
-        AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
-      .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
-    linhaZero(env, email, guard),
-  ]);
-  const created = result[0].meta?.changes === 1;
-  if (result[2].meta?.changes === 1) return { created: false, emails: true };
-  if (!created && !result[1].meta?.changes) {
-    const row = await db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`)
-      .bind(...key, ...guard).first<{emails: number}>();
-    return row?.emails === 1 ? { created: false, emails: true } : null;
+  const naoAdicional = 'NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?)';
+  let alvo = email;
+
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    if (await checkBloqueado(db, alvo, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
+    const guard = await guardaCurso(alvo, env);
+    const key = [CHATGPT, alvo];
+    const origemHmac = !uid && emailOrigem !== alvo ? await cursoEsquecidoHmac(CHATGPT, emailOrigem, env.FORGET_HMAC_KEY) : null;
+    const vigente = origemHmac ? `${VIGENTE} AND ${VIGENTE}` : VIGENTE;
+    const entrada = uid ? `${PERMITIDO} AND ${naoAdicional}` : `${PERMITIDO} AND ${vigente} AND ${naoAdicional}`;
+    const prova = uid
+      ? [...guard, alvo]
+      : origemHmac
+        ? [...guard, guard[1], issuedIso, origemHmac, issuedIso, alvo]
+        : [...guard, guard[1], issuedIso, alvo];
+    const result = await db.batch([
+      db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,emails,fonte,proxima_aula,opcao_em,
+          origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
+        SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${entrada}
+        ON CONFLICT(curso,email) DO NOTHING`)
+        .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
+          o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...prova),
+      // Separar primeira adesão de reativação, inclusive para quem saiu
+      // no app antigo e ainda não tem histórico de envios no D1.
+      ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
+        db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?, opcao_versao=opcao_versao+1,
+          uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
+            CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
+        WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
+          AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
+        .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
+      linhaZero(env, alvo, guard),
+    ]);
+    const created = result[0].meta?.changes === 1;
+    if (result[2].meta?.changes === 1) return { created: false, emails: true };
+    if (!created && !result[1].meta?.changes) {
+      if (tentativa < 2) {
+        const atual = await resolverConta(db, alvo);
+        if (atual !== alvo) {
+          alvo = atual;
+          continue;
+        }
+      }
+      const row = await db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`)
+        .bind(...key, ...guard).first<{emails: number}>();
+      return row?.emails === 1 ? { created: false, emails: true } : null;
+    }
+    // O consentimento já está persistido. Uma falha no envio não o desfaz.
+    try { await boasVindas(env, deps, alvo); } catch { console.error('curso: boas-vindas indisponíveis'); }
+    return { created, emails: true };
   }
-  // O consentimento já está persistido. Uma falha no envio não o desfaz.
-  try { await boasVindas(env, deps, email); } catch { console.error('curso: boas-vindas indisponíveis'); }
-  return { created, emails: true };
+  return null;
 }
 
 export async function handleCursoEmails(req: Request, env: Env, deps: Deps, verificar: Verificar) {

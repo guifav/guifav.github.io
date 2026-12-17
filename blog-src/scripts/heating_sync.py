@@ -1762,11 +1762,18 @@ def run(
                 uid_to_email[u] = em
 
     # Metadados e registros do Twenty (com lixeira).
-    united_additionals = {
-        r["email"].strip().lower()
-        for r in c.d1("SELECT email FROM conta_email")
-        if isinstance(r.get("email"), str) and r["email"].strip()
-    }
+    conta_links = c.d1("SELECT email, principal FROM conta_email ORDER BY confirmado_em ASC, email ASC")
+    united_additionals: set[str] = set()
+    accounts: dict[str, list[str]] = {}
+    for r in conta_links:
+        em = r.get("email").strip().lower() if isinstance(r.get("email"), str) else ""
+        princ = r.get("principal").strip().lower() if isinstance(r.get("principal"), str) else ""
+        if not em or not princ:
+            continue
+        united_additionals.add(em)
+        lst = accounts.setdefault(princ, [princ])
+        if em not in lst:
+            lst.append(em)
     meta = read_metadata(c)
     people = CS.list_records(c, "people")
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
@@ -2108,6 +2115,21 @@ def run(
     trashed = CS.trashed_emails(people)
     people_by_id = {p["id"]: p for p in people}
     trashed_seen: set[str] = set()
+    account_trashed_emails: set[str] = set()
+    account_no_create_emails: set[str] = set()
+    for princ, acc_emails in accounts.items():
+        if any(em in trashed and not idx.get(em) for em in acc_emails):
+            account_trashed_emails.update(acc_emails)
+            account_no_create_emails.update(acc_emails)
+            continue
+        active_pids: set[str] = set()
+        for em in acc_emails:
+            for p in (idx.get(em) or []):
+                active_pids.add(p["id"])
+        if len(active_pids) >= 1:
+            # 2+ Pessoas ativas (união manual) ou 1 Pessoa em outro email da conta (conversoes_sync reconcilia):
+            # o heating não cria outra Pessoa para emails ainda sem Pessoa nessa conta.
+            account_no_create_emails.update(em for em in acc_emails if not idx.get(em))
 
     # 4a) Pessoas a criar a partir dos cursos disponíveis (exceto bounced, excluídos, lixeira e curso_esquecido;
     #     decisão do Gui de 24/11 e 27/11).
@@ -2118,8 +2140,10 @@ def run(
                 continue
             if idx.get(email):
                 continue
-            if email in trashed:
+            if email in trashed or email in account_trashed_emails:
                 trashed_seen.add(email)
+                continue
+            if email in account_no_create_emails:
                 continue
             if insc["status"] == "bounced":
                 continue
@@ -2271,7 +2295,8 @@ def run(
         # 5a) Cria Pessoas novas dos cursos (já com campos heating* do site, se houver nota site).
         created_pid_by_email: dict[str, str] = {}
         for email, info in people_to_create.items():
-            body: dict = {"emails": {"primaryEmail": email, "additionalEmails": []}}
+            add_emails = [em for em in accounts.get(email, [email]) if em != email]
+            body: dict = {"emails": {"primaryEmail": email, "additionalEmails": add_emails}}
             if info["name"] is not None:
                 body["name"] = info["name"]
             if email in site_scores:

@@ -281,32 +281,46 @@ async function handlePutPerfil(
   }
 
   const updatedAt = new Date(deps.now()).toISOString();
+  let principal = email;
   try {
-    await env.DB
-      .prepare(`INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(email) DO UPDATE SET
-          name = excluded.name,
-          role = excluded.role,
-          company = excluded.company,
-          company_website = excluded.company_website,
-          updated_at = excluded.updated_at`)
-      .bind(email, values.name, values.role, values.company, companyWebsite, updatedAt)
-      .run();
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const res = await env.DB
+        .prepare(
+          `INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
+           SELECT ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)
+           ON CONFLICT(email) DO UPDATE SET
+             name = excluded.name,
+             role = excluded.role,
+             company = excluded.company,
+             company_website = excluded.company_website,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal)
+        .run();
+      if ((res?.meta?.changes ?? 0) > 0) {
+        const data: ProfileData = {
+          email: principal,
+          name: values.name ?? '',
+          role: values.role ?? '',
+          company: values.company ?? '',
+          company_website: companyWebsite ?? '',
+          updated_at: updatedAt,
+        };
+        return json(200, data, h);
+      }
+      const atual = await resolverConta(env.DB, principal);
+      if (atual !== principal && tentativa < 2) {
+        principal = atual;
+        continue;
+      }
+      throw new Error('nenhuma linha gravada em user_profiles');
+    }
+    throw new Error('principal alterado repetidamente ao gravar perfil');
   } catch (e) {
     console.error(`conta/perfil não gravado: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao salvar o perfil.' }, h);
   }
-
-  const data: ProfileData = {
-    email,
-    name: values.name ?? '',
-    role: values.role ?? '',
-    company: values.company ?? '',
-    company_website: companyWebsite ?? '',
-    updated_at: updatedAt,
-  };
-  return json(200, data, h);
 }
 
 async function isConcurrentIdempotent409(res: Response): Promise<boolean> {

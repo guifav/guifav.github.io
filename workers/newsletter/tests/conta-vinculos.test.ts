@@ -69,6 +69,7 @@ function setup(opts: {
   resendThrows?: boolean;
   d1FalhaFn?: (sql: string) => boolean;
   now?: () => number;
+  runHook?: (sql: string, base: D1Like) => Promise<void>;
   batchHook?: (base: D1Like, stmts: ReturnType<D1Like['prepare']>[]) => Promise<void>;
 } = {}) {
   resetJwksCache();
@@ -84,6 +85,7 @@ function setup(opts: {
       const wrap = (st: ReturnType<D1Like['prepare']>): ReturnType<D1Like['prepare']> => ({
         bind: (...args: unknown[]) => wrap(st.bind(...args)),
         run: async () => {
+          if (opts.runHook) await opts.runHook(sql, base);
           if (opts.d1FalhaFn?.(sql)) throw new Error('D1_ERROR: falha para principal@exemplo.com');
           return st.run();
         },
@@ -1058,4 +1060,66 @@ test('Regressão Kimi P2 #3: pararCurso interrompido por união P->C entre resol
   assert.equal(ciBounce[0].email, P);
   assert.equal(ciBounce[0].status, 'active');
   assert.equal(ciBounce[0].emails, 1);
+});
+
+test('Regressão Codex P2 #2 (rodada 4): escrita concorrente com união P->C em /conta/salvos, /conta/perfil e /curso/progresso grava no novo principal C', async () => {
+  const P = 'p@exemplo.com';
+  const C = 'c@exemplo.com';
+  const tokP = await token(P);
+  const tokC = await token(C);
+
+  // 1) PUT /conta/salvos com união P->C entre resolverConta e UPDATE saved_articles.
+  let raceSalvos = false;
+  const sSalvos = setup({
+    runHook: async (sql, base) => {
+      if (!raceSalvos && /^UPDATE saved_articles/i.test(sql.trim())) {
+        raceSalvos = true;
+        await base.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').bind(P, C, NOW_ISO).run();
+      }
+    },
+  });
+  const rPutSalvo = await sSalvos.run(reqJson('/conta/salvos', 'PUT', tokP, { slug: 'artigo-corrida' }));
+  assert.equal(rPutSalvo.status, 200);
+  assert.equal(raceSalvos, true);
+  assert.deepEqual(rows(sSalvos.db, 'saved_articles').map((x) => [x.email, x.slug]), [[C, 'artigo-corrida']]);
+  const rGetSalvo = await sSalvos.run(reqJson('/conta/salvos', 'GET', tokP));
+  assert.equal(((await rGetSalvo.json()) as { salvos: Array<{ slug: string }> }).salvos.map((x) => x.slug).join(','), 'artigo-corrida');
+
+  // 2) PUT /conta/perfil com união P->C entre resolverConta e INSERT INTO user_profiles.
+  let racePerfil = false;
+  const sPerfil = setup({
+    runHook: async (sql, base) => {
+      if (!racePerfil && /INSERT INTO user_profiles/i.test(sql)) {
+        racePerfil = true;
+        await base.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').bind(P, C, NOW_ISO).run();
+      }
+    },
+  });
+  const rPutPerfil = await sPerfil.run(reqJson('/conta/perfil', 'PUT', tokP, { name: 'Novo Nome' }));
+  assert.equal(rPutPerfil.status, 200);
+  assert.equal(racePerfil, true);
+  assert.deepEqual(rows(sPerfil.db, 'user_profiles').map((x) => [x.email, x.name]), [[C, 'Novo Nome']]);
+  const rGetPerfil = await sPerfil.run(reqJson('/conta/perfil', 'GET', tokC));
+  assert.equal(((await rGetPerfil.json()) as { name: string }).name, 'Novo Nome');
+
+  // 3) POST /curso/progresso (ChatGPT) com união P->C entre resolverConta e db.batch.
+  let raceCurso = false;
+  const sCurso = setup({
+    batchHook: async (base) => {
+      if (!raceCurso) {
+        raceCurso = true;
+        await base.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').bind(P, C, NOW_ISO).run();
+      }
+    },
+  });
+  const rProg = await sCurso.run(new Request('https://insights.guifav.dev/curso/progresso', {
+    method: 'POST',
+    headers: { origin: 'https://guifav.dev', authorization: `Bearer ${tokP}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'curso=chatgpt-no-dia-a-dia&aula=1',
+  }));
+  assert.equal(rProg.status, 200);
+  assert.deepEqual(await rProg.json(), { created: true });
+  assert.equal(raceCurso, true);
+  assert.deepEqual(rows(sCurso.db, 'curso_inscricao').map((x) => x.email), [C]);
+  assert.deepEqual(rows(sCurso.db, 'curso_progresso').map((x) => [x.email, x.aula]), [[C, 0], [C, 1]]);
 });
