@@ -1,17 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
 import worker from './worker.js';
 
 const origin = 'https://guifav.dev';
 const base = '/cursos/chatgpt-no-dia-a-dia';
-const app = 'https://academia-ia-486000748530.us-central1.run.app';
 const firebase = 'https://mindapps.firebaseapp.com';
 const day = '/dia/week-1-day-0';
-const site = { CURSO_ORIGEM: 'site' };
-const value = randomBytes(32).toString('hex');
-const cookie = '__Secure-curso-previa=' + value;
-const preview = { CURSO_ORIGEM: 'app', CURSO_PREVIA_SHA256: createHash('sha256').update(value).digest('hex') };
+const site = {};
 
 function setup(t, reply = () => new Response('ok')) {
   const calls = [];
@@ -27,56 +22,12 @@ function setup(t, reply = () => new Response('ok')) {
   };
 }
 
-test('app por padrão, com ou sem chave e sem prévia válida', async t => {
-  const { calls, get } = setup(t);
-  for (const env of [{}, { CURSO_ORIGEM: 'app' }, { CURSO_ORIGEM: 'erro' }, preview]) {
-    const before = calls.length;
-    const r = await get(base + '?q=a', env, { cookie: 'outro=1; __Secure-curso-previa=invalido' });
-    assert.equal(r.status, 200);
-    assert.equal(calls.length, before + 1);
-    assert.equal(calls.at(-1).url, app + base + '?q=a');
-    assert.equal(calls.at(-1).headers.get('cookie'), 'outro=1');
-    assert.equal(r.headers.get('X-Robots-Tag'), null);
-  }
-  for (const [env, header] of [
-    [{}, cookie],
-    [{ CURSO_ORIGEM: 'app' }, cookie],
-    [{ ...preview, CURSO_ORIGEM: 'erro' }, cookie],
-    [preview, cookie + '; ' + cookie],
-  ]) {
-    const before = calls.length;
-    const r = await get(base, env, { cookie: header });
-    assert.equal(r.status, 200);
-    assert.equal(calls.length, before + 1);
-    assert.equal(calls.at(-1).url, app + base);
-    assert.equal(calls.at(-1).headers.get('cookie'), null);
-  }
-});
-
-test('Cloud Run mantém POST, parâmetros, cookies do curso e Location público', async t => {
-  const { calls, get } = setup(t, () => new Response(null, { status: 307, headers: {
-    location: app + base + '/program?a=1#x', 'set-cookie': 'teste=1',
-  } }));
-  const path = base + '/api/drip/progress?x=1';
-  const r = await get(path, {}, { cookie: 'teste=1', 'cf-ray': 'test' }, 'POST');
-  assert.equal(calls[0].url, app + path);
-  assert.equal(calls[0].method, 'POST');
-  assert.equal(await calls[0].text(), 'body');
-  assert.equal(calls[0].redirect, 'manual');
-  assert.equal(calls[0].headers.get('cf-ray'), null);
-  assert.equal(calls[0].headers.get('cookie'), 'teste=1');
-  assert.equal(calls[0].headers.get('x-forwarded-host'), 'guifav.dev');
-  assert.equal(r.status, 307);
-  assert.equal(r.headers.get('location'), origin + base + '/program?a=1#x');
-  assert.equal(r.headers.get('set-cookie'), 'teste=1');
-});
-
-test('Firebase independe da origem e do cookie, sem cache ou troca do provedor externo', async t => {
+test('Firebase independe de configurações antigas, sem cache ou troca do provedor externo', async t => {
   const { calls, get } = setup(t, req => Response.redirect(req.url.includes('/auth/') ?
     firebase + '/__/auth/handler?a=1' : 'https://accounts.google.com/', 302));
-  for (const env of [{}, site, preview]) {
+  for (const env of [site, { CURSO_ORIGEM: 'defasada' }]) {
     for (const path of ['/__/auth/handler?x=2', '/__/firebase/init.json']) {
-      const r = await get(path, env, { cookie });
+      const r = await get(path, env);
       const req = calls.at(-1);
       assert.equal(req.url, firebase + path);
       assert.equal(req.headers.get('cookie'), null);
@@ -101,26 +52,6 @@ test('301 dos dois nomes antigos e limites dos prefixos', async t => {
   for (const path of ['/academia-ia-outro', base + '-outro']) {
     await get(path);
     assert.equal(calls.at(-1).url, origin + path);
-  }
-});
-
-test('prévia só com cookie correto, sem cache compartilhado ou indexação', async t => {
-  const { calls, get } = setup(t);
-  const path = base + day + '/';
-  const r = await get(path, preview, { cookie: 'outro=1; ' + cookie, authorization: 'teste' });
-  assert.equal(calls[0].url, origin + path);
-  assert.equal(calls[0].cache, 'no-store');
-  assert.equal(calls[0].headers.get('cookie'), null);
-  assert.equal(calls[0].headers.get('authorization'), null);
-  assert.equal(r.headers.get('cache-control'), 'private, no-store');
-  assert.match(r.headers.get('x-robots-tag'), /noindex/);
-  assert.equal((await get(base, preview, { cookie })).status, 302);
-  const other = randomBytes(32).toString('hex');
-  for (const headers of [{}, { cookie: cookie.replace(value, other) }]) {
-    const before = calls.length;
-    assert.equal((await get(path, preview, headers)).status, 200);
-    assert.equal(calls.length, before + 1);
-    assert.equal(calls.at(-1).url, app + path);
   }
 });
 
@@ -159,7 +90,7 @@ test('links enviados aceitam apenas destinos do curso e não abrem sessão', asy
 test('descadastro não envia dados ao Pages, nem aceita 404 com rastreadores', async t => {
   const { calls, get } = setup(t, req => new Response('html', { status: req.method === 'HEAD' ? 404 : 200 }));
   const path = base + '/unsubscribe?email=teste&token=exemplo';
-  const r = await get(path, site, { referer: origin + path, cookie });
+  const r = await get(path, site, { referer: origin + path, cookie: 'teste=1' });
   assert.equal(calls[0].url, origin + base + '/unsubscribe/');
   assert.equal(calls[0].headers.get('referer'), null);
   assert.equal(calls[0].headers.get('cookie'), null);
@@ -174,7 +105,7 @@ test('descadastro não envia dados ao Pages, nem aceita 404 com rastreadores', a
 test('configuração de produção serve o site e mantém as cinco rotas', async () => {
   const { readFile } = await import('node:fs/promises');
   const config = await readFile(new URL('./wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^CURSO_ORIGEM = "site"$/m);
+  assert.doesNotMatch(config, /CURSO_ORIGEM|CURSO_PREVIA/);
   assert.match(config, /^workers_dev = false$/m);
   assert.match(config, /^preview_urls = false$/m);
   assert.deepEqual(Array.from(config.matchAll(/pattern = "([^"]+)"/g), m => m[1]).sort(), [
@@ -185,7 +116,7 @@ test('configuração de produção serve o site e mantém as cinco rotas', async
 
 test('a confirmação usa só o HTML sem rastreadores e não repassa a query', async t => {
   const { calls, get } = setup(t);
-  const r = await get(base + '/confirmar/?teste=exemplo', preview, { cookie });
+  const r = await get(base + '/confirmar/?teste=exemplo', site);
   assert.equal(calls[0].url, origin + base + '/confirmar/');
   assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
   assert.match(r.headers.get('x-robots-tag'), /noindex/);

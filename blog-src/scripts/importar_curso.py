@@ -148,10 +148,14 @@ def plan(docs, lookup, since=None):
                 if d.data["completed"]:
                     at = stamp(d.data.get("updatedAt"))
                     done[n] = min(done.get(n, at), at)
-            sub = dict(curso=SLUG, email=email, status=status, emails=int(status == "active"),
+            proxima = None if uid else 1 + max((mapping[x] for x in sent), default=0)
+            # O app podia continuar com status ativo mesmo depois do último
+            # email para quem não tinha conta. Não reiniciar essa sequência.
+            elegivel = status == "active" and (uid is not None or proxima <= len(mapping))
+            sub = dict(curso=SLUG, email=email, status=status, emails=int(elegivel),
                        fonte=data.get("source", "google_login"), nome=data.get("name"), uid=uid,
                        uid_importado=int(bool(uid)), criada_em=created,
-                       sem_praticar=0, proxima_aula=None if uid else 1 + max((mapping[x] for x in sent), default=0),
+                       sem_praticar=0, proxima_aula=proxima,
                        ultimo_email_em=stamp(data["lastSentAt"]) if data.get("lastSentAt") else None,
                        **origin(data.get("origem")))
             counts[status] += 1
@@ -162,7 +166,7 @@ def plan(docs, lookup, since=None):
         except (TypeError, ValueError, AttributeError, OverflowError):
             counts["pendencias"] += 1
             continue
-        rows.append((sub, {n: done.get(n) for n in sorted(touched)}, bool(doc and changed(doc))))
+        rows.append((sub, {n: done.get(n) for n in sorted(touched)}, stamp(doc.updated) if doc and changed(doc) else None))
     counts["inscricoes"] = len(set(enrolled) | set(by_email))
     counts["no_lote"] = len(rows)
     return rows, counts
@@ -172,17 +176,26 @@ def write(c, sub, changes, refresh, guard):
     # Nenhum caminho de importação reativa alguém que saiu pelo site.
     columns = ", ".join(sub)
     params = ", ".join("?" for _ in sub)
+    # A opção mais recente do site prevalece também na repetição do lote.
+    # A comparação ocorre no próprio upsert para cobrir uma opção concorrente.
+    args = [*sub.values(), *guard, refresh or ""]
     update = """uid=CASE WHEN curso_inscricao.uid_importado=1 THEN curso_inscricao.uid
         ELSE coalesce(excluded.uid,curso_inscricao.uid) END,
       uid_importado=max(curso_inscricao.uid_importado,excluded.uid_importado),
       criada_em=min(curso_inscricao.criada_em,excluded.criada_em),
-      proxima_aula=CASE WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NULL
-        THEN max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
+      proxima_aula=CASE
+        WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NOT NULL THEN NULL
+        WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.proxima_aula
+        ELSE max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
     if refresh:
+        args.extend([refresh, refresh])
         update += """, status=CASE
             WHEN curso_inscricao.status='unsubscribed' OR excluded.status='unsubscribed' THEN 'unsubscribed'
-            WHEN curso_inscricao.status='bounced' THEN 'bounced' ELSE excluded.status END,
-          emails=CASE WHEN curso_inscricao.status IN ('unsubscribed','bounced') THEN 0
+            WHEN curso_inscricao.status='bounced' OR excluded.status='bounced' THEN 'bounced'
+            WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.status ELSE excluded.status END,
+          emails=CASE WHEN curso_inscricao.status IN ('unsubscribed','bounced')
+              OR excluded.status IN ('unsubscribed','bounced') THEN 0
+            WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.emails
             WHEN curso_inscricao.uid_importado=0 AND curso_inscricao.uid IS NOT NULL
               AND curso_inscricao.status='active' THEN excluded.emails
             ELSE min(curso_inscricao.emails,excluded.emails) END,
@@ -191,7 +204,7 @@ def write(c, sub, changes, refresh, guard):
             curso_inscricao.ultimo_email_em,excluded.ultimo_email_em)"""
         update += "".join(f", {k}=excluded.{k}" for k in CS.ORIGEM_COLS)
     c.d1(f"""INSERT INTO curso_inscricao ({columns}) SELECT {params} WHERE {GUARD}
-        ON CONFLICT(curso,email) DO UPDATE SET {update}""", [*sub.values(), *guard])
+        ON CONFLICT(curso,email) DO UPDATE SET {update}""", args)
     key = [SLUG, sub["email"]]
     # Inclusive aulas locais: a decisão e a data ficam, só muda a chave
     # histórica. Repetir reconcilia também um lote interrompido no upsert.
@@ -213,6 +226,22 @@ def write(c, sub, changes, refresh, guard):
               assistida_em=min(curso_progresso.assistida_em,excluded.assistida_em)""", [n, n, at, *key, *guard, 1 << (n - 1) if n else 0])
 
 
+def encerrar_sequencias(c, key, apply=False):
+    """Corrige lotes importados antes de tratarmos o fim da sequência sem conta."""
+    if len(key.strip()) < 32:
+        raise ValueError("FORGET_HMAC_KEY ausente")
+    filtro = """curso=? AND uid IS NULL AND status='active' AND emails=1
+                AND proxima_aula=? AND opcao_em IS NULL"""
+    args = [SLUG, len(lessons()) + 1]
+    candidatos = c.d1(f"SELECT email FROM curso_inscricao WHERE {filtro}", args)
+    if apply:
+        for row in candidatos:
+            digest = HS.curso_esquecido_hmac(CONTEXT, row["email"], key)
+            c.d1(f"UPDATE curso_inscricao SET emails=0 WHERE {filtro} AND email=? AND {GUARD}",
+                 [*args, row["email"], CONTEXT, digest])
+    return len(candidatos)
+
+
 def run(c, google, key, since=None, apply=False):
     if len(key.strip()) < 32:
         raise ValueError("FORGET_HMAC_KEY ausente")
@@ -223,6 +252,8 @@ def run(c, google, key, since=None, apply=False):
     if not since and not counts["inscricoes"]:
         counts["pendencias"] = max(1, counts["pendencias"])
         return at, counts
+    if not counts["pendencias"]:
+        counts["sequencias_anteriores_esgotadas"] = encerrar_sequencias(c, key, apply)
     marks = {r["email_hmac"] for r in c.d1("SELECT email_hmac FROM curso_esquecido WHERE context=?", [CONTEXT])}
     for sub, changes, refresh in rows:
         digest = HS.curso_esquecido_hmac(CONTEXT, sub["email"], key)

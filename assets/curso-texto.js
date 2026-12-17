@@ -292,7 +292,8 @@
     const response = await fetch(api + endpoint, {
       method, body, credentials: 'omit', headers: {Authorization: 'Bearer ' + token},
     });
-    if (!response.ok || session !== generation || owner !== uid()) throw new Error();
+    if (session !== generation || owner !== uid()) throw new Error();
+    if (!response.ok) throw new Error('Falha na solicitação', {cause: response.status});
     const data = response.status === 204 ? {} : await response.json();
     if (session !== generation || owner !== uid()) throw new Error();
     if (data.created === true) signup('google');
@@ -390,8 +391,12 @@
       const data = await request(session,'emails','PUT',form({emails:emails ? '0' : '1'}));
       emails = data.emails;
       message.textContent = emails ? 'Você vai receber as aulas por email.' : 'Envio de aulas interrompido.';
-    } catch (_) {
-      if (session === generation) message.textContent = 'Não consegui alterar sua opção. Tente de novo.';
+    } catch (error) {
+      // O 409 pode ter várias causas, inclusive bloqueio. Não revelar o
+      // motivo nem induzir a pessoa a repetir a mesma solicitação.
+      if (session === generation) message.textContent = error.cause === 409
+        ? 'Não consegui ativar os emails para esta conta. Se precisar de ajuda, escreva para contact@guifav.dev.'
+        : 'Não consegui alterar sua opção. Tente de novo.';
     } finally {
       if (session === generation) { busy = false; paint(); }
     }
