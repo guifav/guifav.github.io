@@ -4,10 +4,11 @@ Lê as páginas publicadas em _site/ e o frontmatter dos posts em blog-src/src/c
 selecionando somente páginas indexáveis (sem noindex, sem index: false, sem podcasts, sem
 404, sem canonical para outra URL e fora dos Disallow do robots.txt).
 
-Formato: título H1, citação curta, abertura fixa e cinco seções H2 com listas de links e
+Formato: título H1, citação curta, abertura fixa e seis seções H2 com listas de links e
 uma linha de descrição:
 - Consultoria (/consultoria/);
 - Ferramentas (páginas indexáveis sob /ferramentas/);
+- Cursos (abertura e 31 aulas do ChatGPT no dia a dia)
 - AI Intelligence Radar (/radar/, as 10 edições indexáveis mais recentes e a Como funciona);
 - Temas (cada /blog/tema/<id>/ com os seus posts principais e o summary do frontmatter);
 - Portfólio e Expert Insights (/portfolio/ e /blog/).
@@ -314,6 +315,22 @@ def _normalize_internal_path(href: str) -> str | None:
     return u.path or None
 
 
+def _build_courses_section(site: Path, robots_txt: str) -> list[str]:
+    # A ordem vem da abertura gerada a partir do programa, inclusive o Dia 0.
+    root = "cursos/chatgpt-no-dia-a-dia/"
+    url, meta = _load_required_page(site, root + "index.html", robots_txt)
+    lines = [_format_item(_clean_title(meta.title), url, meta.description)]
+    lessons = dict.fromkeys(path for href in meta.main_links
+                            if (path := _normalize_internal_path(href))
+                            and re.fullmatch("/" + root + r"dia/week-[1-4]-day-[0-9]{1,2}/", path))
+    if len(lessons) != 31:
+        raise LlmsTxtError(f"{root}: esperava 31 aulas, encontrei {len(lessons)}")
+    for path in lessons:
+        url, meta = _load_required_page(site, path[1:] + "index.html", robots_txt)
+        lines.append(_format_item(_clean_title(meta.title), url, meta.description, indent="  "))
+    return lines
+
+
 def _build_tools_section(site: Path, robots_txt: str) -> list[str]:
     tools_dir = site / "ferramentas"
     if not tools_dir.is_dir():
@@ -461,6 +478,7 @@ def build(site: Path, posts: Path) -> tuple[str, int]:
 
     consulting_lines = [_format_item(_clean_title(cons_meta.title), cons_url, cons_meta.description)]
     tools_lines = _build_tools_section(site, robots_txt)
+    courses_lines = _build_courses_section(site, robots_txt)
     radar_lines = _build_radar_section(site, robots_txt)
     topics_lines = _build_topics_section(site, posts_meta, blog_meta, robots_txt)
     portfolio_blog_lines = [
@@ -474,13 +492,14 @@ def build(site: Path, posts: Path) -> tuple[str, int]:
         SITE_INTRO,
         "## Consultoria\n\n" + "\n".join(consulting_lines),
         "## Ferramentas\n\n" + "\n".join(tools_lines),
+        "## Cursos\n\n" + "\n".join(courses_lines),
         f"## {RADAR_TITULO}\n\n{RADAR_INTRO}\n\n" + "\n".join(radar_lines),
         "## Temas\n\n" + "\n".join(topics_lines),
         "## Portfólio e Expert Insights\n\n" + "\n".join(portfolio_blog_lines),
     ]
     text = "\n\n".join(sections) + "\n"
     out.write_text(text, encoding="utf-8")
-    count = len(consulting_lines) + len(tools_lines) + len(radar_lines) + len(topics_lines) + len(portfolio_blog_lines)
+    count = len(consulting_lines) + len(tools_lines) + len(courses_lines) + len(radar_lines) + len(topics_lines) + len(portfolio_blog_lines)
     return text, count
 
 

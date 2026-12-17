@@ -112,7 +112,7 @@ válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
 
 ### Emails do ChatGPT no dia a dia (#306)
 
-[Prévia dos oito modelos](docs/curso-emails.png). A entrega 3 mantém
+[Prévia dos oito modelos](docs/curso-emails.png). A entrega 3 foi publicada com
 `CURSO_EMAILS_ATIVO = "0"`. O cron, os lembretes de progresso e o formulário
 não enviam nada nessa configuração. O descadastro continua disponível.
 
@@ -132,7 +132,7 @@ não enviam nada nessa configuração. O descadastro continua disponível.
    `/cdn-cgi/local/scheduled?cron=*/10+12+*+*+*`. Para testar os fluxos de
    envio com relógio, banco e Resend simulados, use `npm test`.
 4. Teste um único modelo no endereço confirmado do Gui, fora do cron e
-   sem criar inscrição. A ativação em produção fica para a entrega 5,
+   sem criar inscrição. A entrega 5 muda a chave para um,
    depois da aprovação dos modelos e da virada. Para interromper a fila,
    publique novamente com a chave em zero.
 

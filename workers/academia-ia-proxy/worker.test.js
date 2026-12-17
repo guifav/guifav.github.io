@@ -171,10 +171,10 @@ test('descadastro não envia dados ao Pages, nem aceita 404 com rastreadores', a
   assert.equal(await unavailable.text(), '');
 });
 
-test('configuração de produção mantém o app e as cinco rotas', async () => {
+test('configuração de produção serve o site e mantém as cinco rotas', async () => {
   const { readFile } = await import('node:fs/promises');
   const config = await readFile(new URL('./wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^CURSO_ORIGEM = "app"$/m);
+  assert.match(config, /^CURSO_ORIGEM = "site"$/m);
   assert.match(config, /^workers_dev = false$/m);
   assert.match(config, /^preview_urls = false$/m);
   assert.deepEqual(Array.from(config.matchAll(/pattern = "([^"]+)"/g), m => m[1]).sort(), [

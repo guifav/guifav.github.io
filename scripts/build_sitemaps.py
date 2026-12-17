@@ -5,8 +5,7 @@
   dados na meta DATA_META, e o lastmod dela é essa data: muda quando os dados mudam, não quando o build roda. Entra a página que não é a 404, não está bloqueada no robots.txt, não tem
   noindex e cujo canonical (quando existe) aponta para ela mesma.
   A home segue a regra das outras páginas: desde a #240 ela não lista mais os últimos artigos do blog.
-- /sitemap.xml: índice com o /sitemap-site.xml, o /blog/sitemap.xml (gerado pelo Astro) e o
-  /cursos/chatgpt-no-dia-a-dia/sitemap.xml (servido pelo Worker do curso). É o único endereço
+- /sitemap.xml: índice com o /sitemap-site.xml e o /blog/sitemap.xml (gerado pelo Astro). É o único endereço
   enviado ao Search Console e ao Bing. Sem lastmod: no índice ele seria a data do arquivo do sitemap, e o maior
   lastmod das páginas não muda quando uma página sai ou a regra de seleção muda.
 
@@ -29,7 +28,6 @@ SITE_ORIGIN = "https://guifav.dev"
 NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 SITE_SITEMAP = "sitemap-site.xml"
 BLOG_SITEMAP = "blog/sitemap.xml"
-ACADEMIA_SITEMAP = "cursos/chatgpt-no-dia-a-dia/sitemap.xml"
 INDEX = "sitemap.xml"
 HTML_SUFFIXES = {".html", ".htm", ".xhtml"}
 # Data dos dados de uma página gerada (scripts/build_llm_ranking.py), no formato AAAA-MM-DD.
@@ -275,7 +273,6 @@ def build(repo: Path, site: Path) -> tuple[int, int]:
     (site / INDEX).write_text(sitemapindex([
         f"{SITE_ORIGIN}/{SITE_SITEMAP}",
         f"{SITE_ORIGIN}/{BLOG_SITEMAP}",
-        f"{SITE_ORIGIN}/{ACADEMIA_SITEMAP}",
     ]), encoding="utf-8")
     return len(pages), len(blog_locs)
 
@@ -290,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     except SitemapError as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 1
-    print(f"sitemaps: {n_site} páginas do site em /{SITE_SITEMAP}; índice /{INDEX} com ele, /{BLOG_SITEMAP} ({n_blog} URLs) e /{ACADEMIA_SITEMAP}")
+    print(f"sitemaps: {n_site} páginas do site em /{SITE_SITEMAP}; índice /{INDEX} com ele e /{BLOG_SITEMAP} ({n_blog} URLs)")
     return 0
 
 

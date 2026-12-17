@@ -35,6 +35,12 @@ class Fixture(unittest.TestCase):
         self.posts.mkdir()
         self.w("robots.txt", "User-agent: *\nDisallow: /admin/\nDisallow: /portfolio/mockups/\n\nSitemap: https://guifav.dev/sitemap.xml\n")
         self.w("index.html", page("Guilherme Favaron | Builder e CTO", "Descrição da home."))
+        root = "cursos/chatgpt-no-dia-a-dia/"
+        aulas = [f"{root}dia/week-1-day-{i}/" for i in range(31)]
+        for i, aula in enumerate(aulas):
+            self.w(aula + "index.html", page(f"Dia {i}", "Texto da aula."))
+        links = "".join(f'<a href="/{path}">Ler</a>' for path in [aulas[0], *aulas])
+        self.w(root + "index.html", page("ChatGPT no dia a dia", "Curso.", "<main>" + links + "</main>"))
         self.w("404.html", page("Página não encontrada", "404", extra_head='<meta name="robots" content="noindex">'))
         self.w(
             "consultoria/index.html",
@@ -237,8 +243,10 @@ class BuildLlmsTxtTest(Fixture):
         self.assertIn(L.SITE_INTRO, text)
         self.assertIn("mais de 20 sistemas construídos no portfólio", L.SITE_INTRO)
         self.assertNotIn("22 sistemas em operação no portfólio", text)
-        headings = ["## Consultoria", "## Ferramentas", "## AI Intelligence Radar", "## Temas", "## Portfólio e Expert Insights"]
+        headings = ["## Consultoria", "## Ferramentas", "## Cursos", "## AI Intelligence Radar", "## Temas", "## Portfólio e Expert Insights"]
         self.assertEqual([ln for ln in lines if ln.startswith("## ")], headings)
+        self.assertEqual(text.count("https://guifav.dev/cursos/chatgpt-no-dia-a-dia/"), 32)
+        self.assertLess(text.index("[Dia 2]"), text.index("[Dia 10]"))
 
         # Sufixo removido dos títulos das páginas estáticas e colchetes escapados no título do post.
         self.assertIn(

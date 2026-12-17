@@ -72,10 +72,12 @@ class TestCurso(unittest.TestCase):
             self.assertIn('name="robots" content="noindex, nofollow"', page)
             self.assertEqual(page.count('<script'), 1)
 
-    def test_sandbox_e_previa(self):
+    def test_sandbox_e_indexacao(self):
         self.assertEqual(len(curso.SANDBOX), 7)
         for path, page in self.pages.items():
-            if path.endswith(".html") and curso.PREVIEW:
+            if path == "index.html" or path.startswith("dia/"):
+                self.assertNotIn('name="robots" content="noindex', page)
+            elif path.endswith(".html"):
                 self.assertIn('name="robots" content="noindex', page)
         for name, contents in curso.SANDBOX.items():
             self.assertEqual(self.pages["sandbox/" + name], contents)

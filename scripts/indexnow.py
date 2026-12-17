@@ -49,7 +49,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_sitemaps import ACADEMIA_SITEMAP, _Head, noindex, page_url  # noqa: E402
+from build_sitemaps import _Head, noindex, page_url  # noqa: E402
 
 KEY = "f43d1d074f05d2e83d6b8d0189bd29b3"
 HOST = "guifav.dev"
@@ -61,8 +61,8 @@ BATCH = 10_000
 UA = "guifav-indexnow/1"
 # Os sitemaps publicados pelo Pages, pelo caminho; o plano guarda o sha256 de cada um.
 SITEMAPS = ("/sitemap.xml", "/sitemap-site.xml", "/blog/sitemap.xml")
-# Filhos do /sitemap.xml servidos por outro serviço (Worker/Cloud Run), ausentes do _site do Pages.
-EXTERNAL_SITEMAPS = frozenset({f"{ORIGIN}/{ACADEMIA_SITEMAP}"})
+# Na virada o índice ao vivo ainda pode citar o sitemap antigo, fora do Pages (#306).
+EXTERNAL_SITEMAPS = frozenset({f"{ORIGIN}/cursos/chatgpt-no-dia-a-dia/sitemap.xml"})
 MODES = ("diff", "all")
 POSTS_DIR = "blog-src/src/content/posts/"
 REGISTRY_VERSION = 1

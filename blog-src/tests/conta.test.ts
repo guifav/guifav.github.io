@@ -13,6 +13,7 @@ const PERFIL_URL = 'https://insights.guifav.dev/conta/perfil';
 const LGPD_URL = 'https://insights.guifav.dev/conta/lgpd-remocao';
 const SALVOS_URL = 'https://insights.guifav.dev/conta/salvos';
 const CURSO_URL = 'https://insights.guifav.dev/curso/progresso?curso=sutskever-30';
+const CHAT_URL = 'https://insights.guifav.dev/curso/progresso?curso=chatgpt-no-dia-a-dia';
 const MATERIAL_URL = 'https://insights.guifav.dev/conta/material';
 const MATERIAIS_URL = 'https://insights.guifav.dev/conta/materiais';
 const EMAILS_URL = 'https://insights.guifav.dev/conta/emails';
@@ -263,6 +264,7 @@ interface SetupOpts {
   profile?: Partial<ProfileMock>;
   initialSalvos?: SavedEntry[];
   catalogo?: CatEntry[];
+  chatProgresso?: { inscrito: boolean; aulas: number[] };
   cursoProgresso?: { inscrito: boolean; aulas: number[] };
   radarXml?: string;
   downloads?: Record<string, string>;
@@ -355,6 +357,13 @@ function setupConta(opts: SetupOpts = {}) {
     'curso-sutskever-bar': new El('i', { id: 'curso-sutskever-bar' }, onFocus),
     'curso-sutskever-texto': new El('div', { id: 'curso-sutskever-texto' }, onFocus),
     'curso-sutskever-cta': new El('a', { id: 'curso-sutskever-cta', href: '/cursos/sutskever-30/', class: 'conta-btn' }, onFocus),
+    'curso-chatgpt-carregando': new El('div', { id: 'curso-chatgpt-carregando' }, onFocus),
+    'curso-chatgpt-erro': new El('div', { id: 'curso-chatgpt-erro' }, onFocus),
+    'curso-chatgpt-recarregar': new El('button', { id: 'curso-chatgpt-recarregar' }, onFocus),
+    'curso-chatgpt-prog': new El('div', { id: 'curso-chatgpt-prog' }, onFocus),
+    'curso-chatgpt-bar': new El('i', { id: 'curso-chatgpt-bar' }, onFocus),
+    'curso-chatgpt-texto': new El('div', { id: 'curso-chatgpt-texto' }, onFocus),
+    'curso-chatgpt-cta': new El('a', { id: 'curso-chatgpt-cta', href: '/cursos/chatgpt-no-dia-a-dia/', class: 'conta-btn' }, onFocus),
 
     // Materiais e ferramentas
     'p-materiais': new El('section', { id: 'p-materiais', class: 'conta-panel' }, onFocus),
@@ -532,6 +541,9 @@ function setupConta(opts: SetupOpts = {}) {
     }
     if (url === RADAR_RSS_URL && method === 'GET') {
       return { ok: true, status: 200, text: async () => opts.radarXml ?? SAMPLE_RADAR_XML };
+    }
+    if (url === CHAT_URL && method === 'GET') {
+      return { ok: true, status: 200, json: async () => (opts.chatProgresso ?? { inscrito: false, aulas: [] }) };
     }
     if (url === CURSO_URL && method === 'GET') {
       return { ok: true, status: 200, json: async () => (opts.cursoProgresso ?? { inscrito: false, aulas: [] }) };
@@ -762,7 +774,7 @@ test('segurança e estrutura estática de /conta/: sem innerHTML em conta.js, 6 
   assert.ok(CONTA_HTML.includes('href="https://ia-caramelo.com"'));
   assert.ok(CONTA_HTML.includes('href="/ferramentas/llm-ranking/"'));
   assert.ok(CONTA_HTML.includes('href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html"'));
-  assert.ok(CONTA_HTML.includes('href="/cursos/chatgpt-no-dia-a-dia"'));
+  assert.ok(CONTA_HTML.includes('href="/cursos/chatgpt-no-dia-a-dia/"'));
   assert.ok(CONTA_HTML.includes('href="/cursos/matematica-e-estatistica-para-ia/"'));
   // Item 9: redação da aba Emails alinhada com a Decisão 2 e com a Política.
   assert.ok(
@@ -1336,7 +1348,7 @@ test('aba Início: Radar rejeita link malicioso / traversal, mantém HTML como t
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) throw new Error('offline');
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       return { ok: false, status: 500 };
@@ -2718,7 +2730,7 @@ test('aba Emails e Radar e Início: loading e erro ocultam switches (nunca exibe
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && (init?.method ?? 'GET') === 'GET') {
@@ -2867,7 +2879,7 @@ test('aba Emails e Radar: falha 502 ou erro de rede no PUT invalida cache, ocult
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && method === 'GET') {
@@ -2965,7 +2977,7 @@ test('aba Emails e Radar (isolamento de emailsReqSeq): retry em outra aba não c
         return { ok: true, status: 200, json: async () => ({ email: 'a@x.com', name: 'Ana', role: 'CTO', company: 'A', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && m === 'GET') {
@@ -3104,7 +3116,7 @@ test('aba Emails e Radar e Início (teclado/foco): restaura foco no switch após
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && m === 'GET') {
@@ -3365,7 +3377,7 @@ test('Item 4: falha no RSS (/radar/rss.xml 500 ou erro de rede) mantém interrup
       if (url === RADAR_RSS_URL) {
         return { ok: false, status: 500, text: async () => 'Internal Server Error' };
       }
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && m === 'GET') {
@@ -3418,7 +3430,7 @@ test('Item 4: falha no RSS (/radar/rss.xml 500 ou erro de rede) mantém interrup
         return { ok: true, status: 200, json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: 'CTO', company: 'Horizonte', company_website: '', updated_at: null }) };
       }
       if (url === RADAR_RSS_URL) throw new TypeError('Failed to fetch');
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && m === 'GET') {
@@ -3617,7 +3629,7 @@ test('Item 5 (Emails): falha 500 em GET /conta/perfil oculta introdução e cont
         };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
-      if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+      if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
       if (url === CATALOGO_URL) return { ok: true, status: 200, json: async () => ({ posts: [] }) };
       if (url === EMAILS_URL && m === 'GET') {
@@ -3662,4 +3674,53 @@ test('Item 5 (Emails): falha 500 em GET /conta/perfil oculta introdução e cont
   assert.equal(s2.els['materiais-intro'].hidden, true);
   assert.equal(s2.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, true);
   assert.equal(s2.els['sw-radar'].disabled, true);
+});
+
+test('ChatGPT na conta segue os 31 endereços do programa e abre a primeira pendência', async () => {
+  const program = JSON.parse(readFileSync(new URL('../../dados/chatgpt-no-dia-a-dia.json', import.meta.url), 'utf8'));
+  const dias = program.weeks.flatMap((w: { days: { id: string; aula: number }[] }) => w.days);
+  assert.equal(dias.length, 31);
+  const all = dias.map((d: {aula: number}) => d.aula);
+  for (const day of dias) {
+    const s = setupConta({ logged: true, uid: 'UidA', chatProgresso: { inscrito: true, aulas: all.filter((a: number) => a !== day.aula) } });
+    await flush();
+    assert.equal(s.els['curso-chatgpt-cta'].getAttribute('href'), '/cursos/chatgpt-no-dia-a-dia/dia/' + day.id + '/');
+    assert.equal(s.els['curso-chatgpt-texto'].textContent, '30 de 31 aulas');
+    assert.match(s.els['inicio-curso-lista'].textContent, /ChatGPT no dia a dia/);
+    assert.equal(s.els['curso-sutskever-cta'].textContent, 'Começar');
+  }
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', chatProgresso: { inscrito: true, aulas: all } });
+  await flush();
+  assert.equal(s.els['curso-chatgpt-cta'].textContent, 'Rever curso');
+  assert.equal(s.els['curso-chatgpt-cta'].getAttribute('href'), '/cursos/chatgpt-no-dia-a-dia/');
+  assert.equal(s.els['curso-chatgpt-bar'].getAttribute('style'), 'width:100%');
+});
+
+test('uma falha no ChatGPT preserva Sutskever e a resposta atrasada não muda a conta seguinte', async () => {
+  let attempts = 0;
+  let resolve!: (v: FetchResp) => void;
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', fetchFn: async (url) => {
+    if (url === CHAT_URL) {
+      attempts++;
+      if (attempts === 1) return { ok: false, status: 503 };
+      if (attempts === 2) return new Promise<FetchResp>((r) => { resolve = r; });
+      return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+    }
+    if (url === CURSO_URL) return { ok: true, status: 200, json: async () => ({ inscrito: true, aulas: [1] }) };
+    return { ok: true, status: 200, json: async () => ({}) };
+  } });
+  await flush();
+  assert.equal(s.els['curso-chatgpt-erro'].hidden, false);
+  assert.equal(s.els['curso-sutskever-texto'].textContent, '1 de 30 aulas');
+  s.els['curso-chatgpt-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === CURSO_URL).length, 1);
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  resolve({ ok: true, status: 200, json: async () => ({ inscrito: true, aulas: [1, 2, 3] }) });
+  await flush();
+  assert.equal(s.els['curso-chatgpt-cta'].textContent, 'Começar');
+  assert.equal(s.els['curso-chatgpt-texto'].textContent, '');
 });

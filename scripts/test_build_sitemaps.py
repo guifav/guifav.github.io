@@ -161,7 +161,6 @@ class BuildTest(Repo):
         self.assertEqual(self.entries("sitemap.xml", "sitemap"), [
             ("https://guifav.dev/sitemap-site.xml", None),
             ("https://guifav.dev/blog/sitemap.xml", None),
-            ("https://guifav.dev/cursos/chatgpt-no-dia-a-dia/sitemap.xml", None),
         ])
         self.assertEqual(ET.parse(self.site / "sitemap.xml").getroot().tag, NS + "sitemapindex")
         self.assertNotIn("lastmod", (self.site / "sitemap.xml").read_text(encoding="utf-8"))

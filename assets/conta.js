@@ -12,7 +12,7 @@
   var PERFIL_URL = API_BASE + '/conta/perfil';
   var LGPD_URL = API_BASE + '/conta/lgpd-remocao';
   var SALVOS_URL = API_BASE + '/conta/salvos';
-  var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=sutskever-30';
+  var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=';
   var MATERIAL_URL = API_BASE + '/conta/material';
   var MATERIAIS_URL = API_BASE + '/conta/materiais';
   var EMAILS_URL = API_BASE + '/conta/emails';
@@ -139,13 +139,7 @@
 
   // Aba Cursos (#cursos)
   var cursosPanel = d.getElementById('p-cursos');
-  var cursoSutskeverLoadingEl = d.getElementById('curso-sutskever-carregando');
-  var cursoSutskeverErrEl = d.getElementById('curso-sutskever-erro');
-  var cursoSutskeverReloadBtn = d.getElementById('curso-sutskever-recarregar');
-  var cursoSutskeverProgEl = d.getElementById('curso-sutskever-prog');
-  var cursoSutskeverBarEl = d.getElementById('curso-sutskever-bar');
-  var cursoSutskeverTextEl = d.getElementById('curso-sutskever-texto');
-  var cursoSutskeverCtaEl = d.getElementById('curso-sutskever-cta');
+
 
   // Aba Materiais e ferramentas (#materiais)
   var materiaisPanel = d.getElementById('p-materiais');
@@ -204,11 +198,20 @@
   var catalogoMap = null;
   var catalogoPromise = null;
 
-  var cursoReqSeq = 0;
-  var cursoLoadedUid = null;
-  var cursoLoading = false;
-  var cursoState = 'idle'; // idle | loading | loaded | error
-  var cursoData = null;
+  var cursos = [
+    { prefix: 'sutskever', slug: 'sutskever-30', title: 'Sutskever 30', aulas: SUTSKEVER_AULAS },
+    { prefix: 'chatgpt', slug: 'chatgpt-no-dia-a-dia', title: 'ChatGPT no dia a dia',
+      aulas: Array.from({ length: 31 }, function (_, day) {
+        // O Dia 0 e os Dias 1 a 7 pertencem à primeira semana. A quarta vai até o Dia 30.
+        return ['dia/week-' + Math.min(4, Math.max(1, Math.ceil(day / 7))) + '-day-' + day, 'Dia ' + day];
+      }) }
+  ];
+  cursos.forEach(function (curso) {
+    curso.root = '/cursos/' + curso.slug + '/';
+    curso.request = 0;
+    curso.state = 'idle';
+    curso.el = function (suffix) { return d.getElementById('curso-' + curso.prefix + '-' + suffix); };
+  });
 
   var radarReqSeq = 0;
   var radarState = 'idle'; // idle | loading | loaded | error
@@ -378,14 +381,14 @@
     if (!gate || !gate.logged() || !loadedUid) return;
     if (chosen === 'inicio') {
       renderPerfilNota();
-      if (cursoLoadedUid !== loadedUid && !cursoLoading) loadCursoProgresso(loadedUid);
+      loadCursos(loadedUid);
       if (radarState === 'idle') loadRadar();
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
       if (emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
     } else if (chosen === 'salvos') {
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
     } else if (chosen === 'cursos') {
-      if (cursoLoadedUid !== loadedUid && !cursoLoading) loadCursoProgresso(loadedUid);
+      loadCursos(loadedUid);
     } else if (chosen === 'materiais') {
       syncProfileDependentTabs();
       if (profileLoaded && materiaisLoadedUid !== loadedUid && !materiaisLoading) loadMateriais(loadedUid);
@@ -442,10 +445,10 @@
     setHidden(inicioPerfilNotaEl, false);
   }
 
-  // ---- Progresso de cursos (Sutskever 30, #inicio e #cursos) ----
+  // ---- Progresso de cursos em #inicio e #cursos ----
 
-  function summarizeSutskever(data) {
-    var total = SUTSKEVER_AULAS.length;
+  function summarizeCurso(curso, data) {
+    var total = curso.aulas.length;
     var inscrito = Boolean(data && data.inscrito);
     var rawAulas = (data && Array.isArray(data.aulas)) ? data.aulas : [];
     var done = {};
@@ -463,12 +466,12 @@
     for (var j = 1; j <= total; j++) {
       if (!done[j]) {
         nextNum = j;
-        nextAula = SUTSKEVER_AULAS[j - 1];
+        nextAula = curso.aulas[j - 1];
         break;
       }
     }
     var completed = count >= total;
-    var href = (!completed && nextAula) ? '/cursos/sutskever-30/' + nextAula[0] + '/' : '/cursos/sutskever-30/';
+    var href = (!completed && nextAula) ? curso.root + nextAula[0] + '/' : curso.root;
     var pct = Math.round((count / total) * 100);
     return {
       started: started,
@@ -482,164 +485,131 @@
     };
   }
 
+  function appendCurso(curso, summary) {
+    var li = d.createElement('li');
+    li.setAttribute('class', 'conta-row');
+
+    var left = d.createElement('div');
+    var titleDiv = d.createElement('div');
+    titleDiv.setAttribute('class', 'conta-row-t');
+    titleDiv.textContent = curso.title;
+    left.appendChild(titleDiv);
+
+    var metaDiv = d.createElement('div');
+    metaDiv.setAttribute('class', 'conta-row-m');
+    if (summary.completed) {
+      metaDiv.textContent = 'Curso concluído \u00B7 ' + summary.total + ' de ' + summary.total + ' aulas';
+    } else {
+      var nextLabel = 'Próxima: ' + (curso.prefix === 'chatgpt' ? summary.nextAula[1] :
+        'Aula ' + summary.nextNum + ', ' + summary.nextAula[1]);
+      metaDiv.textContent = nextLabel + ' \u00B7 ' + summary.count + ' de ' + summary.total + ' aulas';
+    }
+    left.appendChild(metaDiv);
+
+    var barWrap = d.createElement('div');
+    barWrap.setAttribute('class', 'conta-bar');
+    barWrap.setAttribute('aria-hidden', 'true');
+    var barFill = d.createElement('i');
+    barFill.setAttribute('style', 'width:' + summary.pct + '%');
+    barWrap.appendChild(barFill);
+    left.appendChild(barWrap);
+
+    var act = d.createElement('div');
+    act.setAttribute('class', 'conta-row-act');
+    var cta = d.createElement('a');
+    cta.setAttribute('class', 'conta-btn btn-primary');
+    cta.setAttribute('href', summary.href);
+    cta.textContent = summary.completed ? 'Rever curso' : 'Continuar';
+    act.appendChild(cta);
+
+    li.appendChild(left);
+    li.appendChild(act);
+    inicioCursoListEl.appendChild(li);
+  }
+
   function renderCursosProgress() {
-    var summary = cursoState === 'loaded' ? summarizeSutskever(cursoData) : null;
-
-    // Bloco Continuar estudando em #inicio
-    if (inicioPanel) {
-      setHidden(inicioCursoLoadingEl, cursoState !== 'loading');
-      setHidden(inicioCursoErrEl, cursoState !== 'error');
-      setHidden(inicioCursoEmptyEl, !(cursoState === 'loaded' && summary && !summary.started));
-      if (cursoState === 'loaded' && summary && summary.started && inicioCursoListEl) {
-        clearChildren(inicioCursoListEl);
-        var li = d.createElement('li');
-        li.setAttribute('class', 'conta-row');
-
-        var left = d.createElement('div');
-        var titleDiv = d.createElement('div');
-        titleDiv.setAttribute('class', 'conta-row-t');
-        titleDiv.textContent = 'Sutskever 30';
-        left.appendChild(titleDiv);
-
-        var metaDiv = d.createElement('div');
-        metaDiv.setAttribute('class', 'conta-row-m');
-        if (summary.completed) {
-          metaDiv.textContent = 'Curso concluído \u00B7 ' + summary.total + ' de ' + summary.total + ' aulas';
-        } else {
-          var nextLabel = 'Próxima: Aula ' + summary.nextNum + (summary.nextAula ? ', ' + summary.nextAula[1] : '');
-          metaDiv.textContent = nextLabel + ' \u00B7 ' + summary.count + ' de ' + summary.total + ' aulas';
-        }
-        left.appendChild(metaDiv);
-
-        var barWrap = d.createElement('div');
-        barWrap.setAttribute('class', 'conta-bar');
-        barWrap.setAttribute('aria-hidden', 'true');
-        var barFill = d.createElement('i');
-        barFill.setAttribute('style', 'width:' + summary.pct + '%');
-        barWrap.appendChild(barFill);
-        left.appendChild(barWrap);
-
-        var act = d.createElement('div');
-        act.setAttribute('class', 'conta-row-act');
-        var cta = d.createElement('a');
-        cta.setAttribute('class', 'conta-btn btn-primary');
-        cta.setAttribute('href', summary.href);
-        cta.textContent = summary.completed ? 'Rever curso' : 'Continuar';
-        act.appendChild(cta);
-
-        li.appendChild(left);
-        li.appendChild(act);
-        inicioCursoListEl.appendChild(li);
-        setHidden(inicioCursoListEl, false);
-      } else {
-        clearChildren(inicioCursoListEl);
-        setHidden(inicioCursoListEl, true);
+    var pending = false;
+    var failed = false;
+    var started = false;
+    clearChildren(inicioCursoListEl);
+    cursos.forEach(function (curso) {
+      var summary = curso.summary;
+      var loading = curso.state === 'loading';
+      var error = curso.state === 'error';
+      pending = pending || loading;
+      failed = failed || error;
+      var show = Boolean(summary && summary.started);
+      if (show) {
+        started = true;
+        if (inicioCursoListEl) appendCurso(curso, summary);
       }
-    }
-
-    // Aba Cursos (#cursos)
-    if (cursosPanel) {
-      var isLoaded = cursoState === 'loaded' && Boolean(summary);
-      var isError = cursoState === 'error';
-      var isLoading = !isLoaded && !isError;
-      setHidden(cursoSutskeverLoadingEl, !isLoading);
-      setHidden(cursoSutskeverErrEl, !isError);
-      setHidden(cursoSutskeverReloadBtn, !isError);
-      if (isLoaded && summary && summary.started) {
-        setHidden(cursoSutskeverProgEl, false);
-        if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:' + summary.pct + '%');
-        if (cursoSutskeverTextEl) {
-          cursoSutskeverTextEl.textContent = summary.completed
-            ? 'Curso concluído \u00B7 ' + summary.total + ' de ' + summary.total + ' aulas'
-            : summary.count + ' de ' + summary.total + ' aulas';
-        }
-        if (cursoSutskeverCtaEl) {
-          cursoSutskeverCtaEl.setAttribute('class', 'conta-btn btn-primary');
-          cursoSutskeverCtaEl.setAttribute('href', summary.href);
-          cursoSutskeverCtaEl.textContent = summary.completed ? 'Rever curso' : 'Continuar';
-          setHidden(cursoSutskeverCtaEl, false);
-        }
-      } else if (isLoaded && summary && !summary.started) {
-        setHidden(cursoSutskeverProgEl, true);
-        if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:0%');
-        if (cursoSutskeverTextEl) cursoSutskeverTextEl.textContent = '';
-        if (cursoSutskeverCtaEl) {
-          cursoSutskeverCtaEl.setAttribute('class', 'conta-btn');
-          cursoSutskeverCtaEl.setAttribute('href', '/cursos/sutskever-30/');
-          cursoSutskeverCtaEl.textContent = 'Começar';
-          setHidden(cursoSutskeverCtaEl, false);
-        }
-      } else {
-        setHidden(cursoSutskeverProgEl, true);
-        if (cursoSutskeverBarEl) cursoSutskeverBarEl.setAttribute('style', 'width:0%');
-        if (cursoSutskeverTextEl) cursoSutskeverTextEl.textContent = '';
-        setHidden(cursoSutskeverCtaEl, true);
+      if (!cursosPanel) return;
+      var el = curso.el;
+      setHidden(el('carregando'), !loading);
+      setHidden(el('erro'), !error);
+      setHidden(el('recarregar'), !error);
+      setHidden(el('prog'), !show);
+      if (el('bar')) el('bar').setAttribute('style', 'width:' + (show ? summary.pct : 0) + '%');
+      if (el('texto')) el('texto').textContent = show
+        ? (summary.completed ? 'Curso concluído · ' : '') + summary.count + ' de ' + summary.total + ' aulas'
+        : '';
+      var cta = el('cta');
+      if (cta) {
+        cta.setAttribute('class', show ? 'conta-btn btn-primary' : 'conta-btn');
+        cta.setAttribute('href', show ? summary.href : curso.root);
+        cta.textContent = show ? (summary.completed ? 'Rever curso' : 'Continuar') : 'Começar';
+        setHidden(cta, !summary);
       }
-    }
+    });
+    setHidden(inicioCursoLoadingEl, !pending);
+    setHidden(inicioCursoErrEl, !failed);
+    setHidden(inicioCursoListEl, !started);
+    setHidden(inicioCursoEmptyEl, started || failed || !cursos.every(function (c) { return c.state === 'loaded'; }));
   }
 
   function clearCursoState() {
-    cursoReqSeq += 1;
-    cursoLoadedUid = null;
-    cursoLoading = false;
-    cursoState = 'idle';
-    cursoData = null;
+    cursos.forEach(function (curso) {
+      curso.request++;
+      curso.state = 'idle';
+      curso.summary = null;
+    });
     renderCursosProgress();
   }
 
-  function loadCursoProgresso(uid) {
+  function loadCursos(uid) {
     if (!inicioPanel && !cursosPanel) return;
-    var reqSeq = ++cursoReqSeq;
-    var seq = sessionSeq;
-    cursoLoading = true;
-    cursoState = 'loading';
-    renderCursosProgress();
-
-    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
-      cursoLoading = false;
-      cursoState = 'error';
-      renderCursosProgress();
-      return;
-    }
-
-    Promise.resolve(gate.idToken()).then(function (token) {
-      if (reqSeq !== cursoReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-      if (!token) {
-        cursoState = 'error';
-        renderCursosProgress();
-        return;
-      }
-      return w.fetch(CURSO_PROGRESSO_URL, {
-        method: 'GET',
-        headers: { Authorization: 'Bearer ' + token }
-      }).then(function (res) {
-        if (reqSeq !== cursoReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-        return parseJsonSafe(res).then(function (data) {
-          if (reqSeq !== cursoReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-          if (!res || !res.ok || !data || !Array.isArray(data.aulas)) {
-            cursoState = 'error';
-            renderCursosProgress();
-            return;
-          }
-          cursoData = { inscrito: Boolean(data.inscrito), aulas: data.aulas };
-          cursoLoadedUid = uid;
-          cursoState = 'loaded';
-          renderCursosProgress();
-        });
-      });
-    }).catch(function () {
-      if (reqSeq !== cursoReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-      cursoState = 'error';
-      renderCursosProgress();
-    }).finally(function () {
-      if (reqSeq === cursoReqSeq && seq === sessionSeq) {
-        cursoLoading = false;
-        if (cursoState === 'loading') {
-          cursoState = 'error';
-          renderCursosProgress();
-        }
-      }
+    cursos.forEach(function (curso) {
+      if (curso.state === 'idle' || curso.state === 'error') loadCursoProgresso(curso, uid);
     });
+  }
+
+  async function loadCursoProgresso(curso, uid) {
+    var req = ++curso.request;
+    var seq = sessionSeq;
+    function current() {
+      return req === curso.request && seq === sessionSeq && uid === loadedUid && gate && gate.logged()
+        && (typeof gate.uid !== 'function' || gate.uid() === uid);
+    }
+    curso.state = 'loading';
+    curso.summary = null;
+    renderCursosProgress();
+    try {
+      var token = await gate.idToken();
+      if (!current()) return;
+      if (!token) throw new Error('token');
+      var res = await w.fetch(CURSO_PROGRESSO_URL + curso.slug, {
+        method: 'GET', headers: { Authorization: 'Bearer ' + token }
+      });
+      var data = await parseJsonSafe(res);
+      if (!current()) return;
+      if (!res || !res.ok || !data || !Array.isArray(data.aulas)) throw new Error('progresso');
+      curso.summary = summarizeCurso(curso, data);
+      curso.state = 'loaded';
+    } catch (_) {
+      if (!current()) return;
+      curso.state = 'error';
+    }
+    renderCursosProgress();
   }
 
   // ---- AI Intelligence Radar de hoje (/radar/rss.xml, #inicio) ----
@@ -2439,17 +2409,18 @@
     });
   }
 
-  if (cursoSutskeverReloadBtn) {
-    cursoSutskeverReloadBtn.addEventListener('click', function () {
+  cursos.forEach(function (curso) {
+    var retry = curso.el('recarregar');
+    if (retry) retry.addEventListener('click', function () {
       if (!gate || !gate.logged()) return;
       var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
       if (uid !== loadedUid) {
         syncSession();
         return;
       }
-      loadCursoProgresso(uid);
+      loadCursoProgresso(curso, uid);
     });
-  }
+  });
 
   function retryLoadProfile() {
     if (!gate || !gate.logged()) return;
