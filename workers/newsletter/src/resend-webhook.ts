@@ -1,4 +1,5 @@
 import { CHATGPT, pararCurso, guardaCurso, PERMITIDO } from './curso-estado.ts';
+import { resolverConta } from './conta-vinculos.ts';
 // Webhook do Resend para o heating de contatos (épico #197, corte 1): POST /resend/webhook.
 // Recebe email.delivered, email.opened, email.clicked e email.complained de todos os envios da conta, verifica a
 // assinatura svix via WebCrypto (sem dependências) sobre `id.ts.` + bytes brutos do corpo, filtra cliques que não
@@ -586,7 +587,14 @@ export async function handleResendWebhook(
   try {
     for (const email of emails) {
       if (context === 'curso:' + CHATGPT && (signal === 'email_bounce' || signal === 'email_spam')) {
-        await pararCurso(env, email, recordedAt, signal === 'email_bounce' ? 'bounced' : 'unsubscribed');
+        const alvo = signal === 'email_spam' ? await resolverConta(env.DB, email) : email;
+        await pararCurso(
+          env,
+          alvo,
+          recordedAt,
+          signal === 'email_bounce' ? 'bounced' : 'unsubscribed',
+          signal === 'email_spam' ? email : undefined,
+        );
       }
       const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
       const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;

@@ -4,11 +4,13 @@
 //   DELETE /conta/salvos?slug=<slug>     remove o artigo salvo do email do token (idempotente; aceita JSON { slug } como fallback)
 //
 // Chamado exclusivamente por `handleConta` em `src/conta.ts`, depois de CORS, RL_CONTA, limite de corpo e verifyIdToken.
+import { resolverConta } from './conta-vinculos.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 
 export const SAVED_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,179}$/;
 export const SAVED_AT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$/;
 export const SAVED_MAX_ITEMS = 500;
+export const SAVED_LIST_MAX = 2000;
 
 export interface SavedArticle {
   slug: string;
@@ -111,7 +113,7 @@ export async function handleGetSalvos(
          ORDER BY saved_at DESC, slug ASC
          LIMIT ?`,
       )
-      .bind(email, SAVED_MAX_ITEMS);
+      .bind(email, SAVED_LIST_MAX);
     if (typeof stmt.all !== 'function') {
       throw new Error('D1Stmt sem all()');
     }
@@ -173,63 +175,87 @@ export async function handlePutSalvos(
   const readInt = readVal ? 1 : 0;
 
   try {
-    // 1) Se o artigo já está salvo, atualiza mantendo saved_at (não é bloqueado mesmo se a conta já tem 500 itens).
-    const upd = await db
-      .prepare(
-        `UPDATE saved_articles
-         SET read = CASE WHEN ? = 1 THEN ? ELSE read END,
-             updated_at = ?
-         WHERE email = ? AND slug = ?`,
-      )
-      .bind(readFlag, readInt, nowIso, email, slug)
-      .run();
-    const updatedChanges = upd?.meta?.changes;
-    if (typeof updatedChanges !== 'number') {
-      throw new Error('D1 sem contagem de linhas no UPDATE');
-    }
-
-    // 2) Se o cliente pediu apenas atualização de item existente e a linha não existe mais, responde 404 sem inserir.
-    if (updatedChanges === 0 && onlyExisting) {
-      return json(404, { ok: false, erro: 'Artigo não encontrado nos salvos.' }, h);
-    }
-
-    // 3) Se ainda não existe, insere atomicamente impondo o teto de SAVED_MAX_ITEMS na mesma instrução SQL.
-    if (updatedChanges === 0) {
-      const ins = await db
+    let principal = email;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      // 1) Se o artigo já está salvo, atualiza mantendo saved_at (não é bloqueado mesmo se a conta já tem 500 itens).
+      const upd = await db
         .prepare(
-          `INSERT INTO saved_articles (email, slug, read, saved_at, updated_at)
-           SELECT ?, ?, ?, ?, ?
-           WHERE (SELECT count(*) FROM saved_articles WHERE email = ?) < ?
-           ON CONFLICT(email, slug) DO UPDATE SET
-             read = CASE WHEN ? = 1 THEN excluded.read ELSE saved_articles.read END,
-             updated_at = excluded.updated_at`,
+          `UPDATE saved_articles
+           SET read = CASE WHEN ? = 1 THEN ? ELSE read END,
+               updated_at = ?
+           WHERE email = ? AND slug = ? AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)`,
         )
-        .bind(email, slug, readInt, insertSavedAt, nowIso, email, SAVED_MAX_ITEMS, readFlag)
+        .bind(readFlag, readInt, nowIso, principal, slug, principal)
         .run();
-      const insertedChanges = ins?.meta?.changes;
-      if (typeof insertedChanges !== 'number') {
-        throw new Error('D1 sem contagem de linhas no INSERT');
+      const updatedChanges = upd?.meta?.changes;
+      if (typeof updatedChanges !== 'number') {
+        throw new Error('D1 sem contagem de linhas no UPDATE');
       }
-      // Corrida rara: outro request inseriu o mesmo slug e lotou a cota entre (1) e (3). Tenta atualizar mais uma vez.
-      if (insertedChanges === 0 && hasRead) {
-        await db
-          .prepare('UPDATE saved_articles SET read = ?, updated_at = ? WHERE email = ? AND slug = ?')
-          .bind(readInt, nowIso, email, slug)
-          .run();
-      }
-    }
 
-    const row = await db
-      .prepare('SELECT slug, read, saved_at, updated_at FROM saved_articles WHERE email = ? AND slug = ?')
-      .bind(email, slug)
-      .first<SavedRow>();
-    if (!row) {
-      if (onlyExisting) {
+      // 2) Se o cliente pediu apenas atualização de item existente e a linha não existe mais, confere se a conta foi unida antes de responder 404.
+      if (updatedChanges === 0 && onlyExisting) {
+        const atual = await resolverConta(db, principal);
+        if (atual !== principal && tentativa < 2) {
+          principal = atual;
+          continue;
+        }
         return json(404, { ok: false, erro: 'Artigo não encontrado nos salvos.' }, h);
       }
-      return json(409, { ok: false, erro: `Limite de ${SAVED_MAX_ITEMS} artigos salvos atingido.` }, h);
+
+      // 3) Se ainda não existe, insere atomicamente impondo o teto de SAVED_MAX_ITEMS e garantindo que principal não virou adicional.
+      if (updatedChanges === 0) {
+        const ins = await db
+          .prepare(
+            `INSERT INTO saved_articles (email, slug, read, saved_at, updated_at)
+             SELECT ?, ?, ?, ?, ?
+             WHERE (SELECT count(*) FROM saved_articles WHERE email = ?) < ?
+               AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)
+             ON CONFLICT(email, slug) DO UPDATE SET
+               read = CASE WHEN ? = 1 THEN excluded.read ELSE saved_articles.read END,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(principal, slug, readInt, insertSavedAt, nowIso, principal, SAVED_MAX_ITEMS, principal, readFlag)
+          .run();
+        const insertedChanges = ins?.meta?.changes;
+        if (typeof insertedChanges !== 'number') {
+          throw new Error('D1 sem contagem de linhas no INSERT');
+        }
+        if (insertedChanges === 0) {
+          const atual = await resolverConta(db, principal);
+          if (atual !== principal && tentativa < 2) {
+            principal = atual;
+            continue;
+          }
+          // Corrida rara: outro request inseriu o mesmo slug e lotou a cota entre (1) e (3). Tenta atualizar mais uma vez.
+          if (hasRead) {
+            await db
+              .prepare(
+                'UPDATE saved_articles SET read = ?, updated_at = ? WHERE email = ? AND slug = ? AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)',
+              )
+              .bind(readInt, nowIso, principal, slug, principal)
+              .run();
+          }
+        }
+      }
+
+      const row = await db
+        .prepare('SELECT slug, read, saved_at, updated_at FROM saved_articles WHERE email = ? AND slug = ?')
+        .bind(principal, slug)
+        .first<SavedRow>();
+      if (!row) {
+        const atual = await resolverConta(db, principal);
+        if (atual !== principal && tentativa < 2) {
+          principal = atual;
+          continue;
+        }
+        if (onlyExisting) {
+          return json(404, { ok: false, erro: 'Artigo não encontrado nos salvos.' }, h);
+        }
+        return json(409, { ok: false, erro: `Limite de ${SAVED_MAX_ITEMS} artigos salvos atingido.` }, h);
+      }
+      return json(200, { ok: true, salvo: toSavedArticle(row) }, h);
     }
-    return json(200, { ok: true, salvo: toSavedArticle(row) }, h);
+    throw new Error('principal alterado repetidamente durante salvamento');
   } catch (e) {
     console.error(`conta/salvos não gravado: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao salvar o artigo.' }, h);
@@ -257,10 +283,21 @@ export async function handleDeleteSalvos(
   }
 
   try {
-    await db
-      .prepare('DELETE FROM saved_articles WHERE email = ? AND slug = ?')
-      .bind(email, slug)
-      .run();
+    let principal = email;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const res = await db
+        .prepare('DELETE FROM saved_articles WHERE email = ? AND slug = ? AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)')
+        .bind(principal, slug, principal)
+        .run();
+      if ((res?.meta?.changes ?? 0) === 0) {
+        const atual = await resolverConta(db, principal);
+        if (atual !== principal && tentativa < 2) {
+          principal = atual;
+          continue;
+        }
+      }
+      return json(200, { ok: true, slug }, h);
+    }
     return json(200, { ok: true, slug }, h);
   } catch (e) {
     console.error(`conta/salvos não removido: ${motivo(e)}`);

@@ -22,6 +22,15 @@ import { MIN_SECRET } from './token.ts';
 import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 import { handleGetContaMateriais, handlePostContaMaterial, type MaterialEnvioDeps, type MaterialEnvioEnv } from './material-envio.ts';
 import { handleGetContaEmails, handlePutContaEmails, type ContaEmailsDeps, type ContaEmailsEnv } from './conta-emails.ts';
+import {
+  emailsDaConta,
+  handleDeleteVinculos,
+  handleGetVinculos,
+  handlePostVinculos,
+  handlePostVinculosConfirmar,
+  handlePostVinculosPedido,
+  resolverConta,
+} from './conta-vinculos.ts';
 
 export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
@@ -146,20 +155,26 @@ export function normalizeCompanyWebsite(raw: string): { ok: true; value: string 
   return { ok: true, value: normalized };
 }
 
-function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; html: string } {
+function lgpdAlertEmail(emails: string[]): { subject: string; text: string; html: string } {
+  const titularEmail = emails[0];
+  const todosText = emails.length > 1 ? [`Emails da conta: ${emails.join(', ')}`] : [];
+  const todosHtml = emails.length > 1
+    ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Emails da conta:</strong> ${esc(emails.join(', '))}</p>\n`
+    : '';
   const subject = 'Pedido de remoção de dados (LGPD) em guifav.dev';
   const text = [
     'Pedido de remoção de dados recebido pela área logada (/conta/).',
     '',
     `Titular: ${titularEmail}`,
+    ...todosText,
     'Prazo legal (LGPD): até 15 dias.',
     '',
     'Passos operacionais na KVM:',
-    '1. Apagar dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):',
-    '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
-    '2. Apagar dados de cursos (se aplicável, para cada curso do titular):',
+    '1. Apagar dados de cursos antes do --forget (se aplicável, para cada curso do titular):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply',
+    '2. Apagar dados do site (perfil, artigos salvos, conversões, heating, identidades, fila GA4 e vínculos):',
+    '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
     '3. Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.',
   ].join('\n');
   const html = `<!doctype html>
@@ -168,11 +183,11 @@ function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; 
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Pedido de remoção de dados recebido pela área logada (<code>/conta/</code>).</p>
 <p style="margin:0 0 8px;font-size:15px;line-height:1.5"><strong>Titular:</strong> ${esc(titularEmail)}</p>
-<p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
+${todosHtml}<p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
-<li>Dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
-<li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
+<li>Dados de cursos antes do <code>--forget</code> (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
+<li>Dados do site (perfil, artigos salvos, conversões, heating, identidades, fila GA4 e vínculos):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
 <li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
 </ol>
 </div>
@@ -266,32 +281,46 @@ async function handlePutPerfil(
   }
 
   const updatedAt = new Date(deps.now()).toISOString();
+  let principal = email;
   try {
-    await env.DB
-      .prepare(`INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(email) DO UPDATE SET
-          name = excluded.name,
-          role = excluded.role,
-          company = excluded.company,
-          company_website = excluded.company_website,
-          updated_at = excluded.updated_at`)
-      .bind(email, values.name, values.role, values.company, companyWebsite, updatedAt)
-      .run();
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const res = await env.DB
+        .prepare(
+          `INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
+           SELECT ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)
+           ON CONFLICT(email) DO UPDATE SET
+             name = excluded.name,
+             role = excluded.role,
+             company = excluded.company,
+             company_website = excluded.company_website,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal)
+        .run();
+      if ((res?.meta?.changes ?? 0) > 0) {
+        const data: ProfileData = {
+          email: principal,
+          name: values.name ?? '',
+          role: values.role ?? '',
+          company: values.company ?? '',
+          company_website: companyWebsite ?? '',
+          updated_at: updatedAt,
+        };
+        return json(200, data, h);
+      }
+      const atual = await resolverConta(env.DB, principal);
+      if (atual !== principal && tentativa < 2) {
+        principal = atual;
+        continue;
+      }
+      throw new Error('nenhuma linha gravada em user_profiles');
+    }
+    throw new Error('principal alterado repetidamente ao gravar perfil');
   } catch (e) {
     console.error(`conta/perfil não gravado: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao salvar o perfil.' }, h);
   }
-
-  const data: ProfileData = {
-    email,
-    name: values.name ?? '',
-    role: values.role ?? '',
-    company: values.company ?? '',
-    company_website: companyWebsite ?? '',
-    updated_at: updatedAt,
-  };
-  return json(200, data, h);
 }
 
 async function isConcurrentIdempotent409(res: Response): Promise<boolean> {
@@ -348,6 +377,14 @@ async function handlePostLgpdRemocao(
     return json(500, { ok: false, erro: 'Serviço temporariamente indisponível.' }, h);
   }
 
+  let emailsConta: string[];
+  try {
+    emailsConta = await emailsDaConta(env.DB, email);
+  } catch (e) {
+    console.error(`conta/lgpd-remocao vínculos falhou: ${motivo(e)}`);
+    return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
+  }
+
   const nowMs = deps.now();
   const cutoffIso = new Date(nowMs - LGPD_COOLDOWN_MS).toISOString();
   const leaseIso = new Date(nowMs - LGPD_COOLDOWN_MS + LGPD_LEASE_MS).toISOString();
@@ -389,7 +426,7 @@ async function handlePostLgpdRemocao(
     ? Math.max(1, Math.min(Math.floor(rawTimeout), LGPD_LEASE_MS - 1))
     : LGPD_FETCH_TIMEOUT_MS;
 
-  const mail = lgpdAlertEmail(email);
+  const mail = lgpdAlertEmail(emailsConta);
   let outcome: 'sent' | 'concurrent' | 'failed' = 'failed';
   const ac = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -518,6 +555,15 @@ export async function handleConta(
   if (pathname === '/conta/emails' && req.method !== 'GET' && req.method !== 'PUT') {
     return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
   }
+  if (pathname === '/conta/vinculos' && req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
+    return plain(405, 'método não permitido', { allow: 'GET, POST, DELETE, OPTIONS' });
+  }
+  if (pathname === '/conta/vinculos/pedido' && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
+  }
+  if (pathname === '/conta/vinculos/confirmar' && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
+  }
 
   if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
   const h = cors(env.SITE_ORIGIN);
@@ -547,15 +593,6 @@ export async function handleConta(
     return json(401, { ok: false, erro: 'Sessão inválida ou expirada.' }, h);
   }
 
-  if (pathname === '/conta/perfil') {
-    if (req.method === 'GET') return handleGetPerfil(v.email, env, h);
-    return handlePutPerfil(req, rawBody, v.email, env, deps, h);
-  }
-  if (pathname === '/conta/salvos') {
-    if (req.method === 'GET') return handleGetSalvos(v.email, env.DB, h);
-    if (req.method === 'PUT') return handlePutSalvos(req, rawBody, v.email, env.DB, deps.now(), h);
-    return handleDeleteSalvos(req, rawBody, v.email, env.DB, h);
-  }
   if (pathname === '/conta/material') {
     return handlePostContaMaterial(req, rawBody, v.email, env, deps, h);
   }
@@ -566,5 +603,34 @@ export async function handleConta(
     if (req.method === 'GET') return handleGetContaEmails(v.email, env, deps, h);
     return handlePutContaEmails(req, rawBody, v.email, env, deps, h);
   }
-  return handlePostLgpdRemocao(rawBody, v.email, env, deps, h);
+
+  let principal: string;
+  try {
+    principal = await resolverConta(env.DB, v.email);
+  } catch (e) {
+    console.error(`conta resolverConta falhou: ${motivo(e)}`);
+    return json(500, { ok: false, erro: 'Falha ao carregar os dados da conta.' }, h);
+  }
+
+  if (pathname === '/conta/perfil') {
+    if (req.method === 'GET') return handleGetPerfil(principal, env, h);
+    return handlePutPerfil(req, rawBody, principal, env, deps, h);
+  }
+  if (pathname === '/conta/salvos') {
+    if (req.method === 'GET') return handleGetSalvos(principal, env.DB, h);
+    if (req.method === 'PUT') return handlePutSalvos(req, rawBody, principal, env.DB, deps.now(), h);
+    return handleDeleteSalvos(req, rawBody, principal, env.DB, h);
+  }
+  if (pathname === '/conta/vinculos') {
+    if (req.method === 'GET') return handleGetVinculos(principal, v.email, env.DB, h);
+    if (req.method === 'POST') return handlePostVinculos(req, rawBody, principal, env, deps, h);
+    return handleDeleteVinculos(req, rawBody, principal, env.DB, new Date(deps.now()).toISOString(), h);
+  }
+  if (pathname === '/conta/vinculos/pedido') {
+    return handlePostVinculosPedido(req, rawBody, principal, env, deps, h);
+  }
+  if (pathname === '/conta/vinculos/confirmar') {
+    return handlePostVinculosConfirmar(req, rawBody, principal, env, deps, h);
+  }
+  return handlePostLgpdRemocao(rawBody, principal, env, deps, h);
 }

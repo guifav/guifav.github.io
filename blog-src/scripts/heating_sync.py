@@ -433,6 +433,7 @@ RUN_COUNT_KEYS = (
     "pessoas_criadas",
     "inscricoes_criadas",
     "inscricoes_atualizadas",
+    "inscricoes_unidas_apagadas",
     "sem_pessoa",
     "pessoa_na_lixeira",
 )
@@ -1615,6 +1616,18 @@ def run(
                 uid_to_email[u] = em
 
     # Metadados e registros do Twenty (com lixeira).
+    conta_links = c.d1("SELECT email, principal FROM conta_email ORDER BY confirmado_em ASC, email ASC")
+    united_additionals: set[str] = set()
+    accounts: dict[str, list[str]] = {}
+    for r in conta_links:
+        em = r.get("email").strip().lower() if isinstance(r.get("email"), str) else ""
+        princ = r.get("principal").strip().lower() if isinstance(r.get("principal"), str) else ""
+        if not em or not princ:
+            continue
+        united_additionals.add(em)
+        lst = accounts.setdefault(princ, [princ])
+        if em not in lst:
+            lst.append(em)
     meta = read_metadata(c)
     people = CS.list_records(c, "people")
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
@@ -1954,6 +1967,21 @@ def run(
     trashed = CS.trashed_emails(people)
     people_by_id = {p["id"]: p for p in people}
     trashed_seen: set[str] = set()
+    account_trashed_emails: set[str] = set()
+    account_no_create_emails: set[str] = set()
+    for princ, acc_emails in accounts.items():
+        if any(em in trashed and not idx.get(em) for em in acc_emails):
+            account_trashed_emails.update(acc_emails)
+            account_no_create_emails.update(acc_emails)
+            continue
+        active_pids: set[str] = set()
+        for em in acc_emails:
+            for p in (idx.get(em) or []):
+                active_pids.add(p["id"])
+        if len(active_pids) >= 1:
+            # 2+ Pessoas ativas (união manual) ou 1 Pessoa em outro email da conta (conversoes_sync reconcilia):
+            # o heating não cria outra Pessoa para emails ainda sem Pessoa nessa conta.
+            account_no_create_emails.update(em for em in acc_emails if not idx.get(em))
 
     # 4a) Pessoas a criar a partir dos cursos disponíveis (exceto bounced, excluídos, lixeira e curso_esquecido;
     #     decisão do Gui de 24/11 e 27/11).
@@ -1964,8 +1992,10 @@ def run(
                 continue
             if idx.get(email):
                 continue
-            if email in trashed:
+            if email in trashed or email in account_trashed_emails:
                 trashed_seen.add(email)
+                continue
+            if email in account_no_create_emails:
                 continue
             if insc["status"] == "bounced":
                 continue
@@ -2012,7 +2042,15 @@ def run(
     counts["pessoas_atualizadas"] = len(person_updates)
     counts["pessoas_limpas"] = len(person_clears)
 
-    # 4c) Inscrições em curso (`courseEnrollment`): criação e atualização para cursos disponíveis nesta rodada.
+    # 4c) Inscrições em curso (`courseEnrollment`): remover inscrições de emails adicionais em cursos `fonte: "d1"` (#304),
+    #     depois criar e atualizar para cursos disponíveis nesta rodada.
+    d1_slugs = [slug for slug, cfg in CURSOS.items() if cfg.get("fonte") == "d1"]
+    united_iids = {inscricao_id(slug, ad) for slug in d1_slugs for ad in united_additionals}
+    enrolls_to_delete_united = [x for x in existing_enrolls if x.get("inscricaoId") in united_iids]
+    counts["inscricoes_unidas_apagadas"] = len(enrolls_to_delete_united)
+    if enrolls_to_delete_united:
+        existing_enrolls = [x for x in existing_enrolls if x.get("inscricaoId") not in united_iids]
+
     enroll_by_iid = {x["inscricaoId"]: x for x in existing_enrolls if x.get("inscricaoId")}
     enrolls_to_create: list[tuple[str, dict, dict | None]] = []  # (email, insc, heating|None)
     enrolls_to_update: list[tuple[str, dict]] = []  # (enroll_id, patch)
@@ -2109,7 +2147,8 @@ def run(
         # 5a) Cria Pessoas novas dos cursos (já com campos heating* do site, se houver nota site).
         created_pid_by_email: dict[str, str] = {}
         for email, info in people_to_create.items():
-            body: dict = {"emails": {"primaryEmail": email, "additionalEmails": []}}
+            add_emails = [em for em in accounts.get(email, [email]) if em != email]
+            body: dict = {"emails": {"primaryEmail": email, "additionalEmails": add_emails}}
             if info["name"] is not None:
                 body["name"] = info["name"]
             if email in site_scores:
@@ -2129,7 +2168,10 @@ def run(
         for pid, patch in person_clears:
             c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(pid)}", patch, op="limpar heating da pessoa")
 
-        # 5c) Cria e atualiza Inscrições em curso.
+        # 5c) Apaga inscrições antigas de emails adicionais em cursos D1 e cria/atualiza Inscrições em curso.
+        for x in enrolls_to_delete_united:
+            c.twenty("DELETE", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar inscrição em curso")
+
         created_enrolls_by_email: dict[str, list[tuple[str, bool]]] = {}
         for email, insc, h in enrolls_to_create:
             persons = idx.get(email) or []
@@ -2597,23 +2639,39 @@ def main(
             if len(lines) != 1:
                 flag = "--optout" if a.optout else "--forget-curso"
                 raise SyncError(f"{flag} espera exatamente um email na entrada padrão")
-            if a.optout:
-                counts = optout(
-                    c,
-                    lines[0],
-                    apply=a.apply,
-                    forget_key=forget_key,
-                    ga4_delete=ga4_delete,
-                    bq_delete=bq_delete,
-                    now_dt=now_dt,
-                )
-                if a.apply and (counts.get("ga4_remocao_pendente", 0) > 0 or counts.get("bq_remocao_falhou", 0) > 0
-                                or counts.get("bq_sessoes_excedidas", 0) > 0
-                                or counts.get("ga4_fila_pendente_total", 0) > 0
-                                or counts.get("bq_fila_com_erro_total", 0) > 0):
-                    rc = 2
-            else:
-                forget_curso(c, a.forget_curso, lines[0], apply=a.apply, forget_key=forget_key)
+            emails = CS.emails_da_conta(c, lines[0])
+            print(f"emails_da_conta: {len(emails)}")
+            had_error = False
+            any_rc2 = False
+            for em in emails:
+                try:
+                    if a.optout:
+                        counts = optout(
+                            c,
+                            em,
+                            apply=a.apply,
+                            forget_key=forget_key,
+                            ga4_delete=ga4_delete,
+                            bq_delete=bq_delete,
+                            now_dt=now_dt,
+                        )
+                        if a.apply and (
+                            counts.get("ga4_remocao_pendente", 0) > 0
+                            or counts.get("bq_remocao_falhou", 0) > 0
+                            or counts.get("bq_sessoes_excedidas", 0) > 0
+                            or counts.get("ga4_fila_pendente_total", 0) > 0
+                            or counts.get("bq_fila_com_erro_total", 0) > 0
+                        ):
+                            any_rc2 = True
+                    else:
+                        forget_curso(c, a.forget_curso, em, apply=a.apply, forget_key=forget_key)
+                except SyncError as e:
+                    print(f"ERRO: {e}", file=sys.stderr)
+                    had_error = True
+                except Exception as e:  # noqa: BLE001
+                    print(f"ERRO: falha inesperada ({type(e).__name__})", file=sys.stderr)
+                    had_error = True
+            rc = 1 if had_error else (2 if any_rc2 else 0)
         else:
             run(
                 c,

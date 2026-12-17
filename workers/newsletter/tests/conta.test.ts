@@ -1207,3 +1207,44 @@ test('webhook de heating ignora eventos do remetente CONTA_FROM (conta@guifav.de
   assert.deepEqual(await r.json(), { ok: true, ignorado: 'remetente_desconhecido' });
   assert.deepEqual(rows(s.db, 'engagement_events'), []);
 });
+
+test('Cenário 7 (#304): erro em resolverConta em /conta/perfil responde 500 sem gravar e sem vazar email', async () => {
+  const s = setup({ d1Falha: /FROM conta_email/ });
+  const tok = await token();
+  const logs = await capturaErros(async () => {
+    const rGet = await s.run(req('/conta/perfil', { method: 'GET', tok }));
+    assert.equal(rGet.status, 500);
+    const rPut = await s.run(req('/conta/perfil', {
+      method: 'PUT',
+      tok,
+      body: JSON.stringify({ name: 'Ana', role: 'Dev', company: 'Acme', company_website: '' }),
+    }));
+    assert.equal(rPut.status, 500);
+  });
+  assert.equal(rows(s.db, 'user_profiles').length, 0);
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});
+
+test('Cenário 9 (#304): POST /conta/lgpd-remocao lista todos os emails da conta e traz --forget-curso antes de --forget', async () => {
+  const s = setup();
+  s.db.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').run(
+    'adicional@exemplo.com',
+    'leitor@exemplo.com',
+    NOW_ISO,
+  );
+  // Logando pelo email adicional deve resolver para o principal, gravar trava pelo HMAC do principal e listar ambos!
+  const tokAdd = await token({ email: 'adicional@exemplo.com' });
+  const r = await s.run(req('/conta/lgpd-remocao', { method: 'POST', tok: tokAdd }));
+  assert.equal(r.status, 200);
+  assert.equal(s.resendCalls.length, 1);
+  const sent = s.resendCalls[0].body;
+  for (const body of [String(sent.text), String(sent.html)]) {
+    assert.ok(body.includes('leitor@exemplo.com'), body);
+    assert.ok(body.includes('adicional@exemplo.com'), body);
+    const idxCurso = body.indexOf('--forget-curso');
+    const idxForget = body.indexOf('--forget --apply');
+    assert.ok(idxCurso !== -1 && idxForget !== -1 && idxCurso < idxForget, body);
+  }
+  const expectedHmac = await lgpdPedidoHmac('leitor@exemplo.com', FORGET_KEY);
+  assert.equal(s.lgpd()[0]?.email_hmac, expectedHmac);
+});
