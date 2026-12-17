@@ -111,7 +111,7 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
       const email = await validarSaida(url.search ? url.searchParams : form, env);
       if (!email) return vazio(400);
       const principal = await resolverConta(env.DB, email);
-      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed');
+      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed', email);
       return vazio(204);
     }
     if (anonimo) {
@@ -132,7 +132,7 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
     if (!v.ok) return vazio(401);
     const principal = await resolverConta(env.DB, v.email);
     if (form.get('emails') === '0') {
-      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed');
+      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed', v.email);
       return Response.json({ created: false, emails: false }, { headers });
     }
     if (form.get('emails') !== '1') return vazio(400);

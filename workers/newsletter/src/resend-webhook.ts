@@ -588,7 +588,13 @@ export async function handleResendWebhook(
     for (const email of emails) {
       if (context === 'curso:' + CHATGPT && (signal === 'email_bounce' || signal === 'email_spam')) {
         const alvo = signal === 'email_spam' ? await resolverConta(env.DB, email) : email;
-        await pararCurso(env, alvo, recordedAt, signal === 'email_bounce' ? 'bounced' : 'unsubscribed');
+        await pararCurso(
+          env,
+          alvo,
+          recordedAt,
+          signal === 'email_bounce' ? 'bounced' : 'unsubscribed',
+          signal === 'email_spam' ? email : undefined,
+        );
       }
       const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
       const id = `rs:${await sha256Hex(`${svixId}\n${email}`)}`;

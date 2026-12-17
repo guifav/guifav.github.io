@@ -933,3 +933,51 @@ test('Regressão Codex #6: 6 pedidos concorrentes para destinos distintos respei
   assert.equal(rows(s.db, 'conta_email_pedido').length, 5);
   assert.equal(s.sent.length, 5);
 });
+
+test('Regressão Codex #2 (rodada 2): confirmação cancelada em adicional ligado permanece 409 após unir principal a outra conta e após DELETE /conta/vinculos', async () => {
+  // Caso 1: A é adicional de B; cancelamento pelo link de A; B une-se a C; link de A continua 409.
+  const s1 = setup();
+  const A = 'a@exemplo.com';
+  const B = 'b@exemplo.com';
+  const C = 'c@exemplo.com';
+  const tokB1 = await token(B);
+  const tokC1 = await token(C);
+
+  await s1.run(reqJson('/conta/vinculos', 'POST', tokB1, { email: A }));
+  const tAB = extractLinkToken(s1.sent[0]);
+  assert.equal((await s1.run(reqJson('/conta/vinculos/confirmar', 'POST', tokB1, { token: tAB }))).status, 200);
+
+  const entradaA1 = await entradaCurso(A, FORGET_KEY, NOW, parseOrigem(new URLSearchParams()));
+  s1.setNow(NOW + 100);
+  const sairA1 = await saidaCurso(A, FORGET_KEY);
+  assert.equal((await s1.run(new Request(`https://insights.guifav.dev/curso/descadastro?${sairA1}`, { method: 'POST' }))).status, 204);
+  assert.equal((await s1.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA1 }))).status, 409);
+
+  s1.setNow(NOW + 200);
+  await s1.run(reqJson('/conta/vinculos', 'POST', tokC1, { email: B }));
+  const tBC = extractLinkToken(s1.sent[1]);
+  assert.equal((await s1.run(reqJson('/conta/vinculos/confirmar', 'POST', tokC1, { token: tBC }))).status, 200);
+
+  s1.setNow(NOW + 300);
+  assert.equal((await s1.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA1 }))).status, 409);
+  assert.equal(rows(s1.db, 'curso_inscricao').length, 0);
+
+  // Caso 2: A é adicional de B; cancelamento pelo link de A; DELETE /conta/vinculos remove A; link de A continua 409.
+  const s2 = setup();
+  const tokB2 = await token(B);
+  await s2.run(reqJson('/conta/vinculos', 'POST', tokB2, { email: A }));
+  const tAB2 = extractLinkToken(s2.sent[0]);
+  assert.equal((await s2.run(reqJson('/conta/vinculos/confirmar', 'POST', tokB2, { token: tAB2 }))).status, 200);
+
+  const entradaA2 = await entradaCurso(A, FORGET_KEY, NOW, parseOrigem(new URLSearchParams()));
+  s2.setNow(NOW + 100);
+  const sairA2 = await saidaCurso(A, FORGET_KEY);
+  assert.equal((await s2.run(new Request(`https://insights.guifav.dev/curso/descadastro?${sairA2}`, { method: 'POST' }))).status, 204);
+  assert.equal((await s2.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA2 }))).status, 409);
+
+  s2.setNow(NOW + 200);
+  assert.equal((await s2.run(reqJson('/conta/vinculos', 'DELETE', tokB2, { email: A }))).status, 200);
+  s2.setNow(NOW + 300);
+  assert.equal((await s2.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA2 }))).status, 409);
+  assert.equal(rows(s2.db, 'curso_inscricao').length, 0);
+});

@@ -34,18 +34,39 @@ export function linhaZero(env: Banco, email: string, guard: string[]) {
     ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard);
 }
 
-export async function pararCurso(env: Banco, email: string, quando: string, status: 'bounced' | 'unsubscribed') {
+export async function pararCurso(
+  env: Banco,
+  email: string,
+  quando: string,
+  status: 'bounced' | 'unsubscribed',
+  origem?: string,
+) {
   const guard = await guardaCurso(email, env);
   if (!env.DB.batch) throw new Error('lote indisponível');
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO curso_confirmacao_cancelada(email_hmac,cancelada_em)
-      SELECT ?,? WHERE ${PERMITIDO} AND NOT EXISTS (
-        SELECT 1 FROM curso_inscricao WHERE curso=? AND email=?)
-      ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
-      .bind(guard[1], quando, ...guard, CHATGPT, email),
+  const qAdds = env.DB.prepare('SELECT email FROM conta_email WHERE principal = ?').bind(email);
+  if (typeof qAdds.all !== 'function') throw new Error('consulta indisponível');
+  const resAdds = await qAdds.all<{ email: unknown }>();
+  const alvos = new Set<string>([email]);
+  if (origem) alvos.add(origem);
+  for (const r of Array.isArray(resAdds?.results) ? resAdds.results : []) {
+    if (typeof r?.email === 'string' && r.email) alvos.add(r.email);
+  }
+  const stmts = [];
+  for (const alvo of alvos) {
+    const g = alvo === email ? guard : await guardaCurso(alvo, env);
+    stmts.push(
+      env.DB.prepare(`INSERT INTO curso_confirmacao_cancelada(email_hmac,cancelada_em)
+        SELECT ?,? WHERE ${PERMITIDO} AND NOT EXISTS (
+          SELECT 1 FROM curso_inscricao WHERE curso=? AND email=?)
+        ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
+        .bind(g[1], quando, ...g, CHATGPT, alvo),
+    );
+  }
+  stmts.push(
     env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
       opcao_versao=opcao_versao+1, opcao_em=max(coalesce(opcao_em,''),?)
     WHERE curso=? AND email=? AND ${PERMITIDO}`)
       .bind(status, quando, CHATGPT, email, ...guard),
-  ]);
+  );
+  await env.DB.batch(stmts);
 }
