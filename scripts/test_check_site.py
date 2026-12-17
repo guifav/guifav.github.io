@@ -6698,6 +6698,7 @@ MAIN_RULES = {
     "check_llm_ranking": lambda *a, **k: [],
     "check_legal": lambda *a, **k: [],
     "check_account": lambda *a, **k: [],
+    "check_linkedin_callback": lambda *a, **k: [],
     "check_priority_removed": lambda *a, **k: [],
     "check_auth": lambda *a, **k: [],
     "check_date_placeholder": lambda *a, **k: [],
@@ -7990,6 +7991,63 @@ class AccountPageTest(unittest.TestCase):
         ):
             self.assertIn(trecho, priv)
         self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
+
+
+class LinkedinCallbackTest(unittest.TestCase):
+    REPO = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def w(self, rel: str, text: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def valid_html(self, *, robots: str = '<meta name="robots" content="noindex, nofollow"/>',
+                   referrer: str = '<meta name="referrer" content="no-referrer"/>',
+                   extra: str = "") -> str:
+        return (
+            '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+            f'<title>LinkedIn | Guilherme Favaron</title>{robots}{referrer}{extra}'
+            '</head><body><main><h1>Conectando ao LinkedIn</h1></main></body></html>'
+        )
+
+    def test_valid_and_repo_callback_pass_without_measurement_scripts(self):
+        self.w(C.LINKEDIN_CALLBACK_PAGE, self.valid_html())
+        self.assertEqual(C.check_linkedin_callback(self.site), [])
+
+        repo_html = (self.REPO / C.LINKEDIN_CALLBACK_PAGE).read_text(encoding="utf-8")
+        self.w(C.LINKEDIN_CALLBACK_PAGE, repo_html)
+        self.assertEqual(C.check_linkedin_callback(self.site), [])
+        self.assertEqual(C.check_titles_and_groups(C.LINKEDIN_CALLBACK_PAGE, repo_html), [])
+        self.assertEqual(C.check_ga_everywhere(C.LINKEDIN_CALLBACK_PAGE, repo_html), [])
+        self.assertEqual(C.check_consent(C.LINKEDIN_CALLBACK_PAGE, repo_html), [])
+        self.assertEqual(C.check_tracking(C.LINKEDIN_CALLBACK_PAGE, repo_html), [])
+        self.assertEqual(C.check_legal_footer(C.LINKEDIN_CALLBACK_PAGE, repo_html), [])
+
+    def test_rejects_missing_meta_or_measurement_scripts(self):
+        self.assertTrue(any("ausente" in p for p in C.check_linkedin_callback(self.site)))
+
+        self.w(C.LINKEDIN_CALLBACK_PAGE, self.valid_html(robots='<meta name="robots" content="noindex"/>'))
+        self.assertTrue(any("noindex, nofollow" in p for p in C.check_linkedin_callback(self.site)))
+
+        self.w(C.LINKEDIN_CALLBACK_PAGE, self.valid_html(referrer=""))
+        self.assertTrue(any("no-referrer" in p for p in C.check_linkedin_callback(self.site)))
+
+        for label, extra in (
+            ("GA4", f'<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'),
+            ("Clarity", '<script>window.c="https://www.clarity.ms/tag/"+i;</script>'),
+            ("track.js", '<script src="/assets/track.js?v=202612162030"></script>'),
+            ("consent.js", '<script src="/assets/consent.js?v=202612092100"></script>'),
+            ("auth.js", '<script src="/assets/auth.js?v=202612162030"></script>'),
+            ("One Tap", '<script src="https://accounts.google.com/gsi/client"></script>'),
+        ):
+            with self.subTest(label=label):
+                self.w(C.LINKEDIN_CALLBACK_PAGE, self.valid_html(extra=extra))
+                self.assertTrue(C.check_linkedin_callback(self.site), f"esperava falha para {label}")
 
 
 if __name__ == "__main__":

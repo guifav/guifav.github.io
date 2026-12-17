@@ -61,6 +61,11 @@
   var FIREBASE_AUTH_URL = 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
   var GIS_URL = 'https://accounts.google.com/gsi/client';
   var IDENTITY_URL = 'https://insights.guifav.dev/identidade';
+  var LINKEDIN_LOGIN = false;
+  var LINKEDIN_CHANNEL = 'guifav-linkedin-oauth';
+  var LINKEDIN_AUTH_URL = 'https://insights.guifav.dev/linkedin/autorizar';
+  var LINKEDIN_ENTER_URL = 'https://insights.guifav.dev/linkedin/entrar';
+  var LINKEDIN_ATTEMPT_MS = 10 * 60 * 1000;
   var IDB_NAME = 'firebaseLocalStorageDb';
   var IDB_STORE = 'firebaseLocalStorage';
   var IDB_USER_KEY = 'firebase:authUser:' + FIREBASE_CONFIG.apiKey + ':[DEFAULT]';
@@ -104,6 +109,18 @@
   var GATE_SDK_MS = 15000;
   // Login pelo popup em andamento (botão Entrar ou gatilho do curso): um só por vez, os pedidos seguintes esperam o mesmo.
   var popupPromise = null;
+  // Caixa de escolha de provedor (Google / LinkedIn, #304): uma só por vez.
+  var loginBoxPromise = null;
+  var loginBoxResolve = null;
+  var loginBoxOpen = false;
+  var boxOwnsLogin = false;
+  var boxBusySigningIn = false;
+  var boxCheckingEmailVerified = false;
+  var boxPrevFocus = null;
+  var pendingLinkedinCred = null;
+  var linkedinAttemptSeq = 0;
+  var linkedinChannel = null;
+  var linkedinTimer = null;
   // Quem espera a primeira resposta do Firebase nesta página (gatilho do curso, #221).
   var resolvedWaiters = [];
   // Detecção inicial da sessão salva no IndexedDB (sem banner respondido): enquanto corre, o gatilho espera por ela
@@ -118,6 +135,13 @@
   var accountLink = null;
   var savedLink = null;
   var signOutBtn = null;
+  var boxOverlayEl = null;
+  var boxDialogEl = null;
+  var boxGoogleBtn = null;
+  var boxLinkedinBtn = null;
+  var boxRetryBtn = null;
+  var boxCancelBtn = null;
+  var boxStatusEl = null;
 
   function logWarn(msg) {
     try {
@@ -494,13 +518,27 @@
       '.guifav-auth-btn.is-user{padding:2px;border-radius:999px;width:30px;height:30px}',
       '.guifav-auth-avatar{display:block;width:24px;height:24px;border-radius:50%;object-fit:cover}',
       '.guifav-auth-initial{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--hl,#FFBE00);color:#171717;font-weight:700;font-size:12px}',
-      '.guifav-auth-btn:focus-visible,.guifav-auth-item:focus-visible{outline:2px solid var(--hl,#FFBE00);outline-offset:2px}',
+      '.guifav-auth-btn:focus-visible,.guifav-auth-item:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}',
       '.guifav-auth-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:900;min-width:200px;max-width:calc(100vw - 32px);padding:8px;border:1px solid var(--border,#e5e5e5);border-radius:12px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.18));display:flex;flex-direction:column;gap:4px}',
       '.guifav-auth-menu[hidden]{display:none}',
       '.guifav-auth-name{padding:6px 10px 8px;font-size:12px;color:var(--text-secondary,#525252);border-bottom:1px solid var(--border,#e5e5e5);margin-bottom:4px}',
       '.guifav-auth-menu .guifav-auth-item{display:flex;align-items:center;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--text,#171717);font:500 13px/1.35 inherit;text-align:left;text-decoration:none;cursor:pointer}',
       '.guifav-auth-menu .guifav-auth-item:hover{background:var(--tag-bg,#f5f5f5);color:var(--text,#171717)}',
-      '.guifav-auth-sep{height:1px;margin:4px 0;background:var(--border,#e5e5e5);border:0}'
+      '.guifav-auth-sep{height:1px;margin:4px 0;background:var(--border,#e5e5e5);border:0}',
+      '.guifav-auth-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)}',
+      '.guifav-auth-backdrop[hidden]{display:none}',
+      '.guifav-auth-dialog{width:100%;max-width:360px;padding:22px;border:1px solid var(--border,#e5e5e5);border-radius:14px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.24));display:flex;flex-direction:column;gap:10px}',
+      '.guifav-auth-dialog-title{margin:0 0 4px;font-size:18px;font-weight:700;line-height:1.25}',
+      '.guifav-auth-provider-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:10px 14px;border:1px solid var(--border,#d4d4d4);border-radius:8px;background:var(--bg,#fff);color:var(--text,#171717);font:600 14px/1.3 inherit;cursor:pointer}',
+      '.guifav-auth-provider-btn.is-primary{background:var(--text,#171717);color:var(--bg,#fff);border-color:transparent}',
+      '.guifav-auth-provider-btn:disabled{opacity:.55;cursor:not-allowed}',
+      '.guifav-auth-dialog-cancel{align-self:flex-end;margin-top:4px;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--text-secondary,#525252);font:500 13px/1.3 inherit;cursor:pointer}',
+      '.guifav-auth-dialog-cancel:disabled{opacity:.45;cursor:not-allowed}',
+      '.guifav-auth-dialog-status{min-height:1.3em;margin:2px 0 0;font-size:13px;line-height:1.4;color:var(--text-secondary,#525252)}',
+      '.guifav-auth-dialog-status[hidden]{display:none}',
+      '.guifav-auth-dialog-status.is-error{color:#b91c1c}',
+      '[data-theme="dark"] .guifav-auth-dialog-status.is-error{color:#f87171}',
+      '.guifav-auth-provider-btn:focus-visible,.guifav-auth-dialog-cancel:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}'
     ].join('');
     d.head.appendChild(style);
   }
@@ -548,6 +586,502 @@
   function isExpectedAuthError(err) {
     var code = err && typeof err.code === 'string' ? err.code : '';
     return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
+  }
+
+  function isLinkedinEnabled() {
+    if (LINKEDIN_LOGIN) return true;
+    var s = loc && typeof loc.search === 'string' ? loc.search : '';
+    if (!s) return false;
+    try {
+      if (typeof w.URLSearchParams === 'function') {
+        return new w.URLSearchParams(s).get('linkedin') === '1';
+      }
+    } catch (e) { /* ignora */ }
+    return /(?:^\?|&)linkedin=1(?:&|$)/.test(s);
+  }
+
+  function setBtnDisabled(btn, flag) {
+    if (!btn) return;
+    btn.disabled = Boolean(flag);
+    if (flag) btn.setAttribute('disabled', '');
+    else btn.removeAttribute('disabled');
+  }
+
+  function isBtnDisabled(btn) {
+    return Boolean(!btn || btn.disabled || (typeof btn.getAttribute === 'function' && btn.getAttribute('disabled') !== null));
+  }
+
+  function setBoxStatus(msg, isError) {
+    if (!boxStatusEl) return;
+    boxStatusEl.textContent = msg || '';
+    boxStatusEl.hidden = !msg;
+    boxStatusEl.setAttribute('class', 'guifav-auth-dialog-status' + (isError ? ' is-error' : ''));
+  }
+
+  function updateBoxDisabled() {
+    var sdkReady = Boolean(authInstance && fbAuth);
+    setBtnDisabled(boxGoogleBtn, !sdkReady || boxBusySigningIn);
+    setBtnDisabled(boxLinkedinBtn, !sdkReady || boxBusySigningIn);
+    setBtnDisabled(boxCancelBtn, boxBusySigningIn);
+  }
+
+  function getBoxFocusable() {
+    var candidates = [boxGoogleBtn, boxLinkedinBtn, boxRetryBtn, boxCancelBtn];
+    var out = [];
+    for (var i = 0; i < candidates.length; i++) {
+      var b = candidates[i];
+      if (b && !b.hidden && !isBtnDisabled(b)) out.push(b);
+    }
+    return out;
+  }
+
+  function cleanupLinkedinAttempt() {
+    linkedinAttemptSeq += 1;
+    if (linkedinTimer !== null) {
+      try { if (typeof w.clearTimeout === 'function') w.clearTimeout(linkedinTimer); } catch (e) { /* ignora */ }
+      linkedinTimer = null;
+    }
+    if (linkedinChannel) {
+      try { if (typeof linkedinChannel.close === 'function') linkedinChannel.close(); } catch (e) { /* ignora */ }
+      linkedinChannel = null;
+    }
+  }
+
+  function randomLinkedinState() {
+    var bytes = new Uint8Array(32);
+    w.crypto.getRandomValues(bytes);
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return w.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function closeLoginBox(result) {
+    if (!loginBoxOpen && !loginBoxPromise) return;
+    cleanupLinkedinAttempt();
+    pendingLinkedinCred = null;
+    boxOwnsLogin = false;
+    boxBusySigningIn = false;
+    loginBoxOpen = false;
+    if (boxOverlayEl) boxOverlayEl.hidden = true;
+    var prev = boxPrevFocus;
+    boxPrevFocus = null;
+    if (prev && typeof prev.focus === 'function' && (!d.activeElement || (boxOverlayEl && typeof boxOverlayEl.contains === 'function' && boxOverlayEl.contains(d.activeElement)))) {
+      try { prev.focus(); } catch (e) { /* ignora */ }
+    }
+    var resolve = loginBoxResolve;
+    loginBoxResolve = null;
+    loginBoxPromise = null;
+    if (typeof resolve === 'function') resolve(Boolean(result));
+  }
+
+  function boxRunGoogle() {
+    if (boxBusySigningIn || !authInstance || !fbAuth) return;
+    cleanupLinkedinAttempt();
+    var pending = pendingLinkedinCred;
+    boxBusySigningIn = true;
+    boxOwnsLogin = true;
+    updateBoxDisabled();
+    setBoxStatus('', false);
+    try {
+      authInstance.tenantId = TENANT_ID;
+      var provider = new fbAuth.GoogleAuthProvider();
+      if (typeof provider.setCustomParameters === 'function') {
+        provider.setCustomParameters({ prompt: 'select_account' });
+      }
+      Promise.resolve(fbAuth.signInWithPopup(authInstance, provider, fbAuth.browserPopupRedirectResolver)).then(function (res) {
+        var u = validTenantUser(res && res.user) ? res.user : (validTenantUser(currentUser) ? currentUser : null);
+        if (!u) {
+          boxBusySigningIn = false;
+          boxOwnsLogin = false;
+          updateBoxDisabled();
+          if (loginBoxOpen) setBoxStatus('O login com Google falhou. Tente de novo.', true);
+          return;
+        }
+        sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+        if (pending && pending.cred) {
+          pendingLinkedinCred = null;
+          var googleEmail = typeof u.email === 'string' ? u.email.trim().toLowerCase() : '';
+          if (pending.email && googleEmail && googleEmail === pending.email && typeof fbAuth.linkWithCredential === 'function') {
+            return Promise.resolve(fbAuth.linkWithCredential(u, pending.cred)).catch(function () {
+              logWarn('falha ao vincular conta');
+            }).then(function () {
+              boxBusySigningIn = false;
+              boxOwnsLogin = false;
+              closeLoginBox(true);
+            });
+          }
+          boxBusySigningIn = false;
+          boxOwnsLogin = false;
+          updateBoxDisabled();
+          if (loginBoxOpen) {
+            setBoxStatus('A conta Google usada tem outro email, então o LinkedIn não foi vinculado. Você continua conectado pelo Google.', true);
+          }
+          return;
+        }
+        boxBusySigningIn = false;
+        boxOwnsLogin = false;
+        closeLoginBox(true);
+      }).catch(function (err) {
+        boxBusySigningIn = false;
+        boxOwnsLogin = false;
+        updateBoxDisabled();
+        if (validTenantUser(currentUser)) {
+          closeLoginBox(true);
+          return;
+        }
+        if (!isExpectedAuthError(err)) {
+          logWarn('falha no login');
+          if (loginBoxOpen) setBoxStatus('O login com Google falhou. Tente de novo.', true);
+        }
+      });
+    } catch (e) {
+      logWarn('falha no login');
+      boxBusySigningIn = false;
+      boxOwnsLogin = false;
+      updateBoxDisabled();
+      if (loginBoxOpen) setBoxStatus('O login com Google falhou. Tente de novo.', true);
+    }
+  }
+
+  function signInLinkedin() {
+    if (boxBusySigningIn || !authInstance || !fbAuth) return;
+    cleanupLinkedinAttempt();
+    pendingLinkedinCred = null;
+    if (!w.crypto || typeof w.crypto.getRandomValues !== 'function' || typeof w.btoa !== 'function'
+      || typeof w.BroadcastChannel !== 'function' || typeof w.open !== 'function') {
+      setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+      return;
+    }
+    var mySeq = linkedinAttemptSeq;
+    var expiresAt = Date.now() + LINKEDIN_ATTEMPT_MS;
+    var state = randomLinkedinState();
+    var ch = new w.BroadcastChannel(LINKEDIN_CHANNEL);
+    linkedinChannel = ch;
+    var url = LINKEDIN_AUTH_URL + '?finalidade=entrar&state=' + encodeURIComponent(state);
+
+    var onMessage = function (ev) {
+      var data = ev && ev.data;
+      if (mySeq !== linkedinAttemptSeq || !loginBoxOpen || !data || data.tipo !== 'linkedin-oauth' || data.state !== state) {
+        return;
+      }
+      if (Date.now() >= expiresAt) {
+        cleanupLinkedinAttempt();
+        setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        return;
+      }
+      try { ch.postMessage({ tipo: 'linkedin-oauth-ok', state: state }); } catch (e) { /* ignora */ }
+      if (linkedinChannel === ch) {
+        try { if (typeof ch.close === 'function') ch.close(); } catch (e) { /* ignora */ }
+        linkedinChannel = null;
+      }
+      var stopTimer = function () {
+        if (linkedinTimer !== null) {
+          try { if (typeof w.clearTimeout === 'function') w.clearTimeout(linkedinTimer); } catch (e) { /* ignora */ }
+          linkedinTimer = null;
+        }
+      };
+
+      if (data.error) {
+        stopTimer();
+        linkedinAttemptSeq += 1;
+        if (data.error === 'user_cancelled_login' || data.error === 'user_cancelled_authorize') {
+          setBoxStatus('Login cancelado no LinkedIn.', true);
+        } else {
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        }
+        return;
+      }
+
+      if (typeof data.code !== 'string' || !data.code) {
+        stopTimer();
+        linkedinAttemptSeq += 1;
+        setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        return;
+      }
+
+      if (typeof w.fetch !== 'function') {
+        stopTimer();
+        linkedinAttemptSeq += 1;
+        setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        return;
+      }
+
+      setBoxStatus('Concluindo entrada com LinkedIn...', false);
+      Promise.resolve(w.fetch(LINKEDIN_ENTER_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: data.code })
+      })).then(function (res) {
+        if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+        if (Date.now() >= expiresAt) {
+          cleanupLinkedinAttempt();
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+          return;
+        }
+        if (res && res.status === 422) {
+          stopTimer();
+          linkedinAttemptSeq += 1;
+          setBoxStatus('O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.', true);
+          return;
+        }
+        if (!res || !res.ok || typeof res.json !== 'function') {
+          stopTimer();
+          linkedinAttemptSeq += 1;
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+          return;
+        }
+        return Promise.resolve(res.json()).then(function (payload) {
+          if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+          if (Date.now() >= expiresAt) {
+            cleanupLinkedinAttempt();
+            setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+            return;
+          }
+          stopTimer();
+          if (!payload || payload.ok !== true || typeof payload.id_token !== 'string' || !payload.id_token) {
+            linkedinAttemptSeq += 1;
+            setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+            return;
+          }
+          boxBusySigningIn = true;
+          boxOwnsLogin = true;
+          boxCheckingEmailVerified = true;
+          updateBoxDisabled();
+          setBoxStatus('Entrando...', false);
+          authInstance.tenantId = TENANT_ID;
+          var oauthProvider = new fbAuth.OAuthProvider('oidc.linkedin');
+          var oauthCred = oauthProvider.credential({ idToken: payload.id_token });
+          return Promise.resolve(fbAuth.signInWithCredential(authInstance, oauthCred)).then(function (credRes) {
+            var u = validTenantUser(credRes && credRes.user) ? credRes.user : (validTenantUser(currentUser) ? currentUser : null);
+            if (!u) {
+              boxCheckingEmailVerified = false;
+              boxBusySigningIn = false;
+              boxOwnsLogin = false;
+              updateBoxDisabled();
+              if (loginBoxOpen) setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+              return;
+            }
+            if (u.emailVerified !== true) {
+              var doSignOut = typeof fbAuth.signOut === 'function'
+                ? Promise.resolve(fbAuth.signOut(authInstance)).catch(function () { logWarn('falha ao sair'); })
+                : Promise.resolve();
+              return doSignOut.then(function () {
+                boxCheckingEmailVerified = false;
+                boxBusySigningIn = false;
+                boxOwnsLogin = false;
+                updateBoxDisabled();
+                if (loginBoxOpen) {
+                  setBoxStatus('O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.', true);
+                }
+              });
+            }
+            boxCheckingEmailVerified = false;
+            sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+            boxBusySigningIn = false;
+            boxOwnsLogin = false;
+            closeLoginBox(true);
+          }, function (err) {
+            boxCheckingEmailVerified = false;
+            boxBusySigningIn = false;
+            boxOwnsLogin = false;
+            updateBoxDisabled();
+            if (!loginBoxOpen) return;
+            if (err && err.code === 'auth/account-exists-with-different-credential') {
+              var errEmail = err.customData && typeof err.customData.email === 'string'
+                ? err.customData.email.trim().toLowerCase()
+                : '';
+              pendingLinkedinCred = { cred: oauthCred, email: errEmail };
+              setBoxStatus('Este email já tem conta Google. Clique em "Entrar com Google" para entrar e vincular.', false);
+              return;
+            }
+            logWarn('falha no login');
+            setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+          });
+        }, function () {
+          if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+          stopTimer();
+          linkedinAttemptSeq += 1;
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        });
+      }).catch(function () {
+        if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+        stopTimer();
+        linkedinAttemptSeq += 1;
+        setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+      });
+    };
+
+    if (typeof ch.addEventListener === 'function') {
+      ch.addEventListener('message', onMessage);
+    } else {
+      ch.onmessage = onMessage;
+    }
+
+    var popup = null;
+    try {
+      popup = w.open(url, 'guifav-linkedin-oauth', 'width=540,height=680');
+    } catch (e) {
+      popup = null;
+    }
+    if (!popup) {
+      cleanupLinkedinAttempt();
+      setBoxStatus('O navegador bloqueou a janela do LinkedIn. Libere popups para guifav.dev e tente de novo.', true);
+      return;
+    }
+
+    setBoxStatus('Conclua o login na janela do LinkedIn...', false);
+    if (typeof w.setTimeout === 'function') {
+      linkedinTimer = w.setTimeout(function () {
+        if (mySeq !== linkedinAttemptSeq) return;
+        cleanupLinkedinAttempt();
+        if (loginBoxOpen && !boxBusySigningIn) {
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+        }
+      }, LINKEDIN_ATTEMPT_MS);
+    }
+  }
+
+  function loadFirebaseForBox() {
+    if (authInstance && fbAuth) {
+      if (boxRetryBtn) boxRetryBtn.hidden = true;
+      updateBoxDisabled();
+      return;
+    }
+    if (boxRetryBtn) boxRetryBtn.hidden = true;
+    setBoxStatus('Carregando opções de login...', false);
+    updateBoxDisabled();
+    withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
+      if (!loginBoxOpen) return;
+      if (validTenantUser(currentUser) && !boxOwnsLogin) {
+        closeLoginBox(true);
+        return;
+      }
+      if (ok && authInstance && fbAuth) {
+        setBoxStatus('', false);
+        if (boxRetryBtn) boxRetryBtn.hidden = true;
+        updateBoxDisabled();
+        if (boxGoogleBtn && typeof boxGoogleBtn.focus === 'function') boxGoogleBtn.focus();
+      } else {
+        setBoxStatus('Não foi possível carregar o login. Tente novamente.', true);
+        if (boxRetryBtn) boxRetryBtn.hidden = false;
+        updateBoxDisabled();
+      }
+    });
+  }
+
+  function ensureLoginBox() {
+    if (boxOverlayEl || !d.body) return;
+    injectStyles();
+    boxOverlayEl = el('div', { 'class': 'guifav-auth-backdrop', 'data-clarity-mask': 'true' }, d.body);
+    boxOverlayEl.hidden = true;
+
+    boxDialogEl = el('div', {
+      'class': 'guifav-auth-dialog',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'guifav-auth-dialog-title',
+      tabindex: '-1',
+      'data-clarity-mask': 'true'
+    }, boxOverlayEl);
+
+    var titleEl = el('h2', { id: 'guifav-auth-dialog-title', 'class': 'guifav-auth-dialog-title' }, boxDialogEl);
+    titleEl.textContent = 'Entrar';
+
+    boxGoogleBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn is-primary' }, boxDialogEl);
+    boxGoogleBtn.textContent = 'Entrar com Google';
+    boxGoogleBtn.addEventListener('click', boxRunGoogle);
+
+    boxLinkedinBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn' }, boxDialogEl);
+    boxLinkedinBtn.textContent = 'Entrar com LinkedIn';
+    boxLinkedinBtn.addEventListener('click', signInLinkedin);
+
+    boxRetryBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn' }, boxDialogEl);
+    boxRetryBtn.textContent = 'Tentar novamente';
+    boxRetryBtn.hidden = true;
+    boxRetryBtn.addEventListener('click', loadFirebaseForBox);
+
+    boxStatusEl = el('p', { 'class': 'guifav-auth-dialog-status', role: 'status' }, boxDialogEl);
+    boxStatusEl.hidden = true;
+
+    boxCancelBtn = el('button', { type: 'button', 'class': 'guifav-auth-dialog-cancel' }, boxDialogEl);
+    boxCancelBtn.textContent = 'Cancelar';
+    boxCancelBtn.addEventListener('click', function () {
+      if (boxBusySigningIn) return;
+      closeLoginBox(validTenantUser(currentUser));
+    });
+
+    boxOverlayEl.addEventListener('click', function (e) {
+      if (boxBusySigningIn || !e || e.target !== boxOverlayEl) return;
+      closeLoginBox(validTenantUser(currentUser));
+    });
+
+    d.addEventListener('keydown', function (e) {
+      if (!loginBoxOpen || !e || typeof e.key !== 'string') return;
+      if (e.key === 'Escape') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (!boxBusySigningIn) closeLoginBox(validTenantUser(currentUser));
+        return;
+      }
+      if (e.key === 'Tab') {
+        var focusable = getBoxFocusable();
+        if (!focusable.length) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          if (boxDialogEl && typeof boxDialogEl.focus === 'function') boxDialogEl.focus();
+          return;
+        }
+        var active = d.activeElement;
+        var idx = focusable.indexOf(active);
+        if (e.shiftKey) {
+          if (idx <= 0) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            focusable[focusable.length - 1].focus();
+          } else {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            focusable[idx - 1].focus();
+          }
+        } else {
+          if (idx < 0 || idx === focusable.length - 1) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            focusable[0].focus();
+          } else {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            focusable[idx + 1].focus();
+          }
+        }
+      }
+    });
+  }
+
+  function openLoginBox() {
+    if (validTenantUser(currentUser)) return Promise.resolve(true);
+    if (loginBoxPromise) return loginBoxPromise;
+    loginBoxPromise = new Promise(function (resolve) {
+      loginBoxResolve = resolve;
+      ensureLoginBox();
+      if (!boxOverlayEl) {
+        loginBoxResolve = null;
+        loginBoxPromise = null;
+        resolve(false);
+        return;
+      }
+      boxPrevFocus = d.activeElement || null;
+      pendingLinkedinCred = null;
+      boxOwnsLogin = false;
+      boxBusySigningIn = false;
+      setBoxStatus('', false);
+      if (boxRetryBtn) boxRetryBtn.hidden = true;
+      loginBoxOpen = true;
+      boxOverlayEl.hidden = false;
+      updateBoxDisabled();
+      var focusable = getBoxFocusable();
+      if (focusable.length && typeof focusable[0].focus === 'function') {
+        focusable[0].focus();
+      } else if (boxDialogEl && typeof boxDialogEl.focus === 'function') {
+        boxDialogEl.focus();
+      }
+      loadFirebaseForBox();
+    });
+    return loginBoxPromise;
   }
 
   // Abre o login Google pelo popup. Devolve uma Promise que resolve true quando há conta do tenant no fim (popup ok ou
@@ -649,6 +1183,7 @@
   // segue direto para o popup, como antes.
   function gateAfterProbe() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
+    if (isLinkedinEnabled()) return openLoginBox();
     if (popupPromise) return popupPromise;
     if (authResolved) return signInPopup();
     return withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
@@ -757,7 +1292,8 @@
       triggerBtn = el('button', { type: 'button', 'class': 'nav-btn guifav-auth-btn' }, rootEl);
       triggerBtn.addEventListener('click', function () {
         if (!currentUser) {
-          signInPopup();
+          if (isLinkedinEnabled()) openLoginBox();
+          else signInPopup();
           return;
         }
         setMenuOpen(!menuOpen);
@@ -1007,6 +1543,9 @@
       authInstance.tenantId = TENANT_ID;
 
       fbAuth.onAuthStateChanged(authInstance, function (user) {
+        if (boxCheckingEmailVerified && validTenantUser(user) && user.emailVerified !== true) {
+          return;
+        }
         authResolved = true;
         // Notifica no fim deste turno, depois de currentUser e do menu refletirem a resposta.
         Promise.resolve().then(notifyResolved);
@@ -1021,6 +1560,7 @@
           cancelOneTap();
           renderWidget();
           syncIdentityState(false);
+          if (loginBoxOpen && !boxOwnsLogin) closeLoginBox(true);
         } else {
           var wasUser = currentUser !== null;
           // Marca de login ainda presente quando o Firebase responde sem usuário: houve sessão neste navegador e ela saiu

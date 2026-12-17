@@ -77,7 +77,7 @@ ANCORA_CHARS = (3, 60)
 IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "fontes-e-metodo", "correcoes", "assinar",
                             "erro-verificacao", "edicoes", "edicao-mais-recente", "radar-email", "theme-toggle",
                             "quem-faz", "como-os-sinais-sao-escolhidos", "como-e-escrito", "i18n-en", "lang-toggle",
-                            "coverflow", "guifav-auth-style", "guifav-auth-menu", "aula-assistida", "aula-login", "aula-player",
+                            "coverflow", "guifav-auth-style", "guifav-auth-menu", "guifav-auth-dialog-title", "aula-assistida", "aula-login", "aula-player",
                             "aula-status", "curso-capa", "curso-progresso",
                             # ids da área logada (conta/index.html, assets/conta.js e assets/salvar-artigo.js)
                             "conta-carregando", "conta-email", "conta-entrar", "conta-entrar-status", "conta-fora",
@@ -99,7 +99,7 @@ IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "font
                             "inicio-salvos-carregando", "inicio-salvos-erro",
                             "inicio-salvos-lista", "inicio-salvos-vazio", "lgpd-abrir", "lgpd-cancelar",
                             "lgpd-confirmar", "lgpd-modal", "lgpd-modal-box", "lgpd-modal-email", "lgpd-modal-status",
-                            "lgpd-modal-titulo", "mat-badge-livro-desbloqueando-a-inteligencia-artificial",
+                            "lgpd-modal-titulo", "linkedin-status", "mat-badge-livro-desbloqueando-a-inteligencia-artificial",
                             "mat-badge-mapa-decisao-ia", "mat-badge-planilha-custos-ia",
                             "mat-btn-livro-desbloqueando-a-inteligencia-artificial", "mat-btn-mapa-decisao-ia",
                             "mat-btn-planilha-custos-ia", "mat-status-livro-desbloqueando-a-inteligencia-artificial",
