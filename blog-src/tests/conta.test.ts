@@ -817,7 +817,7 @@ test('sem guifavAuthGate (ex.: prévia local), sai do carregamento no timeout e 
   assert.match(s.els['conta-entrar-status'].textContent, /guifav\.dev/);
 });
 
-test('estado deslogado: ready() false mostra Entrar com Google; clique chama require() e trata falha ou sucesso', async () => {
+test('estado deslogado: ready() false mostra Entrar; clique chama require() e trata falha ou sucesso', async () => {
   let ok = false;
   const s = setupConta({
     logged: false,

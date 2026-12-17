@@ -49,7 +49,7 @@ DESCRIPTION_MAX = 160
 
 # Textos da página (ok do Gui na #221; LOGIN_HINT atualizado para 3A em 09/12).
 SUB = "Os artigos da lista de leitura atribuída a Ilya Sutskever, explicados em português, na ordem dos pré-requisitos."
-LOGIN_HINT = "Entre com sua conta Google para salvar seu progresso e baixar o material da aula."
+LOGIN_HINT = "Entre na sua conta para salvar seu progresso e baixar o material da aula."
 NOTA_SERIE = ("Narração em voz sintética (ElevenLabs). Animações geradas por código a partir do roteiro, com revisão "
               "factual contra o texto original. Implementações em NumPy de todos os artigos, por Paul Pajo:")
 IMPL_URL = "https://github.com/pageman/sutskever-30-implementations"

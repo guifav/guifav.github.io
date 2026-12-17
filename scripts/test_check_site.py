@@ -1811,8 +1811,8 @@ class TrackingSourcesTest(unittest.TestCase):
         # #223: o GA4 mede também os cursos; a inscrição num curso guarda a origem (só com os cookies aceitos).
         # #306: o curso deixa de registrar visitas e cópia de prompts por conta própria.
         for must in ("mede as visitas às páginas do site, do blog e dos cursos, e alguns cliques:",
-                     "entra no site com a sua conta Google pela primeira vez ou se inscreve num curso, guardo",
-                     "e no login com a conta Google e na inscrição num curso, quando você aceitou os cookies.",
+                     "entra no site com a sua conta (Google ou LinkedIn) pela primeira vez ou se inscreve num curso, guardo",
+                     "e no login com a conta do site (Google ou LinkedIn) e na inscrição num curso, quando você aceitou os cookies.",
                      "para o registro no CRM e a nota de engajamento",
                      "Apago a inscrição, o progresso e o histórico de envios do curso.",
                      "A remoção dos dados do site, por si só, preserva os dados do curso.",
@@ -6352,6 +6352,7 @@ class PrioritySourcesTest(unittest.TestCase):
             "carregado nas páginas que têm formulário: a home, os materiais para baixar, os artigos do blog, o curso ChatGPT no dia a dia e o AI Intelligence Radar)",
             "o registro de engajamento da prioridade de contato e as marcas de oposição",
             "Sem login, seu progresso fica no navegador.",
+            "Se você entrar com a sua conta (Google ou LinkedIn), salvo nela as aulas que você marcou neste navegador.",
             "Só entrar no site não cria uma inscrição. Guardo no Cloudflare seu email",
             "Se você aceitar, guardo também a origem da visita na inscrição",
             "Sem login, confirme o pedido pelo link que chega ao seu email e vale por 48 horas.",
@@ -6375,7 +6376,7 @@ class PrioritySourcesTest(unittest.TestCase):
             # #253: as respostas aos emails entram na mesma lista.
             "Entram na conta: a confirmação da inscrição nos Expert Insights, o pedido e o download de materiais, a "
             "abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais e as respostas a esses emails. Se você "
-            "entrar no site com a sua conta Google e aceitar os cookies, entram também as suas visitas ao site, como "
+            "entrar no site com a sua conta (Google ou LinkedIn) e aceitar os cookies, entram também as suas visitas ao site, como "
             "descrito abaixo. Cada sinal vale pontos",
             "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
             "data e a qual envio, sem guardar o assunto nem o texto da sua mensagem; respostas automáticas, como as de "
@@ -6394,29 +6395,35 @@ class PrioritySourcesTest(unittest.TestCase):
             "pontos extras, que não perdem valor com o tempo e só saem quando esses cliques ficam com mais de 90 dias. "
             "Se você deixa de receber os meus envios ou um email não pode ser entregue de forma "
             "definitiva, abertura e clique deixam de contar.",
-            # 11c (28/11): login ligado ao contato ao entrar com a conta Google; visitas só com o aceite dos cookies.
-            "Quando você entra no site com a sua conta Google, o login fica ligado ao seu contato: o primeiro login fica "
+            # 11c (28/11) + #304 PR 1B: login ligado ao contato ao entrar com a conta do site; visitas só com o aceite dos cookies.
+            "Quando você entra no site com a sua conta (Google ou LinkedIn), o login fica ligado ao seu contato: o primeiro login fica "
             "registrado, com a origem da visita se você aceitou os cookies, e cria no meu CRM um contato só com o seu email, se ele ainda não "
             "existir, como no download de um material. Se você também aceitar os cookies, as suas visitas ficam ligadas "
             "ao seu contato: páginas vistas, tempo de leitura, rolagem e cliques em Agende e Contato. Essas visitas "
             "entram na prioridade de contato. O Google Analytics recebe um código da sua conta, nunca o seu email, e "
             "essas visitas não são usadas para anúncios. A base legal é o seu consentimento (Lei 13.709/2018, art. 7º, "
-            "I), dado ao entrar com a conta Google. Para que as próximas visitas deixem de ser ligadas, saia da conta ou "
+            "I), dado ao entrar na conta. Para que as próximas visitas deixem de ser ligadas, saia da conta ou "
             "clique em Cookies no rodapé e responda Recusar. Você pode pedir que eu apague o que já foi registrado, inclusive "
             "no Google Analytics.",
             # #206 (28/11): a origem da visita também vai no login, só com o aceite dos cookies.
-            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta Google "
+            "e envia o rótulo completo só no formulário, com ou sem o aceite dos cookies, e no login com a conta do site (Google ou LinkedIn) "
             "e na inscrição num curso, quando você aceitou os cookies. O link de confirmação",
             # 11d: Firebase Auth, GIS, gstatic, accounts.google.com, apis.google.com no clique, carregamento condicional e cookie g_state.
-            "<strong>Google Identity Platform</strong>: o login com a conta Google. O login do site usa o Firebase Authentication e, para o login "
+            "<strong>Google Identity Platform</strong>: o login do site (Google e LinkedIn no tenant do serviço). O login do site usa o Firebase Authentication e, para o login "
             "de um toque, o Google Identity Services. Eles só são carregados (de www.gstatic.com e "
             "accounts.google.com; no clique em Entrar ou no material de uma aula, também de apis.google.com) "
             "depois que você responde ao aviso de cookies, se você já entrou antes neste navegador ou se clicar em "
             "Entrar ou no material de uma aula; ao carregar, o Google recebe "
             "o endereço IP e o navegador usado (user agent). O login de um toque grava o cookie g_state, do Google, "
-            "para lembrar se você fechou o convite e não insistir. Com a sessão aberta, a foto da sua conta Google "
+            "para lembrar se você fechou o convite e não insistir. Com a sessão aberta pelo Google, a foto da sua conta Google "
             "aparece no menu do site, carregada de lh3.googleusercontent.com, que recebe o endereço IP e o navegador "
             "usado (user agent), sem o endereço da página.",
+            # #304 PR 1B: LinkedIn na lista de serviços.
+            "<strong>LinkedIn</strong> (<code>www.linkedin.com</code>): usado apenas quando você escolhe entrar com a "
+            "sua conta do LinkedIn (nada do LinkedIn é carregado antes do clique).",
+            "<code>guifav.dev/conta/linkedin/</code>, sem scripts de medição. O site recebe pelo OpenID Connect o nome, "
+            "o email verificado e a foto do perfil; usa apenas o nome e o email (a foto vinda do LinkedIn não é exibida "
+            "no site nem guardada no banco de dados ou no CRM) e descarta o token de acesso logo após a troca do código.",
             # 28/11: oposição só por email, sem a página /prioridade/.
             "Se você não quiser ser pontuado, ou quiser retirar o seu consentimento, escreva para "
             '<a href="mailto:contact@guifav.dev">contact@guifav.dev</a>. Eu paro de calcular e apago os registros no '
@@ -6426,7 +6433,7 @@ class PrioritySourcesTest(unittest.TestCase):
             self.assertIn(must, t)
         # 11c: parágrafo do login vem DEPOIS do parágrafo da base legal do legítimo interesse e ANTES da oposição.
         legit = "A base legal é o meu legítimo interesse (Lei 13.709/2018, art. 7º, IX), com o teste de balanceamento registrado."
-        login = "Quando você entra no site com a sua conta Google, o login fica ligado ao seu contato"
+        login = "Quando você entra no site com a sua conta (Google ou LinkedIn), o login fica ligado ao seu contato"
         self.assertLess(t.index("Para que serve:"), t.index(legit))
         self.assertLess(t.index(legit), t.index(login))
         self.assertLess(t.index(login), t.index("Se você não quiser ser pontuado"))

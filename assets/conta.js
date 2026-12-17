@@ -943,7 +943,7 @@
         btnEl.textContent = defaultLabel;
         if (statusEl) {
           statusEl.setAttribute('class', 'conta-mat-status is-err');
-          statusEl.textContent = 'Sua sessão expirou. Entre novamente com Google.';
+          statusEl.textContent = 'Sua sessão expirou. Entre novamente.';
           statusEl.hidden = false;
         }
         restoreFocus();
@@ -988,7 +988,7 @@
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente com Google.'
+              ? 'Sua sessão expirou. Entre novamente.'
               : (res && res.status === 429
                 ? 'Muitas requisições. Tente novamente em instantes.'
                 : 'Não foi possível enviar o link agora. Tente novamente em instantes.'));
@@ -1146,7 +1146,7 @@
         emailsLoadedUid = null;
         emailsData = null;
         emailsState = 'error';
-        emailsErrorMsg = 'Sua sessão expirou. Entre novamente com Google.';
+        emailsErrorMsg = 'Sua sessão expirou. Entre novamente.';
         syncEmailsUi();
         return;
       }
@@ -1164,7 +1164,7 @@
             emailsErrorMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
               : (res && res.status === 401
-                ? 'Sua sessão expirou. Entre novamente com Google.'
+                ? 'Sua sessão expirou. Entre novamente.'
                 : 'Não foi possível verificar suas preferências de email agora.');
             syncEmailsUi();
             return;
@@ -1222,7 +1222,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showToast('Sua sessão expirou. Entre novamente com Google.');
+        showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
       return w.fetch(EMAILS_URL, {
@@ -1266,7 +1266,7 @@
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente com Google.'
+              ? 'Sua sessão expirou. Entre novamente.'
               : (res && res.status === 429
                 ? 'Muitas requisições. Tente novamente em instantes.'
                 : 'Não foi possível atualizar sua preferência agora. Tente novamente em instantes.'));
@@ -1706,7 +1706,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showSalvosError('Sua sessão expirou. Entre novamente com Google.');
+        showSalvosError('Sua sessão expirou. Entre novamente.');
         return;
       }
       return Promise.all([
@@ -1724,7 +1724,7 @@
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
               : (res && res.status === 401
-                ? 'Sua sessão expirou. Entre novamente com Google.'
+                ? 'Sua sessão expirou. Entre novamente.'
                 : 'Não foi possível carregar seus artigos salvos agora.');
             showSalvosError(errMsg);
             return;
@@ -1863,7 +1863,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showToast('Sua sessão expirou. Entre novamente com Google.');
+        showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
       return w.fetch(SALVOS_URL, {
@@ -1933,7 +1933,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showToast('Sua sessão expirou. Entre novamente com Google.');
+        showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
       var payload = { slug: removed.slug, read: Boolean(removed.read) };
@@ -2020,7 +2020,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showToast('Sua sessão expirou. Entre novamente com Google.');
+        showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
       return w.fetch(SALVOS_URL + '?slug=' + encodeURIComponent(item.slug), {
@@ -2106,7 +2106,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        showProfileError('Sua sessão expirou. Entre novamente com Google.');
+        showProfileError('Sua sessão expirou. Entre novamente.');
         return;
       }
       return w.fetch(PERFIL_URL, {
@@ -2120,7 +2120,7 @@
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
               : (res && res.status === 401
-                ? 'Sua sessão expirou. Entre novamente com Google.'
+                ? 'Sua sessão expirou. Entre novamente.'
                 : 'Não foi possível carregar seu perfil agora.');
             showProfileError(errMsg);
             return;
@@ -2231,7 +2231,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        setSaveStatus('Sua sessão expirou. Entre novamente com Google.', 'err');
+        setSaveStatus('Sua sessão expirou. Entre novamente.', 'err');
         return;
       }
       return w.fetch(PERFIL_URL, {
@@ -2271,7 +2271,7 @@
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente com Google.'
+              ? 'Sua sessão expirou. Entre novamente.'
               : 'Não foi possível salvar agora. Tente novamente em instantes.');
           setSaveStatus(errMsg, 'err');
         });
@@ -2302,7 +2302,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        setModalStatus('Sua sessão expirou. Entre novamente com Google.');
+        setModalStatus('Sua sessão expirou. Entre novamente.');
         return;
       }
       return w.fetch(LGPD_URL, {
@@ -2327,7 +2327,7 @@
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente com Google.'
+              ? 'Sua sessão expirou. Entre novamente.'
               : 'Não foi possível enviar seu pedido agora. Tente novamente ou escreva para contact@guifav.dev.');
           setModalStatus(errMsg);
         });
@@ -2363,11 +2363,11 @@
   if (enterBtn) {
     enterBtn.addEventListener('click', function () {
       if (!gate || typeof gate.require !== 'function') {
-        setEnterStatus('O login com Google está disponível apenas em guifav.dev.');
+        setEnterStatus('O login está disponível apenas em guifav.dev.');
         return;
       }
       enterBtn.disabled = true;
-      setEnterStatus('Abrindo o login com o Google...');
+      setEnterStatus('Abrindo o login...');
       Promise.resolve(gate.require()).then(function (ok) {
         if (ok) {
           setEnterStatus('');

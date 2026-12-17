@@ -61,7 +61,7 @@
   var FIREBASE_AUTH_URL = 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
   var GIS_URL = 'https://accounts.google.com/gsi/client';
   var IDENTITY_URL = 'https://insights.guifav.dev/identidade';
-  var LINKEDIN_LOGIN = false;
+  var LINKEDIN_LOGIN = true;
   var LINKEDIN_CHANNEL = 'guifav-linkedin-oauth';
   var LINKEDIN_AUTH_URL = 'https://insights.guifav.dev/linkedin/autorizar';
   var LINKEDIN_ENTER_URL = 'https://insights.guifav.dev/linkedin/entrar';
@@ -589,15 +589,7 @@
   }
 
   function isLinkedinEnabled() {
-    if (LINKEDIN_LOGIN) return true;
-    var s = loc && typeof loc.search === 'string' ? loc.search : '';
-    if (!s) return false;
-    try {
-      if (typeof w.URLSearchParams === 'function') {
-        return new w.URLSearchParams(s).get('linkedin') === '1';
-      }
-    } catch (e) { /* ignora */ }
-    return /(?:^\?|&)linkedin=1(?:&|$)/.test(s);
+    return Boolean(LINKEDIN_LOGIN);
   }
 
   function setBtnDisabled(btn, flag) {
@@ -1183,14 +1175,14 @@
   // segue direto para o popup, como antes.
   function gateAfterProbe() {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
-    if (isLinkedinEnabled()) return openLoginBox();
+    if (isLinkedinEnabled() && loginBoxPromise) return loginBoxPromise;
     if (popupPromise) return popupPromise;
-    if (authResolved) return signInPopup();
+    if (authResolved) return isLinkedinEnabled() ? openLoginBox() : signInPopup();
     return withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
       if (!ok) return false;
       return whenAuthResolved().then(function () {
         if (validTenantUser(currentUser)) return true;
-        return signInPopup();
+        return isLinkedinEnabled() ? openLoginBox() : signInPopup();
       });
     });
   }
@@ -1373,7 +1365,7 @@
       while (triggerBtn.firstChild) triggerBtn.removeChild(triggerBtn.firstChild);
       triggerBtn.textContent = 'Entrar';
       triggerBtn.setAttribute('class', 'nav-btn guifav-auth-btn');
-      triggerBtn.setAttribute('aria-label', 'Entrar com Google');
+      triggerBtn.setAttribute('aria-label', 'Entrar');
       triggerBtn.removeAttribute('title');
       triggerBtn.removeAttribute('aria-haspopup');
       triggerBtn.removeAttribute('aria-controls');

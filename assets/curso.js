@@ -39,7 +39,7 @@
   var w = window;
   var GATE_WAIT_MS = 10000;
   var VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
-  var MSG_OPENING = 'Abrindo o login com o Google...';
+  var MSG_OPENING = 'Abrindo o login...';
   var MSG_FAILED = 'O login não foi concluído. Tente de novo.';
   var PROGRESS_URL = 'https://insights.guifav.dev/curso/progresso';
   var YT_ORIGIN = 'https://www.youtube-nocookie.com';

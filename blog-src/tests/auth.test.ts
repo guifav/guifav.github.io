@@ -955,11 +955,12 @@ test('nada do Google carrega antes da resposta ao banner, sessão salva no Index
   assertSemAvisoNemInterruptor(withSession, 'antes do banner');
   assert.equal(withSession.gisScripts().length, 0);
 
-  // (c) Sem banner e sem sessão: clicar em "Entrar com Google" carrega Firebase sob demanda e abre popup no tenant.
+  // (c) Sem banner e sem sessão: clicar em "Entrar" abre a caixa de login, carrega Firebase sob demanda e, no Google, abre popup no tenant.
   const onClick = await setupAuth({ pathname: '/', idbMode: 'empty', initialUser: null });
   assert.equal(onClick.firebaseImports.length, 0);
   await onClick.click(onClick.findClass('guifav-auth-btn')!);
   assert.equal(onClick.firebaseImports.length, 2);
+  await onClick.click(boxGoogleBtn(onClick)!);
   assert.equal(onClick.signInPopupCalls.length, 1);
   assert.equal(onClick.signInPopupCalls[0].tenantId, TENANT_ID);
 
@@ -1186,7 +1187,7 @@ test('tenant errado é ignorado; tenant certo mostra a conta no menu superior e 
   });
   assert.equal(wrongTenant.authObj.tenantId, TENANT_ID);
   assert.equal(wrongTenant.findClass('guifav-auth-btn')?.textContent, 'Entrar');
-  assert.equal(wrongTenant.findClass('guifav-auth-btn')?.attrs['aria-label'], 'Entrar com Google');
+  assert.equal(wrongTenant.findClass('guifav-auth-btn')?.attrs['aria-label'], 'Entrar');
   assert.deepEqual(wrongTenant.gtagCalls, []);
   assert.deepEqual(wrongTenant.fetchCalls, []);
   assert.deepEqual(
@@ -1631,10 +1632,11 @@ test('initializeAuth sem popupRedirectResolver não pede apis.google.com sem cli
     assert.deepEqual(s.apiJsRequests, [], `${scenario.name}: nada de apis.google.com sem clique em Entrar`);
   }
 
-  // Somente ao clicar em "Entrar com Google" o signInWithPopup recebe browserPopupRedirectResolver (disparando apis.google.com).
+  // Somente ao clicar em "Entrar com Google" na caixa o signInWithPopup recebe browserPopupRedirectResolver (disparando apis.google.com).
   const clicked = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, initialUser: null });
   assert.deepEqual(clicked.apiJsRequests, []);
   await clicked.click(clicked.findClass('guifav-auth-btn')!);
+  await clicked.click(boxGoogleBtn(clicked)!);
   assert.equal(clicked.signInPopupCalls.length, 1);
   assert.equal(clicked.signInPopupCalls[0].tenantId, TENANT_ID);
   assert.equal(clicked.signInPopupCalls[0].resolver, BROWSER_POPUP_RESOLVER);
@@ -1812,6 +1814,7 @@ test('antes do banner: clique em Entrar com popup fechado e sessão IDB que reso
     },
   });
   await popupClosed.click(popupClosed.findClass('guifav-auth-btn')!);
+  await popupClosed.click(boxGoogleBtn(popupClosed)!);
   assert.equal(popupClosed.firebaseImports.length, 2);
   assert.equal(popupClosed.signInPopupCalls.length, 1);
   assert.equal(popupClosed.gisScripts().length, 0, 'não deve carregar GIS antes do banner após fechar popup');
@@ -1829,6 +1832,7 @@ test('antes do banner: clique em Entrar com popup fechado e sessão IDB que reso
     },
   });
   await popupClosedGisPresent.click(popupClosedGisPresent.findClass('guifav-auth-btn')!);
+  await popupClosedGisPresent.click(boxGoogleBtn(popupClosedGisPresent)!);
   assert.equal(popupClosedGisPresent.oneTapInits.length, 0);
   assert.equal(popupClosedGisPresent.oneTapPrompts.length, 0);
 
@@ -2055,7 +2059,7 @@ test('cabeçalho (28/11): o botão da conta entra logo depois de #theme-toggle d
   assert.equal(btn.attrs.type, 'button');
   assert.equal(btn.attrs.class, 'nav-btn guifav-auth-btn');
   assert.equal(btn.textContent, 'Entrar');
-  assert.equal(btn.attrs['aria-label'], 'Entrar com Google');
+  assert.equal(btn.attrs['aria-label'], 'Entrar');
   for (const a of ['title', 'aria-haspopup', 'aria-controls', 'aria-expanded']) assert.equal(btn.getAttribute(a), null, a);
   const menu = root.children[1];
   assert.equal(menu.attrs.class, 'guifav-auth-menu');
@@ -2085,7 +2089,7 @@ test('cabeçalho (28/11): o botão da conta entra logo depois de #theme-toggle d
   assert.equal(btn.attrs.class, 'nav-btn guifav-auth-btn');
   assert.equal(btn.textContent, 'Entrar');
   assert.deepEqual(btn.children.map((c) => c.tag), ['#text']);
-  assert.equal(btn.attrs['aria-label'], 'Entrar com Google');
+  assert.equal(btn.attrs['aria-label'], 'Entrar');
   for (const a of ['title', 'aria-haspopup', 'aria-controls', 'aria-expanded']) assert.equal(btn.getAttribute(a), null, a);
   assert.equal(s.findClass('guifav-auth-name')?.textContent, '');
   assert.equal(menu.hidden, true);
@@ -2974,6 +2978,10 @@ type Gate = {
   idToken: () => Promise<string | null>;
 };
 const gateOf = (s: { win: Record<string, unknown> }) => s.win.guifavAuthGate as Gate;
+const boxGoogleBtn = (s: { body: El }) =>
+  s.body.findAll((e) => e.attrs.role === 'dialog')[0]?.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0] ?? null;
+const boxCancelBtn = (s: { body: El }) =>
+  s.body.findAll((e) => e.attrs.role === 'dialog')[0]?.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0] ?? null;
 
 test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento guifav-auth-gate e não existe fora de guifav.dev nem em /admin', async () => {
   const eventos: string[] = [];
@@ -3016,12 +3024,14 @@ test('#221 parte 2: uid() e idToken() só com conta do tenant; o token é o da c
   assert.equal(await gateOf(s).idToken(), null);
 });
 
-test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase só no pedido e abre o popup; ok -> true, fechado -> false', async () => {
+test('#221: sem sessão e sem o banner respondido, require() abre a caixa, carrega o Firebase e entra pelo Google; Cancelar -> false', async () => {
   const s = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser() }) });
   assert.equal(s.firebaseImports.length, 0, 'nada do Google antes do clique');
-  const ok = await gateOf(s).require();
-  assert.equal(ok, true);
+  const reqOk = gateOf(s).require();
+  await flush();
   assert.equal(s.firebaseImports.length, 2);
+  await s.click(boxGoogleBtn(s)!);
+  assert.equal(await reqOk, true);
   assert.equal(s.signInPopupCalls.length, 1);
   assert.equal(s.signInPopupCalls[0].tenantId, TENANT_ID);
   assert.equal(s.signInPopupCalls[0].resolver, BROWSER_POPUP_RESOLVER);
@@ -3032,19 +3042,31 @@ test('#221: sem sessão e sem o banner respondido, require() carrega o Firebase 
       throw Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
     },
   });
-  assert.equal(await gateOf(fechado).require(), false);
+  const reqFechado = gateOf(fechado).require();
+  await flush();
+  await fechado.click(boxGoogleBtn(fechado)!);
   assert.equal(fechado.signInPopupCalls.length, 1);
   assert.deepEqual(fechado.warns, [], 'popup fechado pela pessoa não é falha');
+  await fechado.click(boxCancelBtn(fechado)!);
+  assert.equal(await reqFechado, false);
 
   const erro = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => { throw new Error('boom'); } });
-  assert.equal(await gateOf(erro).require(), false);
-  assert.deepEqual(erro.warns.length, 1);
+  const reqErro = gateOf(erro).require();
+  await flush();
+  await erro.click(boxGoogleBtn(erro)!);
+  assert.equal(erro.warns.length, 1);
   assert.ok(!erro.warns[0].includes('@'), 'log sem email');
+  await erro.click(boxCancelBtn(erro)!);
+  assert.equal(await reqErro, false);
 });
 
 test('#221: conta de outro tenant no retorno do popup não abre a aula', async () => {
   const s = await setupAuth({ initialUser: null, idbMode: 'empty', signInPopupFn: async () => ({ user: makeUser({ tenantId: 'outro-tenant' }) }) });
-  assert.equal(await gateOf(s).require(), false);
+  const req = gateOf(s).require();
+  await flush();
+  await s.click(boxGoogleBtn(s)!);
+  await s.click(boxCancelBtn(s)!);
+  assert.equal(await req, false);
 });
 
 test('#221: logado no tenant, logged() é true e require() resolve true sem popup', async () => {
@@ -3063,6 +3085,7 @@ test('#221: sessão salva ainda sendo restaurada: require() espera a primeira re
   await flush();
   assert.equal(res, null, 'espera a resposta do Firebase');
   assert.equal(comConta.signInPopupCalls.length, 0);
+  assert.equal(comConta.body.findAll((e) => e.attrs.role === 'dialog').length, 0, 'sessão em restauração não pisca diálogo');
   await comConta.emitAuth(makeUser());
   assert.equal(res, true);
   assert.equal(comConta.signInPopupCalls.length, 0, 'sessão restaurada não abre popup');
@@ -3073,11 +3096,12 @@ test('#221: sessão salva ainda sendo restaurada: require() espera a primeira re
   await flush();
   assert.equal(semConta.signInPopupCalls.length, 0);
   await semConta.emitAuth(null);
+  await semConta.click(boxGoogleBtn(semConta)!);
   assert.equal(semConta.signInPopupCalls.length, 1);
   assert.equal(res2, true);
 });
 
-test('#221: sem resposta do Firebase em 4 s, require() segue para o popup em vez de ficar parado', async () => {
+test('#221: sem resposta do Firebase em 4 s, require() segue para a caixa em vez de ficar parado', async () => {
   const s = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, signInPopupFn: async () => ({ user: makeUser() }) });
   let res: boolean | null = null;
   void gateOf(s).require().then((v) => { res = v; });
@@ -3086,22 +3110,25 @@ test('#221: sem resposta do Firebase em 4 s, require() segue para o popup em vez
   assert.equal(s.signInPopupCalls.length, 0);
   assert.equal(res, null);
   await s.advance(1);
+  await s.click(boxGoogleBtn(s)!);
   assert.equal(s.signInPopupCalls.length, 1);
   assert.equal(res, true);
 });
 
-test('#221: Firebase que não carrega resolve false, com o log curto de sempre', async () => {
+test('#221: Firebase que não carrega resolve false sem abrir diálogo, com o log curto de sempre', async () => {
   const s = await setupAuth({ idbMode: 'empty', firebaseFail: true });
   assert.equal(await gateOf(s).require(), false);
   assert.equal(s.signInPopupCalls.length, 0);
+  assert.equal(s.body.findAll((e) => e.attrs.role === 'dialog').length, 0);
   assert.ok(s.warns.some((w) => w.includes('Firebase indisponivel')));
 
   // Falha enquanto um require() espera a primeira resposta (Firebase carregando pelo banner).
   const carregando = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, firebaseFail: true });
   assert.equal(await gateOf(carregando).require(), false);
   assert.equal(carregando.signInPopupCalls.length, 0);
+  assert.equal(carregando.body.findAll((e) => e.attrs.role === 'dialog').length, 0);
 
-  // O require() chega com o import ainda em curso e o import falha depois: resolve false sem popup e sem novo import.
+  // O require() chega com o import ainda em curso e o import falha depois: resolve false sem popup, sem diálogo e sem novo import.
   let soltar: () => void = () => {};
   const portao = new Promise<void>((r) => { soltar = r; });
   const emCurso = await setupAuth({ consent: { v: 'denied', t: NOW - 1000 }, firebaseFail: true, firebaseImportGate: portao });
@@ -3116,6 +3143,7 @@ test('#221: Firebase que não carrega resolve false, com o log curto de sempre',
   await flush();
   assert.equal(res, false);
   assert.equal(emCurso.signInPopupCalls.length, 0);
+  assert.equal(emCurso.body.findAll((e) => e.attrs.role === 'dialog').length, 0);
   assert.equal(emCurso.firebaseImports.length, importsAntes, 'não tenta carregar de novo no mesmo pedido');
 });
 
@@ -3135,6 +3163,7 @@ test('#221: clique feito antes de o auth.js chegar, com sessão salva no Indexed
   assert.equal(s.firebaseImports.length, 2, 'a sessão salva carregou o Firebase');
   assert.equal(s.signInPopupCalls.length, 0, 'nenhum popup antes da restauração');
   assert.equal(res, null);
+  assert.equal(s.body.findAll((e) => e.attrs.role === 'dialog').length, 0, 'nenhum diálogo enquanto IDB restaura');
   await s.emitAuth(makeUser());
   assert.equal(res, true);
   assert.equal(s.signInPopupCalls.length, 0);
@@ -3147,6 +3176,7 @@ test('#221: clique feito antes de o auth.js chegar, com sessão salva no Indexed
     onGate: (win) => { void (win.guifavAuthGate as Gate).require().then((v) => { res2 = v; }); },
   });
   await flush();
+  await vazio.click(boxGoogleBtn(vazio)!);
   assert.equal(vazio.signInPopupCalls.length, 1);
   assert.equal(res2, true);
 });
@@ -3160,6 +3190,7 @@ test('#221: sem IndexedDB e com a sessão no localStorage, o gatilho espera o Fi
   assert.equal(s.firebaseImports.length, 2, 'o clique carrega o Firebase');
   assert.equal(s.signInPopupCalls.length, 0, 'nenhum popup antes da primeira resposta');
   assert.equal(res, null);
+  assert.equal(s.body.findAll((e) => e.attrs.role === 'dialog').length, 0, 'nenhum diálogo enquanto Firebase restaura');
   await s.emitAuth(makeUser());
   assert.equal(res, true);
   assert.equal(s.signInPopupCalls.length, 0);
@@ -3170,12 +3201,13 @@ test('#221: sem IndexedDB e com a sessão no localStorage, o gatilho espera o Fi
   void gateOf(sem).require().then((v) => { res2 = v; });
   await flush();
   await sem.emitAuth(null);
+  await sem.click(boxGoogleBtn(sem)!);
   assert.equal(sem.signInPopupCalls.length, 1);
   assert.equal(res2, true);
 });
 
-test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue o mesmo popup, e SDK que falha ou trava dá false', async () => {
-  // Falha depois: o pedido do gatilho resolve false, não abre a aula.
+test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue a mesma caixa, e SDK que falha ou trava deixa tentar de novo', async () => {
+  // Falha depois: caixa oferece Tentar novamente; Cancelar resolve false, não abre a aula.
   let soltar: () => void = () => {};
   const falha = await setupAuth({ initialUser: null, idbMode: 'empty', firebaseFail: true, firebaseImportGate: new Promise<void>((r) => { soltar = r; }) });
   await falha.click(falha.findClass('guifav-auth-btn')!);
@@ -3185,10 +3217,11 @@ test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue 
   soltar();
   await flush();
   await flush();
-  assert.equal(res, false);
   assert.equal(falha.signInPopupCalls.length, 0);
+  await falha.click(boxCancelBtn(falha)!);
+  assert.equal(res, false);
 
-  // Trava: em 15 s o pedido do Entrar desiste, e o do gatilho junto.
+  // Trava: em 15 s mostra erro/Tentar novamente; Cancelar encerra e resolve false.
   const trava = await setupAuth({ initialUser: null, idbMode: 'empty', firebaseImportGate: new Promise<void>(() => {}) });
   await trava.click(trava.findClass('guifav-auth-btn')!);
   let res2: boolean | null = null;
@@ -3197,8 +3230,9 @@ test('#221: player clicado com o Entrar ainda carregando o SDK: o gatilho segue 
   await trava.advance(14999);
   assert.equal(res2, null);
   await trava.advance(1);
-  assert.equal(res2, false);
   assert.equal(trava.signInPopupCalls.length, 0);
+  await trava.click(boxCancelBtn(trava)!);
+  assert.equal(res2, false);
 });
 
 test('#221: sessão restaurada com o popup aberto e a pessoa fecha o popup: o gatilho resolve true (ela já tem conta)', async () => {
@@ -3210,14 +3244,15 @@ test('#221: sessão restaurada com o popup aberto e a pessoa fecha o popup: o ga
   let res: boolean | null = null;
   void gateOf(s).require().then((v) => { res = v; });
   await flush();
-  await s.advance(4000); // primeira resposta do Firebase atrasada: o gatilho segue para o popup
+  await s.advance(4000); // primeira resposta do Firebase atrasada: o gatilho segue para a caixa
+  await s.click(boxGoogleBtn(s)!);
   assert.equal(s.signInPopupCalls.length, 1);
   await s.emitAuth(makeUser()); // a sessão salva chega com o popup aberto
   fechar();
   await flush();
   assert.equal(res, true);
 
-  // Sem sessão restaurada, fechar o popup continua dando false.
+  // Sem sessão restaurada, fechar o popup e cancelar na caixa resolve false.
   let fechar2: () => void = () => {};
   const sem = await setupAuth({
     initialUser: null,
@@ -3227,12 +3262,14 @@ test('#221: sessão restaurada com o popup aberto e a pessoa fecha o popup: o ga
   let res2: boolean | null = null;
   void gateOf(sem).require().then((v) => { res2 = v; });
   await flush();
+  await sem.click(boxGoogleBtn(sem)!);
   fechar2();
   await flush();
+  await sem.click(boxCancelBtn(sem)!);
   assert.equal(res2, false);
 });
 
-test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para o popup', async () => {
+test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue para a caixa', async () => {
   const s = await setupAuth({ initialUser: null, idbMode: 'hang', signInPopupFn: async () => ({ user: makeUser() }) });
   let res: boolean | null = null;
   void gateOf(s).require().then((v) => { res = v; });
@@ -3241,11 +3278,12 @@ test('#221: IndexedDB que nunca responde não prende o gatilho: em 4 s segue par
   assert.equal(s.signInPopupCalls.length, 0);
   assert.equal(res, null);
   await s.advance(1);
+  await s.click(boxGoogleBtn(s)!);
   assert.equal(s.signInPopupCalls.length, 1);
   assert.equal(res, true);
 });
 
-test('#221: SDK que nunca termina de carregar resolve false em 15 s (pelo popup e pelo Firebase do banner), sem abrir popup', async () => {
+test('#221: SDK que nunca termina de carregar resolve false em 15 s (pelo gatilho e pelo Firebase do banner), sem abrir diálogo nem popup', async () => {
   for (const opts of [{ idbMode: 'empty' as FakeIdbMode }, { consent: { v: 'denied', t: NOW - 1000 } }]) {
     const s = await setupAuth({ ...opts, firebaseImportGate: new Promise<void>(() => {}), signInPopupFn: async () => ({ user: makeUser() }) });
     let res: boolean | null = null;
@@ -3256,6 +3294,7 @@ test('#221: SDK que nunca termina de carregar resolve false em 15 s (pelo popup 
     await s.advance(1);
     assert.equal(res, false, JSON.stringify(opts));
     assert.equal(s.signInPopupCalls.length, 0);
+    assert.equal(s.body.findAll((e) => e.attrs.role === 'dialog').length, 0);
   }
 });
 
@@ -3299,15 +3338,23 @@ test('#221: dois pedidos ao mesmo tempo (player e material) abrem um popup só, 
   void gateOf(s).require().then((v) => { res.push(v); });
   await flush();
   await s.click(s.findClass('guifav-auth-btn')!);
+  await s.click(boxGoogleBtn(s)!);
   assert.equal(s.signInPopupCalls.length, 1);
   liberar({ user: makeUser() });
   await flush();
   assert.deepEqual(res, [true, true]);
-  // Depois de terminar, um novo pedido sem conta abre outro popup.
-  // O Firebase de verdade sempre dá a primeira resposta (aqui, deslogado) logo depois de carregar.
+  // Depois de terminar, um novo pedido sem conta abre a caixa de novo.
   const s2 = await setupAuth({ idbMode: 'empty', initialUser: null, signInPopupFn: async () => { throw Object.assign(new Error('x'), { code: 'auth/popup-closed-by-user' }); } });
-  await gateOf(s2).require();
-  await gateOf(s2).require();
+  const r2a = gateOf(s2).require();
+  await flush();
+  await s2.click(boxGoogleBtn(s2)!);
+  await s2.click(boxCancelBtn(s2)!);
+  assert.equal(await r2a, false);
+  const r2b = gateOf(s2).require();
+  await flush();
+  await s2.click(boxGoogleBtn(s2)!);
+  await s2.click(boxCancelBtn(s2)!);
+  assert.equal(await r2b, false);
   assert.equal(s2.signInPopupCalls.length, 2);
 });
 
@@ -3399,12 +3446,13 @@ test('#284: guifavAuthGate.signOut(), ready(), firstName() sem email e track.js 
   assert.match(appended[0].attrs.src, /^\/assets\/auth\.js\?v=\d{12}$/);
 });
 
-test('#304 PR 1A: com ?linkedin=1, require() abre a caixa, resolve pelo Google, LinkedIn, Cancelar, Esc, concorrência e sessão externa', async () => {
-  // 1. Inativo por padrão: LINKEDIN_LOGIN = false
-  assert.match(AUTH_SRC, /\bvar LINKEDIN_LOGIN = false;/);
+test('#304 PR 1B: botão visível por padrão (LINKEDIN_LOGIN = true), require() abre a caixa sem ?linkedin=1, resolve pelo Google, LinkedIn, Cancelar, Esc, concorrência e sessão externa', async () => {
+  // 1. Ativo por padrão: LINKEDIN_LOGIN = true (e sem ?linkedin=1 abre a caixa normalmente)
+  assert.match(AUTH_SRC, /\bvar LINKEDIN_LOGIN = true;/);
+  assert.ok(!AUTH_SRC.includes('linkedin=1'), 'remove o parametro ?linkedin=1 depois do PR 1B');
 
-  // 2. Com ?linkedin=1, require() abre a caixa com Google, LinkedIn e Cancelar; duas chamadas usam a mesma caixa; Cancelar e Esc resolvem false.
-  const s1 = await setupAuth({ search: '?linkedin=1', initialUser: null });
+  // 2. Sem ?linkedin=1, require() abre a caixa com Google, LinkedIn e Cancelar; duas chamadas usam a mesma caixa; Cancelar e Esc resolvem false.
+  const s1 = await setupAuth({ initialUser: null });
   const r1 = gateOf(s1).require();
   const r2 = gateOf(s1).require();
   await flush();
@@ -3463,7 +3511,7 @@ test('#304 PR 1A: com ?linkedin=1, require() abre a caixa, resolve pelo Google, 
   assert.equal(sGoogle.signInPopupCalls.length, 1);
 
   // 4. Sessão externa que aparece com a caixa aberta fecha a caixa e resolve true
-  const sExt = await setupAuth({ search: '?linkedin=1', idbMode: 'empty' });
+  const sExt = await setupAuth({ initialUser: null, idbMode: 'empty' });
   const rExt = gateOf(sExt).require();
   await flush();
   assert.equal(sExt.body.findAll((e) => e.attrs.role === 'dialog')[0].parent!.hidden, false);
@@ -3471,14 +3519,9 @@ test('#304 PR 1A: com ?linkedin=1, require() abre a caixa, resolve pelo Google, 
   assert.equal(await rExt, true);
   assert.equal(sExt.body.findAll((e) => e.attrs.role === 'dialog')[0].parent!.hidden, true);
 
-  // 5. Falha ao carregar Firebase na caixa mostra mensagem e botão Tentar novamente
-  let failLoad = true;
-  const sRetry = await setupAuth({
-    search: '?linkedin=1',
-    idbMode: 'empty',
-  });
-  // Força abertura antes de qualquer loadFirebase (sem consent e sem IDB); simula falha substituindo load via firebaseFail em setup dedicado
-  const sFail = await setupAuth({ search: '?linkedin=1', firebaseFail: true, idbMode: 'empty' });
+  // 5. Falha ao carregar Firebase ao abrir a caixa pelo botão Entrar mostra mensagem e botão Tentar novamente
+  const sFail = await setupAuth({ firebaseFail: true, idbMode: 'empty' });
+  await sFail.click(sFail.findClass('guifav-auth-btn')!);
   const rFail = gateOf(sFail).require();
   await flush();
   const dlgFail = sFail.body.findAll((e) => e.attrs.role === 'dialog')[0];
@@ -3487,7 +3530,6 @@ test('#304 PR 1A: com ?linkedin=1, require() abre a caixa, resolve pelo Google, 
   assert.equal(dlgFail.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0].disabled, true);
   await sFail.click(dlgFail.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0]);
   assert.equal(await rFail, false);
-  assert.ok(sRetry);
 });
 
 test('#304 PR 1A: LinkedIn abre popup no mesmo turno do clique, trata bloqueio, mensagens de erro, trava Cancelar/Esc e conclui login', async () => {
