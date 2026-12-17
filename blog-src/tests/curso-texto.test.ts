@@ -8,7 +8,7 @@ const src = readFileSync(new URL('../../assets/curso-texto.js', import.meta.url)
 const key = 'academia-da-ia/progress/v1';
 const days = Array.from({length:31},(_,i)=>'dia-'+i);
 
-function site(legacy: boolean) {
+function site(legacy: boolean, emailStatus = 200) {
   const progress = Object.fromEntries(days.slice(0,10).map(id => [id,true]));
   const values = new Map([[key,JSON.stringify(legacy ? progress : {version:2,scope:'anonymous',progress})]]);
   const localStorage = {
@@ -45,6 +45,7 @@ function site(legacy: boolean) {
     const n = Number(req.body?.get('aula'));
     calls.push([req.headers.Authorization,req.method,n].join('/'));
     if (req.method==='GET') return Response.json({aulas:user==='A'?[...lessons]:[],emails:false});
+    if (req.method==='PUT') return Response.json({emails:emailStatus===200},{status:emailStatus});
     if (req.method==='DELETE') { lessons.delete(n); return new Response(null,{status:204}); }
     if (fail && n===4) return new Response(null,{status:503});
     lessons.add(n);
@@ -119,4 +120,21 @@ test('marcar após logout não transfere as aulas pendentes para a próxima cont
   assert.deepEqual(Object.keys(Object.values(stored.pending)[0] as object),days.slice(3,10).filter(id=>id!==days[4]));
   await s.change(null);
   assert.match(s.el('#contagem').textContent,/^6 de 31/);
+});
+
+test('opção de email distingue indisponibilidade de recusa sem expor o motivo',async()=>{
+  for (const status of [200,409,503]) {
+    const s=site(false,status);
+    await s.change('A');
+    await s.retry();
+    const opt=s.el('#preferencia');
+    await opt.onclick();
+    const text=s.el('.emails [role=status]').textContent;
+    assert.equal(opt.disabled,false);
+    assert.equal(opt.textContent,status===200?'Parar de receber as aulas':'Receber as aulas por email');
+    if (status===409) {
+      assert.match(text,/contact@guifav.dev/);
+      assert.doesNotMatch(text,/bloque|tente de novo/i);
+    } else assert.match(text,status===200?/Você vai receber/:/Tente de novo/);
+  }
 });
