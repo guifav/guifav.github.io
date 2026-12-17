@@ -610,7 +610,7 @@ export async function handleConta(
   if (pathname === '/conta/vinculos') {
     if (req.method === 'GET') return handleGetVinculos(principal, v.email, env.DB, h);
     if (req.method === 'POST') return handlePostVinculos(req, rawBody, principal, env, deps, h);
-    return handleDeleteVinculos(req, rawBody, principal, env.DB, h);
+    return handleDeleteVinculos(req, rawBody, principal, env.DB, new Date(deps.now()).toISOString(), h);
   }
   if (pathname === '/conta/vinculos/pedido') {
     return handlePostVinculosPedido(req, rawBody, principal, env, deps, h);

@@ -435,16 +435,18 @@ def _delete_account_links(c: TS.Clients, emails: list[str]) -> None:
         return
     ph = ",".join("?" * len(emails))
     args = [*emails, *emails]
-    has_links = int(c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"])
-    if has_links:
-        c.d1(f"DELETE FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)
-        if c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"] != 0:
-            raise SyncError("o D1 ainda tem vínculos em conta_email depois da remoção")
+    # Apagar conta_email_pedido antes de conta_email garante que uma falha na remoção dos pedidos
+    # preserve os vínculos para que uma nova execução pelo adicional ainda encontre toda a conta.
     has_peds = int(c.d1(f"SELECT count(*) AS n FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"])
     if has_peds:
         c.d1(f"DELETE FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)
         if c.d1(f"SELECT count(*) AS n FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"] != 0:
             raise SyncError("o D1 ainda tem pedidos em conta_email_pedido depois da remoção")
+    has_links = int(c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"])
+    if has_links:
+        c.d1(f"DELETE FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)
+        if c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem vínculos em conta_email depois da remoção")
 
 
 def iso_ms(value: str) -> str:

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -4662,6 +4663,22 @@ class UniaoContasTest(unittest.TestCase):
             ("a" * 64, P, "outro@uniao.com", "2026-12-10T10:00:00.000Z", "2026-12-10T11:00:00.000Z"),
         )
         f.db.commit()
+
+        # Regressão Codex #5: falha no DELETE de conta_email_pedido preserva conta_email para permitir retomada pelo adicional.
+        orig_d1 = S.TS.Clients.d1
+
+        def fail_ped_delete(client, sql, params=()):
+            if sql.lstrip().upper().startswith("DELETE FROM CONTA_EMAIL_PEDIDO"):
+                raise S.SyncError("falha simulada ao apagar conta_email_pedido")
+            return orig_d1(client, sql, params)
+
+        with mock.patch.object(S.TS.Clients, "d1", fail_ped_delete):
+            rc_ped_fail, _, err_ped = self._cli(f, "--forget", "--apply", stdin=f"{A}\n")
+        self.assertEqual(rc_ped_fail, 1)
+        self.assertIn("conta_email_pedido", err_ped)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email_pedido").fetchone()[0], 1)
+
         rc_2, out_2, _ = self._cli(f, "--forget", "--apply", stdin=f"{A}\n")
         self.assertEqual(rc_2, 2, out_2)
         self.assertIn("emails_da_conta: 2", out_2)

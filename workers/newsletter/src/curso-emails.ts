@@ -1,7 +1,7 @@
 // Confirmação e saída têm finalidades diferentes e só POST altera uma opção
 // a partir de um link. A resposta do formulário não revela se há uma conta.
 import type { Env, Deps } from './index.ts';
-import { CHATGPT, guardaCurso, PERMITIDO, linhaZero, pararCurso } from './curso-estado.ts';
+import { CHATGPT, cursoEsquecidoHmac, guardaCurso, PERMITIDO, linhaZero, pararCurso } from './curso-estado.ts';
 import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from './curso-links.ts';
 import { boasVindas, enviarResend } from './curso-envio.ts';
 import { confirmacaoCurso, CURSO_URL } from './curso-email.ts';
@@ -38,15 +38,23 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
     async () => (await opcao())?.versao === antes.versao);
 }
 
-async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number) {
+async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email) {
   const db = env.DB;
   if (env.CURSO_EMAILS_ATIVO !== '1' || !db.batch) return null;
   if (await checkBloqueado(db, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
+  if (emailOrigem !== email && await checkBloqueado(db, emailOrigem, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
   const guard = await guardaCurso(email, env);
   const when = new Date(deps.now()).toISOString();
   const key = [CHATGPT, email];
-  const entrada = uid ? PERMITIDO : PERMITIDO + ' AND ' + VIGENTE;
-  const prova = uid ? guard : [...guard, guard[1], new Date(issued).toISOString()];
+  const issuedIso = new Date(issued).toISOString();
+  const origemHmac = !uid && emailOrigem !== email ? await cursoEsquecidoHmac(CHATGPT, emailOrigem, env.FORGET_HMAC_KEY) : null;
+  const vigente = origemHmac ? `${VIGENTE} AND ${VIGENTE}` : VIGENTE;
+  const entrada = uid ? PERMITIDO : `${PERMITIDO} AND ${vigente}`;
+  const prova = uid
+    ? guard
+    : origemHmac
+      ? [...guard, guard[1], issuedIso, origemHmac, issuedIso]
+      : [...guard, guard[1], issuedIso];
   const result = await db.batch([
     db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,emails,fonte,proxima_aula,opcao_em,
         origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
@@ -62,7 +70,7 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
           CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
       WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
         AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
-      .bind(when, uid, uid, ...key, new Date(issued).toISOString(), uid, ...prova)),
+      .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
     linhaZero(env, email, guard),
   ]);
   const created = result[0].meta?.changes === 1;
@@ -115,7 +123,7 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
       const v = await validarEntrada(form, env.CONFIRM_SECRET, deps.now());
       if (!v) return vazio(400);
       const principal = await resolverConta(env.DB, v.email);
-      const r = await ativar(env, deps, principal, null, v.origem, v.issued);
+      const r = await ativar(env, deps, principal, null, v.origem, v.issued, v.email);
       return r ? Response.json(r, { headers }) : vazio(409);
     }
     const token = extractBearer(req.headers.get('authorization'));

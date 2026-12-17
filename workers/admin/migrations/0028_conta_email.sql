@@ -17,8 +17,8 @@ BEGIN
 END;
 CREATE TRIGGER conta_email_muda BEFORE UPDATE ON conta_email
 BEGIN
-  SELECT RAISE(ABORT, 'conta_email:cadeia') WHERE EXISTS (SELECT 1 FROM conta_email WHERE email = NEW.principal);
-  SELECT RAISE(ABORT, 'conta_email:limite') WHERE (SELECT count(*) FROM conta_email WHERE principal = NEW.principal) >= 3;
+  SELECT RAISE(ABORT, 'conta_email:cadeia') WHERE EXISTS (SELECT 1 FROM conta_email WHERE email = NEW.principal OR principal = NEW.email);
+  SELECT RAISE(ABORT, 'conta_email:limite') WHERE NEW.principal <> OLD.principal AND (SELECT count(*) FROM conta_email WHERE principal = NEW.principal) >= 3;
 END;
 
 CREATE TABLE conta_email_pedido (

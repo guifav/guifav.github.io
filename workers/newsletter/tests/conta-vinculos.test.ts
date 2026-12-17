@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
+import { rodadaCurso } from '../src/curso-envio.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import {
   CURSO_INSCRICAO_COLUNAS,
@@ -150,10 +151,12 @@ function setup(opts: {
     GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
 
-  const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: nowFn, waitUntil: () => {} });
+  const deps = { fetch: fetchFn as typeof fetch, now: nowFn, waitUntil: () => {} };
+  const run = (req: Request) => handle(req, env, deps);
   return {
     run,
     env,
+    deps,
     db: raw,
     dbBinding,
     sent,
@@ -201,6 +204,18 @@ test('migração 0028 + deriva de esquema: triggers bloqueiam cadeia e >3 adicio
   s.db.prepare('INSERT INTO conta_email VALUES (?, ?, ?)').run('a3@ex.com', 'b@ex.com', NOW_ISO);
   assert.throws(
     () => s.db.prepare('INSERT INTO conta_email VALUES (?, ?, ?)').run('a4@ex.com', 'b@ex.com', NOW_ISO),
+    /conta_email:limite/,
+  );
+
+  // Regressão Kimi #8: trigger conta_email_muda bloqueia cadeia reversa e permite atualizar metadados quando já há 3 adicionais.
+  s.db.prepare('INSERT INTO conta_email VALUES (?, ?, ?)').run('b2@ex.com', 'q@ex.com', NOW_ISO);
+  assert.throws(
+    () => s.db.prepare('UPDATE conta_email SET email = ? WHERE email = ?').run('q@ex.com', 'a@ex.com'),
+    /conta_email:cadeia/,
+  );
+  s.db.prepare('UPDATE conta_email SET confirmado_em = ? WHERE email = ?').run('2026-12-18T12:00:00.000Z', 'a@ex.com');
+  assert.throws(
+    () => s.db.prepare('UPDATE conta_email SET principal = ? WHERE email = ?').run('b@ex.com', 'b2@ex.com'),
     /conta_email:limite/,
   );
 });
@@ -727,4 +742,194 @@ test('resolverConta retorna o próprio email se não unido, retorna o principal 
 
   const sErr = setup({ d1FalhaFn: (sql) => /FROM conta_email/.test(sql) });
   await assert.rejects(() => resolverConta(sErr.dbBinding, 'p@exemplo.com'));
+});
+
+test('Regressão Codex #1a e #1b: restrição e consumo de token concorrentes antes do db.batch abortam a união sem gravar nada', async () => {
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+
+  // 1a) curso_esquecido(A) inserido após avaliarPedido e imediatamente antes do db.batch -> 409 restricao, zero progresso movido.
+  let hook1a = false;
+  const esqA = await cursoEsquecidoHmac('sutskever-30', A, FORGET_KEY);
+  const s1a = setup({
+    batchHook: async (base) => {
+      if (hook1a) return;
+      hook1a = true;
+      await base
+        .prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)')
+        .bind('curso:sutskever-30', esqA, NOW_ISO)
+        .run();
+    },
+  });
+  s1a.db.prepare('INSERT INTO curso_progresso VALUES (?, ?, ?, ?, ?)').run('sutskever-30', A, 1, 'UidA', NOW_ISO);
+  const tokP1a = await token(P);
+  await s1a.run(reqJson('/conta/vinculos', 'POST', tokP1a, { email: A }));
+  const link1a = extractLinkToken(s1a.sent[0]);
+  const r1a = await s1a.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP1a, { token: link1a }));
+  assert.equal(r1a.status, 409);
+  assert.equal(((await r1a.json()) as { codigo: string }).codigo, 'restricao');
+  assert.equal(rows(s1a.db, 'conta_email').length, 0);
+  assert.deepEqual(rows(s1a.db, 'curso_progresso').map((x) => x.email), [A]);
+
+  // 1b) Outro pedido consome token e depois o adicional é removido imediatamente antes do db.batch -> 410 pedido_expirado, não recria vínculo.
+  let hook1b = false;
+  const s1b = setup({
+    batchHook: async (base) => {
+      if (hook1b) return;
+      hook1b = true;
+      await base.prepare('UPDATE conta_email_pedido SET usado_em = ?').bind(NOW_ISO).run();
+    },
+  });
+  const tokP1b = await token(P);
+  await s1b.run(reqJson('/conta/vinculos', 'POST', tokP1b, { email: A }));
+  const link1b = extractLinkToken(s1b.sent[0]);
+  const r1b = await s1b.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP1b, { token: link1b }));
+  assert.equal(r1b.status, 410);
+  assert.equal(((await r1b.json()) as { codigo: string }).codigo, 'pedido_expirado');
+  assert.equal(rows(s1b.db, 'conta_email').length, 0);
+});
+
+test('Regressão Kimi #7: dois pedidos para o mesmo par não permitem reutilizar o segundo link após DELETE /conta/vinculos', async () => {
+  const s = setup();
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+  const tokP = await token(P);
+
+  await s.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  await s.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  const t1 = extractLinkToken(s.sent[0]);
+  const t2 = extractLinkToken(s.sent[1]);
+  assert.notEqual(t1, t2);
+
+  assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: t1 }))).status, 200);
+  assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: t2 }))).status, 200);
+  assert.equal((await s.run(reqJson('/conta/vinculos', 'DELETE', tokP, { email: A }))).status, 200);
+  assert.equal(rows(s.db, 'conta_email').length, 0);
+
+  const reuse = await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: t2 }));
+  assert.equal(reuse.status, 410);
+  assert.equal(((await reuse.json()) as { codigo: string }).codigo, 'pedido_expirado');
+  assert.equal(rows(s.db, 'conta_email').length, 0);
+});
+
+test('Regressão Codex #2: confirmação do curso cancelada no adicional antes da inscrição continua 409 após unir com o principal', async () => {
+  const s = setup();
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+
+  const entradaA = await entradaCurso(A, FORGET_KEY, NOW, parseOrigem(new URLSearchParams()));
+  s.setNow(NOW + 100);
+  const sairA = await saidaCurso(A, FORGET_KEY);
+  assert.equal((await s.run(new Request(`https://insights.guifav.dev/curso/descadastro?${sairA}`, { method: 'POST' }))).status, 204);
+  assert.equal(rows(s.db, 'curso_confirmacao_cancelada').length, 1);
+
+  s.setNow(NOW + 200);
+  const tokP = await token(P);
+  await s.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  const linkTok = extractLinkToken(s.sent[0]);
+  assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: linkTok }))).status, 200);
+
+  s.setNow(NOW + 300);
+  const rConf = await s.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA }));
+  assert.equal(rConf.status, 409);
+  assert.equal(rows(s.db, 'curso_inscricao').length, 0);
+});
+
+test('Regressão Codex #3: conciliação de curso_email_envio preserva o maior dia_envio e impede segundo diário no mesmo dia', async () => {
+  const day16Ms = Date.UTC(2026, 11, 16, 15, 0, 0);
+  const day17Ms = Date.UTC(2026, 11, 17, 15, 0, 0);
+  const s = setup();
+  s.setNow(day17Ms);
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+
+  s.db.prepare(
+    `INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em, ultimo_email_em)
+     VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidP', '2026-12-10T10:00:00.000Z', '2026-12-16T15:00:00.000Z')`,
+  ).run(P);
+  s.db.prepare(
+    `INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em, ultimo_email_em)
+     VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidA', '2026-12-10T10:00:00.000Z', '2026-12-17T15:00:00.000Z')`,
+  ).run(A);
+  s.db.prepare(
+    `INSERT INTO curso_email_envio (curso, email, chave, estado, tentativas, atualizado_em, modelo, aula, feitas, iniciado_em, dia_envio, opcao_versao)
+     VALUES ('chatgpt-no-dia-a-dia', ?, 'diario:2026-12-16', 'enviado', 1, '2026-12-16T15:00:00.000Z', 'nudge', 1, 0, '2026-12-16T15:00:00.000Z', '2026-12-16', 0)`,
+  ).run(P);
+  s.db.prepare(
+    `INSERT INTO curso_email_envio (curso, email, chave, estado, tentativas, atualizado_em, modelo, aula, feitas, iniciado_em, dia_envio, opcao_versao)
+     VALUES ('chatgpt-no-dia-a-dia', ?, 'diario:2026-12-16', 'enviado', 1, '2026-12-17T15:00:00.000Z', 'nudge', 1, 0, '2026-12-16T15:00:00.000Z', '2026-12-17', 0)`,
+  ).run(A);
+  assert.ok(day16Ms < day17Ms);
+
+  const tokP = await token(P, { iat: Math.floor(day17Ms / 1000) - 60, exp: Math.floor(day17Ms / 1000) + 3600 });
+  await s.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  const linkTok = extractLinkToken(s.sent[0]);
+  assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: linkTok }))).status, 200);
+
+  const envios = rows(s.db, 'curso_email_envio');
+  assert.equal(envios.length, 1);
+  assert.equal(envios[0].dia_envio, '2026-12-17');
+
+  const sentBefore = s.sent.length;
+  await rodadaCurso(s.env, s.deps);
+  assert.equal(s.sent.length, sentBefore);
+});
+
+test('Regressão Codex #4: absorver adicional bounced pausa como unsubscribed e permite religar; principal bounced permanece bounced', async () => {
+  const s1 = setup();
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+  s1.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidP', ?)")
+    .run(P, NOW_ISO);
+  s1.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'bounced', 0, 'site', 'UidA', ?)")
+    .run(A, NOW_ISO);
+
+  const tokP = await token(P);
+  await s1.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  const linkTok = extractLinkToken(s1.sent[0]);
+  assert.equal((await s1.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: linkTok }))).status, 200);
+
+  const afterMerge = rows(s1.db, 'curso_inscricao');
+  assert.equal(afterMerge.length, 1);
+  assert.equal(afterMerge[0].status, 'unsubscribed');
+  assert.equal(afterMerge[0].emails, 0);
+
+  const rReact = await s1.run(new Request('https://insights.guifav.dev/curso/emails', {
+    method: 'PUT',
+    headers: { origin: 'https://guifav.dev', authorization: `Bearer ${tokP}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'emails=1',
+  }));
+  assert.equal(rReact.status, 200);
+  const afterReact = rows(s1.db, 'curso_inscricao');
+  assert.equal(afterReact[0].status, 'active');
+  assert.equal(afterReact[0].emails, 1);
+
+  // Principal já bounced absorvendo adicional active continua bounced e bloqueia reativação.
+  const s2 = setup();
+  s2.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'bounced', 0, 'site', 'UidP', ?)")
+    .run(P, NOW_ISO);
+  s2.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidA', ?)")
+    .run(A, NOW_ISO);
+  await s2.run(reqJson('/conta/vinculos', 'POST', tokP, { email: A }));
+  const linkTok2 = extractLinkToken(s2.sent[0]);
+  assert.equal((await s2.run(reqJson('/conta/vinculos/confirmar', 'POST', tokP, { token: linkTok2 }))).status, 200);
+  assert.equal(rows(s2.db, 'curso_inscricao')[0].status, 'bounced');
+  const rBlocked = await s2.run(new Request('https://insights.guifav.dev/curso/emails', {
+    method: 'PUT',
+    headers: { origin: 'https://guifav.dev', authorization: `Bearer ${tokP}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'emails=1',
+  }));
+  assert.equal(rBlocked.status, 409);
+});
+
+test('Regressão Codex #6: 6 pedidos concorrentes para destinos distintos respeitam teto atômico de 5 em 24h', async () => {
+  const s = setup();
+  const tokP = await token('p@exemplo.com');
+  const results = await Promise.all(
+    [1, 2, 3, 4, 5, 6].map((i) => s.run(reqJson('/conta/vinculos', 'POST', tokP, { email: `dest${i}@exemplo.com` }))),
+  );
+  const statuses = results.map((r) => r.status).sort((a, b) => a - b);
+  assert.deepEqual(statuses, [202, 202, 202, 202, 202, 429]);
+  assert.equal(rows(s.db, 'conta_email_pedido').length, 5);
+  assert.equal(s.sent.length, 5);
 });

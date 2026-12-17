@@ -252,14 +252,46 @@ export async function handlePostVinculos(
 
   const token = randomBase64UrlToken();
   const tokenHash = await sha256Hex(token);
+  const placeholders = '';
+  void placeholders;
   try {
-    await env.DB
+    const insRes = await env.DB
       .prepare(
         `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
-         VALUES (?, ?, ?, ?, ?, NULL)`,
+         SELECT ?, ?, ?, ?, ?, NULL
+         WHERE (SELECT count(*) FROM conta_email_pedido WHERE principal = ? AND criado_em >= ?) < ?
+           AND NOT EXISTS (SELECT 1 FROM conta_email WHERE principal = ? AND email = ?)
+           AND (SELECT count(*) FROM conta_email WHERE principal = ?) < ?`,
       )
-      .bind(tokenHash, principal, targetEmail, nowIso, expiraIso)
+      .bind(
+        tokenHash,
+        principal,
+        targetEmail,
+        nowIso,
+        expiraIso,
+        principal,
+        windowStartIso,
+        VINCULO_MAX_PEDIDOS_24H,
+        principal,
+        targetEmail,
+        principal,
+        VINCULO_MAX_ADICIONAIS,
+      )
       .run();
+    const changes = insRes?.meta?.changes;
+    if (typeof changes !== 'number') {
+      throw new Error('D1 sem contagem de linhas no INSERT de pedido');
+    }
+    if (changes === 0) {
+      const atual = await listarAdicionais(env.DB, principal);
+      if (atual.some((a) => a.email === targetEmail)) {
+        return errJson(409, 'Este email já faz parte desta conta.', 'ja_na_conta', h);
+      }
+      if (atual.length >= VINCULO_MAX_ADICIONAIS) {
+        return errJson(409, `Você já atingiu o limite de ${VINCULO_MAX_ADICIONAIS} emails adicionais.`, 'limite', h);
+      }
+      return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
+    }
   } catch (e) {
     console.error(`conta/vinculos pedido não gravado: ${motivo(e)}`);
     return errJson(500, 'Falha ao registrar o pedido.', 'erro_interno', h);
@@ -310,6 +342,7 @@ export async function handleDeleteVinculos(
   rawBody: Uint8Array,
   principal: string,
   db: D1Like,
+  nowIso: string,
   h: Record<string, string>,
 ): Promise<Response> {
   const url = new URL(req.url);
@@ -330,11 +363,35 @@ export async function handleDeleteVinculos(
   }
 
   try {
-    const res = await db
-      .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
-      .bind(targetEmail, principal)
-      .run();
-    const changes = res?.meta?.changes;
+    let changes: number | undefined;
+    if (typeof db.batch === 'function') {
+      const res = await db.batch([
+        db
+          .prepare(
+            `UPDATE conta_email_pedido
+             SET usado_em = ?
+             WHERE principal = ? AND email = ? AND usado_em IS NULL
+               AND EXISTS (SELECT 1 FROM conta_email WHERE email = ? AND principal = ?)`,
+          )
+          .bind(nowIso, principal, targetEmail, targetEmail, principal),
+        db
+          .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
+          .bind(targetEmail, principal),
+      ]);
+      changes = res?.[1]?.meta?.changes;
+    } else {
+      const res = await db
+        .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
+        .bind(targetEmail, principal)
+        .run();
+      changes = res?.meta?.changes;
+      if (typeof changes === 'number' && changes > 0) {
+        await db
+          .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE principal = ? AND email = ? AND usado_em IS NULL')
+          .bind(nowIso, principal, targetEmail)
+          .run();
+      }
+    }
     if (typeof changes !== 'number') {
       throw new Error('D1 sem contagem de linhas no DELETE');
     }
@@ -348,9 +405,15 @@ export async function handleDeleteVinculos(
   }
 }
 
+interface RestricaoHmacs {
+  bloqueado: string[];
+  heatingOptout: string[];
+  cursoEsquecido: Array<{ context: string; hmacs: string[] }>;
+}
+
 type AvaliacaoPedido =
   | { ok: false; res: Response }
-  | { ok: true; jaNaConta: true }
+  | { ok: true; jaNaConta: true; tokenHash: string; pedido: PedidoRow; nowIso: string }
   | {
       ok: true;
       jaNaConta: false;
@@ -358,39 +421,62 @@ type AvaliacaoPedido =
       pedido: PedidoRow;
       adicionaisP: AdicionalItem[];
       outrosA: AdicionalItem[];
+      restricaoHmacs: RestricaoHmacs;
       nowIso: string;
     };
 
-async function temRestricaoNosDoisLados(db: D1Like, secret: string, emails: string[]): Promise<boolean> {
+async function calcularHmacsRestricao(secret: string, emails: string[]): Promise<RestricaoHmacs> {
   if (!secret || secret.length < MIN_SECRET) {
     throw new Error('FORGET_HMAC_KEY ausente ou curta demais');
   }
   const cursos = Object.keys(CURSOS_PROGRESSO);
+  const bloqueado: string[] = [];
+  const heatingOptout: string[] = [];
+  const cursoMap = new Map<string, string[]>(cursos.map((c) => [`curso:${c}`, []]));
   for (const em of emails) {
-    const bHmac = await bloqueadoHmac(em, secret);
+    bloqueado.push(await bloqueadoHmac(em, secret));
+    heatingOptout.push(await heatingOptoutHmac(em, secret));
+    for (const slug of cursos) {
+      cursoMap.get(`curso:${slug}`)!.push(await cursoEsquecidoHmac(slug, em, secret));
+    }
+  }
+  return {
+    bloqueado,
+    heatingOptout,
+    cursoEsquecido: cursos.map((slug) => ({ context: `curso:${slug}`, hmacs: cursoMap.get(`curso:${slug}`)! })),
+  };
+}
+
+async function temRestricaoNosDoisLados(
+  db: D1Like,
+  secret: string,
+  emails: string[],
+): Promise<{ restrito: boolean; hmacs: RestricaoHmacs }> {
+  const hmacs = await calcularHmacsRestricao(secret, emails);
+  for (const bHmac of hmacs.bloqueado) {
     const bloq = await db
       .prepare('SELECT 1 AS ok FROM email_bloqueado WHERE email_hmac = ?')
       .bind(bHmac)
       .first<{ ok: number }>();
-    if (bloq) return true;
-
-    const hHmac = await heatingOptoutHmac(em, secret);
+    if (bloq) return { restrito: true, hmacs };
+  }
+  for (const hHmac of hmacs.heatingOptout) {
     const optout = await db
       .prepare('SELECT 1 AS ok FROM heating_optout WHERE email_hmac = ?')
       .bind(hHmac)
       .first<{ ok: number }>();
-    if (optout) return true;
-
-    for (const slug of cursos) {
-      const cHmac = await cursoEsquecidoHmac(slug, em, secret);
+    if (optout) return { restrito: true, hmacs };
+  }
+  for (const { context, hmacs: cHmacs } of hmacs.cursoEsquecido) {
+    for (const cHmac of cHmacs) {
       const escRow = await db
         .prepare('SELECT 1 AS ok FROM curso_esquecido WHERE context = ? AND email_hmac = ?')
-        .bind(`curso:${slug}`, cHmac)
+        .bind(context, cHmac)
         .first<{ ok: number }>();
-      if (escRow) return true;
+      if (escRow) return { restrito: true, hmacs };
     }
   }
-  return false;
+  return { restrito: false, hmacs };
 }
 
 async function avaliarPedido(
@@ -444,7 +530,7 @@ async function avaliarPedido(
       .first<{ principal: string }>();
     if (existing && existing.principal === principal) {
       if (mode === 'confirmar') {
-        return { ok: true, jaNaConta: true };
+        return { ok: true, jaNaConta: true, tokenHash, pedido, nowIso };
       }
       return { ok: false, res: errJson(409, 'Este email já faz parte desta conta.', 'ja_na_conta', h) };
     }
@@ -471,7 +557,7 @@ async function avaliarPedido(
 
     // 7. Restrição em email_bloqueado, heating_optout ou curso_esquecido em qualquer dos lados -> 409 restricao
     const todos = [...new Set([principal, ...adicionaisP.map((x) => x.email), pedido.email, ...outrosA.map((x) => x.email)])];
-    const restrito = await temRestricaoNosDoisLados(env.DB, env.FORGET_HMAC_KEY, todos);
+    const { restrito, hmacs: restricaoHmacs } = await temRestricaoNosDoisLados(env.DB, env.FORGET_HMAC_KEY, todos);
     if (restrito) {
       return {
         ok: false,
@@ -484,7 +570,7 @@ async function avaliarPedido(
       };
     }
 
-    return { ok: true, jaNaConta: false, tokenHash, pedido, adicionaisP, outrosA, nowIso };
+    return { ok: true, jaNaConta: false, tokenHash, pedido, adicionaisP, outrosA, restricaoHmacs, nowIso };
   } catch (e) {
     console.error(`conta/vinculos avaliação falhou: ${motivo(e)}`);
     return { ok: false, res: errJson(500, 'Falha ao verificar o pedido de união.', 'erro_interno', h) };
@@ -550,8 +636,76 @@ export async function handlePostVinculosPedido(
   }
 }
 
-function buildUniaoStatements(db: D1Like, P: string, A: string, tokenHash: string, nowIso: string): D1Stmt[] {
+function buildUniaoStatements(
+  db: D1Like,
+  P: string,
+  A: string,
+  tokenHash: string,
+  nowIso: string,
+  adicionaisSnapshot: string[],
+  restricaoHmacs: RestricaoHmacs,
+): D1Stmt[] {
   const stmts: D1Stmt[] = [];
+
+  // Guardas transacionais: se o estado mudar entre avaliarPedido e db.batch, falham CHECK em conta_email_pedido
+  // e abortam o lote inteiro antes de qualquer gravação.
+  stmts.push(
+    db
+      .prepare(
+        `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+         SELECT 'guard:pedido', 'x', 'y', 'x', 'x', NULL
+         WHERE NOT EXISTS (
+           SELECT 1 FROM conta_email_pedido
+           WHERE token_hash = ? AND principal = ? AND email = ? AND usado_em IS NULL AND expira_em > ?
+         )`,
+      )
+      .bind(tokenHash, P, A, nowIso),
+  );
+
+  if (adicionaisSnapshot.length === 0) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+           SELECT 'guard:snapshot', 'x', 'y', 'x', 'x', NULL
+           WHERE EXISTS (SELECT 1 FROM conta_email WHERE principal IN (?, ?))`,
+        )
+        .bind(P, A),
+    );
+  } else {
+    const ph = adicionaisSnapshot.map(() => '?').join(', ');
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+           SELECT 'guard:snapshot', 'x', 'y', 'x', 'x', NULL
+           WHERE (SELECT count(*) FROM conta_email WHERE principal IN (?, ?)) <> ?
+              OR EXISTS (SELECT 1 FROM conta_email WHERE principal IN (?, ?) AND email NOT IN (${ph}))`,
+        )
+        .bind(P, A, adicionaisSnapshot.length, P, A, ...adicionaisSnapshot),
+    );
+  }
+
+  const bPh = restricaoHmacs.bloqueado.map(() => '?').join(', ');
+  const hPh = restricaoHmacs.heatingOptout.map(() => '?').join(', ');
+  const cClauses = restricaoHmacs.cursoEsquecido
+    .map((c) => `(context = ? AND email_hmac IN (${c.hmacs.map(() => '?').join(', ')}))`)
+    .join(' OR ');
+  const cBinds: string[] = [];
+  for (const c of restricaoHmacs.cursoEsquecido) {
+    cBinds.push(c.context, ...c.hmacs);
+  }
+  stmts.push(
+    db
+      .prepare(
+        `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+         SELECT 'guard:restricao', 'x', 'y', 'x', 'x', NULL
+         WHERE EXISTS (SELECT 1 FROM email_bloqueado WHERE email_hmac IN (${bPh}))
+            OR EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac IN (${hPh}))
+            OR EXISTS (SELECT 1 FROM curso_esquecido WHERE ${cClauses})`,
+      )
+      .bind(...restricaoHmacs.bloqueado, ...restricaoHmacs.heatingOptout, ...cBinds),
+  );
 
   // 1. curso_inscricao: copiar linhas de A para P resolvendo conflitos conforme regras #304.
   stmts.push(
@@ -564,7 +718,8 @@ function buildUniaoStatements(db: D1Like, P: string, A: string, tokenHash: strin
            opcao_em, opcao_versao
          )
          SELECT
-           curso, ?, status, emails, fonte, nome, uid, uid_importado,
+           curso, ?, CASE WHEN status = 'bounced' THEN 'unsubscribed' ELSE status END,
+           CASE WHEN status = 'bounced' THEN 0 ELSE emails END, fonte, nome, uid, uid_importado,
            criada_em, aulas_locais, sem_praticar, proxima_aula, ultimo_email_em,
            origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path,
            opcao_em, opcao_versao
@@ -572,8 +727,8 @@ function buildUniaoStatements(db: D1Like, P: string, A: string, tokenHash: strin
          WHERE email = ?
          ON CONFLICT (curso, email) DO UPDATE SET
            status = CASE
+             WHEN curso_inscricao.status = 'bounced' THEN 'bounced'
              WHEN curso_inscricao.status = 'unsubscribed' OR excluded.status = 'unsubscribed' THEN 'unsubscribed'
-             WHEN curso_inscricao.status = 'bounced' OR excluded.status = 'bounced' THEN 'bounced'
              WHEN curso_inscricao.status = 'completed' OR excluded.status = 'completed' THEN 'completed'
              WHEN curso_inscricao.status = 'active' OR excluded.status = 'active' THEN 'active'
              ELSE curso_inscricao.status
@@ -650,7 +805,11 @@ function buildUniaoStatements(db: D1Like, P: string, A: string, tokenHash: strin
            aula = coalesce(curso_email_envio.aula, excluded.aula),
            feitas = coalesce(curso_email_envio.feitas, excluded.feitas),
            iniciado_em = coalesce(curso_email_envio.iniciado_em, excluded.iniciado_em),
-           dia_envio = coalesce(curso_email_envio.dia_envio, excluded.dia_envio),
+           dia_envio = CASE
+             WHEN curso_email_envio.dia_envio IS NULL THEN excluded.dia_envio
+             WHEN excluded.dia_envio IS NULL THEN curso_email_envio.dia_envio
+             ELSE max(curso_email_envio.dia_envio, excluded.dia_envio)
+           END,
            opcao_versao = max(curso_email_envio.opcao_versao, excluded.opcao_versao)`,
       )
       .bind(P, P, A),
@@ -752,11 +911,11 @@ function buildUniaoStatements(db: D1Like, P: string, A: string, tokenHash: strin
       .bind(A, P, nowIso),
   );
 
-  // 9. conta_email_pedido: registra usado_em.
+  // 9. conta_email_pedido: registra usado_em para este pedido e quaisquer outros pendentes do mesmo par.
   stmts.push(
     db
-      .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL')
-      .bind(nowIso, tokenHash),
+      .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE principal = ? AND email = ? AND usado_em IS NULL')
+      .bind(nowIso, P, A),
   );
 
   return stmts;
@@ -774,6 +933,12 @@ export async function handlePostVinculosConfirmar(
   if (!av.ok) return av.res;
   if (av.jaNaConta) {
     try {
+      if (av.pedido.usado_em === null) {
+        await env.DB
+          .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL')
+          .bind(av.nowIso, av.tokenHash)
+          .run();
+      }
       const adicionais = await listarAdicionais(env.DB, principal);
       return json(200, { ok: true, principal, adicionais }, h);
     } catch (e) {
@@ -788,7 +953,16 @@ export async function handlePostVinculosConfirmar(
   }
 
   const emailA = av.pedido.email;
-  const stmts = buildUniaoStatements(env.DB, principal, emailA, av.tokenHash, av.nowIso);
+  const adicionaisSnapshot = [...av.adicionaisP.map((x) => x.email), ...av.outrosA.map((x) => x.email)];
+  const stmts = buildUniaoStatements(
+    env.DB,
+    principal,
+    emailA,
+    av.tokenHash,
+    av.nowIso,
+    adicionaisSnapshot,
+    av.restricaoHmacs,
+  );
 
   try {
     await env.DB.batch(stmts);
@@ -800,21 +974,52 @@ export async function handlePostVinculosConfirmar(
         .bind(emailA)
         .first<{ principal: string }>();
       if (check?.principal === principal) {
+        if (av.pedido.usado_em === null) {
+          await env.DB
+            .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL')
+            .bind(av.nowIso, av.tokenHash)
+            .run();
+        }
         const adicionais = await listarAdicionais(env.DB, principal);
         return json(200, { ok: true, principal, adicionais }, h);
       }
       if (check) {
         return errJson(409, 'Este email já está unido a outra conta.', 'outra_conta', h);
       }
+      if (msg.includes('conta_email:limite')) {
+        return errJson(409, `A união ultrapassa o limite de ${VINCULO_MAX_ADICIONAIS} emails adicionais.`, 'limite', h);
+      }
+      if (msg.includes('conta_email:cadeia')) {
+        return errJson(409, 'Este email já está unido a outra conta.', 'outra_conta', h);
+      }
+      const ped = await env.DB
+        .prepare('SELECT usado_em, expira_em FROM conta_email_pedido WHERE token_hash = ?')
+        .bind(av.tokenHash)
+        .first<{ usado_em: string | null; expira_em: string }>();
+      if (!ped) {
+        return errJson(404, 'Pedido não encontrado ou link inválido.', 'pedido_invalido', h);
+      }
+      if (ped.usado_em !== null || ped.expira_em <= av.nowIso) {
+        return errJson(410, 'Este link expirou ou já foi usado. Peça um novo na sua conta.', 'pedido_expirado', h);
+      }
+      const addsP = await listarAdicionais(env.DB, principal);
+      const addsA = await listarAdicionais(env.DB, emailA);
+      if (addsP.length + addsA.length + 1 > VINCULO_MAX_ADICIONAIS) {
+        return errJson(409, `A união ultrapassa o limite de ${VINCULO_MAX_ADICIONAIS} emails adicionais.`, 'limite', h);
+      }
+      const todosAtual = [...new Set([principal, ...addsP.map((x) => x.email), emailA, ...addsA.map((x) => x.email)])];
+      const { restrito } = await temRestricaoNosDoisLados(env.DB, env.FORGET_HMAC_KEY, todosAtual);
+      if (restrito) {
+        return errJson(
+          409,
+          'Não é possível unir estes emails por uma restrição de histórico ou remoção em uma das contas. Escreva para contact@guifav.dev.',
+          'restricao',
+          h,
+        );
+      }
     } catch (reErr) {
       console.error(`conta/vinculos/confirmar releitura pós-erro falhou: ${motivo(reErr)}`);
       return errJson(500, 'Falha ao confirmar a união.', 'erro_interno', h);
-    }
-    if (msg.includes('conta_email:limite')) {
-      return errJson(409, `A união ultrapassa o limite de ${VINCULO_MAX_ADICIONAIS} emails adicionais.`, 'limite', h);
-    }
-    if (msg.includes('conta_email:cadeia')) {
-      return errJson(409, 'Este email já está unido a outra conta.', 'outra_conta', h);
     }
     console.error(`conta/vinculos/confirmar batch falhou: ${motivo(e)}`);
     return errJson(500, 'Falha ao confirmar a união.', 'erro_interno', h);
