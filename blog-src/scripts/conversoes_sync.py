@@ -1549,6 +1549,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         # Reconciliação das contas unidas no Twenty antes do plano de conversões (#304).
         unlinked_zero_person_accounts: dict[str, tuple[str, list[str]]] = {}
         trashed_account_emails: set[str] = set()
+        ambiguous_account_emails: set[str] = set()
         for princ, acc_emails in accounts.items():
             if any(em in trashed and not idx.get(em) for em in acc_emails):
                 trashed_account_emails.update(acc_emails)
@@ -1562,6 +1563,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                         active_persons.append(p)
             if len(active_persons) >= 2:
                 counts["pessoas_a_juntar"] += 1
+                ambiguous_account_emails.update(acc_emails)
                 continue
             if len(active_persons) == 1:
                 person = active_persons[0]
@@ -1617,6 +1619,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
             persons = idx.get(email) or []
             if not persons and (email in trashed or email in trashed_account_emails):
                 counts["pessoa_na_lixeira"] += len(rs)  # fica pendente: restaurar ou apagar de vez é decisão humana
+                continue
+            if not persons and email in ambiguous_account_emails:
+                # Conta já tem 2+ Pessoas ativas aguardando união manual: não criar outra Pessoa.
                 continue
             if not persons and not any(r["verified"] for r in rs):
                 counts["pedido_sem_pessoa"] += len(rs)  # fica pendente: só vira Conversão quando o email estiver no CRM

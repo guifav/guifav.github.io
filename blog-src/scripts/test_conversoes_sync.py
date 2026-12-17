@@ -4712,6 +4712,18 @@ class UniaoContasTest(unittest.TestCase):
         self.assertEqual(f2.people["p1"]["emails"]["additionalEmails"], [])
         self.assertEqual(f2.people["p2"]["emails"]["additionalEmails"], [])
 
+        # 2b) Regressão Codex/Kimi: 2 Pessoas ativas + 3º email sem Pessoa com conversão verificada não cria 3ª Pessoa.
+        f2b = Fake(people=[person("p1", "p@y.com"), person("p2", "a@y.com")])
+        self._link(f2b, "a@y.com", "p@y.com")
+        self._link(f2b, "b@y.com", "p@y.com")
+        f2b.add(1, "b@y.com", verified=1)
+        c2b, _ = run(f2b, apply=True)
+        self.assertEqual(c2b["pessoas_a_juntar"], 1)
+        self.assertEqual(c2b["pessoas_a_criar"], 0)
+        self.assertEqual(c2b["conversoes_a_criar"], 0)
+        self.assertEqual(len(f2b.people), 2)
+        self.assertEqual(len(f2b.convs), 0)
+
         # 3) 0 Pessoas no Twenty + conversão pendente nos dois emails -> grupo único, principal em primaryEmail e adicional em additionalEmails
         f0 = Fake()
         self._link(f0, "a@z.com", "p@z.com")

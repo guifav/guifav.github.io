@@ -252,8 +252,6 @@ export async function handlePostVinculos(
 
   const token = randomBase64UrlToken();
   const tokenHash = await sha256Hex(token);
-  const placeholders = '';
-  void placeholders;
   try {
     const insRes = await env.DB
       .prepare(
