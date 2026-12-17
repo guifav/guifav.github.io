@@ -381,4 +381,29 @@ test('POST /linkedin/entrar: erro ou timeout do LinkedIn responde 502 sem vazar 
   );
   assert.equal(res3.status, 502);
   assert.deepEqual(await res3.json(), { ok: false, codigo: 'linkedin' });
+
+  // Caso 4: upstream de fetch que nunca responde é abortado no prazo (AbortSignal) e responde 502
+  let aborted = false;
+  const startedAt = Date.now();
+  const res4 = await handle(
+    new Request('https://insights.guifav.dev/linkedin/entrar', {
+      method: 'POST',
+      headers: { Origin: SITE_ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    }),
+    env,
+    makeDeps(
+      (_input, init) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+        });
+        return new Promise(() => {});
+      },
+      { linkedinTimeoutMs: 25 },
+    ),
+  );
+  assert.equal(res4.status, 502);
+  assert.deepEqual(await res4.json(), { ok: false, codigo: 'linkedin' });
+  assert.equal(aborted, true, 'AbortController precisa abortar o fetch pendente ao vencer o prazo');
+  assert.ok(Date.now() - startedAt < 500, 'timeout do fetch deve responder dentro do prazo curto');
 });

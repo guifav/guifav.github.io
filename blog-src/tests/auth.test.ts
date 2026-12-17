@@ -3559,9 +3559,11 @@ test('#304 PR 1A: LinkedIn abre popup no mesmo turno do clique, trata bloqueio, 
   assert.equal(dlgOk.parent!.hidden, true);
   peer.close();
 
-  // 3. Cancelamento no LinkedIn e erros 422 / 502 / emailVerified falso
+  // 3. Cancelamento no LinkedIn e erros 422 / 502 / emailVerified falso (inclusive quando onAuthStateChanged dispara antes de signOut)
+  const unverifiedUser = makeUser({ uid: 'UidUnverified99', emailVerified: false });
   const sErr = await setupAuth({
     search: '?linkedin=1',
+    consent: { v: 'granted', t: NOW - 1000 },
     initialUser: null,
     enterFetch: async (_url, init) => {
       const parsed = JSON.parse(String(init?.body ?? '{}')) as { code?: string };
@@ -3569,7 +3571,12 @@ test('#304 PR 1A: LinkedIn abre popup no mesmo turno do clique, trata bloqueio, 
       if (parsed.code === 'code-502') return { ok: false, status: 502 };
       return { ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.unverified' }) };
     },
-    signInCredFn: async () => ({ user: makeUser({ emailVerified: false }) }),
+    signInCredFn: async () => {
+      const p = sErr.emitAuth(unverifiedUser);
+      await Promise.resolve();
+      void p;
+      return { user: unverifiedUser };
+    },
   });
   const rErr = gateOf(sErr).require();
   await flush();
@@ -3596,6 +3603,10 @@ test('#304 PR 1A: LinkedIn abre popup no mesmo turno do clique, trata bloqueio, 
   assert.equal(stErr.textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
   await enviar({ error: '', code: 'code-unverified' });
   assert.equal(sErr.signOutCalls(), 1, 'emailVerified false encerra a sessão');
+  assert.equal(sErr.local.getItem('heating-login-v1'), null, 'emailVerified false não grava marca de login');
+  assert.equal(sErr.local.getItem('heating-link-v1'), null, 'emailVerified false não grava vínculo');
+  assert.equal(sErr.fetchCalls.filter((f) => f.url.includes('/identidade')).length, 0, 'emailVerified false não chama /identidade');
+  assert.equal(gateOf(sErr).logged(), false);
   assert.equal(stErr.textContent, 'O LinkedIn não confirmou o seu email. Confirme o email lá ou entre com Google.');
 
   chErr.close();
@@ -3663,6 +3674,50 @@ test('#304 PR 1A: mensagem com state errado ou resposta tardia após Cancelar/pr
   assert.equal(s.signInCredCalls.length, 0, 'resposta de /linkedin/entrar após 10 min não chama signInWithCredential');
   await s.click(cBtn);
   assert.equal(await r3, false);
+
+  // 5. Headers 200 chegam antes de 10 min, mas res.json() fica pendente e passa de 10 min:
+  //    timeout vence e res.json() tardio não chama signInWithCredential.
+  let resolveJsonLate!: (v: unknown) => void;
+  const r4 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state4 = new URL(s.openCalls[3].url).searchParams.get('state')!;
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-json-10m', state: state4, error: '' });
+  await flush();
+  resolveEnter({
+    ok: true,
+    status: 200,
+    json: () => new Promise((res) => { resolveJsonLate = res; }),
+  });
+  await flush();
+  await s.advance(10 * 60 * 1000 + 1);
+  assert.equal(dlg.findAll((e) => e.attrs.role === 'status')[0].textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  resolveJsonLate({ ok: true, id_token: 'li.json-tardio' });
+  await flush();
+  assert.equal(s.signInCredCalls.length, 0, 'res.json() tardio após 10 min não chama signInWithCredential');
+  await s.click(cBtn);
+  assert.equal(await r4, false);
+
+  // 6. Headers 200 chegam, res.json() fica pendente e usuário clica Cancelar antes de resolver:
+  //    res.json() tardio também é ignorado e não chama signInWithCredential.
+  let resolveJsonCancel!: (v: unknown) => void;
+  const r5 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state5 = new URL(s.openCalls[4].url).searchParams.get('state')!;
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-json-cancel', state: state5, error: '' });
+  await flush();
+  resolveEnter({
+    ok: true,
+    status: 200,
+    json: () => new Promise((res) => { resolveJsonCancel = res; }),
+  });
+  await flush();
+  await s.click(cBtn);
+  assert.equal(await r5, false);
+  resolveJsonCancel({ ok: true, id_token: 'li.json-cancelado' });
+  await flush();
+  assert.equal(s.signInCredCalls.length, 0, 'res.json() tardio após Cancelar não chama signInWithCredential');
   ch.close();
 });
 

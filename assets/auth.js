@@ -115,6 +115,7 @@
   var loginBoxOpen = false;
   var boxOwnsLogin = false;
   var boxBusySigningIn = false;
+  var boxCheckingEmailVerified = false;
   var boxPrevFocus = null;
   var pendingLinkedinCred = null;
   var linkedinAttemptSeq = 0;
@@ -827,6 +828,7 @@
           }
           boxBusySigningIn = true;
           boxOwnsLogin = true;
+          boxCheckingEmailVerified = true;
           updateBoxDisabled();
           setBoxStatus('Entrando...', false);
           authInstance.tenantId = TENANT_ID;
@@ -835,6 +837,7 @@
           return Promise.resolve(fbAuth.signInWithCredential(authInstance, oauthCred)).then(function (credRes) {
             var u = validTenantUser(credRes && credRes.user) ? credRes.user : (validTenantUser(currentUser) ? currentUser : null);
             if (!u) {
+              boxCheckingEmailVerified = false;
               boxBusySigningIn = false;
               boxOwnsLogin = false;
               updateBoxDisabled();
@@ -846,6 +849,7 @@
                 ? Promise.resolve(fbAuth.signOut(authInstance)).catch(function () { logWarn('falha ao sair'); })
                 : Promise.resolve();
               return doSignOut.then(function () {
+                boxCheckingEmailVerified = false;
                 boxBusySigningIn = false;
                 boxOwnsLogin = false;
                 updateBoxDisabled();
@@ -854,11 +858,13 @@
                 }
               });
             }
+            boxCheckingEmailVerified = false;
             sessionRemove(ONE_TAP_SUPPRESSED_KEY);
             boxBusySigningIn = false;
             boxOwnsLogin = false;
             closeLoginBox(true);
           }, function (err) {
+            boxCheckingEmailVerified = false;
             boxBusySigningIn = false;
             boxOwnsLogin = false;
             updateBoxDisabled();
@@ -1520,6 +1526,9 @@
       authInstance.tenantId = TENANT_ID;
 
       fbAuth.onAuthStateChanged(authInstance, function (user) {
+        if (boxCheckingEmailVerified && validTenantUser(user) && user.emailVerified !== true) {
+          return;
+        }
         authResolved = true;
         // Notifica no fim deste turno, depois de currentUser e do menu refletirem a resposta.
         Promise.resolve().then(notifyResolved);
