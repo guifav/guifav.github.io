@@ -104,10 +104,10 @@
   "O pré-lançamento 0.179.0-alpha.5.1 do Codex, publicado na noite de 16 de dezembro de 2026, no horário de Brasília, traz no corpo só o nome da versão."
  ],
  "metodo": {
-  "fontes": "Coletas automáticas de 16 de dezembro de 2026. A da manhã reuniu 992 itens: GitHub 163, arXiv 249, Hugging Face 85, blogs oficiais 286, X 109 e YouTube 100. A da noite reuniu 420 itens: GitHub 163, arXiv 172 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.412 brutos, 1.210 após remover 111 itens já vistos na manhã e 91 na noite, 8 candidatos avaliados e dois publicados. Uma varredura adicional das releases de 19 repositórios de ferramentas de IA, dos quais 19 responderam, conferiu datas e versões publicadas até a madrugada de 17 de dezembro de 2026.",
+  "fontes": "Coletas automáticas de 16 de dezembro de 2026. A da manhã reuniu 992 itens: GitHub 163, arXiv 249, Hugging Face 85, blogs oficiais 286, X 109 e YouTube 100. A da noite reuniu 420 itens: GitHub 163, arXiv 172 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.412 brutos, 1.211 após remover 110 itens já vistos na manhã e 91 na noite, 8 candidatos avaliados e dois publicados. Uma varredura adicional das releases de 19 repositórios de ferramentas de IA, dos quais 19 responderam, conferiu datas e versões publicadas até a madrugada de 17 de dezembro de 2026.",
   "contagem": {
    "brutos": 1412,
-   "novos": 1210,
+   "novos": 1211,
    "candidatos": 8,
    "publicados": 2
   },
