@@ -518,7 +518,7 @@
       '.guifav-auth-btn.is-user{padding:2px;border-radius:999px;width:30px;height:30px}',
       '.guifav-auth-avatar{display:block;width:24px;height:24px;border-radius:50%;object-fit:cover}',
       '.guifav-auth-initial{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--hl,#FFBE00);color:#171717;font-weight:700;font-size:12px}',
-      '.guifav-auth-btn:focus-visible,.guifav-auth-item:focus-visible{outline:2px solid var(--hl,#FFBE00);outline-offset:2px}',
+      '.guifav-auth-btn:focus-visible,.guifav-auth-item:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}',
       '.guifav-auth-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:900;min-width:200px;max-width:calc(100vw - 32px);padding:8px;border:1px solid var(--border,#e5e5e5);border-radius:12px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.18));display:flex;flex-direction:column;gap:4px}',
       '.guifav-auth-menu[hidden]{display:none}',
       '.guifav-auth-name{padding:6px 10px 8px;font-size:12px;color:var(--text-secondary,#525252);border-bottom:1px solid var(--border,#e5e5e5);margin-bottom:4px}',
@@ -537,7 +537,8 @@
       '.guifav-auth-dialog-status{min-height:1.3em;margin:2px 0 0;font-size:13px;line-height:1.4;color:var(--text-secondary,#525252)}',
       '.guifav-auth-dialog-status[hidden]{display:none}',
       '.guifav-auth-dialog-status.is-error{color:#b91c1c}',
-      '.guifav-auth-provider-btn:focus-visible,.guifav-auth-dialog-cancel:focus-visible{outline:2px solid var(--hl,#FFBE00);outline-offset:2px}'
+      '[data-theme="dark"] .guifav-auth-dialog-status.is-error{color:#f87171}',
+      '.guifav-auth-provider-btn:focus-visible,.guifav-auth-dialog-cancel:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}'
     ].join('');
     d.head.appendChild(style);
   }
@@ -752,6 +753,7 @@
       return;
     }
     var mySeq = linkedinAttemptSeq;
+    var expiresAt = Date.now() + LINKEDIN_ATTEMPT_MS;
     var state = randomLinkedinState();
     var ch = new w.BroadcastChannel(LINKEDIN_CHANNEL);
     linkedinChannel = ch;
@@ -760,6 +762,11 @@
     var onMessage = function (ev) {
       var data = ev && ev.data;
       if (mySeq !== linkedinAttemptSeq || !loginBoxOpen || !data || data.tipo !== 'linkedin-oauth' || data.state !== state) {
+        return;
+      }
+      if (Date.now() >= expiresAt) {
+        cleanupLinkedinAttempt();
+        setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
         return;
       }
       try { ch.postMessage({ tipo: 'linkedin-oauth-ok', state: state }); } catch (e) { /* ignora */ }
@@ -806,6 +813,11 @@
         body: JSON.stringify({ code: data.code })
       })).then(function (res) {
         if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+        if (Date.now() >= expiresAt) {
+          cleanupLinkedinAttempt();
+          setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+          return;
+        }
         if (res && res.status === 422) {
           stopTimer();
           linkedinAttemptSeq += 1;
@@ -820,6 +832,11 @@
         }
         return Promise.resolve(res.json()).then(function (payload) {
           if (mySeq !== linkedinAttemptSeq || !loginBoxOpen) return;
+          if (Date.now() >= expiresAt) {
+            cleanupLinkedinAttempt();
+            setBoxStatus('O login com LinkedIn falhou. Tente de novo ou entre com Google.', true);
+            return;
+          }
           stopTimer();
           if (!payload || payload.ok !== true || typeof payload.id_token !== 'string' || !payload.id_token) {
             linkedinAttemptSeq += 1;

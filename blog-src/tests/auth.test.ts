@@ -3918,3 +3918,123 @@ test('#304 PR 1A: conta/linkedin/index.html limpa endereço antes de tudo, reenv
   for (const fn of domListeners) fn();
   assert.equal(statusEl.textContent, 'Concluído. Você pode fechar esta aba.');
 });
+
+test('#304 PR 1A: relógio avançado sem timer (aba em segundo plano) recusa canal, fetch e res.json() após 10 min', async () => {
+  let resolveEnter!: (v: unknown) => void;
+  let enterCount = 0;
+  let jsonCalls = 0;
+  let now = NOW;
+  const s = await setupAuth({
+    search: '?linkedin=1',
+    initialUser: null,
+    now,
+    enterFetch: () => {
+      enterCount += 1;
+      return new Promise((res) => { resolveEnter = res; });
+    },
+  });
+  const ch = s.openChannel('guifav-linkedin-oauth');
+
+  const r1 = gateOf(s).require();
+  await flush();
+  const dlg = s.body.findAll((e) => e.attrs.role === 'dialog')[0];
+  const lBtn = dlg.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com LinkedIn')[0];
+  const cBtn = dlg.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0];
+  const statusEl = () => dlg.findAll((e) => e.attrs.role === 'status')[0];
+
+  // 1. Mensagem no canal após 10 min sem timer disparar não chama /linkedin/entrar
+  await s.click(lBtn);
+  const state1 = new URL(s.openCalls[0].url).searchParams.get('state')!;
+  now += 10 * 60 * 1000;
+  s.setNow(now);
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-throttle-canal', state: state1, error: '' });
+  await flush();
+  assert.equal(enterCount, 0);
+  assert.equal(statusEl().textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  assert.match(statusEl().attrs.class ?? '', /\bis-error\b/);
+  await s.click(cBtn);
+  assert.equal(await r1, false);
+
+  // 2. fetch('/linkedin/entrar') resolve após 10 min sem timer disparar -> não chama res.json() nem signInWithCredential
+  const r2 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state2 = new URL(s.openCalls[1].url).searchParams.get('state')!;
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-throttle-fetch', state: state2, error: '' });
+  await flush();
+  assert.equal(enterCount, 1);
+  now += 10 * 60 * 1000;
+  s.setNow(now);
+  resolveEnter({
+    ok: true,
+    status: 200,
+    json: async () => {
+      jsonCalls += 1;
+      return { ok: true, id_token: 'li.throttle-fetch' };
+    },
+  });
+  await flush();
+  assert.equal(jsonCalls, 0);
+  assert.equal(s.signInCredCalls.length, 0);
+  assert.equal(statusEl().textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  await s.click(cBtn);
+  assert.equal(await r2, false);
+
+  // 3. res.json() resolve após 10 min sem timer disparar -> não chama signInWithCredential
+  let resolveJson!: (v: unknown) => void;
+  const r3 = gateOf(s).require();
+  await flush();
+  await s.click(lBtn);
+  const state3 = new URL(s.openCalls[2].url).searchParams.get('state')!;
+  ch.postMessage({ tipo: 'linkedin-oauth', code: 'AQ-throttle-json', state: state3, error: '' });
+  await flush();
+  assert.equal(enterCount, 2);
+  resolveEnter({
+    ok: true,
+    status: 200,
+    json: () => new Promise((res) => { resolveJson = res; }),
+  });
+  await flush();
+  now += 10 * 60 * 1000;
+  s.setNow(now);
+  resolveJson({ ok: true, id_token: 'li.throttle-json' });
+  await flush();
+  assert.equal(s.signInCredCalls.length, 0);
+  assert.equal(statusEl().textContent, 'O login com LinkedIn falhou. Tente de novo ou entre com Google.');
+  await s.click(cBtn);
+  assert.equal(await r3, false);
+  ch.close();
+});
+
+test('#304 PR 1A: CSS injetado (#guifav-auth-style) respeita contraste WCAG nos temas claro e escuro', async () => {
+  const s = await setupAuth({ search: '?linkedin=1', initialUser: null });
+  const styleEl = s.head.findAll((e) => e.attrs.id === 'guifav-auth-style')[0];
+  assert.ok(styleEl, 'espera <style id="guifav-auth-style"> no head');
+  const css = styleEl.textContent;
+
+  const relLum = (hex: string) => {
+    const clean = hex.replace('#', '');
+    const chans = [0, 2, 4].map((i) => {
+      const v = parseInt(clean.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * chans[0] + 0.7152 * chans[1] + 0.0722 * chans[2];
+  };
+  const contrast = (a: string, b: string) => {
+    const la = relLum(a);
+    const lb = relLum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+
+  const lightErrMatch = css.match(/(?<!\[data-theme="dark"\] )\.guifav-auth-dialog-status\.is-error\{color:(#[0-9a-fA-F]{6})\}/);
+  const darkErrMatch = css.match(/\[data-theme="dark"\] \.guifav-auth-dialog-status\.is-error\{color:(#[0-9a-fA-F]{6})\}/);
+  assert.ok(lightErrMatch && darkErrMatch, 'regras de erro claro e escuro precisam existir no CSS injetado');
+  assert.ok(contrast(lightErrMatch[1], '#ffffff') >= 4.5, `contraste claro ${lightErrMatch[1]} < 4.5`);
+  assert.ok(contrast(darkErrMatch[1], '#171717') >= 4.5, `contraste escuro ${darkErrMatch[1]} < 4.5`);
+
+  assert.match(css, /\.guifav-auth-btn:focus-visible,\.guifav-auth-item:focus-visible\{outline:2px solid var\(--hl-text,#8a6400\)/);
+  assert.match(css, /\.guifav-auth-provider-btn:focus-visible,\.guifav-auth-dialog-cancel:focus-visible\{outline:2px solid var\(--hl-text,#8a6400\)/);
+  assert.ok(contrast('#8a6400', '#ffffff') >= 3.0);
+  assert.ok(contrast('#8a6400', '#fafafa') >= 3.0);
+  assert.ok(contrast('#FFBE00', '#171717') >= 3.0);
+});
