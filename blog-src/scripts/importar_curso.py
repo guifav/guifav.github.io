@@ -166,7 +166,7 @@ def plan(docs, lookup, since=None):
         except (TypeError, ValueError, AttributeError, OverflowError):
             counts["pendencias"] += 1
             continue
-        rows.append((sub, {n: done.get(n) for n in sorted(touched)}, bool(doc and changed(doc))))
+        rows.append((sub, {n: done.get(n) for n in sorted(touched)}, stamp(doc.updated) if doc and changed(doc) else None))
     counts["inscricoes"] = len(set(enrolled) | set(by_email))
     counts["no_lote"] = len(rows)
     return rows, counts
@@ -176,17 +176,26 @@ def write(c, sub, changes, refresh, guard):
     # Nenhum caminho de importação reativa alguém que saiu pelo site.
     columns = ", ".join(sub)
     params = ", ".join("?" for _ in sub)
+    # A opção mais recente do site prevalece também na repetição do lote.
+    # A comparação ocorre no próprio upsert para cobrir uma opção concorrente.
+    args = [*sub.values(), *guard, refresh or ""]
     update = """uid=CASE WHEN curso_inscricao.uid_importado=1 THEN curso_inscricao.uid
         ELSE coalesce(excluded.uid,curso_inscricao.uid) END,
       uid_importado=max(curso_inscricao.uid_importado,excluded.uid_importado),
       criada_em=min(curso_inscricao.criada_em,excluded.criada_em),
-      proxima_aula=CASE WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NULL
-        THEN max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
+      proxima_aula=CASE
+        WHEN coalesce(curso_inscricao.uid,excluded.uid) IS NOT NULL THEN NULL
+        WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.proxima_aula
+        ELSE max(coalesce(curso_inscricao.proxima_aula,1),coalesce(excluded.proxima_aula,1)) END"""
     if refresh:
+        args.extend([refresh, refresh])
         update += """, status=CASE
             WHEN curso_inscricao.status='unsubscribed' OR excluded.status='unsubscribed' THEN 'unsubscribed'
-            WHEN curso_inscricao.status='bounced' THEN 'bounced' ELSE excluded.status END,
-          emails=CASE WHEN curso_inscricao.status IN ('unsubscribed','bounced') THEN 0
+            WHEN curso_inscricao.status='bounced' OR excluded.status='bounced' THEN 'bounced'
+            WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.status ELSE excluded.status END,
+          emails=CASE WHEN curso_inscricao.status IN ('unsubscribed','bounced')
+              OR excluded.status IN ('unsubscribed','bounced') THEN 0
+            WHEN curso_inscricao.opcao_em >= ? THEN curso_inscricao.emails
             WHEN curso_inscricao.uid_importado=0 AND curso_inscricao.uid IS NOT NULL
               AND curso_inscricao.status='active' THEN excluded.emails
             ELSE min(curso_inscricao.emails,excluded.emails) END,
@@ -195,7 +204,7 @@ def write(c, sub, changes, refresh, guard):
             curso_inscricao.ultimo_email_em,excluded.ultimo_email_em)"""
         update += "".join(f", {k}=excluded.{k}" for k in CS.ORIGEM_COLS)
     c.d1(f"""INSERT INTO curso_inscricao ({columns}) SELECT {params} WHERE {GUARD}
-        ON CONFLICT(curso,email) DO UPDATE SET {update}""", [*sub.values(), *guard])
+        ON CONFLICT(curso,email) DO UPDATE SET {update}""", args)
     key = [SLUG, sub["email"]]
     # Inclusive aulas locais: a decisão e a data ficam, só muda a chave
     # histórica. Repetir reconcilia também um lote interrompido no upsert.

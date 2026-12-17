@@ -147,6 +147,27 @@ class TestImport(unittest.TestCase):
         self.assertEqual(self.sub()["emails"], 0)
         self.assertEqual(self.apply(T0)["sequencias_anteriores_esgotadas"], 0)
 
+    def test_delta_esgotado_respeita_reativacao_mais_recente_no_site(self):
+        self.source.docs["progress"] = []
+        self.source.docs["drip_subscribers"] = [signup(None, sentDayIds=["week-4-day-30"])]
+        self.apply()
+        self.source.now = T1
+        self.db.execute("UPDATE curso_inscricao SET emails=1, proxima_aula=1, opcao_em=?",
+                        ("2026-12-16T04:30:00.000Z",))
+        def delta(status, at="2026-12-16T04:00:00.000Z"):
+            self.source.docs["drip_subscribers"] = [
+                signup(None, updated=at, status=status, sentDayIds=["week-4-day-30"])]
+            self.assertEqual(self.apply(T0)["no_lote"], 1)
+            row = self.sub()
+            return row["status"], row["emails"], row["proxima_aula"]
+
+        self.assertEqual(delta("active"), ("active", 1, 1))
+        self.assertEqual(delta("churned"), ("active", 1, 1))
+        self.assertEqual(delta("active", T1), ("active", 0, 32))
+        self.db.execute("UPDATE curso_inscricao SET emails=1, proxima_aula=1")
+        self.assertEqual(delta("bounced"), ("bounced", 0, 1))
+        self.assertEqual(delta("unsubscribed"), ("unsubscribed", 0, 1))
+
     def test_reparo_respeita_opcao_e_esquecimento_concorrentes(self):
         self.source.docs["drip_subscribers"] = [signup(None, ALICE, sentDayIds=["week-4-day-30"])]
         self.source.docs["progress"] = []
