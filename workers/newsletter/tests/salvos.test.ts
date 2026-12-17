@@ -218,7 +218,7 @@ test('OPTIONS, origem, 405, 429 (RL_CONTA), 413 e 401 em /conta/salvos', async (
   const pre = await s.run(req('/conta/salvos', { method: 'OPTIONS' }));
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-origin'), 'https://guifav.dev');
-  assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST, DELETE');
+  assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST, PATCH, DELETE');
   assert.equal(pre.headers.get('cache-control'), 'no-store');
 
   const preBad = await s.run(req('/conta/salvos', { method: 'OPTIONS', origin: 'https://evil.example' }));
