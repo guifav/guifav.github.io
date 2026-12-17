@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="llama.cpp v1.2.0 roda como serviço com socket de controle; Cline gerencia modelos locais e pede confiança antes de abrir uma pasta."/>
+  <title>Modelos locais viram serviço gerenciado | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Modelos locais viram serviço gerenciado | Guilherme Favaron">
+  <meta property="og:description" content="llama.cpp v1.2.0 roda como serviço com socket de controle; Cline gerencia modelos locais e pede confiança antes de abrir uma pasta.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-17/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-17T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-17T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Modelos locais viram serviço gerenciado | Guilherme Favaron"/>
+  <meta name="twitter:description" content="llama.cpp v1.2.0 roda como serviço com socket de controle; Cline gerencia modelos locais e pede confiança antes de abrir uma pasta."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-17/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-17T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-17/#edicao","headline":"Modelos locais viram serviço gerenciado: AI Intelligence Radar, 17 de dezembro de 2026","description":"llama.cpp v1.2.0 roda como serviço com socket de controle; Cline gerencia modelos locais e pede confiança antes de abrir uma pasta.","url":"https://guifav.dev/radar/2026-12-17/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-17/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-17/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-17T07:00:00-03:00","dateModified":"2026-12-17T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0","https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md","https://github.com/cline/cline/releases/tag/v4.1.29","https://github.com/cline/cline/releases/tag/cli-v3.0.77"],"about":[{"@type":"Thing","name":"llama.cpp"},{"@type":"Thing","name":"llama-server"},{"@type":"Thing","name":"llama service"},{"@type":"Thing","name":"MCP"},{"@type":"Thing","name":"ggml"},{"@type":"Thing","name":"Cline"},{"@type":"Thing","name":"Ollama"},{"@type":"Thing","name":"LM Studio"},{"@type":"Thing","name":"cline local"},{"@type":"Thing","name":"pastas confiáveis"}],"keywords":"llama.cpp, llama-server, llama service, MCP, ggml, Cline, Ollama, LM Studio, cline local, pastas confiáveis"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-17/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Modelos locais viram serviço gerenciado","item":"https://guifav.dev/radar/2026-12-17/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Modelos locais viram serviço gerenciado</div>
+      <article>
+        <h1>Modelos locais viram serviço gerenciado</h1>
+        <p class="meta"><time datetime="2026-12-17">17 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Duas ferramentas abertas passaram a tratar o modelo que roda na própria máquina como um serviço a administrar, com ciclo de vida, limites de memória e regras de acesso. Em 16 de dezembro de 2026, o llama.cpp publicou a versão estável v1.2.0, que traz um modo de serviço: o roteador de modelos fica em segundo plano, é controlado pelo comando <code>llama service</code> e escuta num socket local que, segundo a documentação, atende toda a API do roteador sem chave de API. No mesmo dia, o Cline 4.1.29 ganhou uma aba que mostra o hardware e baixa, carrega e descarrega modelos do Ollama e do LM Studio, e a CLI 3.0.77 passou a encerrar com código 1 as execuções não interativas numa pasta ainda não marcada como confiável. O fio comum é operação: o modelo local deixa de ser experimento de terminal e passa a pedir as mesmas decisões de acesso e de capacidade de qualquer serviço interno.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="llama-cpp-1-2-0">
+            <h3>1. llama.cpp v1.2.0 leva à linha estável o modo de serviço e muda padrões do servidor</h3>
+            <p><strong>O que aconteceu.</strong> O projeto ggml-org publicou o llama.cpp v1.2.0, versão estável, na manhã de 16 de dezembro de 2026, no horário de Brasília. O <code>llama-server</code> ganha um modo de serviço, com a opção <code>--service-sock</code>, os comandos <code>llama service</code> e rotas <code>/service/*</code>, e esse modo respeita os limites <code>--models-max</code> e <code>--models-memory-margin</code>. Pela documentação do servidor na mesma versão, o serviço é sempre um roteador de modelos e roda em segundo plano com <code>llama service start</code>, <code>status</code>, <code>stop</code> e <code>restart</code>, ou em primeiro plano com <code>llama service run</code>, para systemd ou launchd. Ele também escuta num socket UNIX, o <code>service.sock</code> na pasta de configuração do usuário, que atende toda a API do roteador sem chave de API, além de rotas próprias para consultar o estado, iniciar modelos com argumentos próprios, ler os logs de um modelo e desligar o serviço. A rota <code>/models/unload?wait=1</code> só responde depois que o processo do modelo terminou, para que uma carga enviada em seguida não esbarre no limite de <code>--models-max</code>. Outras mudanças alteram o comportamento de quem já usa o servidor: <code>--ui-agent</code> fica obsoleto e é ignorado, e as ferramentas do navegador e o MCP passam a funcionar em qualquer <code>llama-server</code>; no chat embutido, o MCP vem desligado por padrão, as ferramentas do navegador dependem de ligar o MCP ou de <code>--agent</code> ou <code>--tools</code>, e <code>--agent</code> passa a significar as ferramentas do próprio servidor. Além disso, <code>/v1/responses</code> passa a informar como <code>incomplete</code> as paradas por limite, o pooling RANK é recusado em <code>/embeddings</code> e <code>/v1/embeddings</code>, e a decodificação multimodal com <code>no_realloc</code> reduz o tamanho máximo padrão de imagem. A versão também amplia o cache de especialistas de modelos MoE, aceita ferramentas nomeadas na API compatível com a da Anthropic e atualiza o ggml para a v1.3.0, que traz o formato ternário PTQ1_0 e FP8 nativo em Metal e Vulkan.</p>
+            <p><strong>O que isso significa.</strong> Com o modo de serviço, o llama.cpp passa a oferecer de fábrica o que muitas equipes montavam com scripts: um processo que fica no ar, carrega e descarrega modelos sob limite de quantidade e de memória e é controlado por comandos e rotas próprias. Como o socket local atende a API sem chave, quem consegue abrir esse arquivo controla o serviço, inclusive para iniciar modelos com argumentos próprios; a barreira passa a ser o acesso ao arquivo e à conta que roda o serviço. As mudanças de padrão pedem atenção na atualização: clientes de <code>/v1/responses</code> podem passar a receber <code>incomplete</code>, quem envia imagens grandes pode precisar elevar o limite, pedidos de embedding com pooling RANK passam a ser recusados e <code>--ui-agent</code> deixa de ter efeito. As notas não trazem números de desempenho do cache de especialistas nem do ggml v1.3.0.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um único <code>llama-server</code> em modo de serviço, com <code>llama service run</code> sob systemd ou launchd, pode substituir scripts caseiros de subir e derrubar modelos numa máquina com pouca memória, usando <code>--models-memory-margin</code> para descarregar os modelos ociosos usados há mais tempo antes de carregar outro.</li><li><strong>Empresa média e B2B com dado sensível:</strong> o socket sem chave de API muda o modelo de acesso: numa máquina compartilhada, a permissão do arquivo e a conta do serviço passam a decidir quem pode iniciar modelos e ler seus logs.</li><li><strong>Empresa grande e B2B2C:</strong> integrações que consomem <code>/v1/responses</code>, embeddings com pooling RANK ou imagens grandes precisam de teste de regressão antes da atualização, porque esses comportamentos mudaram na versão estável.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que servem modelos abertos com llama.cpp em estações de trabalho, servidores próprios ou na borda, B2B e B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas oficiais da versão, com os pull requests de cada mudança, e a documentação do servidor na tag v1.2.0. As notas não trazem medição de desempenho do cache de especialistas nem do ggml v1.3.0, e a documentação registra que, no Windows, um serviço iniciado por uma sessão SSH para quando a sessão termina.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar para a v1.2.0, testar os clientes que leem <code>/v1/responses</code>, os que pedem embeddings com pooling RANK e os que enviam imagens grandes. Onde o modo de serviço substituir scripts próprios, rodá-lo com <code>llama service run</code> sob o gerenciador do sistema, definir <code>--models-max</code> e <code>--models-memory-margin</code> conforme a memória da máquina e restringir o acesso ao <code>service.sock</code> e à conta que roda o serviço, porque o socket atende a API sem chave. Remover <code>--ui-agent</code> das configurações, já que a opção é ignorada, e revisar onde <code>--agent</code> está ligado, porque ele passa a significar as ferramentas do próprio servidor.</p>
+            <p><strong>O que monitorar.</strong> Medições independentes do cache de especialistas em modelos MoE, a adoção do modo de serviço em pacotes e distribuições e as próximas versões estáveis da linha v1.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0" target="_blank" rel="noopener">llama.cpp v1.2.0, notas da versão</a> · <a href="https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md" target="_blank" rel="noopener">llama.cpp v1.2.0, documentação do servidor</a></p>
+          </div>
+          <div class="sinal" id="cline-4-1-29-modelos-locais">
+            <h3>2. Cline 4.1.29 gerencia modelos locais e passa a pedir confiança antes de abrir uma pasta</h3>
+            <p><strong>O que aconteceu.</strong> O Cline publicou na tarde de 16 de dezembro de 2026, no horário de Brasília, a versão 4.1.29 e a CLI 3.0.77. A versão 4.1.29 ganha nas configurações a aba Local Models, para rodar modelos na própria máquina com Ollama ou LM Studio: ela mostra o hardware, os runtimes instalados e em execução, os modelos baixados e modelos recomendados com o quanto cada um cabe na máquina, e permite iniciar o runtime, baixar, carregar, descarregar ou apagar um modelo e trocar o Cline para ele. Cada modelo baixado tem um controle de tamanho de contexto, qualquer modelo pode ser baixado pelo nome ou por um link do Hugging Face, e o endereço do servidor e a chave de API do runtime podem ser definidos na aba. Na CLI, o comando <code>cline local</code> mostra as mesmas informações, também em JSON com <code>--json</code> ou fora de um terminal. As duas passam a perguntar antes de começar numa pasta ainda não marcada como confiável, porque regras, skills, hooks e plugins de uma pasta carregam automaticamente; na versão 4.1.29, numa janela com várias pastas a pergunta vem para cada uma, e hooks de pasta não confiável não carregam. Na CLI, execuções não interativas numa pasta não confiável encerram com código 1, e a variável <code>CLINE_TRUST_WORKSPACE=1</code> as libera em CI e scripts. As duas versões também renovam o catálogo de modelos, com 8 provedores novos, a saída de AI21 Labs, Clarifai, Jad AI e LLM Tech e a troca do modelo padrão em 90 provedores, e, na Anthropic e no Bedrock, o cache de prompt passa a avançar pelos ciclos de ferramentas, para que execuções longas não reenviem cada turno sem cache. Na CLI, o GitHub Copilot passa a ler <code>COPILOT_GITHUB_TOKEN</code> em vez de <code>GITHUB_TOKEN</code>.</p>
+            <p><strong>O que isso significa.</strong> O Cline passa a tratar o modelo local como recurso administrado dentro da ferramenta, com recomendação pelo hardware, ciclo de baixar, carregar e descarregar e troca de modelo num só lugar, o que encurta o caminho para testar agentes de código com o modelo rodando na máquina do desenvolvedor. A confiança por pasta muda o que acontece ao abrir um repositório: regras, skills, hooks e plugins de uma pasta deixam de carregar sem que o usuário confirme a pasta. O efeito colateral está na automação: pipelines que rodam a CLI sem interação numa pasta não confiável passam a falhar com código 1 até receberem <code>CLINE_TRUST_WORKSPACE=1</code>, e a troca do modelo padrão em 90 provedores pode mudar o modelo de quem não fixou um. As notas não trazem avaliação de qualidade dos modelos recomendados nem dizem como o encaixe no hardware é calculado.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> a aba Local Models e o <code>cline local</code> permitem testar modelos abertos nas máquinas da equipe sem montar infraestrutura própria, com a recomendação pelo hardware como ponto de partida, a ser conferida em tarefas reais.</li><li><strong>Empresa média e B2B com dado sensível:</strong> rodar o agente com Ollama ou LM Studio mantém o código na máquina do desenvolvedor, e a confiança por pasta impede que regras e hooks de um repositório desconhecido carreguem sem uma decisão explícita.</li><li><strong>Empresa grande e B2B2C:</strong> automações com a CLI precisam declarar a confiança da pasta com <code>CLINE_TRUST_WORKSPACE=1</code> ou passam a encerrar com código 1, e instalações da CLI que usam o GitHub Copilot precisam da variável <code>COPILOT_GITHUB_TOKEN</code>.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes de desenvolvimento que usam o Cline em estações de trabalho e em CI, com modelos locais ou de provedores, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas oficiais das duas versões no repositório público. O catálogo de modelos recomendados e o cálculo de encaixe no hardware são do próprio Cline, sem avaliação de qualidade publicada nas notas.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar a CLI em pipelines, definir <code>CLINE_TRUST_WORKSPACE=1</code> só nos jobs que rodam em repositórios controlados pela empresa. Onde a CLI usa o GitHub Copilot, configurar <code>COPILOT_GITHUB_TOKEN</code>. Fixar o modelo nas configurações que hoje dependem do padrão do provedor, já que o padrão mudou em 90 provedores. Para avaliar modelos locais, rodar <code>cline local --json</code> numa máquina de referência e testar o modelo recomendado num conjunto próprio de tarefas antes de liberá-lo para a equipe.</p>
+            <p><strong>O que monitorar.</strong> Os critérios do catálogo de modelos recomendados, avaliações independentes dos modelos sugeridos por hardware e se outros agentes de código adotam a confiança por pasta.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/cline/cline/releases/tag/v4.1.29" target="_blank" rel="noopener">Cline 4.1.29, notas da versão</a> · <a href="https://github.com/cline/cline/releases/tag/cli-v3.0.77" target="_blank" rel="noopener">Cline CLI 3.0.77, notas da versão</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Modelo local é conta de memória</h2>
+          <p class="sub">Pesos e contexto decidem o que cabe na máquina.</p>
+          <p>Rodar um modelo de linguagem na própria máquina consome memória de dois jeitos. Os pesos ocupam um espaço fixo, que depende do número de parâmetros e da quantização: o mesmo modelo cabe em menos memória com pesos de 4 bits do que com pesos de 16 bits. Além disso, cada pedido em andamento guarda um cache das chaves e valores da atenção, o KV cache, que na maioria das arquiteturas cresce com o tamanho do contexto. Por isso uma janela de contexto maior pede mais memória mesmo sem trocar de modelo, e o controle de contexto por modelo do Cline mexe diretamente nesse custo.</p><p>Quando vários modelos dividem a mesma máquina, alguém precisa decidir quem fica carregado. O roteador do llama.cpp faz isso com duas regras documentadas: <code>--models-max</code> limita quantos modelos ficam carregados ao mesmo tempo, e <code>--models-memory-margin</code> descarrega os modelos ociosos usados há mais tempo até o novo caber, deixando uma margem livre em cada dispositivo; um modelo que está atendendo pedidos nunca é descarregado. É a política usada em caches comuns: sai primeiro o que foi usado há mais tempo.</p><p>A recomendação por hardware do Cline e os limites do llama.cpp respondem se o modelo cabe na máquina; pelas notas, nenhuma das duas diz se ele resolve bem a tarefa. A escolha continua dependendo de testar o modelo em tarefas reais da equipe, com o tamanho de contexto que ela de fato usa.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>O Claude Code 2.1.350 e 2.1.351, publicados na tarde e na noite de 16 de dezembro de 2026, no horário de Brasília, trazem nas notas só “Bug fixes and reliability improvements”; ficam fora por falta de mudança verificável.</li><li>O pré-lançamento 0.179.0-alpha.5.1 do Codex, publicado na noite de 16 de dezembro de 2026, no horário de Brasília, traz no corpo só o nome da versão.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coletas automáticas de 16 de dezembro de 2026. A da manhã reuniu 992 itens: GitHub 163, arXiv 249, Hugging Face 85, blogs oficiais 286, X 109 e YouTube 100. A da noite reuniu 420 itens: GitHub 163, arXiv 172 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.412 brutos, 1.210 após remover 111 itens já vistos na manhã e 91 na noite, 8 candidatos avaliados e dois publicados. Uma varredura adicional das releases de 19 repositórios de ferramentas de IA, dos quais 19 responderam, conferiu datas e versões publicadas até a madrugada de 17 de dezembro de 2026.</li><li>1412 itens brutos, 1210 novos depois de remover repetidos, 8 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da noite de 16 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, e os itens dessas fontes na coleta da manhã são resultados de busca sem data de publicação, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.</li><li>Limitação: As notas do llama.cpp v1.2.0 não trazem medições de desempenho do cache de especialistas nem do ggml v1.3.0.</li><li>Limitação: As notas do Cline não trazem avaliação de qualidade dos modelos recomendados nem explicam o cálculo de encaixe no hardware.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-16/"><small>&#8592; Edição anterior, 16 de dezembro de 2026</small>Codex ganha metas e testes pedem prova</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612100500"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>

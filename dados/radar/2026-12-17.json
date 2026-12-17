@@ -1,0 +1,121 @@
+{
+ "schema": 2,
+ "data": "2026-12-17",
+ "nome": "Modelos locais viram serviço gerenciado",
+ "resumo": "llama.cpp v1.2.0 roda como serviço com socket de controle; Cline gerencia modelos locais e pede confiança antes de abrir uma pasta.",
+ "abertura": "Duas ferramentas abertas passaram a tratar o modelo que roda na própria máquina como um serviço a administrar, com ciclo de vida, limites de memória e regras de acesso. Em 16 de dezembro de 2026, o llama.cpp publicou a versão estável v1.2.0, que traz um modo de serviço: o roteador de modelos fica em segundo plano, é controlado pelo comando `llama service` e escuta num socket local que, segundo a documentação, atende toda a API do roteador sem chave de API. No mesmo dia, o Cline 4.1.29 ganhou uma aba que mostra o hardware e baixa, carrega e descarrega modelos do Ollama e do LM Studio, e a CLI 3.0.77 passou a encerrar com código 1 as execuções não interativas numa pasta ainda não marcada como confiável. O fio comum é operação: o modelo local deixa de ser experimento de terminal e passa a pedir as mesmas decisões de acesso e de capacidade de qualquer serviço interno.",
+ "sinais": [
+  {
+   "titulo": "llama.cpp v1.2.0 leva à linha estável o modo de serviço e muda padrões do servidor",
+   "ancora": "llama-cpp-1-2-0",
+   "entidades": [
+    "llama.cpp",
+    "llama-server",
+    "llama service",
+    "MCP",
+    "ggml"
+   ],
+   "o_que_aconteceu": "O projeto ggml-org publicou o llama.cpp v1.2.0, versão estável, na manhã de 16 de dezembro de 2026, no horário de Brasília. O `llama-server` ganha um modo de serviço, com a opção `--service-sock`, os comandos `llama service` e rotas `/service/*`, e esse modo respeita os limites `--models-max` e `--models-memory-margin`. Pela documentação do servidor na mesma versão, o serviço é sempre um roteador de modelos e roda em segundo plano com `llama service start`, `status`, `stop` e `restart`, ou em primeiro plano com `llama service run`, para systemd ou launchd. Ele também escuta num socket UNIX, o `service.sock` na pasta de configuração do usuário, que atende toda a API do roteador sem chave de API, além de rotas próprias para consultar o estado, iniciar modelos com argumentos próprios, ler os logs de um modelo e desligar o serviço. A rota `/models/unload?wait=1` só responde depois que o processo do modelo terminou, para que uma carga enviada em seguida não esbarre no limite de `--models-max`. Outras mudanças alteram o comportamento de quem já usa o servidor: `--ui-agent` fica obsoleto e é ignorado, e as ferramentas do navegador e o MCP passam a funcionar em qualquer `llama-server`; no chat embutido, o MCP vem desligado por padrão, as ferramentas do navegador dependem de ligar o MCP ou de `--agent` ou `--tools`, e `--agent` passa a significar as ferramentas do próprio servidor. Além disso, `/v1/responses` passa a informar como `incomplete` as paradas por limite, o pooling RANK é recusado em `/embeddings` e `/v1/embeddings`, e a decodificação multimodal com `no_realloc` reduz o tamanho máximo padrão de imagem. A versão também amplia o cache de especialistas de modelos MoE, aceita ferramentas nomeadas na API compatível com a da Anthropic e atualiza o ggml para a v1.3.0, que traz o formato ternário PTQ1_0 e FP8 nativo em Metal e Vulkan.",
+   "o_que_significa": "Com o modo de serviço, o llama.cpp passa a oferecer de fábrica o que muitas equipes montavam com scripts: um processo que fica no ar, carrega e descarrega modelos sob limite de quantidade e de memória e é controlado por comandos e rotas próprias. Como o socket local atende a API sem chave, quem consegue abrir esse arquivo controla o serviço, inclusive para iniciar modelos com argumentos próprios; a barreira passa a ser o acesso ao arquivo e à conta que roda o serviço. As mudanças de padrão pedem atenção na atualização: clientes de `/v1/responses` podem passar a receber `incomplete`, quem envia imagens grandes pode precisar elevar o limite, pedidos de embedding com pooling RANK passam a ser recusados e `--ui-agent` deixa de ter efeito. As notas não trazem números de desempenho do cache de especialistas nem do ggml v1.3.0.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um único `llama-server` em modo de serviço, com `llama service run` sob systemd ou launchd, pode substituir scripts caseiros de subir e derrubar modelos numa máquina com pouca memória, usando `--models-memory-margin` para descarregar os modelos ociosos usados há mais tempo antes de carregar outro."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "o socket sem chave de API muda o modelo de acesso: numa máquina compartilhada, a permissão do arquivo e a conta do serviço passam a decidir quem pode iniciar modelos e ler seus logs."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "integrações que consomem `/v1/responses`, embeddings com pooling RANK ou imagens grandes precisam de teste de regressão antes da atualização, porque esses comportamentos mudaram na versão estável."
+    }
+   ],
+   "segmento": "Equipes que servem modelos abertos com llama.cpp em estações de trabalho, servidores próprios ou na borda, B2B e B2C, global.",
+   "evidencia": "Evidência direta: notas oficiais da versão, com os pull requests de cada mudança, e a documentação do servidor na tag v1.2.0. As notas não trazem medição de desempenho do cache de especialistas nem do ggml v1.3.0, e a documentação registra que, no Windows, um serviço iniciado por uma sessão SSH para quando a sessão termina.",
+   "o_que_fazer": "Antes de atualizar para a v1.2.0, testar os clientes que leem `/v1/responses`, os que pedem embeddings com pooling RANK e os que enviam imagens grandes. Onde o modo de serviço substituir scripts próprios, rodá-lo com `llama service run` sob o gerenciador do sistema, definir `--models-max` e `--models-memory-margin` conforme a memória da máquina e restringir o acesso ao `service.sock` e à conta que roda o serviço, porque o socket atende a API sem chave. Remover `--ui-agent` das configurações, já que a opção é ignorada, e revisar onde `--agent` está ligado, porque ele passa a significar as ferramentas do próprio servidor.",
+   "acao": "Testar os clientes de `/v1/responses`, embeddings e imagens antes de levar o `llama.cpp` v1.2.0 para produção.",
+   "o_que_monitorar": "Medições independentes do cache de especialistas em modelos MoE, a adoção do modo de serviço em pacotes e distribuições e as próximas versões estáveis da linha v1.",
+   "fontes": [
+    {
+     "nome": "llama.cpp v1.2.0, notas da versão",
+     "url": "https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0"
+    },
+    {
+     "nome": "llama.cpp v1.2.0, documentação do servidor",
+     "url": "https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md"
+    }
+   ]
+  },
+  {
+   "titulo": "Cline 4.1.29 gerencia modelos locais e passa a pedir confiança antes de abrir uma pasta",
+   "ancora": "cline-4-1-29-modelos-locais",
+   "entidades": [
+    "Cline",
+    "Ollama",
+    "LM Studio",
+    "cline local",
+    "pastas confiáveis"
+   ],
+   "o_que_aconteceu": "O Cline publicou na tarde de 16 de dezembro de 2026, no horário de Brasília, a versão 4.1.29 e a CLI 3.0.77. A versão 4.1.29 ganha nas configurações a aba Local Models, para rodar modelos na própria máquina com Ollama ou LM Studio: ela mostra o hardware, os runtimes instalados e em execução, os modelos baixados e modelos recomendados com o quanto cada um cabe na máquina, e permite iniciar o runtime, baixar, carregar, descarregar ou apagar um modelo e trocar o Cline para ele. Cada modelo baixado tem um controle de tamanho de contexto, qualquer modelo pode ser baixado pelo nome ou por um link do Hugging Face, e o endereço do servidor e a chave de API do runtime podem ser definidos na aba. Na CLI, o comando `cline local` mostra as mesmas informações, também em JSON com `--json` ou fora de um terminal. As duas passam a perguntar antes de começar numa pasta ainda não marcada como confiável, porque regras, skills, hooks e plugins de uma pasta carregam automaticamente; na versão 4.1.29, numa janela com várias pastas a pergunta vem para cada uma, e hooks de pasta não confiável não carregam. Na CLI, execuções não interativas numa pasta não confiável encerram com código 1, e a variável `CLINE_TRUST_WORKSPACE=1` as libera em CI e scripts. As duas versões também renovam o catálogo de modelos, com 8 provedores novos, a saída de AI21 Labs, Clarifai, Jad AI e LLM Tech e a troca do modelo padrão em 90 provedores, e, na Anthropic e no Bedrock, o cache de prompt passa a avançar pelos ciclos de ferramentas, para que execuções longas não reenviem cada turno sem cache. Na CLI, o GitHub Copilot passa a ler `COPILOT_GITHUB_TOKEN` em vez de `GITHUB_TOKEN`.",
+   "o_que_significa": "O Cline passa a tratar o modelo local como recurso administrado dentro da ferramenta, com recomendação pelo hardware, ciclo de baixar, carregar e descarregar e troca de modelo num só lugar, o que encurta o caminho para testar agentes de código com o modelo rodando na máquina do desenvolvedor. A confiança por pasta muda o que acontece ao abrir um repositório: regras, skills, hooks e plugins de uma pasta deixam de carregar sem que o usuário confirme a pasta. O efeito colateral está na automação: pipelines que rodam a CLI sem interação numa pasta não confiável passam a falhar com código 1 até receberem `CLINE_TRUST_WORKSPACE=1`, e a troca do modelo padrão em 90 provedores pode mudar o modelo de quem não fixou um. As notas não trazem avaliação de qualidade dos modelos recomendados nem dizem como o encaixe no hardware é calculado.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "a aba Local Models e o `cline local` permitem testar modelos abertos nas máquinas da equipe sem montar infraestrutura própria, com a recomendação pelo hardware como ponto de partida, a ser conferida em tarefas reais."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "rodar o agente com Ollama ou LM Studio mantém o código na máquina do desenvolvedor, e a confiança por pasta impede que regras e hooks de um repositório desconhecido carreguem sem uma decisão explícita."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "automações com a CLI precisam declarar a confiança da pasta com `CLINE_TRUST_WORKSPACE=1` ou passam a encerrar com código 1, e instalações da CLI que usam o GitHub Copilot precisam da variável `COPILOT_GITHUB_TOKEN`."
+    }
+   ],
+   "segmento": "Equipes de desenvolvimento que usam o Cline em estações de trabalho e em CI, com modelos locais ou de provedores, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas oficiais das duas versões no repositório público. O catálogo de modelos recomendados e o cálculo de encaixe no hardware são do próprio Cline, sem avaliação de qualidade publicada nas notas.",
+   "o_que_fazer": "Antes de atualizar a CLI em pipelines, definir `CLINE_TRUST_WORKSPACE=1` só nos jobs que rodam em repositórios controlados pela empresa. Onde a CLI usa o GitHub Copilot, configurar `COPILOT_GITHUB_TOKEN`. Fixar o modelo nas configurações que hoje dependem do padrão do provedor, já que o padrão mudou em 90 provedores. Para avaliar modelos locais, rodar `cline local --json` numa máquina de referência e testar o modelo recomendado num conjunto próprio de tarefas antes de liberá-lo para a equipe.",
+   "acao": "Definir `CLINE_TRUST_WORKSPACE=1` nos jobs de CI confiáveis antes de atualizar a CLI do Cline para a 3.0.77.",
+   "o_que_monitorar": "Os critérios do catálogo de modelos recomendados, avaliações independentes dos modelos sugeridos por hardware e se outros agentes de código adotam a confiança por pasta.",
+   "fontes": [
+    {
+     "nome": "Cline 4.1.29, notas da versão",
+     "url": "https://github.com/cline/cline/releases/tag/v4.1.29"
+    },
+    {
+     "nome": "Cline CLI 3.0.77, notas da versão",
+     "url": "https://github.com/cline/cline/releases/tag/cli-v3.0.77"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Modelo local é conta de memória",
+  "subtitulo": "Pesos e contexto decidem o que cabe na máquina.",
+  "paragrafos": [
+   "Rodar um modelo de linguagem na própria máquina consome memória de dois jeitos. Os pesos ocupam um espaço fixo, que depende do número de parâmetros e da quantização: o mesmo modelo cabe em menos memória com pesos de 4 bits do que com pesos de 16 bits. Além disso, cada pedido em andamento guarda um cache das chaves e valores da atenção, o KV cache, que na maioria das arquiteturas cresce com o tamanho do contexto. Por isso uma janela de contexto maior pede mais memória mesmo sem trocar de modelo, e o controle de contexto por modelo do Cline mexe diretamente nesse custo.",
+   "Quando vários modelos dividem a mesma máquina, alguém precisa decidir quem fica carregado. O roteador do llama.cpp faz isso com duas regras documentadas: `--models-max` limita quantos modelos ficam carregados ao mesmo tempo, e `--models-memory-margin` descarrega os modelos ociosos usados há mais tempo até o novo caber, deixando uma margem livre em cada dispositivo; um modelo que está atendendo pedidos nunca é descarregado. É a política usada em caches comuns: sai primeiro o que foi usado há mais tempo.",
+   "A recomendação por hardware do Cline e os limites do llama.cpp respondem se o modelo cabe na máquina; pelas notas, nenhuma das duas diz se ele resolve bem a tarefa. A escolha continua dependendo de testar o modelo em tarefas reais da equipe, com o tamanho de contexto que ela de fato usa."
+  ]
+ },
+ "ruido": [
+  "O Claude Code 2.1.350 e 2.1.351, publicados na tarde e na noite de 16 de dezembro de 2026, no horário de Brasília, trazem nas notas só “Bug fixes and reliability improvements”; ficam fora por falta de mudança verificável.",
+  "O pré-lançamento 0.179.0-alpha.5.1 do Codex, publicado na noite de 16 de dezembro de 2026, no horário de Brasília, traz no corpo só o nome da versão."
+ ],
+ "metodo": {
+  "fontes": "Coletas automáticas de 16 de dezembro de 2026. A da manhã reuniu 992 itens: GitHub 163, arXiv 249, Hugging Face 85, blogs oficiais 286, X 109 e YouTube 100. A da noite reuniu 420 itens: GitHub 163, arXiv 172 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. A contagem editorial soma as duas coletas: 1.412 brutos, 1.210 após remover 111 itens já vistos na manhã e 91 na noite, 8 candidatos avaliados e dois publicados. Uma varredura adicional das releases de 19 repositórios de ferramentas de IA, dos quais 19 responderam, conferiu datas e versões publicadas até a madrugada de 17 de dezembro de 2026.",
+  "contagem": {
+   "brutos": 1412,
+   "novos": 1210,
+   "candidatos": 8,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 16 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, e os itens dessas fontes na coleta da manhã são resultados de busca sem data de publicação, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.",
+   "As notas do llama.cpp v1.2.0 não trazem medições de desempenho do cache de especialistas nem do ggml v1.3.0.",
+   "As notas do Cline não trazem avaliação de qualidade dos modelos recomendados nem explicam o cálculo de encaixe no hardware."
+  ]
+ },
+ "correcoes": []
+}
