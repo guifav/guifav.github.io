@@ -4744,6 +4744,16 @@ class UniaoContasTest(unittest.TestCase):
         self.assertEqual(ct["pessoa_na_lixeira"], 1)
         self.assertEqual(ft.people["p1"]["emails"]["additionalEmails"], [])
 
+        # 4b) Regressão Codex P2 #2: P só na lixeira impede A de criar outra Pessoa no plano de conversões!
+        ft2 = Fake(people=[person("p1", "p@trash.com", deletedAt="2026-12-01T00:00:00.000Z")])
+        self._link(ft2, "a@trash.com", "p@trash.com")
+        ft2.add(1, "a@trash.com", verified=1)
+        ct2, _ = run(ft2, apply=True)
+        self.assertEqual(ct2["pessoas_a_criar"], 0)
+        self.assertEqual(ct2["pessoa_na_lixeira"], 1)
+        self.assertEqual(len(ft2.people), 1)
+        self.assertEqual(len(ft2.convs), 0)
+
         # 5) Limpeza de conta_email_pedido vencido há > 24h junto de _prune_expired_marks
         fp = Fake()
         fp.db.execute(

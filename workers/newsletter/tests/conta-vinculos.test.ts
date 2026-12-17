@@ -12,7 +12,7 @@ import {
   emailsDaConta,
   resolverConta,
 } from '../src/conta-vinculos.ts';
-import { CURSOS_PROGRESSO, cursoEsquecidoHmac } from '../src/curso-estado.ts';
+import { CURSOS_PROGRESSO, cursoEsquecidoHmac, pararCurso } from '../src/curso-estado.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
 import { entradaCurso, saidaCurso } from '../src/curso-links.ts';
@@ -980,4 +980,82 @@ test('Regressão Codex #2 (rodada 2): confirmação cancelada em adicional ligad
   s2.setNow(NOW + 300);
   assert.equal((await s2.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA2 }))).status, 409);
   assert.equal(rows(s2.db, 'curso_inscricao').length, 0);
+});
+
+test('Regressão Codex P2 #1 (rodada 3): confirmação revogada após inscrição prévia continua 409 depois de unir A->B e remover A', async () => {
+  const s = setup();
+  const A = 'a@exemplo.com';
+  const B = 'b@exemplo.com';
+  const tokB = await token(B);
+
+  const entradaA = await entradaCurso(A, FORGET_KEY, NOW, parseOrigem(new URLSearchParams()));
+  s.setNow(NOW + 100);
+  assert.equal((await s.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA }))).status, 200);
+  assert.equal(rows(s.db, 'curso_inscricao').length, 1);
+
+  s.setNow(NOW + 200);
+  const sairA = await saidaCurso(A, FORGET_KEY);
+  assert.equal((await s.run(new Request(`https://insights.guifav.dev/curso/descadastro?${sairA}`, { method: 'POST' }))).status, 204);
+  assert.equal((await s.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA }))).status, 409);
+
+  s.setNow(NOW + 300);
+  await s.run(reqJson('/conta/vinculos', 'POST', tokB, { email: A }));
+  const tAB = extractLinkToken(s.sent[s.sent.length - 1]);
+  assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tokB, { token: tAB }))).status, 200);
+
+  s.setNow(NOW + 400);
+  assert.equal((await s.run(reqJson('/conta/vinculos', 'DELETE', tokB, { email: A }))).status, 200);
+
+  const sentBefore = s.sent.length;
+  s.setNow(NOW + 500);
+  const rReplay = await s.run(new Request('https://insights.guifav.dev/curso/confirmar', { method: 'POST', body: entradaA }));
+  assert.equal(rReplay.status, 409);
+  assert.equal(rows(s.db, 'curso_inscricao').filter((r) => r.email === A).length, 0);
+  assert.equal(s.sent.length, sentBefore);
+});
+
+test('Regressão Kimi P2 #3: pararCurso interrompido por união P->C entre resolverConta e db.batch refaz no novo principal C; bounce em A não segue para P', async () => {
+  const P = 'p@exemplo.com';
+  const A = 'a@exemplo.com';
+  const C = 'c@exemplo.com';
+
+  let armarInterleaving = false;
+  let disparou = false;
+  const s = setup({
+    batchHook: async (base) => {
+      if (!armarInterleaving || disparou) return;
+      disparou = true;
+      await base.prepare('UPDATE curso_inscricao SET email = ? WHERE email = ?').bind(C, P).run();
+      await base.prepare('UPDATE conta_email SET principal = ? WHERE principal = ?').bind(C, P).run();
+      await base.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').bind(P, C, NOW_ISO).run();
+    },
+  });
+
+  s.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidP', ?)")
+    .run(P, NOW_ISO);
+  s.db.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').run(A, P, NOW_ISO);
+
+  const sairA = await saidaCurso(A, FORGET_KEY);
+  s.setNow(NOW + 500);
+  armarInterleaving = true;
+  const rSair = await s.run(new Request(`https://insights.guifav.dev/curso/descadastro?${sairA}`, { method: 'POST' }));
+  assert.equal(rSair.status, 204);
+  assert.equal(disparou, true);
+
+  const ci = rows(s.db, 'curso_inscricao');
+  assert.equal(ci.length, 1);
+  assert.equal(ci[0].email, C);
+  assert.equal(ci[0].status, 'unsubscribed');
+  assert.equal(ci[0].emails, 0);
+
+  // bounce em adicional NÃO deve seguir conta_email até o principal.
+  const sBounce = setup();
+  sBounce.db.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES ('chatgpt-no-dia-a-dia', ?, 'active', 1, 'google_login', 'UidP', ?)")
+    .run(P, NOW_ISO);
+  sBounce.db.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').run(A, P, NOW_ISO);
+  await pararCurso({ DB: sBounce.dbBinding, FORGET_HMAC_KEY: FORGET_KEY }, A, NOW_ISO, 'bounced');
+  const ciBounce = rows(sBounce.db, 'curso_inscricao');
+  assert.equal(ciBounce[0].email, P);
+  assert.equal(ciBounce[0].status, 'active');
+  assert.equal(ciBounce[0].emails, 1);
 });

@@ -1548,8 +1548,10 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
 
         # Reconciliação das contas unidas no Twenty antes do plano de conversões (#304).
         unlinked_zero_person_accounts: dict[str, tuple[str, list[str]]] = {}
+        trashed_account_emails: set[str] = set()
         for princ, acc_emails in accounts.items():
             if any(em in trashed and not idx.get(em) for em in acc_emails):
+                trashed_account_emails.update(acc_emails)
                 continue
             active_persons: list[dict] = []
             seen_pids: set[str] = set()
@@ -1613,7 +1615,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                 g["rows"] += rs
                 continue
             persons = idx.get(email) or []
-            if not persons and email in trashed:
+            if not persons and (email in trashed or email in trashed_account_emails):
                 counts["pessoa_na_lixeira"] += len(rs)  # fica pendente: restaurar ou apagar de vez é decisão humana
                 continue
             if not persons and not any(r["verified"] for r in rs):

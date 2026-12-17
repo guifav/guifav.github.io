@@ -10,7 +10,7 @@ import { bloqueadoHmac, checkBloqueado } from './bloqueio.ts';
 import type { ContaDeps, ContaEnv } from './conta.ts';
 import { DEFAULT_CONTA_FROM } from './conta.ts';
 import { motivo, sha256Hex, type D1Like, type D1Stmt } from './conversoes.ts';
-import { CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
+import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { normalizeEmail } from './email.ts';
 import { heatingOptoutHmac } from './forget.ts';
 import { parseJsonObject } from './material-envio.ts';
@@ -644,6 +644,7 @@ function buildUniaoStatements(
   nowIso: string,
   adicionaisSnapshot: string[],
   restricaoHmacs: RestricaoHmacs,
+  chatgptHmacA: string,
 ): D1Stmt[] {
   const stmts: D1Stmt[] = [];
 
@@ -815,6 +816,21 @@ function buildUniaoStatements(
       .bind(P, P, A),
   );
   stmts.push(db.prepare('DELETE FROM curso_email_envio WHERE email = ?').bind(A));
+  // Preserva a trava de confirmação cancelada de A caso A tivesse inscrição com descadastro/saída
+  // e volte a se separar depois via DELETE /conta/vinculos.
+  stmts.push(
+    db
+      .prepare(
+        `INSERT INTO curso_confirmacao_cancelada (email_hmac, cancelada_em)
+         SELECT ?, coalesce(opcao_em, criada_em)
+         FROM curso_inscricao
+         WHERE curso = ? AND email = ?
+           AND (opcao_em IS NOT NULL OR status IN ('unsubscribed', 'bounced'))
+           AND NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
+         ON CONFLICT (email_hmac) DO UPDATE SET cancelada_em = max(cancelada_em, excluded.cancelada_em)`,
+      )
+      .bind(chatgptHmacA, CHATGPT, A, `curso:${CHATGPT}`, chatgptHmacA),
+  );
   stmts.push(db.prepare('DELETE FROM curso_inscricao WHERE email = ?').bind(A));
 
   // 3. curso_progresso: copiar mantendo min(assistida_em), apagar de A, igualar uid de cada curso.
@@ -954,6 +970,7 @@ export async function handlePostVinculosConfirmar(
 
   const emailA = av.pedido.email;
   const adicionaisSnapshot = [...av.adicionaisP.map((x) => x.email), ...av.outrosA.map((x) => x.email)];
+  const chatgptHmacA = await cursoEsquecidoHmac(CHATGPT, emailA, env.FORGET_HMAC_KEY);
   const stmts = buildUniaoStatements(
     env.DB,
     principal,
@@ -962,6 +979,7 @@ export async function handlePostVinculosConfirmar(
     av.nowIso,
     adicionaisSnapshot,
     av.restricaoHmacs,
+    chatgptHmacA,
   );
 
   try {

@@ -41,32 +41,76 @@ export async function pararCurso(
   status: 'bounced' | 'unsubscribed',
   origem?: string,
 ) {
-  const guard = await guardaCurso(email, env);
   if (!env.DB.batch) throw new Error('lote indisponível');
-  const qAdds = env.DB.prepare('SELECT email FROM conta_email WHERE principal = ?').bind(email);
-  if (typeof qAdds.all !== 'function') throw new Error('consulta indisponível');
-  const resAdds = await qAdds.all<{ email: unknown }>();
-  const alvos = new Set<string>([email]);
-  if (origem) alvos.add(origem);
-  for (const r of Array.isArray(resAdds?.results) ? resAdds.results : []) {
-    if (typeof r?.email === 'string' && r.email) alvos.add(r.email);
-  }
-  const stmts = [];
-  for (const alvo of alvos) {
-    const g = alvo === email ? guard : await guardaCurso(alvo, env);
+  const seguirPrincipal = status !== 'bounced';
+  const maxTentativas = seguirPrincipal ? 3 : 1;
+  let alvoAtual = email;
+
+  for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
+    if (seguirPrincipal) {
+      const link = await env.DB
+        .prepare('SELECT principal FROM conta_email WHERE email = ?')
+        .bind(alvoAtual)
+        .first<{ principal: unknown }>();
+      if (link && typeof link.principal === 'string' && link.principal) {
+        alvoAtual = link.principal;
+      }
+    }
+    const guard = await guardaCurso(alvoAtual, env);
+    const qAdds = env.DB.prepare('SELECT email FROM conta_email WHERE principal = ?').bind(alvoAtual);
+    if (typeof qAdds.all !== 'function') throw new Error('consulta indisponível');
+    const resAdds = await qAdds.all<{ email: unknown }>();
+    const alvos = new Set<string>([alvoAtual]);
+    if (origem) alvos.add(origem);
+    if (email !== alvoAtual) alvos.add(email);
+    for (const r of Array.isArray(resAdds?.results) ? resAdds.results : []) {
+      if (typeof r?.email === 'string' && r.email) alvos.add(r.email);
+    }
+
+    const stmts = [];
+    if (seguirPrincipal) {
+      // Guarda transacional: se alvoAtual virar adicional durante a leitura, aborta CHECK e repete no novo principal.
+      stmts.push(
+        env.DB
+          .prepare(
+            `INSERT INTO curso_confirmacao_cancelada(email_hmac, cancelada_em)
+             SELECT 'guard:principal', ''
+             WHERE EXISTS (SELECT 1 FROM conta_email WHERE email = ?)`,
+          )
+          .bind(alvoAtual),
+      );
+    }
+    for (const alvo of alvos) {
+      const g = alvo === alvoAtual ? guard : await guardaCurso(alvo, env);
+      stmts.push(
+        env.DB.prepare(`INSERT INTO curso_confirmacao_cancelada(email_hmac,cancelada_em)
+          SELECT ?,? WHERE ${PERMITIDO} AND NOT EXISTS (
+            SELECT 1 FROM curso_inscricao WHERE curso=? AND email=?)
+          ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
+          .bind(g[1], quando, ...g, CHATGPT, alvo),
+      );
+    }
     stmts.push(
-      env.DB.prepare(`INSERT INTO curso_confirmacao_cancelada(email_hmac,cancelada_em)
-        SELECT ?,? WHERE ${PERMITIDO} AND NOT EXISTS (
-          SELECT 1 FROM curso_inscricao WHERE curso=? AND email=?)
-        ON CONFLICT(email_hmac) DO UPDATE SET cancelada_em=max(cancelada_em,excluded.cancelada_em)`)
-        .bind(g[1], quando, ...g, CHATGPT, alvo),
+      env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
+        opcao_versao=opcao_versao+1, opcao_em=max(coalesce(opcao_em,''),?)
+      WHERE curso=? AND email=? AND ${PERMITIDO}`)
+        .bind(status, quando, CHATGPT, alvoAtual, ...guard),
     );
+
+    try {
+      await env.DB.batch(stmts);
+      return;
+    } catch (e) {
+      if (!seguirPrincipal || tentativa === maxTentativas - 1) throw e;
+      const novoLink = await env.DB
+        .prepare('SELECT principal FROM conta_email WHERE email = ?')
+        .bind(alvoAtual)
+        .first<{ principal: unknown }>();
+      if (novoLink && typeof novoLink.principal === 'string' && novoLink.principal && novoLink.principal !== alvoAtual) {
+        alvoAtual = novoLink.principal;
+        continue;
+      }
+      throw e;
+    }
   }
-  stmts.push(
-    env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
-      opcao_versao=opcao_versao+1, opcao_em=max(coalesce(opcao_em,''),?)
-    WHERE curso=? AND email=? AND ${PERMITIDO}`)
-      .bind(status, quando, CHATGPT, email, ...guard),
-  );
-  await env.DB.batch(stmts);
 }
