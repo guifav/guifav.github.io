@@ -616,3 +616,33 @@ test('PUT com only_existing: true atualiza existente (200) e responde 404 sem in
   );
   assert.equal(rInsFalse.status, 200);
 });
+
+test('Cenário 7 (#304): erro em resolverConta em /conta/salvos responde 500 sem gravar', async () => {
+  const s = setup({ d1Falha: /FROM conta_email/ });
+  const tok = await token();
+  const logs = await capturaErros(async () => {
+    assert.equal((await s.run(req('/conta/salvos', { method: 'GET', tok }))).status, 500);
+    assert.equal(
+      (await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'novo-artigo' }) }))).status,
+      500,
+    );
+  });
+  assert.equal(s.salvos().length, 0);
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});
+
+test('Cenário 13 (#304): GET /conta/salvos lista até 2000 artigos unidos mantendo teto de 500 no PUT para artigo novo', async () => {
+  const s = setup();
+  const ins = s.db.prepare('INSERT INTO saved_articles (email, slug, read, saved_at, updated_at) VALUES (?, ?, 0, ?, ?)');
+  for (let i = 0; i < 650; i++) {
+    ins.run('leitor@exemplo.com', `unido-${String(i).padStart(4, '0')}`, NOW_ISO, NOW_ISO);
+  }
+  const tok = await token();
+  const rGet = await s.run(req('/conta/salvos', { method: 'GET', tok }));
+  assert.equal(rGet.status, 200);
+  const body = (await rGet.json()) as { salvos: Array<{ slug: string }> };
+  assert.equal(body.salvos.length, 650);
+
+  const rPut = await s.run(req('/conta/salvos', { method: 'PUT', tok, body: JSON.stringify({ slug: 'artigo-extra' }) }));
+  assert.equal(rPut.status, 409);
+});

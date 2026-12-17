@@ -10,17 +10,15 @@
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
 // restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até 256 bytes no Sutskever e 1024 no ChatGPT.
 import { verifyIdToken, extractBearer } from './identidade.ts';
-import { CHATGPT, cursoEsquecidoHmac } from './curso-estado.ts';
+import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
+import { resolverConta } from './conta-vinculos.ts';
 import { aposAula } from './curso-envio.ts';
 import type { Env, Deps } from './index.ts';
-export { CHATGPT, cursoEsquecidoHmac } from './curso-estado.ts';
+export { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { motivo } from './conversoes.ts';
 import { parseOrigem } from './origem.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
-
-/** Catálogo dos cursos do site com progresso: slug -> número de aulas (alinhar com CURSOS em heating_sync.py). */
-export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
 
 /** Inclui a origem da visita e a indicação de sincronização no curso de texto. */
 export const CURSO_BODY_MAX = 256;
@@ -111,9 +109,17 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
     return empty(401, h);
   }
 
+  let email: string;
+  try {
+    email = await resolverConta(env.DB, v.email);
+  } catch (e) {
+    console.error(`curso/progresso resolverConta falhou: ${motivo(e)}`);
+    return plain(500, 'falha ao ler o progresso', h);
+  }
+
   if (curso === CHATGPT) {
     try {
-      return await progressoTexto(req.method, env, deps, v.email, v.uid, aula, form, new Date(deps.now()).toISOString(), h);
+      return await progressoTexto(req.method, env, deps, email, v.uid, aula, form, new Date(deps.now()).toISOString(), h);
     } catch (e) {
       console.error('curso/progresso: falha no curso de texto', (e as Error)?.name);
       return plain(500, 'falha no progresso', h);
@@ -126,7 +132,7 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
       const row = await env.DB
         .prepare(`SELECT group_concat(aula, ',') AS a FROM
             (SELECT aula FROM curso_progresso WHERE curso = ? AND email = ? ORDER BY aula)`)
-        .bind(curso, v.email)
+        .bind(curso, email)
         .first<{ a: string | null }>();
       const nums: number[] = row?.a ? row.a.split(',').map(Number).sort((x, y) => x - y) : [];
       const body = JSON.stringify({ inscrito: nums.includes(0), aulas: nums.filter((n) => n >= 1) });
@@ -142,7 +148,7 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
   const aulas = aula === 0 ? [0] : [0, aula as number];
   let changes = -1;
   try {
-    const esquecido = await cursoEsquecidoHmac(curso, v.email, env.FORGET_HMAC_KEY);
+    const esquecido = await cursoEsquecidoHmac(curso, email, env.FORGET_HMAC_KEY);
     for (const n of aulas) {
       // A guarda da remoção do curso vai na mesma instrução do INSERT (sem corrida com o --forget-curso).
       const res = await env.DB
@@ -150,7 +156,7 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
           SELECT ?, ?, ?, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
           ON CONFLICT(curso, email, aula) DO NOTHING`)
-        .bind(curso, v.email, n, v.uid, when, `curso:${curso}`, esquecido)
+        .bind(curso, email, n, v.uid, when, `curso:${curso}`, esquecido)
         .run();
       const c = res?.meta?.changes;
       if (typeof c !== 'number') {

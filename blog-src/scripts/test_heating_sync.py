@@ -4387,5 +4387,102 @@ class Ga4EBigQueryTest(unittest.TestCase):
         self.assertEqual(g.people["p1"]["heatingNota"], 12)
 
 
+class UniaoHeatingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lock = os.path.join(self.tmp.name, "heating.lock")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _cli(self, fake, *args, stdin=None, ga4_delete=None):
+        out, err = io.StringIO(), io.StringIO()
+        keys = [*ENV, "CONVERSOES_SYNC_LOCK", "HEATING_EXCLUDE", "HEATING_GCP_SA_FILE", "HEATING_EMAIL_DESDE", "HEATING_GA4_DESDE"]
+        old = {k: os.environ.get(k) for k in keys}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = self.lock
+        for opt_k in ("HEATING_EXCLUDE", "HEATING_GCP_SA_FILE", "HEATING_EMAIL_DESDE", "HEATING_GA4_DESDE"):
+            os.environ.pop(opt_k, None)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = H.main(
+                    list(args),
+                    transport=fake,
+                    sleep=lambda s: None,
+                    stdin=io.StringIO(stdin) if stdin is not None else None,
+                    now_dt=NOW,
+                    ler_curso=lambda _s: [],
+                    ga4_delete=ga4_delete,
+                )
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_cen9_optout_e_forget_curso_por_adicional_alcancam_todos(self):
+        P, A = "princ@heat.com", "add@heat.com"
+        f = Fake(people=[person("p1", P, extra=[A])], schema=True)
+        f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (A, P, NOW_ISO))
+        for em, uid in ((P, "UidP1"), (A, "UidA1")):
+            f.db.execute("INSERT INTO site_identities (uid, email, linked_at) VALUES (?, ?, ?)", (uid, em, NOW_ISO))
+            f.db.execute(
+                "INSERT INTO curso_inscricao (curso, email, status, emails, fonte, criada_em) VALUES (?, ?, 'active', 1, 'site', ?)",
+                (SLUG, em, NOW_ISO),
+            )
+            f.db.execute("INSERT INTO curso_progresso VALUES (?, ?, ?, ?, ?)", (SLUG, em, 1, uid, NOW_ISO))
+        f.db.commit()
+
+        # --forget-curso por A alcança P e A, imprime emails_da_conta: 2 sem endereço e mantém conta_email intacta.
+        rc_fc_dry, out_fc_dry, _ = self._cli(f, "--forget-curso", SLUG, stdin=f"{A}\n")
+        self.assertEqual(rc_fc_dry, 0)
+        self.assertIn("emails_da_conta: 2", out_fc_dry)
+        self.assertNotIn("princ", out_fc_dry.lower())
+        self.assertNotIn("add@", out_fc_dry.lower())
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_esquecido").fetchone()[0], 0)
+
+        rc_fc, out_fc, _ = self._cli(f, "--forget-curso", SLUG, "--apply", stdin=f"{A}\n")
+        self.assertEqual(rc_fc, 0, out_fc)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_esquecido").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_inscricao").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+
+        # --optout por A grava heating_optout para P e A e retorna código 2 (fila GA4 sem credencial GCP) mantendo conta_email.
+        rc_opt, out_opt, _ = self._cli(f, "--optout", "--apply", stdin=f"{A}\n")
+        self.assertEqual(rc_opt, 2, out_opt)
+        self.assertIn("emails_da_conta: 2", out_opt)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM heating_optout").fetchone()[0], 2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+
+    def test_cen11_heating_apos_uniao_nao_duplica_aula_e_apaga_inscricao_do_adicional(self):
+        P, A = "p@curso.com", "a@curso.com"
+        iid_p = H.inscricao_id(SLUG, P)
+        iid_a = H.inscricao_id(SLUG, A)
+        f = Fake(people=[person("p1", P, extra=[A])], schema=True)
+        f.enrolls["e-p"] = {"id": "e-p", "inscricaoId": iid_p, "curso": H.curso_option_value(SLUG), "pessoaId": "p1", "aulasConcluidas": 1}
+        f.enrolls["e-a"] = {"id": "e-a", "inscricaoId": iid_a, "curso": H.curso_option_value(SLUG), "pessoaId": "p1", "aulasConcluidas": 1}
+
+        f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (A, P, NOW_ISO))
+        f.db.execute(
+            "INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES (?, ?, 'active', 1, 'site', 'UidP', ?)",
+            (SLUG, P, ago(days=2)),
+        )
+        # Apenas 2 aulas distintas em P (após a união): não deve contar duplicado!
+        f.db.execute("INSERT INTO curso_progresso VALUES (?, ?, 0, 'UidP', ?)", (SLUG, P, ago(days=2)))
+        f.db.execute("INSERT INTO curso_progresso VALUES (?, ?, 1, 'UidP', ?)", (SLUG, P, ago(days=2)))
+        f.db.execute("INSERT INTO curso_progresso VALUES (?, ?, 2, 'UidP', ?)", (SLUG, P, ago(days=1)))
+        f.db.commit()
+
+        counts_dry, _ = run_job(f, apply=False)
+        self.assertEqual(counts_dry["inscricoes_unidas_apagadas"], 1)
+        self.assertIn("e-a", f.enrolls)
+
+        counts_app, _ = run_job(f, apply=True)
+        self.assertEqual(counts_app["inscricoes_unidas_apagadas"], 1)
+        self.assertNotIn("e-a", f.enrolls)
+        self.assertIn("e-p", f.enrolls)
+        self.assertEqual(f.enrolls["e-p"]["aulasConcluidas"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

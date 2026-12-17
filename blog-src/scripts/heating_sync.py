@@ -444,6 +444,7 @@ RUN_COUNT_KEYS = (
     "pessoas_criadas",
     "inscricoes_criadas",
     "inscricoes_atualizadas",
+    "inscricoes_unidas_apagadas",
     "sem_pessoa",
     "pessoa_na_lixeira",
 )
@@ -1761,6 +1762,11 @@ def run(
                 uid_to_email[u] = em
 
     # Metadados e registros do Twenty (com lixeira).
+    united_additionals = {
+        r["email"].strip().lower()
+        for r in c.d1("SELECT email FROM conta_email")
+        if isinstance(r.get("email"), str) and r["email"].strip()
+    }
     meta = read_metadata(c)
     people = CS.list_records(c, "people")
     existing_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
@@ -2160,7 +2166,15 @@ def run(
     counts["pessoas_atualizadas"] = len(person_updates)
     counts["pessoas_limpas"] = len(person_clears)
 
-    # 4c) Inscrições em curso (`courseEnrollment`): criação e atualização para cursos disponíveis nesta rodada.
+    # 4c) Inscrições em curso (`courseEnrollment`): remover inscrições de emails adicionais em cursos `fonte: "d1"` (#304),
+    #     depois criar e atualizar para cursos disponíveis nesta rodada.
+    d1_slugs = [slug for slug, cfg in CURSOS.items() if cfg.get("fonte") == "d1"]
+    united_iids = {inscricao_id(slug, ad) for slug in d1_slugs for ad in united_additionals}
+    enrolls_to_delete_united = [x for x in existing_enrolls if x.get("inscricaoId") in united_iids]
+    counts["inscricoes_unidas_apagadas"] = len(enrolls_to_delete_united)
+    if enrolls_to_delete_united:
+        existing_enrolls = [x for x in existing_enrolls if x.get("inscricaoId") not in united_iids]
+
     enroll_by_iid = {x["inscricaoId"]: x for x in existing_enrolls if x.get("inscricaoId")}
     enrolls_to_create: list[tuple[str, dict, dict | None]] = []  # (email, insc, heating|None)
     enrolls_to_update: list[tuple[str, dict]] = []  # (enroll_id, patch)
@@ -2277,7 +2291,10 @@ def run(
         for pid, patch in person_clears:
             c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(pid)}", patch, op="limpar heating da pessoa")
 
-        # 5c) Cria e atualiza Inscrições em curso.
+        # 5c) Apaga inscrições antigas de emails adicionais em cursos D1 e cria/atualiza Inscrições em curso.
+        for x in enrolls_to_delete_united:
+            c.twenty("DELETE", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar inscrição em curso")
+
         created_enrolls_by_email: dict[str, list[tuple[str, bool]]] = {}
         for email, insc, h in enrolls_to_create:
             persons = idx.get(email) or []
@@ -2745,23 +2762,39 @@ def main(
             if len(lines) != 1:
                 flag = "--optout" if a.optout else "--forget-curso"
                 raise SyncError(f"{flag} espera exatamente um email na entrada padrão")
-            if a.optout:
-                counts = optout(
-                    c,
-                    lines[0],
-                    apply=a.apply,
-                    forget_key=forget_key,
-                    ga4_delete=ga4_delete,
-                    bq_delete=bq_delete,
-                    now_dt=now_dt,
-                )
-                if a.apply and (counts.get("ga4_remocao_pendente", 0) > 0 or counts.get("bq_remocao_falhou", 0) > 0
-                                or counts.get("bq_sessoes_excedidas", 0) > 0
-                                or counts.get("ga4_fila_pendente_total", 0) > 0
-                                or counts.get("bq_fila_com_erro_total", 0) > 0):
-                    rc = 2
-            else:
-                forget_curso(c, a.forget_curso, lines[0], apply=a.apply, forget_key=forget_key)
+            emails = CS.emails_da_conta(c, lines[0])
+            print(f"emails_da_conta: {len(emails)}")
+            had_error = False
+            any_rc2 = False
+            for em in emails:
+                try:
+                    if a.optout:
+                        counts = optout(
+                            c,
+                            em,
+                            apply=a.apply,
+                            forget_key=forget_key,
+                            ga4_delete=ga4_delete,
+                            bq_delete=bq_delete,
+                            now_dt=now_dt,
+                        )
+                        if a.apply and (
+                            counts.get("ga4_remocao_pendente", 0) > 0
+                            or counts.get("bq_remocao_falhou", 0) > 0
+                            or counts.get("bq_sessoes_excedidas", 0) > 0
+                            or counts.get("ga4_fila_pendente_total", 0) > 0
+                            or counts.get("bq_fila_com_erro_total", 0) > 0
+                        ):
+                            any_rc2 = True
+                    else:
+                        forget_curso(c, a.forget_curso, em, apply=a.apply, forget_key=forget_key)
+                except SyncError as e:
+                    print(f"ERRO: {e}", file=sys.stderr)
+                    had_error = True
+                except Exception as e:  # noqa: BLE001
+                    print(f"ERRO: falha inesperada ({type(e).__name__})", file=sys.stderr)
+                    had_error = True
+            rc = 1 if had_error else (2 if any_rc2 else 0)
         else:
             run(
                 c,

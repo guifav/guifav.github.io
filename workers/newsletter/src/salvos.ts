@@ -9,6 +9,7 @@ import { motivo, type D1Like } from './conversoes.ts';
 export const SAVED_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,179}$/;
 export const SAVED_AT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$/;
 export const SAVED_MAX_ITEMS = 500;
+export const SAVED_LIST_MAX = 2000;
 
 export interface SavedArticle {
   slug: string;
@@ -111,7 +112,7 @@ export async function handleGetSalvos(
          ORDER BY saved_at DESC, slug ASC
          LIMIT ?`,
       )
-      .bind(email, SAVED_MAX_ITEMS);
+      .bind(email, SAVED_LIST_MAX);
     if (typeof stmt.all !== 'function') {
       throw new Error('D1Stmt sem all()');
     }

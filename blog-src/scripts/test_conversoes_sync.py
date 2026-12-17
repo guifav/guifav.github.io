@@ -4589,5 +4589,162 @@ class ForgetExclusaoTest(unittest.TestCase):
                 self.assertEqual(self._d1_counts(f, "erro.pre@horizonte.com.br", lgpd_h), (0, 0, 0, 0))
 
 
+class UniaoContasTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lock = os.path.join(self.tmp.name, "sync.lock")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _cli(self, fake, *args, stdin=None, ga4_delete=None):
+        out, err = io.StringIO(), io.StringIO()
+        old = {k: os.environ.get(k) for k in [*ENV, "CONVERSOES_SYNC_LOCK", "FORGET_HMAC_KEY"]}
+        os.environ.update(ENV)
+        os.environ["CONVERSOES_SYNC_LOCK"] = self.lock
+        os.environ["FORGET_HMAC_KEY"] = FORGET_KEY
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = S.main(
+                    list(args),
+                    transport=fake,
+                    sleep=lambda s: None,
+                    stdin=io.StringIO(stdin) if stdin is not None else None,
+                    ga4_delete=ga4_delete,
+                )
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _link(self, fake, email, principal, ts="2026-12-10T10:00:00.000Z"):
+        fake.db.execute(
+            "INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)",
+            (email, principal, ts),
+        )
+        fake.db.commit()
+
+    def test_cen9_emails_da_conta_e_forget_por_adicional_com_falha_e_codigo_2(self):
+        P, A = "princ@uniao.com", "add@uniao.com"
+        f = Fake(people=[person("p1", P, extra=[A])])
+        self._link(f, A, P)
+        f.add(1, P)
+        f.add(2, A)
+        run(f, apply=True)
+        c_cli = S.TS.Clients(ENV, f, sleep=lambda s: None)
+        self.assertEqual(S.emails_da_conta(c_cli, A), [P, A])
+        self.assertEqual(S.emails_da_conta(c_cli, P), [P, A])
+        self.assertEqual(S.emails_da_conta(c_cli, "solo@uniao.com"), ["solo@uniao.com"])
+
+        # Simulação pelo adicional alcança os 2 emails e imprime emails_da_conta: 2 sem endereço.
+        rc_dry, out_dry, _ = self._cli(f, "--forget", stdin=f"{A}\n")
+        self.assertEqual(rc_dry, 0)
+        self.assertIn("emails_da_conta: 2", out_dry)
+        self.assertNotIn("princ", out_dry.lower())
+        self.assertNotIn("add@", out_dry.lower())
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+
+        # Se --forget falhar no meio (SyncError), vínculos permanecem e saída é 1.
+        f.fail = lambda m, p, d: (500, {"errors": [{"message": "falha twenty"}]}) if p == "/metadata" else None
+        rc_err, _, err_txt = self._cli(f, "--forget", "--apply", stdin=f"{A}\n")
+        self.assertEqual(rc_err, 1)
+        self.assertIn("ERRO:", err_txt)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+
+        # Código 2 por fila do GA4 (sem credencial GCP) NÃO impede apagar conta_email e conta_email_pedido no fim!
+        f.fail = None
+        f.db.execute(
+            "INSERT INTO site_identities (uid, email, linked_at) VALUES (?, ?, ?)",
+            ("UidPrinc1", P, "2026-12-10T10:00:00.000Z"),
+        )
+        f.db.execute(
+            "INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em) VALUES (?, ?, ?, ?, ?)",
+            ("a" * 64, P, "outro@uniao.com", "2026-12-10T10:00:00.000Z", "2026-12-10T11:00:00.000Z"),
+        )
+        f.db.commit()
+        rc_2, out_2, _ = self._cli(f, "--forget", "--apply", stdin=f"{A}\n")
+        self.assertEqual(rc_2, 2, out_2)
+        self.assertIn("emails_da_conta: 2", out_2)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conversions").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 0)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email_pedido").fetchone()[0], 0)
+
+    def test_cen12_reconciliacao_1_pessoa_2_pessoas_0_pessoas_lixeira_e_limpeza_pedidos(self):
+        # 1a) 1 Pessoa com parte dos emails, SEM conversão pendente -> acrescenta adicional e preserva os existentes!
+        f1 = Fake(people=[person("p1", "p@x.com", extra=["antigo@x.com"])])
+        self._link(f1, "novo@x.com", "p@x.com")
+        c_dry, _ = run(f1, apply=False)
+        self.assertEqual(c_dry["pessoas_a_atualizar"], 1)
+        self.assertEqual(f1.people["p1"]["emails"]["additionalEmails"], ["antigo@x.com"])
+        c_app, out_app = run(f1, apply=True)
+        self.assertEqual(c_app["pessoas_a_atualizar"], 1)
+        self.assertEqual(f1.people["p1"]["emails"]["primaryEmail"], "p@x.com")
+        self.assertEqual(f1.people["p1"]["emails"]["additionalEmails"], ["antigo@x.com", "novo@x.com"])
+        self.assertIn("gravado", out_app)
+
+        # 1b) 1 Pessoa já com todos os emails -> nada
+        c_noop, _ = run(f1, apply=True)
+        self.assertEqual(c_noop["pessoas_a_atualizar"], 0)
+        self.assertEqual(c_noop["pessoas_a_juntar"], 0)
+
+        # 2) 2 Pessoas ativas distintas -> não junta, conta em pessoas_a_juntar
+        f2 = Fake(people=[person("p1", "p@y.com"), person("p2", "a@y.com")])
+        self._link(f2, "a@y.com", "p@y.com")
+        c2, _ = run(f2, apply=True)
+        self.assertEqual(c2["pessoas_a_juntar"], 1)
+        self.assertEqual(f2.people["p1"]["emails"]["additionalEmails"], [])
+        self.assertEqual(f2.people["p2"]["emails"]["additionalEmails"], [])
+
+        # 3) 0 Pessoas no Twenty + conversão pendente nos dois emails -> grupo único, principal em primaryEmail e adicional em additionalEmails
+        f0 = Fake()
+        self._link(f0, "a@z.com", "p@z.com")
+        f0.add(1, "p@z.com", action="site_login", material=None, interests=(), verified=1)
+        f0.add(2, "a@z.com", action="material_download", material="planilha-custos-ia", verified=1)
+        c0, _ = run(f0, apply=True)
+        self.assertEqual(c0["pessoas_a_criar"], 1)
+        self.assertEqual(len(f0.people), 1)
+        p_new = next(iter(f0.people.values()))
+        self.assertEqual(p_new["emails"], {"primaryEmail": "p@z.com", "additionalEmails": ["a@z.com"]})
+        self.assertEqual(len(f0.convs), 2)
+        self.assertEqual({cv["pessoaId"] for cv in f0.convs.values()}, {p_new["id"]})
+
+        # 3b) 0 Pessoas + apenas pedidos não comprovados -> ficam em pedido_sem_pessoa; se um comprovar, cria 1 Pessoa para os 2!
+        f0u = Fake()
+        self._link(f0u, "a@u.com", "p@u.com")
+        f0u.add(1, "p@u.com", action="material_request", verified=0)
+        f0u.add(2, "a@u.com", action="material_request", verified=0)
+        c0u, _ = run(f0u, apply=True)
+        self.assertEqual(c0u["pedido_sem_pessoa"], 2)
+        self.assertEqual(c0u["pessoas_a_criar"], 0)
+        self.assertEqual(len(f0u.people), 0)
+
+        # 4) Algum dos emails só na lixeira sem Pessoa ativa -> nada (vale regra de hoje)
+        ft = Fake(people=[person("p1", "p@t.com"), person("p2", "lixo@t.com", deletedAt="2026-12-01T00:00:00.000Z")])
+        self._link(ft, "lixo@t.com", "p@t.com")
+        ft.add(1, "lixo@t.com", verified=1)
+        ct, _ = run(ft, apply=True)
+        self.assertEqual(ct["pessoas_a_juntar"], 0)
+        self.assertEqual(ct["pessoa_na_lixeira"], 1)
+        self.assertEqual(ft.people["p1"]["emails"]["additionalEmails"], [])
+
+        # 5) Limpeza de conta_email_pedido vencido há > 24h junto de _prune_expired_marks
+        fp = Fake()
+        fp.db.execute(
+            "INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em) VALUES (?, ?, ?, ?, ?)",
+            ("1" * 64, "p@l.com", "a@l.com", "2020-01-01T00:00:00.000Z", "2020-01-01T01:00:00.000Z"),
+        )
+        fp.db.execute(
+            "INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em) VALUES (?, ?, ?, ?, ?)",
+            ("2" * 64, "p@l.com", "b@l.com", "2099-01-01T00:00:00.000Z", "2099-01-01T01:00:00.000Z"),
+        )
+        fp.db.commit()
+        cp_dry, _ = run(fp, apply=False)
+        self.assertEqual(cp_dry["pedidos_vinculo_vencidos"], 1)
+        cp_app, _ = run(fp, apply=True)
+        self.assertEqual(cp_app["pedidos_vinculo_vencidos"], 1)
+        rem = [r[0] for r in fp.db.execute("SELECT token_hash FROM conta_email_pedido").fetchall()]
+        self.assertEqual(rem, ["2" * 64])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -406,3 +406,15 @@ test('Reativar uma inscrição importada não repete as boas-vindas nem troca o 
   assert.deepEqual([i.status,i.sem_praticar,i.uid],['active',0,'Historico']);
   assert.equal(s.emails.length,0);
 });
+
+test('Cenário 7 (#304): erro em resolverConta em /curso/progresso responde 500 sem gravar (Sutskever e ChatGPT)', async () => {
+  const s = setup({ d1Falha: /FROM conta_email/ });
+  const logs = await capturaErros(async () => {
+    assert.equal((await get(s, '?curso=sutskever-30')).status, 500);
+    assert.equal((await post(s, 'curso=sutskever-30&aula=1')).status, 500);
+    assert.equal((await post(s, `curso=${chat}&aula=1`)).status, 500);
+  });
+  assert.equal(s.prog().length, 0);
+  assert.equal(rows(s.db, 'curso_inscricao').length, 0);
+  assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});

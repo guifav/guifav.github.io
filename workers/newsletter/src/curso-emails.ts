@@ -10,6 +10,7 @@ import { normalizeEmail } from './email.ts';
 import { parseOrigem, type Origem } from './origem.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { checkBloqueado } from './bloqueio.ts';
+import { resolverConta } from './conta-vinculos.ts';
 
 const VIGENTE = 'NOT EXISTS (SELECT 1 FROM curso_confirmacao_cancelada WHERE email_hmac=? AND cancelada_em>=?)';
 
@@ -21,12 +22,13 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   const email = normalizeEmail(form.get('email') || '');
   if (!email || !token || !await verificar(token, ip, env, deps)) return;
   if (!(await env.RL_EMAIL.limit({ key: email })).success) return;
-  const guard = await guardaCurso(email, env);
+  const principal = await resolverConta(env.DB, email);
+  const guard = await guardaCurso(principal, env);
   const now = deps.now();
   const opcao = () => env.DB.prepare(`SELECT (SELECT opcao_versao FROM curso_inscricao WHERE curso=? AND email=?) AS versao
     WHERE ${PERMITIDO} AND ${VIGENTE} AND NOT EXISTS (
       SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
-    .bind(CHATGPT, email, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, email).first<{ versao: number | null }>();
+    .bind(CHATGPT, principal, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, principal).first<{ versao: number | null }>();
   const antes = await opcao();
   if (!antes) return;
   const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
@@ -100,7 +102,8 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
     if (sair) {
       const email = await validarSaida(url.search ? url.searchParams : form, env);
       if (!email) return vazio(400);
-      await pararCurso(env, email, new Date(deps.now()).toISOString(), 'unsubscribed');
+      const principal = await resolverConta(env.DB, email);
+      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed');
       return vazio(204);
     }
     if (anonimo) {
@@ -111,20 +114,22 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
     if (confirmar) {
       const v = await validarEntrada(form, env.CONFIRM_SECRET, deps.now());
       if (!v) return vazio(400);
-      const r = await ativar(env, deps, v.email, null, v.origem, v.issued);
+      const principal = await resolverConta(env.DB, v.email);
+      const r = await ativar(env, deps, principal, null, v.origem, v.issued);
       return r ? Response.json(r, { headers }) : vazio(409);
     }
     const token = extractBearer(req.headers.get('authorization'));
     if (!token) return vazio(401);
     const v = await verifyIdToken(token, deps);
     if (!v.ok) return vazio(401);
+    const principal = await resolverConta(env.DB, v.email);
     if (form.get('emails') === '0') {
-      await pararCurso(env, v.email, new Date(deps.now()).toISOString(), 'unsubscribed');
+      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed');
       return Response.json({ created: false, emails: false }, { headers });
     }
     if (form.get('emails') !== '1') return vazio(400);
     if (env.CURSO_EMAILS_ATIVO !== '1') return vazio(503);
-    const r = await ativar(env, deps, v.email, v.uid, parseOrigem(form), deps.now());
+    const r = await ativar(env, deps, principal, v.uid, parseOrigem(form), deps.now());
     return r ? Response.json(r, { headers }) : vazio(409);
   } catch {
     console.error('curso: opção de email indisponível');

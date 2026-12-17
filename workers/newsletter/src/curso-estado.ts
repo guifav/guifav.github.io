@@ -3,6 +3,8 @@ import { emailHmac } from './forget.ts';
 import type { D1Like } from './conversoes.ts';
 
 export const CHATGPT = 'chatgpt-no-dia-a-dia';
+/** Catálogo dos cursos do site com progresso: slug -> número de aulas (alinhar com CURSOS em heating_sync.py). */
+export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
 export const PERMITIDO = 'NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context=? AND email_hmac=?)';
 type Banco = { DB: D1Like; FORGET_HMAC_KEY: string };
 

@@ -1508,3 +1508,33 @@ test('#306: webhook atrasado não recria o histórico de uma pessoa esquecida no
   assert.equal(s.rows('engagement_events').length,0);
   assert.equal(s.rows('curso_inscricao').length,0);
 });
+
+test('Cenário 10 (#304): webhook spam no adicional descadastra o principal; bounce no adicional não altera o principal', async () => {
+  const s = setup({ heatingCursos: CHATGPT });
+  const P = 'principal@example.org';
+  const A = 'adicional@example.org';
+  const iso = new Date(NOW).toISOString();
+  s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+    .run(CHATGPT, P, iso);
+  s.db.prepare('INSERT INTO conta_email(email,principal,confirmado_em) VALUES (?,?,?)').run(A, P, iso);
+
+  // Devolução permanente no adicional NÃO altera a inscrição do principal (envios já vão para P).
+  const bounceRes = await s.run(webhookReq({
+    type: 'email.bounced',
+    created_at: iso,
+    data: { email_id: 'em_b_1', from: CHATGPT + '@guifav.dev', to: [A], bounce: { type: 'Permanent', subType: 'General', message: 'x' } },
+  }, { id: 'msg_b_add' }));
+  assert.equal(bounceRes.status, 200);
+  assert.equal(s.rows('curso_inscricao')[0].status, 'active');
+  assert.equal(s.rows('curso_inscricao')[0].emails, 1);
+
+  // Spam (email.complained) vindo do adicional descadastra o principal!
+  const spamRes = await s.run(webhookReq({
+    type: 'email.complained',
+    created_at: iso,
+    data: { email_id: 'em_s_1', from: CHATGPT + '@guifav.dev', to: [A] },
+  }, { id: 'msg_s_add' }));
+  assert.equal(spamRes.status, 200);
+  assert.equal(s.rows('curso_inscricao')[0].status, 'unsubscribed');
+  assert.equal(s.rows('curso_inscricao')[0].emails, 0);
+});

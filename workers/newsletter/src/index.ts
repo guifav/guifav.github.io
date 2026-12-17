@@ -14,6 +14,7 @@
 //   POST /conta/material          envio de material por email via conta (ID token -> enviarMaterial, #284 corte 4)
 //   GET  /conta/materiais         histórico de downloads comprovados do titular (ID token -> conversions, #284 corte 4)
 //   GET|PUT /conta/emails         preferências de Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
+//   GET|POST|DELETE /conta/vinculos e POST /conta/vinculos/{pedido,confirmar} união de emails da conta (#304, Entrega 2)
 //   GET  /linkedin/autorizar      inicia fluxo OAuth2/OIDC com o LinkedIn (302, #304)
 //   POST /linkedin/entrar         troca o código do LinkedIn pelo id_token e exige email verificado (#304)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
@@ -425,6 +426,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     || url.pathname === '/conta/material'
     || url.pathname === '/conta/materiais'
     || url.pathname === '/conta/emails'
+    || url.pathname === '/conta/vinculos'
+    || url.pathname === '/conta/vinculos/pedido'
+    || url.pathname === '/conta/vinculos/confirmar'
   ) {
     return handleConta(req, env, deps);
   }

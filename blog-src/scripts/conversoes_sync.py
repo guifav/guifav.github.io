@@ -397,8 +397,54 @@ def _count_expired_marks(c: TS.Clients, exclude_hmac: str | None = None) -> int:
     )
 
 
+_D1_PEDIDO_CUTOFF_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-24 hours')"
+
+
 def _prune_expired_marks(c: TS.Clients) -> None:
     c.d1(f"DELETE FROM forgotten WHERE forgotten_at < {_D1_CUTOFF_SQL}")
+
+
+def _count_expired_link_requests(c: TS.Clients) -> int:
+    return int(c.d1(f"SELECT count(*) AS n FROM conta_email_pedido WHERE expira_em < {_D1_PEDIDO_CUTOFF_SQL}")[0]["n"])
+
+
+def _prune_expired_link_requests(c: TS.Clients) -> None:
+    c.d1(f"DELETE FROM conta_email_pedido WHERE expira_em < {_D1_PEDIDO_CUTOFF_SQL}")
+
+
+def emails_da_conta(c: TS.Clients, email: str) -> list[str]:
+    """Devolve `[principal, ...adicionais]` a partir de qualquer email da conta (normalizado)."""
+    norm = (email or "").strip().lower()
+    if not valid_email(norm):
+        raise SyncError("email inválido")
+    row = c.d1("SELECT principal FROM conta_email WHERE email = ?", [norm])
+    principal = (row[0].get("principal") or "").strip().lower() if row else norm
+    if not valid_email(principal):
+        raise SyncError("email inválido")
+    adds = c.d1("SELECT email FROM conta_email WHERE principal = ? ORDER BY confirmado_em ASC, email ASC", [principal])
+    out = [principal]
+    for r in adds:
+        em = (r.get("email") or "").strip().lower()
+        if em and em not in out:
+            out.append(em)
+    return out
+
+
+def _delete_account_links(c: TS.Clients, emails: list[str]) -> None:
+    if not emails:
+        return
+    ph = ",".join("?" * len(emails))
+    args = [*emails, *emails]
+    has_links = int(c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"])
+    if has_links:
+        c.d1(f"DELETE FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)
+        if c.d1(f"SELECT count(*) AS n FROM conta_email WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem vínculos em conta_email depois da remoção")
+    has_peds = int(c.d1(f"SELECT count(*) AS n FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"])
+    if has_peds:
+        c.d1(f"DELETE FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)
+        if c.d1(f"SELECT count(*) AS n FROM conta_email_pedido WHERE email IN ({ph}) OR principal IN ({ph})", args)[0]["n"] != 0:
+            raise SyncError("o D1 ainda tem pedidos em conta_email_pedido depois da remoção")
 
 
 def iso_ms(value: str) -> str:
@@ -1439,15 +1485,29 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
             profile_rows.append(pr)
     counts["pendentes_lidas"] = len(raw)
     counts["perfis_lidos"] = len(raw_profiles)
+    raw_vinculos = c.d1("SELECT email, principal FROM conta_email ORDER BY principal, confirmado_em, email")
+    accounts: OrderedDict[str, list[str]] = OrderedDict()
+    for rv in raw_vinculos:
+        princ = (rv.get("principal") or "").strip().lower()
+        em = (rv.get("email") or "").strip().lower()
+        if not princ or not em:
+            continue
+        lst = accounts.setdefault(princ, [princ])
+        if em not in lst:
+            lst.append(em)
     expired_marks = _count_expired_marks(c)
     counts["marcadores_vencidos"] = expired_marks
-    # Limpeza dos marcadores vencidos (#134): não depende do Twenty, então roda logo após a contagem com --apply.
+    expired_link_reqs = _count_expired_link_requests(c)
+    counts["pedidos_vinculo_vencidos"] = expired_link_reqs
+    # Limpeza dos marcadores vencidos (#134) e pedidos de vínculo vencidos há mais de 24 h (#304): não dependem do Twenty.
     if apply and expired_marks:
         _prune_expired_marks(c)
+    if apply and expired_link_reqs:
+        _prune_expired_link_requests(c)
     for k in (
         "linha_invalida", "pedido_sem_pessoa", "pessoa_na_lixeira", "email_em_mais_de_uma_pessoa", "pessoas_a_criar",
-        "pessoas_a_atualizar", "conversoes_a_criar", "conversoes_ja_no_crm", "conversoes_na_lixeira", "linhas_a_marcar",
-        "ids_a_preencher", "sem_conversao_no_crm", "pessoa_id_invalido",
+        "pessoas_a_atualizar", "pessoas_a_juntar", "conversoes_a_criar", "conversoes_ja_no_crm", "conversoes_na_lixeira",
+        "linhas_a_marcar", "ids_a_preencher", "sem_conversao_no_crm", "pessoa_id_invalido",
         "perfis_lidos", "perfil_invalido", "pessoa_ausente", "pessoa_ambigua",
         "perfis_a_atualizar", "perfis_sem_mudanca", "conflito_perfil_crm",
         "empresas_a_criar", "empresas_a_atualizar",
@@ -1456,40 +1516,100 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         "empresa_empate_dominio", "empresa_empate_nome",
     ):
         counts[k] += 0  # sempre visíveis na saída
-    if not rows and not to_fill and not profile_rows:
+    if not rows and not to_fill and not profile_rows and not accounts:
         if apply and empty_profiles_to_mark:
             _mark_empty_profiles(c, empty_profiles_to_mark, stamp(_now()))
         has_invalid = bool(raw or counts["perfil_invalido"])
         if empty_profiles_to_mark:
             tail = "gravado" if apply else "simulação: nada foi gravado (use --apply)"
-        elif apply and expired_marks:
+        elif apply and (expired_marks or expired_link_reqs):
             tail = "nada pendente; marcadores vencidos apagados" if not has_invalid else "só linhas inválidas; marcadores vencidos apagados"
         else:
             tail = "nada pendente" if not has_invalid else "só linhas inválidas; nada foi gravado"
         _report(counts, out, tail)
         return counts
 
-    # 2) Etapa de conversões (somente quando há linhas pendentes ou ids a preencher).
+    # 2) Etapa de vínculos + conversões (vínculos rodam mesmo sem conversão pendente).
     people: list[dict] | None = None
     created_people_in_conv = False
     planned_new_people: list[dict] = []
-    if rows or to_fill:
-        meta = read_metadata(c)
-        people = list_records(c, "people") if rows else None
-        existing = list_records(c, PLURAL) if meta["conv_id"] else []
+    reconciled_updated_pids: set[str] = set()
+    if rows or to_fill or accounts:
+        meta = read_metadata(c) if (rows or to_fill) else {"conv_id": None, "person": {}, "conv": {}}
+        people = list_records(c, "people") if (rows or accounts) else None
+        existing = list_records(c, PLURAL) if ((rows or to_fill) and meta["conv_id"]) else []
         known = {x.get("eventoId") for x in existing if x.get("eventoId")}
         trashed_conv = {x.get("eventoId") for x in existing if x.get("eventoId") and x.get("deletedAt")}
         conv_person = {x["eventoId"]: x.get("pessoaId") for x in existing if x.get("eventoId")}
         idx = people_by_email(people or [])
         trashed = trashed_emails(people or [])
 
+        # Reconciliação das contas unidas no Twenty antes do plano de conversões (#304).
+        unlinked_zero_person_accounts: dict[str, tuple[str, list[str]]] = {}
+        for princ, acc_emails in accounts.items():
+            if any(em in trashed and not idx.get(em) for em in acc_emails):
+                continue
+            active_persons: list[dict] = []
+            seen_pids: set[str] = set()
+            for em in acc_emails:
+                for p in (idx.get(em) or []):
+                    if p["id"] not in seen_pids:
+                        seen_pids.add(p["id"])
+                        active_persons.append(p)
+            if len(active_persons) >= 2:
+                counts["pessoas_a_juntar"] += 1
+                continue
+            if len(active_persons) == 1:
+                person = active_persons[0]
+                have_emails = set(TS._emails(person))
+                missing = [em for em in acc_emails if em not in have_emails]
+                if missing:
+                    emails_obj = dict(person.get("emails") or {})
+                    raw_prim = emails_obj.get("primaryEmail") or ""
+                    prim = raw_prim if raw_prim.strip() else missing[0]
+                    cur_add = list(emails_obj.get("additionalEmails") or [])
+                    cur_add_lower = {x.strip().lower() for x in cur_add if isinstance(x, str) and x.strip()}
+                    new_add = cur_add + [
+                        em for em in missing
+                        if em != prim.strip().lower() and em not in cur_add_lower
+                    ]
+                    patch_emails = {"emails": {"primaryEmail": prim, "additionalEmails": new_add}}
+                    if apply:
+                        c.twenty(
+                            "PATCH",
+                            f"/rest/people/{urllib.parse.quote(person['id'])}",
+                            patch_emails,
+                            op="atualizar emails da pessoa",
+                        )
+                    person["emails"] = patch_emails["emails"]
+                    idx = people_by_email(people or [])
+                    counts["pessoas_a_atualizar"] += 1
+                    reconciled_updated_pids.add(person["id"])
+                continue
+            for em in acc_emails:
+                unlinked_zero_person_accounts[em] = (princ, acc_emails)
+
         # Plano das conversões. Agrupa por Pessoa (dois emails da mesma Pessoa viram uma gravação só, calculada sobre
-        # todas as linhas dela) e, para quem ainda não está no CRM, por email.
+        # todas as linhas dela), por conta unida sem Pessoa no CRM e, para quem ainda não está unido nem no CRM, por email.
         by_email: OrderedDict[str, list[dict]] = OrderedDict()
         for r in rows:
             by_email.setdefault(r["email"], []).append(r)
         groups: OrderedDict[tuple, dict] = OrderedDict()
         for email, rs in by_email.items():
+            if email in unlinked_zero_person_accounts:
+                princ, acc_emails = unlinked_zero_person_accounts[email]
+                g = groups.setdefault(
+                    ("a", princ),
+                    {
+                        "email": princ,
+                        "additional_emails": [em for em in acc_emails if em != princ],
+                        "target": None,
+                        "rows": [],
+                        "is_account": True,
+                    },
+                )
+                g["rows"] += rs
+                continue
             persons = idx.get(email) or []
             if not persons and email in trashed:
                 counts["pessoa_na_lixeira"] += len(rs)  # fica pendente: restaurar ou apagar de vez é decisão humana
@@ -1500,17 +1620,23 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
             if len(persons) > 1:
                 counts["email_em_mais_de_uma_pessoa"] += 1
             key = ("p", persons[0]["id"]) if persons else ("e", email)
-            g = groups.setdefault(key, {"email": email, "target": persons[0] if persons else None, "rows": []})
+            g = groups.setdefault(key, {"email": email, "additional_emails": [], "target": persons[0] if persons else None, "rows": []})
             g["rows"] += rs
         plan = []
         labels: dict[str, str] = {}
         dry_now = stamp(_now())
         for g in groups.values():
             rs = sorted(g["rows"], key=lambda r: (r["when"], r["id"]))
+            if g.get("is_account") and not any(r["verified"] for r in rs):
+                counts["pedido_sem_pessoa"] += len(rs)
+                continue
             target = g["target"]
             patch = person_patch(target, rs)
             new = [r for r in rs if r["id"] not in known]
-            counts["pessoas_a_criar" if target is None else "pessoas_a_atualizar"] += 1 if (target is None or patch) else 0
+            if target is None:
+                counts["pessoas_a_criar"] += 1
+            elif patch and target["id"] not in reconciled_updated_pids:
+                counts["pessoas_a_atualizar"] += 1
             counts["conversoes_a_criar"] += len(new)
             counts["conversoes_ja_no_crm"] += len(rs) - len(new)
             counts["conversoes_na_lixeira"] += sum(r["id"] in trashed_conv for r in rs)
@@ -1530,9 +1656,9 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                     "name": {"firstName": "", "lastName": ""},
                     "jobTitle": "",
                     "companyId": None,
-                    "emails": {"primaryEmail": g["email"], "additionalEmails": []},
+                    "emails": {"primaryEmail": g["email"], "additionalEmails": list(g["additional_emails"])},
                 })
-            plan.append((g["email"], target, patch, new, rs))
+            plan.append((g["email"], g["additional_emails"], target, patch, new, rs))
         fill_plan: OrderedDict[str, list[str]] = OrderedDict()
         for row_id in to_fill:
             pid = conv_person.get(row_id)
@@ -1541,22 +1667,23 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                 counts["ids_a_preencher"] += 1
             else:
                 counts["sem_conversao_no_crm"] += 1
-        missing_obj = 0 if meta["conv_id"] else 1
-        counts["objeto_a_criar"] = missing_obj
-        counts["campos_a_criar"] = (sum(k not in meta["person"] for k in PERSON_FIELDS) + sum(k not in meta["conv"] for k in CONV_FIELDS)
-                                    + (RELATION["name"] not in meta["conv"]))
-        counts["opcoes_a_criar"] = (sum(len([v for v in labels if v not in _option_values(meta[o].get(n))])
-                                        for o, n in (("person", "siteInteresses"), ("conv", "interesses")))
-                                    + sum(len([o for o in CONV_FIELDS[n]["options"] if o["value"] not in _option_values(meta["conv"][n])])
-                                          for n in SELECT_COMPLETAVEIS if n in meta["conv"]))
+        if rows or to_fill:
+            missing_obj = 0 if meta["conv_id"] else 1
+            counts["objeto_a_criar"] = missing_obj
+            counts["campos_a_criar"] = (sum(k not in meta["person"] for k in PERSON_FIELDS) + sum(k not in meta["conv"] for k in CONV_FIELDS)
+                                        + (RELATION["name"] not in meta["conv"]))
+            counts["opcoes_a_criar"] = (sum(len([v for v in labels if v not in _option_values(meta[o].get(n))])
+                                            for o, n in (("person", "siteInteresses"), ("conv", "interesses")))
+                                        + sum(len([o for o in CONV_FIELDS[n]["options"] if o["value"] not in _option_values(meta["conv"][n])])
+                                              for n in SELECT_COMPLETAVEIS if n in meta["conv"]))
 
         # Escritas das conversões no Twenty e marcação em `conversions`, só com --apply.
         if apply and plan:
             ensure_schema(c, meta, labels)
             now = stamp(_now())
-            for email, target, patch, new, rs in plan:
+            for email, additional_emails, target, patch, new, rs in plan:
                 if target is None:
-                    data = c.twenty("POST", "/rest/people", {"emails": {"primaryEmail": email, "additionalEmails": []}, **patch},
+                    data = c.twenty("POST", "/rest/people", {"emails": {"primaryEmail": email, "additionalEmails": additional_emails}, **patch},
                                     op="criar pessoa")
                     pid = data["data"]["createPerson"]["id"]
                     created_people_in_conv = True
@@ -2200,6 +2327,7 @@ def forget(
     ga4_delete=None,
     bq_delete=None,
     now_dt: datetime | None = None,
+    _markers_written: bool = False,
 ) -> Counter:
     """Grava o marcador `forgotten` (issue #134) e a oposição permanente ao heating em `heating_optout` (decisão do
     Gui, 2026-11-27; épico #197) antes de apagar o resto, apaga as conversões do Twenty e do D1, limpa o heating do
@@ -2214,7 +2342,7 @@ def forget(
     optout_hmac = heating_optout_hmac(email, key)
     lgpd_hmac = lgpd_pedido_hmac(email, key)
     counts: Counter = Counter()
-    if apply:
+    if apply and not _markers_written:
         # 1) Marcadores no D1 logo após validar chave e email, antes de qualquer leitura do D1 ou do Twenty (#134, #197):
         #    mesmo que a leitura do Twenty falhe em seguida, links antigos já ficam bloqueados e a oposição permanente
         #    ao heating impede nova pontuação e novo vínculo pelo login (`/identidade`).
@@ -2457,20 +2585,45 @@ def main(
             lines = [x for x in (stdin or sys.stdin).read().splitlines() if x.strip()]
             if len(lines) != 1:
                 raise SyncError("--forget espera exatamente um email na entrada padrão")
-            counts = forget(
-                c,
-                lines[0],
-                apply=a.apply,
-                forget_key=forget_key,
-                ga4_delete=ga4_delete,
-                bq_delete=bq_delete,
-                now_dt=now_dt,
-            )
-            if a.apply and (counts.get("ga4_remocao_pendente", 0) > 0 or counts.get("bq_remocao_falhou", 0) > 0
-                            or counts.get("bq_sessoes_excedidas", 0) > 0
-                            or counts.get("ga4_fila_pendente_total", 0) > 0
-                            or counts.get("bq_fila_com_erro_total", 0) > 0):
-                rc = 2
+            norm_input = lines[0].strip().lower()
+            input_f_hmac = forget_hmac(norm_input, forget_key)
+            input_h_hmac = heating_optout_hmac(norm_input, forget_key)
+            if a.apply:
+                _upsert_forget_mark(c, input_f_hmac)
+                _upsert_heating_optout(c, input_h_hmac)
+            emails = emails_da_conta(c, norm_input)
+            print(f"emails_da_conta: {len(emails)}")
+            had_error = False
+            any_rc2 = False
+            for em in emails:
+                try:
+                    counts = forget(
+                        c,
+                        em,
+                        apply=a.apply,
+                        forget_key=forget_key,
+                        ga4_delete=ga4_delete,
+                        bq_delete=bq_delete,
+                        now_dt=now_dt,
+                        _markers_written=(a.apply and em == norm_input),
+                    )
+                    if a.apply and (
+                        counts.get("ga4_remocao_pendente", 0) > 0
+                        or counts.get("bq_remocao_falhou", 0) > 0
+                        or counts.get("bq_sessoes_excedidas", 0) > 0
+                        or counts.get("ga4_fila_pendente_total", 0) > 0
+                        or counts.get("bq_fila_com_erro_total", 0) > 0
+                    ):
+                        any_rc2 = True
+                except SyncError as e:
+                    print(f"ERRO: {e}", file=sys.stderr)
+                    had_error = True
+                except Exception as e:  # noqa: BLE001
+                    print(f"ERRO: falha inesperada ({type(e).__name__})", file=sys.stderr)
+                    had_error = True
+            if a.apply and not had_error:
+                _delete_account_links(c, emails)
+            rc = 1 if had_error else (2 if any_rc2 else 0)
         else:
             counts = run(c, apply=a.apply)
             if counts.get("perfil_invalido", 0) > 0:
