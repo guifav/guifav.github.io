@@ -192,7 +192,7 @@ class Render(unittest.TestCase):
             self.assertIn(t, text)
         self.assertIn(a["abertura"][0], text)
         self.assertIn("Arquivo original em arxiv.org", text)
-        self.assertIn("Entre com sua conta Google para salvar seu progresso e baixar o material da aula.", text)
+        self.assertIn("Entre na sua conta para salvar seu progresso e baixar o material da aula.", text)
         cur = [x for t, x in d.tags if t == "a" and x.get("aria-current") == "page"]
         self.assertEqual([c["href"] for c in cur], [f"{B.BASE}{a['slug']}/"])
         self.assertIn(f'href="{B.BASE}13-neural-turing-machines/"><small>&#8592; Aula anterior</small>', html)

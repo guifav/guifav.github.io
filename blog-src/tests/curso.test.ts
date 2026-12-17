@@ -282,7 +282,7 @@ test('material: logado abre como link normal (sem preventDefault); sem conta, se
   const ev2 = out.mat.fire('click');
   assert.equal(ev2.defaultPrevented, true);
   assert.equal(out.status.hidden, false);
-  assert.equal(out.status.textContent, 'Abrindo o login com o Google...');
+  assert.equal(out.status.textContent, 'Abrindo o login...');
   assert.deepEqual(out.assigns, []);
   await flush();
   assert.deepEqual(out.assigns, [PDF]);
@@ -386,7 +386,7 @@ test('gatilho tardio: o prazo de 10 s vale só para ele chegar; o popup pode lev
   assert.equal(s.pendingTimers(), 0, 'prazo cancelado');
   s.advance(10000);
   await flush();
-  assert.equal(s.status.textContent, 'Abrindo o login com o Google...');
+  assert.equal(s.status.textContent, 'Abrindo o login...');
   s.setLogged(true);
   s.resolvePending(true);
   await flush();
@@ -407,7 +407,7 @@ test('gatilho que chega depois (auth.js tardio): o clique no material espera gui
   none.mat.fire('click');
   none.advance(9999);
   await flush();
-  assert.equal(none.status.textContent, 'Abrindo o login com o Google...');
+  assert.equal(none.status.textContent, 'Abrindo o login...');
   none.advance(1);
   await flush();
   assert.deepEqual(none.assigns, []);

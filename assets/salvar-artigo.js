@@ -152,7 +152,7 @@
     }
     var uid = currentUid();
     if (!uid) {
-      setMsg('Sua sessão expirou. Entre novamente com Google.', 'err');
+      setMsg('Sua sessão expirou. Entre novamente.', 'err');
       paint(false);
       return Promise.resolve();
     }
@@ -162,7 +162,7 @@
     return Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== loadSeq || currentUid() !== uid) return;
       if (!token) {
-        setMsg('Sua sessão expirou. Entre novamente com Google.', 'err');
+        setMsg('Sua sessão expirou. Entre novamente.', 'err');
         return;
       }
       var url = action === 'delete' ? SALVOS_URL + '?slug=' + encodeURIComponent(slug) : SALVOS_URL;
@@ -192,7 +192,7 @@
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente com Google.'
+              ? 'Sua sessão expirou. Entre novamente.'
               : fallback);
           setMsg(errMsg, 'err');
         });
@@ -228,11 +228,11 @@
 
     waitForGate().then(function (g) {
       if (!g || typeof g.require !== 'function') {
-        setMsg('O login com Google está disponível apenas em guifav.dev.', 'err');
+        setMsg('O login está disponível apenas em guifav.dev.', 'err');
         return;
       }
       if (!currentUid()) {
-        setMsg('Abrindo o login com o Google...', '');
+        setMsg('Abrindo o login...', '');
         return Promise.resolve(g.require()).then(function (ok) {
           if (!ok || !currentUid()) {
             setMsg('O login não foi concluído. Tente de novo.', 'err');

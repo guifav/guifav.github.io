@@ -261,7 +261,7 @@ def render(parts, program, days, day=None):
             <p id="contagem">31 aulas abertas</p>
             <progress value="0" max="31" aria-labelledby="contagem"></progress>
             <p id="estado" role="status">Sem login, o progresso fica neste navegador.</p>
-            <button type="button" id="entrar" hidden>Entrar com Google</button>
+            <button type="button" id="entrar" hidden>Entrar</button>
             <button type="button" id="tentar" hidden>Tentar de novo</button>
           </section>
           {optin()}
