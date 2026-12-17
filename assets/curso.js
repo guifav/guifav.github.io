@@ -42,6 +42,7 @@
   var MSG_OPENING = 'Abrindo o login com o Google...';
   var MSG_FAILED = 'O login não foi concluído. Tente de novo.';
   var PROGRESS_URL = 'https://insights.guifav.dev/curso/progresso';
+  var CERTIFICADOS_URL = 'https://insights.guifav.dev/conta/certificados';
   var YT_ORIGIN = 'https://www.youtube-nocookie.com';
   var CURSO_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
   var AULA_RE = /^[1-9][0-9]{0,2}$/;
@@ -62,6 +63,7 @@
   var aulaNum = progressOn ? Number(aulaAttr) : 0;
   var badge = d.getElementById('aula-assistida');
   var counter = d.getElementById('curso-progresso');
+  var certEl = d.getElementById('curso-certificado');
   var eps = progressOn ? d.querySelectorAll('a[data-aula-num]') : [];
   var progressFor = null; // uid cujo progresso está na tela (ou sendo lido)
   var progressSeq = 0;
@@ -221,6 +223,74 @@
       counter.textContent = n ? n + ' de ' + eps.length + ' aulas assistidas' : '';
       counter.hidden = !n;
     }
+    renderCertBanner(n);
+  }
+
+  function clearCertBanner() {
+    if (!certEl) return;
+    while (certEl.firstChild) certEl.removeChild(certEl.firstChild);
+    certEl.hidden = true;
+  }
+
+  function makeLink(cls, href, text, external) {
+    var a = d.createElement('a');
+    a.setAttribute('class', cls);
+    a.setAttribute('href', href);
+    if (external) {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener');
+    }
+    a.textContent = text;
+    return a;
+  }
+
+  function renderCertBanner(n) {
+    if (!certEl) return;
+    clearCertBanner();
+    if (!progressFor || !eps.length) return;
+    var restantes = eps.length - n;
+    if (restantes > 0) {
+      var info = d.createElement('span');
+      info.textContent = restantes === 1
+        ? 'Falta 1 aula para liberar o certificado.'
+        : 'Faltam ' + restantes + ' aulas para liberar o certificado.';
+      certEl.appendChild(info);
+      certEl.hidden = false;
+      return;
+    }
+
+    var seq = progressSeq;
+    var uid = progressFor;
+    idToken().then(function (token) {
+      if (seq !== progressSeq || uid !== progressFor || !token || typeof w.fetch !== 'function') return null;
+      return w.fetch(CERTIFICADOS_URL, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token }
+      }).then(function (res) {
+        if (!res || !res.ok || typeof res.json !== 'function') return null;
+        return res.json();
+      }, function () { return null; });
+    }).then(function (data) {
+      if (seq !== progressSeq || uid !== progressFor) return;
+      clearCertBanner();
+      var certs = (data && Array.isArray(data.certificados))
+        ? data.certificados.filter(function (c) { return c && c.curso === curso; })
+        : [];
+      var msg = d.createElement('span');
+      if (certs.length > 0) {
+        msg.textContent = 'Certificado emitido.';
+        certEl.appendChild(msg);
+        certEl.appendChild(makeLink('btn btn-primary', '/conta/#cursos', 'Ver e publicar certificado', false));
+        if (certs[0].publico && certs[0].url) {
+          certEl.appendChild(makeLink('btn', certs[0].url, 'Abrir página pública', true));
+        }
+      } else {
+        msg.textContent = 'Curso concluído.';
+        certEl.appendChild(msg);
+        certEl.appendChild(makeLink('btn btn-primary', '/conta/#cursos', 'Emitir certificado', false));
+      }
+      certEl.hidden = false;
+    });
   }
 
   function syncProgress(on) {

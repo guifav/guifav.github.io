@@ -1845,7 +1845,11 @@ def run(
     # #306. Mesmo antes da virada da fonte para D1, uma remoção pode
     # ter sido interrompida sem haver evento nem aula (inscrição por email).
     if forgotten_courses:
-        for r in c.d1("SELECT curso, email FROM curso_inscricao UNION SELECT curso, email FROM curso_progresso"):
+        for r in c.d1(
+            "SELECT curso, email FROM curso_inscricao"
+            " UNION SELECT curso, email FROM curso_progresso"
+            " UNION SELECT curso, email FROM certificado"
+        ):
             ctx = "curso:" + r["curso"]
             if is_curso_esquecido(ctx, r["email"]):
                 esquecido_d1_delete.add((ctx, r["email"]))
@@ -2610,7 +2614,7 @@ def optout(
 
 
 _DADOS_CURSO = {"curso_email_envio": "envios_apagados", "curso_inscricao": "inscricoes_apagadas",
-                "curso_progresso": "progresso_apagado"}
+                "curso_progresso": "progresso_apagado", "certificado": "certificados_apagados"}
 
 
 def _apagar_dados_curso(c, slug, email):

@@ -851,8 +851,15 @@ class ForgetTest(unittest.TestCase):
 
     def test_forget_deletes_only_that_emails_conversions_and_keeps_the_person(self):
         f = self.setup()
+        ts = "2026-12-16T18:00:00.000Z"
+        f.db.execute(
+            "INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico) VALUES (?, ?, ?, ?, ?, ?, 1)",
+            ("CertPreservado12345678", "sutskever-30", "a@x.com", "Aluna Teste", ts, ts),
+        )
         before = copy.deepcopy(f.people["p1"])
         counts, out = forget(f, "a@x.com", apply=True)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM certificado WHERE email = 'a@x.com'").fetchone()[0], 1,
+                         "--forget do site não apaga certificados de curso (#305)")
         self.assertEqual(sorted(conv_by_event(f)), [hexid(3), hexid(4)])  # b@ (mesma Pessoa) e c@ ficam
         self.assertEqual(f.db.execute("SELECT count(*) FROM conversions WHERE email = 'a@x.com'").fetchone()[0], 0)
         # Issue #295: Pessoa é mantida com nome, cargo, emails e campos site* intactos, e recebe exclusaoSolicitadaEm.

@@ -2874,6 +2874,33 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso WHERE email = 'a@corp.com'").fetchone()[0], 2)
         self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events WHERE email = 'a@corp.com'").fetchone()[0], 0)
 
+    def test_forget_curso_apaga_certificados_do_curso_sem_tocar_em_outro_curso_ou_email(self):
+        f = Fake()
+        ts = "2026-12-16T18:00:00.000Z"
+        for codigo, curso, email, nome in (
+            ("AbcDef1234567890AbcDef", "sutskever-30", "b@corp.com", "Bia Silva"),
+            ("AbcDef1234567890AbcDeg", "sutskever-30", "a@corp.com", "Ana Costa"),
+            ("AbcDef1234567890AbcDeh", "outro-curso", "b@corp.com", "Bia Silva"),
+        ):
+            f.db.execute(
+                "INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                (codigo, curso, email, nome, ts, ts),
+            )
+        cd = H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=False, out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertEqual(cd["certificados_apagados"], 1)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM certificado").fetchone()[0], 3, "simulação não apaga")
+        H.forget_curso(TS.Clients(ENV, f, sleep=lambda s: None), "sutskever-30", "b@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+        rest = {r[0] for r in f.db.execute("SELECT codigo FROM certificado").fetchall()}
+        self.assertEqual(rest, {"AbcDef1234567890AbcDeg", "AbcDef1234567890AbcDeh"})
+        # Limpeza diária via curso_esquecido também apaga certificados remanescentes daquele curso e email.
+        f.db.execute(
+            "INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico) VALUES (?, ?, ?, ?, ?, ?, 1)",
+            ("ZzzDef1234567890AbcDef", "sutskever-30", "b@corp.com", "Bia Silva", ts, ts),
+        )
+        run_job(f, apply=True)
+        rest_after = {r[0] for r in f.db.execute("SELECT codigo FROM certificado").fetchall()}
+        self.assertEqual(rest_after, {"AbcDef1234567890AbcDeg", "AbcDef1234567890AbcDeh"})
+
 class CliAndOutputTest(unittest.TestCase):
     def setUp(self):
         fd, self.lock = tempfile.mkstemp(prefix="heating-lock-")

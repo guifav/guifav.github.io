@@ -6,13 +6,17 @@
 //   POST /conta/material      envia material por email usando o mesmo fluxo de POST /material (sem Turnstile, #284 corte 4)
 //   GET  /conta/materiais     devolve o último download comprovado por material do email do token (#284 corte 4)
 //   GET|PUT /conta/emails     lê e atualiza Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
+//   GET|POST /conta/certificados              lista certificados e cursos elegíveis, ou emite certificado (#305)
+//   PATCH    /conta/certificados/<codigo>     edita nome ou alterna publicação (publico 0/1) (#305)
+//   POST     /conta/certificados/<codigo>/publicar  publica o certificado no LinkedIn com limite próprio de corpo (#305)
 //
 // Regras de segurança comuns a todas as rotas `/conta/*`:
 // - CORS restrito a `env.SITE_ORIGIN` (sem credenciais/cookies); `cache-control: no-store` em todas as respostas.
 // - Rate limit próprio por IP (`RL_CONTA`), separado de `RL_IP` e `RL_CURSO`.
 // - Autenticação via `extractBearer` + `verifyIdToken` RS256 de `src/identidade.ts` (tenant do site, email verificado).
 //   O email do titular é extraído exclusivamente do token verificado, nunca do corpo da requisição.
-// - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder) e logs sempre sanitizados via `motivo()` (nunca email).
+// - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder), exceto `/conta/certificados/<codigo>/publicar` que usa
+//   `LINKEDIN_PUBLISH_BODY_MAX` (multipart com PNG até 2 MB), e logs sempre sanitizados via `motivo()` (nunca email).
 import { extractBearer, verifyIdToken, type IdentidadeDeps } from './identidade.ts';
 import { normalizeEmail } from './email.ts';
 import { lgpdPedidoHmac } from './forget.ts';
@@ -22,6 +26,12 @@ import { MIN_SECRET } from './token.ts';
 import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 import { handleGetContaMateriais, handlePostContaMaterial, type MaterialEnvioDeps, type MaterialEnvioEnv } from './material-envio.ts';
 import { handleGetContaEmails, handlePutContaEmails, type ContaEmailsDeps, type ContaEmailsEnv } from './conta-emails.ts';
+import {
+  handleGetContaCertificados,
+  handlePatchContaCertificado,
+  handlePostContaCertificados,
+} from './certificados.ts';
+import { handlePostPublicarLinkedin, type LinkedinDeps, type LinkedinEnv } from './linkedin-publicar.ts';
 
 export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
@@ -40,13 +50,16 @@ const TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
 const IPV4_OR_NUM_RE = /^\d+(?:\.\d+)*$/;
 const PRIVATE_HOST_SUFFIX_RE = /\.(?:localhost|local|internal|localdomain|arpa|lan|home|intranet|corp)$/;
 
-export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv {
+const CERT_ITEM_RE = /^\/conta\/certificados\/([^/]+)$/;
+const CERT_PUBLISH_RE = /^\/conta\/certificados\/([^/]+)\/publicar$/;
+
+export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv, LinkedinEnv {
   CONTACT_FORWARD_TO?: string;
   CONTA_FROM?: string;
   RL_CONTA: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
-export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps {
+export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps, LinkedinDeps {
   /** Prazo máximo do envio ao Resend em POST /conta/lgpd-remocao; sempre limitado estritamente abaixo de LGPD_LEASE_MS. */
   lgpdTimeoutMs?: number;
 }
@@ -157,7 +170,7 @@ function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; 
     'Passos operacionais na KVM:',
     '1. Apagar dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply',
-    '2. Apagar dados de cursos (se aplicável, para cada curso do titular):',
+    '2. Apagar dados e certificados de cursos (se aplicável, para cada curso do titular):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply',
     '3. Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.',
@@ -172,7 +185,7 @@ function lgpdAlertEmail(titularEmail: string): { subject: string; text: string; 
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
 <li>Dados do site (perfil, artigos salvos, conversões, heating, identidades e fila GA4):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
-<li>Dados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
+<li>Dados e certificados de cursos (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
 <li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
 </ol>
 </div>
@@ -494,11 +507,14 @@ export async function handleConta(
     if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
     return empty(204, {
       ...cors(env.SITE_ORIGIN),
-      'access-control-allow-methods': 'GET, PUT, POST, DELETE',
+      'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE',
       'access-control-allow-headers': 'authorization, content-type',
       'access-control-max-age': '600',
     });
   }
+
+  const certPublishMatch = CERT_PUBLISH_RE.exec(pathname);
+  const certItemMatch = certPublishMatch ? null : CERT_ITEM_RE.exec(pathname);
 
   if (pathname === '/conta/perfil' && req.method !== 'GET' && req.method !== 'PUT') {
     return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
@@ -518,6 +534,15 @@ export async function handleConta(
   if (pathname === '/conta/emails' && req.method !== 'GET' && req.method !== 'PUT') {
     return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
   }
+  if (pathname === '/conta/certificados' && req.method !== 'GET' && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'GET, POST, OPTIONS' });
+  }
+  if (certItemMatch && req.method !== 'PATCH') {
+    return plain(405, 'método não permitido', { allow: 'PATCH, OPTIONS' });
+  }
+  if (certPublishMatch && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
+  }
 
   if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
   const h = cors(env.SITE_ORIGIN);
@@ -528,7 +553,7 @@ export async function handleConta(
   }
 
   let rawBody: Uint8Array = new Uint8Array(0);
-  if (req.method === 'PUT' || req.method === 'POST' || req.method === 'DELETE') {
+  if ((req.method === 'PUT' || req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') && !certPublishMatch) {
     const bounded = await readBoundedBytes(req, CONTA_BODY_MAX);
     if (bounded === null) {
       return json(413, { ok: false, erro: 'Corpo da requisição grande demais.' }, h);
@@ -565,6 +590,16 @@ export async function handleConta(
   if (pathname === '/conta/emails') {
     if (req.method === 'GET') return handleGetContaEmails(v.email, env, deps, h);
     return handlePutContaEmails(req, rawBody, v.email, env, deps, h);
+  }
+  if (pathname === '/conta/certificados') {
+    if (req.method === 'GET') return handleGetContaCertificados(v.email, env, h);
+    return handlePostContaCertificados(req, rawBody, v.email, env, deps, h);
+  }
+  if (certItemMatch) {
+    return handlePatchContaCertificado(req, rawBody, certItemMatch[1], v.email, env, h);
+  }
+  if (certPublishMatch) {
+    return handlePostPublicarLinkedin(req, certPublishMatch[1], v.email, env, deps, h);
   }
   return handlePostLgpdRemocao(rawBody, v.email, env, deps, h);
 }

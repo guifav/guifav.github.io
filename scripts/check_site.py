@@ -83,8 +83,9 @@ BLOG_EXACT_SUFFIXES = {".html", ".xml"}
 BLOG_MEDIA_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".mp4", ".webm"}
 # Única exceção fora dessas extensões: gerado pelo template blog-src/src/pages/catalogo.json.ts (issue #193).
 BLOG_CATALOG_PATH = "blog/catalogo.json"
-# Rotas sob guifav.dev servidas por Workers na Cloudflare, fora do _site/ do GitHub Pages (#146, #166).
+# Rotas sob guifav.dev servidas por Workers na Cloudflare, fora do _site/ do GitHub Pages (#146, #166, #305).
 WORKER_PATHS = frozenset({"/cursos/chatgpt-no-dia-a-dia"})
+WORKER_PATH_PREFIXES = ("/certificados/",)
 
 
 class ResolverError(Exception):
@@ -510,7 +511,7 @@ def check(site: Path, posts: Path, pre_cutover: bool) -> list[str]:
             if pre_cutover and not in_blog and (path == "/blog" or path.startswith(BLOG_PREFIX)):
                 problems.append(f"{rel}: aponta para o blog antes do cutover: {ref}")
                 continue
-            if path in WORKER_PATHS:
+            if path in WORKER_PATHS or any(path.startswith(pfx) for pfx in WORKER_PATH_PREFIXES):
                 continue
             ok, dir_without_slash = _resolve(site, path)
             if dir_without_slash:
@@ -1198,7 +1199,8 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
 
 # Medição em toda página (#223): toda página HTML do site montado leva o GA4 (e, pelas regras acima, o consent.js, o
 # track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
-# a 404 (noindex, fora de grupo de conteúdo) e as telas de exemplo do portfólio, que aparecem dentro do portfólio.
+# a 404 (noindex, fora de grupo de conteúdo), o retorno OAuth do LinkedIn (#304 e #305, sem rastreamento) e as telas de
+# exemplo do portfólio, que aparecem dentro do portfólio.
 GA_EXEMPT_PAGES = frozenset({"404.html", LINKEDIN_CALLBACK_PAGE})
 COURSE_SIGNED_PAGES = frozenset({
     "cursos/chatgpt-no-dia-a-dia/unsubscribe/index.html",
@@ -4672,7 +4674,7 @@ def check_account(site: Path) -> list[str]:
 
 
 def check_linkedin_callback(site: Path) -> list[str]:
-    """#304: /conta/linkedin/ existe, tem noindex+nofollow, referrer no-referrer, e não carrega GA4, Clarity, track.js, consent.js, auth.js nem GIS."""
+    """#304 e #305: /conta/linkedin/ existe, tem noindex+nofollow, referrer no-referrer, e não carrega GA4, Clarity, track.js, consent.js, auth.js nem GIS."""
     problems: list[str] = []
     page = site / LINKEDIN_CALLBACK_PAGE
     if not page.is_file():
