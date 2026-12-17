@@ -135,6 +135,29 @@ class TestImport(unittest.TestCase):
         self.assertEqual((rows[ALICE]["status"], rows[ALICE]["emails"]), ("lead", 0))
         self.assertEqual(self.d1("SELECT DISTINCT email FROM curso_progresso"), [{"email": ALICE}])
 
+    def test_sequencia_sem_conta_esgotada_e_reparo_do_lote_anterior(self):
+        self.source.docs["drip_subscribers"] = [signup(None, BOB, sentDayIds=["week-4-day-30"])]
+        self.source.docs["progress"] = []
+        self.apply()
+        self.assertEqual((self.sub()["proxima_aula"], self.sub()["emails"], self.sub()["status"]), (32, 0, "active"))
+        self.db.execute("UPDATE curso_inscricao SET emails=1")
+        self.assertEqual(imp.encerrar_sequencias(self, self.key), 1)
+        self.assertEqual(self.sub()["emails"], 1)
+        self.assertEqual(self.apply(T0)["sequencias_anteriores_esgotadas"], 1)
+        self.assertEqual(self.sub()["emails"], 0)
+        self.assertEqual(self.apply(T0)["sequencias_anteriores_esgotadas"], 0)
+
+    def test_reparo_respeita_opcao_e_esquecimento_concorrentes(self):
+        self.source.docs["drip_subscribers"] = [signup(None, ALICE, sentDayIds=["week-4-day-30"])]
+        self.source.docs["progress"] = []
+        self.apply()
+        self.db.execute("UPDATE curso_inscricao SET emails=1, opcao_em=?", (T0,))
+        self.assertEqual(imp.encerrar_sequencias(self, self.key, True), 0)
+        self.db.execute("UPDATE curso_inscricao SET opcao_em=NULL")
+        self.forget()
+        imp.encerrar_sequencias(self, self.key, True)
+        self.assertEqual(self.sub()["emails"], 1)
+
     def test_pendencia_isola_a_conta_e_nao_perde_inscricoes_validas(self):
         self.source.docs["users"] = [Doc(("users", "U1"), {"email": BOB}, OLD, OLD)]
         self.source.docs["drip_subscribers"].append(signup(None, BOB))
