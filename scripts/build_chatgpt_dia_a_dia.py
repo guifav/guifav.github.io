@@ -96,7 +96,7 @@ def diagnostic():
     hints = "".join(f'<p data-hint="{k}" hidden>{esc(v)}</p>' for k, v in DIAG["hints"].items())
     return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2><form id="diagnostico" hidden>'
             f'{"".join(questions)}<button>Descobrir minha trilha</button></form>'
-            f'<div id="resultado" tabindex="-1" hidden>{tracks}{hints}'
+            f'<div id="resultado" tabindex="-1" hidden>{tracks}<p>{esc(DIAG["safetyNotice"])}</p>{hints}'
             '<button type="button" data-redo>Refazer diagnóstico</button></div>'
             '<p>A trilha e a data ficam só neste navegador.</p>'
             '<label>Quando você quer começar? <input type="date" id="compromisso"></label></section>')

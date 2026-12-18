@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import patch
 from html import unescape
 import re
 
@@ -160,6 +161,23 @@ class TestCurso(unittest.TestCase):
                     self.assertIn(activity, article)
                     self.assertLess(article.index("</aside>", article.index(notice)), article.index(activity))
 
+    def test_aviso_fixo_no_resultado_do_dia_0_sem_respostas(self):
+        notice = ("Confira as regras da sua organização antes de usar IA. Se tiver dúvida ou se o uso for proibido, "
+                  "leia as aulas sem enviar nada. Para praticar, use só exemplos fictícios e uma ferramenta autorizada.")
+        article = self.article(0)
+        result = article.split('<div id="resultado" tabindex="-1" hidden>')[1].split('</div>')[0]
+        self.assertEqual(article.count(notice), 1)
+        self.assertIn(f'<p>{notice}</p><p data-hint=', result)
+
+        # Na recarga não há respostas. O aviso deve sobreviver mesmo sem as dicas e as trilhas.
+        fixed = re.sub(r'<section data-result="[^"]+" hidden>.*?</section>|<p data-hint="[^"]+" hidden>.*?</p>',
+                       "", result, flags=re.S)
+        self.assertEqual(fixed.split("<button", 1)[0], f"<p>{notice}</p>")
+
+    def test_aviso_fixo_vem_do_json_e_escapa_html(self):
+        with patch.dict(curso.DIAG, safetyNotice="Teste <IA> & regras"):
+            self.assertIn("<p>Teste &lt;IA&gt; &amp; regras</p>", curso.diagnostic())
+
     def test_dicas_de_privacidade_no_resultado_do_dia_0(self):
         article = self.article(0)
         tools = article.split('<select name="tools" required>')[1].split('</select>')[0]
@@ -192,6 +210,20 @@ class TestCurso(unittest.TestCase):
                     if n >= 23:
                         prompt = article.split('class="prompt-body">', 1)[1].split('</div>')[0]
                         self.assertIn(name, prompt)
+
+    def test_downloads_orientam_uso_exclusivo_de_dados_ficticios(self):
+        notice = "**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**"
+        downloads = {path: text for path, text in self.pages.items()
+                     if path.startswith("sandbox/") and path.endswith((".md", ".csv"))}
+        examples = {path for path in downloads if path.endswith(".md") and path != "sandbox/README.md"}
+        self.assertEqual(len(downloads), 7)
+        self.assertEqual(len(examples), 5)
+        for path, text in downloads.items():
+            with self.subTest(file=path):
+                self.assertNotRegex(" ".join(text.split()), r"(?i)use isto se|se não puder trazer|seus próprios exemplos|"
+                                    r"eventos reais da empresa|a JD real da pessoa do seu time|material da empresa")
+                if path in examples:
+                    self.assertEqual(text.splitlines()[2], notice)
 
     def test_readme_confere_com_os_downloads_e_as_pastas_das_aulas(self):
         readme = self.pages["sandbox/README.md"]

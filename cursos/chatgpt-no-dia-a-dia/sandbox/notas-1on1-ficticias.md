@@ -1,6 +1,6 @@
 # Notas de 1:1 — sandbox fictício
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer material da empresa.**
+**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
 Pessoas, eventos e métricas são inventados. Há padrões plantados pro
 exercício do Dia 24 detectar — não leia o "Padrões plantados" no
 [README do sandbox](README.md) antes de fazer o exercício.

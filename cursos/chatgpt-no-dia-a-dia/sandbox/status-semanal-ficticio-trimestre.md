@@ -1,6 +1,6 @@
 # Status semanais — sandbox fictício (Q1 2026)
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer material da empresa.**
+**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
 Use pro Dia 26 (briefing de QBR) — 12 semanas de status que contam uma
 narrativa de trimestre completa (começou bem, riscou no meio, recuperou).
 
