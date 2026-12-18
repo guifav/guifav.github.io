@@ -74,7 +74,9 @@ O DELETE é idempotente e preserva a inscrição. Uma remoção por
 inscrição e envios daquele curso, inclusive na limpeza diária.
 O `--forget` do site não apaga o curso.
 
-### Implantação e simulação da entrega 2 de #306
+### Histórico de implantação e simulação da #306
+
+A importação abaixo pertence à #306. A troca de remetente da #321 não repete essa operação.
 
 Após merge, aplique a 0025 a partir de `workers/admin` com
 `npx wrangler@4 d1 migrations apply blog-admin --remote`, antes do próximo
@@ -92,7 +94,7 @@ com a sessão autorizada no Mac e transmita pelo canal SSH ao processo do
 heating só o mapa verificado em memória. Rejeite mudanças no conjunto de
 UIDs. Não envie tokens nem grave o mapa.
 
-Só na virada da entrega 5, com a simulação conferida, execute duas vezes
+Só na virada da entrega 5 da #306, com a simulação conferida, execute duas vezes
 `python3 scripts/importar_curso.py --apply --checkpoint "$CURSO_CHECKPOINT"`
 com o mesmo caminho privado fora do checkout. Não alterne a origem antes
 do sucesso da primeira execução. O arquivo contém apenas o marcador
@@ -110,31 +112,37 @@ início da importação. Uma conta pendente fica isolada. O comando termina
 com erro sem avançar o checkpoint, mesmo que já tenha importado inscrições
 válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
 
-### Emails do ChatGPT no dia a dia (#306)
+### Emails do ChatGPT no dia a dia (#306 e #321)
 
-[Prévia dos oito modelos](docs/curso-emails.png). A entrega 3 foi publicada com
-`CURSO_EMAILS_ATIVO = "0"`. O cron, os lembretes de progresso e o formulário
-não enviam nada nessa configuração. O descadastro continua disponível.
+A entrega 5 da #321 prepara os oito modelos e a confirmação. **A publicação
+deste código já troca o remetente dos envios ativos.** A configuração do
+repositório tem `CURSO_EMAILS_ATIVO = "1"`. Esta entrega não altera a chave,
+a agenda, as demais listas nem o roteamento. A liberação é da coordenação,
+depois das aprovações e da prova real descritas em [Ativação futura e
+reversão](#ativação-futura-e-reversão). A [imagem da #306](docs/curso-emails.png)
+é histórica e não serve para aprovar as novas mensagens.
 
-1. Depois do merge, confira a lista remota em `workers/admin` e aplique
-   a 0026 antes do deploy. Ela acrescenta a opção de email e os dados
-   necessários para repetir o mesmo modelo na mesma aula. Preserve as
-   colunas em caso de rollback.
-2. Configure o segredo `DRIP_HMAC_SECRET` com o valor do app antigo, usando
-   entrada padrão, sem exibir o conteúdo. Ele só verifica pedidos de saída
-   assinados no app. Os links novos usam `CONFIRM_SECRET` com finalidades
-   distintas para entrada e saída.
-3. Publique o Worker com a chave em zero e confira a agenda. No ambiente
-   local, aplique as migrações em `workers/admin` com
-   `wrangler d1 migrations apply blog-admin --local --persist-to <diretório>`.
-   Use a mesma pasta absoluta em `workers/newsletter` com
-   `wrangler dev --test-scheduled --persist-to <diretório>` e acesse
-   `/cdn-cgi/local/scheduled?cron=*/10+12+*+*+*`. Para testar os fluxos de
-   envio com relógio, banco e Resend simulados, use `npm test`.
-4. Teste um único modelo no endereço confirmado do Gui, fora do cron e
-   sem criar inscrição. A entrega 5 muda a chave para um,
-   depois da aprovação dos modelos e da virada. Para interromper a fila,
-   publique novamente com a chave em zero.
+Para validar localmente em `workers/newsletter`, rode `npm test` no Node 22.
+Os testes usam as migrações do painel em SQLite em memória, relógio controlado
+e respostas simuladas. Para inspecionar os dois formatos sem disparar emails,
+este exemplo gera uma prévia local com links de confirmação e saída inertes.
+Use `null` no lugar de uma contagem para ver a sequência sem login.
+Na notificação de aula, o quinto argumento é a primeira aula pendente.
+
+```sh
+node --input-type=module <<'JS'
+import { MODELOS, cursoEmail, confirmacaoCurso } from './src/curso-email.ts';
+const mensagens = [
+  confirmacaoCurso('#confirmar', '#sair'),
+  ...MODELOS.map(tipo => tipo === 'aula' ? cursoEmail(tipo, 5, 1, '#sair', 1)
+    : cursoEmail(tipo, 1, tipo === 'conclusao' ? 31 : 0, '#sair')),
+];
+for (const { html, text } of mensagens) console.log(html, text);
+JS
+```
+
+Os links novos usam `CONFIRM_SECRET` com finalidades distintas para entrada
+e saída. `DRIP_HMAC_SECRET` continua verificando os descadastros do app antigo.
 
 Com login, o GET de progresso devolve a opção atual. `PUT /curso/emails`
 recebe o ID token e `emails=1` ou `emails=0`. Sem login, `POST /curso/emails`
@@ -151,10 +159,26 @@ sessão. O webhook assinado suspende os envios em caso de denúncia de spam
 ou devolução permanente, mesmo se a pessoa tiver recusado a pontuação.
 
 O POST grava a aula e a reserva da notificação elegível na mesma transação.
-O envio continua em `waitUntil` sem atrasar a resposta. Desmarcar a aula
-cancela as tentativas pendentes daquela aula e da conclusão. Remarcar
+O envio continua em `waitUntil` sem atrasar a resposta. Desmarcar uma aula
+cancela as tentativas pendentes baseadas no progresso anterior, mesmo que
+a pessoa volte ao mesmo conjunto de aulas. Remarcar
 preserva as chaves e não cria outra notificação. A sincronização continua
-sem envio imediato. Se completar as 31 aulas, a rodada verifica a conclusão.
+sem envio imediato. Marcar a aula 31 avulsa não envia notificação. Só há
+conclusão com as 31 marcações, qualquer que seja a última aula marcada.
+
+O catálogo fornece o dia público (`weekdayLabel`, Dia 0 a Dia 30) e o
+título literal. A coluna `aula` vai de 1 a 31 e é interna. A orientação
+do diário vem do subtítulo, da síntese ou de uma dica sobre a atividade
+da aula. Enquanto a Semana 3 tiver aviso de atualização, o email que leva
+a uma dessas aulas inclui a alternativa para quem não encontra os GPTs.
+
+Com conta, o assunto da notificação identifica a aula marcada e o botão
+abre a primeira pendente, mesmo fora de ordem. O progresso conta marcações
+de um total de 31. Sem conta, o botão segue `proxima_aula` e o email omite
+o progresso. Boas-vindas às 8h55 permitem o diário das 9h para quem tem
+conta. Sem conta, só há outra aula no dia seguinte. Uma marcação às 8h55
+com notificação entregue permite o diário das 9h. A sincronização sem
+envio mantém a pausa de 24 horas desde a prática.
 
 O cron roda das 9h às 9h50 de Brasília, de dez em dez minutos. Atende até
 20 pessoas em sequência por rodada. Um bloqueio confirmado no CRM desliga
@@ -169,6 +193,52 @@ a fila pode retomar uma reserva abandonada ou uma falha com a mesma chave.
 São até quatro solicitações ao Resend nas 24 horas a partir da reserva
 original. Uma solicitação que pode ter saído antes de uma interrupção
 conta nesse limite.
+
+Somente uma resposta HTTP de sucesso confirma transporte e permite avançar
+a sequência. `409 concurrent_idempotent_requests` admite nova tentativa.
+`409 invalid_idempotent_request` registra falha e fecha a janela de repetição
+daquela chave, como no cancelamento de uma aula. Nunca troque a chave para
+forçar uma entrega. A confirmação do formulário fica fora da fila. A chave
+usa o hash do pedido renderizado, que já incorpora o instante e a atribuição
+assinada. Repetir o mesmo pedido no mesmo milissegundo produz a mesma chave.
+Duas atribuições que geram assinaturas diferentes usam chaves diferentes.
+O HTTP 202 do formulário apenas acusa o recebimento do pedido.
+
+A migração aditiva [0029](../admin/migrations/0029_curso_email_render.sql)
+acrescenta cinco campos opcionais em `curso_email_envio`. A reserva guarda
+`versao_email` e `aulas_marcadas` (um bit por aula, nulo sem login). A
+autorização final grava `payload_sha256` sobre os bytes exatos do JSON
+antes da primeira chamada. Se há aula de destino, também grava `dia_id` e
+`dados_aula` com os campos públicos usados na mensagem. São dia e título
+do destino, dia e título da marcação quando houver, orientação quando
+usada e indicador de aviso quando aplicável. Não guarda dados do formulário,
+texto privado, HTML, links assinados, assinaturas ou cópia do endereço.
+
+Os gatilhos da 0029 descartam mapa, destino, dados editoriais e hash na
+mesma transação do sucesso, conflito terminal, quarta falha ou cancelamento
+por mudança de progresso ou de opção. A primeira rodada após 24 horas
+fecha a janela das reservas versionadas pendentes com `iniciado_em=NULL`
+e aciona a mesma limpeza, inclusive com o envio desativado. Assim um recuo
+do relógio não reabre a janela. A quarta chamada interrompida perde os
+dados transitórios na primeira rodada após o prazo de cinco minutos.
+A versão segue a retenção e a remoção da reserva. Na união #304,
+as chaves de um adicional continuam impedindo duplicatas, mas a janela de
+tentativas daquele endereço fecha e seus dados de renderização não migram.
+
+Após a primeira autorização, a versão 1 reconstrói a mensagem com os campos
+da reserva e seus endereços públicos fixos. A repetição independe do catálogo
+do novo deploy, de memória local e do `REPLY_TO` do site. A última escrita
+verifica inscrição, opção, progresso, reserva, metadados e hash. A divergência
+impede o transporte. O alerta de versão incompatível traz só a contagem.
+Não registrar payload, link, assinatura, chave ou destinatário em evidências.
+
+Para mudar o modelo, layout, URLs, assinatura, remetente, tags ou serialização,
+registre uma nova versão em `formatos`. Preserve o código da versão anterior,
+inclusive suas constantes, o vetor de bytes do teste e a geração dos links,
+até a última janela ficar vazia. Mantenha `CONFIRM_SECRET` estável e preserve
+a validação dos links de saída já emitidos. Um formato desconhecido nunca
+é substituído pelo atual. A primeira troca, a partir de reservas sem versão,
+exige a verificação abaixo.
 
 Como o banco exige `tentativas >= 1`, se a primeira consulta falhar, a
 mesma linha fica na etapa `:autorizar` (por exemplo, `conclusao:autorizar`).
@@ -264,13 +334,13 @@ O formulário (`NEWSLETTER_FORM_ENABLED` e a chave pública do Turnstile em `blo
 
 ## Webhook e respostas do curso (#321)
 
-A entrega 4 prepara a recepção. O curso ainda envia de
-`chatgpt-no-dia-a-dia@guifav.dev` e usa o `REPLY_TO` atual. A regra exata
-de `cursos@guifav.dev` no Cloudflare Email Routing já encaminha diretamente
-ao destino verificado. Esta entrega não altera essa regra, os envios, os
-modelos ou a configuração. Usa as tabelas atuais do D1.
+O webhook da entrega 4 aceita o endereço antigo `chatgpt-no-dia-a-dia@guifav.dev`
+e o novo contrato. O código da entrega 5 usa
+`Guilherme Favaron | ChatGPT no dia a dia <cursos@guifav.dev>` e
+`reply_to: cursos@guifav.dev` só no curso, inclusive na confirmação.
+A prova real de recebimento e resposta continua pendente.
 
-### Contrato do Resend para a próxima entrega
+### Contrato do Resend
 
 Verifique a assinatura svix nos bytes originais antes de usar qualquer campo.
 Cada evento traz sua própria identificação, inclusive se chegar antes de
@@ -285,7 +355,7 @@ o evento pode ser registrado, mas não serve de vínculo para uma resposta.
 | `cursos@guifav.dev` | Só `curso:chatgpt-no-dia-a-dia`, com as duas tags válidas abaixo |
 | Desconhecido ou malformado | Ignorado |
 
-No envio futuro, use a lista de pares em `POST /emails`, como em `POST /subscribe`.
+O envio usa uma lista de pares em `POST /emails`.
 
 ```json
 {"tags":[{"name":"curso","value":"chatgpt-no-dia-a-dia"},{"name":"tipo","value":"aula"}]}
@@ -367,8 +437,10 @@ privado nunca entra no registro ou nos logs.
 
 ### Ativação futura e reversão
 
-**Pendente de teste externo e autorização.** A coordenação segue estes passos
-depois do merge e da publicação da política, do sincronizador e do Worker compatíveis.
+**Pendente de teste externo e autorização.** A prova usa a recepção da
+entrega 4 (#325), com a política e o sincronizador compatíveis. A coordenação
+deve manter o envio regular na versão anterior durante a prova. Não publicar
+o Worker da entrega 5 para realizar esse teste.
 
 1. Conferir que a regra exata de `cursos@guifav.dev` encaminha diretamente
    ao destino verificado correspondente a `CONTACT_FORWARD_TO`. Se houver
@@ -380,7 +452,7 @@ depois do merge e da publicação da política, do sincronizador e do Worker com
    correto e a deduplicação. Validar também os eventos de abertura, clique,
    devolução permanente e spam em testes controlados do provedor.
    **Sem confirmação das tags na API real, a coordenação não libera a troca.**
-3. **Só depois do merge e com o ok específico do Gui**, trocar apenas a ação
+3. **Só com a recepção da #325 publicada e o ok específico do Gui**, trocar apenas a ação
    da regra exata de `cursos@guifav.dev` para enviar ao Worker `blog-newsletter`.
    Manter o endereço, a regra de `contact@`, as demais regras, MX, catch-all
    e `REPLY_TO` global como estão.
@@ -389,14 +461,58 @@ depois do merge e da publicação da política, do sincronizador e do Worker com
    do curso, nenhuma mudança nas notas e ausência de conteúdo nos registros.
    Testar também uma mensagem sem vínculo e uma resposta de site em `contact@`.
    Registrar só o resultado agregado. O envio regular depende de liberação posterior.
+5. A publicação da entrega 5 exige o ok do Gui para as prévias, a prova real de
+   resposta concluída, duas revisões aprovadas no mesmo head, CI verde e merge.
+   Só a coordenação publica. Depois do merge, aplicar a migração 0029 no D1
+   `blog-admin` **antes do deploy** e conferir as cinco colunas e os três
+   gatilhos. O Worker
+   anterior continua compatível e deixa a versão nula.
+6. Programar a troca fora do cron, sem sobrepor execuções. Deixar o Worker
+   anterior atender a fila nos horários normais. Desligar o envio para a fila
+   expirar pode perder pedidos e notificações. **Só trocar com a janela vazia.**
+   Esperar também as respostas em voo do formulário e os `waitUntil` dos
+   POSTs, que podem começar fora do cron. Repetir esta consulta agregada
+   imediatamente antes e depois da troca.
 
-Para **reverter**, restaurar na mesma regra exata de `cursos@guifav.dev` a ação de
+```sql
+WITH relogio AS (
+  SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AS corte,
+         strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes') AS lease
+)
+SELECT versao_email, estado, count(*) AS pendentes
+FROM curso_email_envio, relogio
+WHERE curso='chatgpt-no-dia-a-dia' AND estado IN ('reservado','falhou')
+  AND ((iniciado_em>corte AND tentativas<4)
+       OR (estado='reservado' AND atualizado_em>=lease))
+GROUP BY versao_email, estado;
+```
+
+Antes da troca, qualquer linha adia a virada. Depois, conferir se só aparecem
+reservas da versão nova. Reconciliar as contagens de falhas, conflitos,
+expirações e tentativas esgotadas na transição. Uma queda na fila por
+expiração não comprova envio. Se aparecer uma versão incompatível, interromper
+a transição e manter ou restaurar um executor compatível dentro da janela,
+sem sobrepor versões nem recriar chaves. Reservas antigas que podem ter
+chegado ao provedor ficam protegidas contra reenvio pelo novo remetente.
+Só `:autorizar` com primeira chamada comprovadamente disponível pode usar o
+novo formato após revalidação. Preservar chaves e datas de envio. Não alterar
+domínio, MX, DNS ou configurações globais.
+
+**Rollback do código.** Manter a 0029 e as reservas. Não recolocar o Worker
+antigo com envios ativos enquanto houver tentativas versionadas em aberto,
+pois ele ignora a versão e o hash. Aplicar a mesma verificação de janela
+vazia, com a versão compatível concluindo as tentativas. Se uma emergência
+exigir a pausa pelo controle existente, contabilizar as pendências antes,
+restabelecer o formato compatível a tempo de recuperá-las e registrar
+perdas por expiração separadamente. O descadastro continua disponível.
+
+Para **reverter o roteamento autorizado**, restaurar na mesma regra exata de `cursos@guifav.dev` a ação de
 encaminhamento direto ao mesmo destino verificado e conferir o recebimento.
 Nunca remover a regra. Não alterar MX, outras regras, catch-all ou `REPLY_TO`
 global. Manter a leitura dos eventos legados.
 
 ## Remetente
 
-A confirmação sai de `insights@guifav.dev`. Esse domínio está verificado no Resend e com rastreamento de abertura e clique desligado, então o link chega sem redirecionamento. A newsletter (parte B) usa `expert.guifav.dev`, com rastreamento ligado.
+A confirmação da newsletter do site sai de `insights@guifav.dev`. Esse domínio está verificado no Resend e com rastreamento de abertura e clique desligado, então o link chega sem redirecionamento. A newsletter (parte B) usa `expert.guifav.dev`, com rastreamento ligado.
 
 A confirmação da inscrição no AI Intelligence Radar (#261) sai de `RADAR_FROM` (`radar@expert.guifav.dev`), o remetente do Radar decidido pelo Gui. Como `expert.guifav.dev` tem rastreamento ligado (subdomínio `links`), o link de confirmação passa pelo redirecionamento do Resend e chega ao `/confirm` com a query intacta (a assinatura continua valendo). O webhook do heating ignora a abertura e o clique desse email (tag `tipo=confirmacao`) e o clique no link de confirmação (`ignorado: confirmacao`): abrir o pedido não é engajamento, e a confirmação já vira a conversão `newsletter_confirm`.

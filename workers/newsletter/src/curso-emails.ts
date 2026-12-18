@@ -4,7 +4,7 @@ import type { Env, Deps } from './index.ts';
 import { CHATGPT, cursoEsquecidoHmac, guardaCurso, PERMITIDO, linhaZero, pararCurso } from './curso-estado.ts';
 import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from './curso-links.ts';
 import { boasVindas, enviarResend } from './curso-envio.ts';
-import { confirmacaoCurso, CURSO_URL } from './curso-email.ts';
+import { confirmacaoCurso, CURSO_URL, payloadCurso } from './curso-email.ts';
 import { extractBearer, verifyIdToken } from './identidade.ts';
 import { normalizeEmail } from './email.ts';
 import { parseOrigem, type Origem } from './origem.ts';
@@ -27,16 +27,19 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   const guard = await guardaCurso(principal, env);
   const now = deps.now();
   const opcao = () => env.DB.prepare(`SELECT (SELECT opcao_versao FROM curso_inscricao WHERE curso=? AND email=?) AS versao
-    WHERE ${PERMITIDO} AND ${VIGENTE} AND NOT EXISTS (
-      SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
-    .bind(CHATGPT, principal, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, principal).first<{ versao: number | null }>();
+    WHERE ${PERMITIDO} AND ${VIGENTE}
+      AND coalesce((SELECT principal FROM conta_email WHERE email=?),?)=? AND NOT EXISTS (
+        SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
+    .bind(CHATGPT, principal, ...guard, guard[1], new Date(now).toISOString(), email, email, principal, CHATGPT, principal)
+    .first<{ versao: number | null }>();
   const antes = await opcao();
   if (!antes) return;
   const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
   const sair = await saidaCurso(email, env.CONFIRM_SECRET);
   const msg = confirmacaoCurso(link, CURSO_URL + 'unsubscribe/?' + sair);
-  await enviarResend(env, deps, email, 'confirmar:' + now, msg, sair,
+  const resultado = await enviarResend(env, deps, email, null, payloadCurso(email, 'confirmacao', msg, sair),
     async () => (await opcao())?.versao === antes.versao);
+  if (resultado === 'conflito' || resultado === 'falhou') console.error('curso: confirmação indisponível');
 }
 
 async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email) {

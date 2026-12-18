@@ -629,6 +629,27 @@ async function cursoComWebhook() {
   return { ...s, email, optar, webhook, opcao };
 }
 
+test('#321 webhook assinado do envio de boas-vindas usa as tags de saída em formato de evento', async () => {
+  const s = await cursoComWebhook();
+  await s.optar(1);
+  const { from, to, tags, headers } = s.emails[0] as {
+    from: string; to: string[]; tags: { name: string; value: string }[]; headers: Record<string, string>;
+  };
+  assert.ok(headers['List-Unsubscribe'].startsWith('<' + s.env.WORKER_URL + '/curso/descadastro?'));
+  assert.ok(Array.isArray(tags));
+  const data = { from, to, tags: Object.fromEntries(tags.map(t => [t.name, t.value])),
+    message_id: '<curso@exemplo.org>', email_id: 'em_boas_vindas' };
+  const body = JSON.stringify({ type: 'email.delivered', created_at: NOW_ISO, data });
+  const sig = createHmac('sha256', Buffer.alloc(24, 1)).update(`boas.${NOW_SEC}.${body}`).digest('base64');
+  for (const gravados of [1, 0]) {
+    const r = await s.run(new Request(s.env.WORKER_URL + '/resend/webhook', {
+      method: 'POST', body, headers: { 'svix-id': 'boas', 'svix-timestamp': String(NOW_SEC), 'svix-signature': 'v1,' + sig },
+    }));
+    assert.deepEqual(await r.json(), { ok: true, gravados });
+  }
+  assert.deepEqual(rows(s.db, 'engagement_events').map(e => [e.context,e.signal]), [['curso:' + chat,'email_entregue']]);
+});
+
 for (const oposicao of [true, false]) {
   test(`#321: reentrega de spam após reativação no mesmo milissegundo, ${oposicao ? 'com' : 'sem'} oposição ao heating`, async () => {
     const s = await cursoComWebhook();
@@ -706,4 +727,46 @@ test('Cenário 7 (#304): erro em resolverConta em /curso/progresso responde 500 
   assert.equal(s.prog().length, 0);
   assert.equal(rows(s.db, 'curso_inscricao').length, 0);
   assert.ok(logs.every((l) => !l.includes('leitor@exemplo.com')));
+});
+
+test('#321 marcar e desmarcar outra aula não restaura o retry de uma notificação anterior', async () => {
+  const s = setup();
+  comOpcao(s);
+  const recuperar = consultaIndisponivel(s);
+  await capturaErros(async () => assert.equal((await marcar(s, 3)).status, 200));
+  recuperar();
+  assert.equal((await marcar(s, 1, '&sincronizar=1')).status, 200);
+  assert.equal((await desmarcar(s, 1)).status, 204);
+  await rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW + 600000 });
+  assert.equal(s.emails.length, 0);
+  assert.deepEqual(s.prog().map(p => p.aula), [0, 3]);
+});
+
+test('#321 DELETE elimina o mapa e os metadados na própria transação e não reabre a chave', async () => {
+  const s = setup();
+  comOpcao(s);
+  const tok = await token();
+  const fila: Promise<unknown>[] = [];
+  let chamadas = 0;
+  const r = await handle(req({tok, body: `curso=${chat}&aula=4`}), s.env, {
+    now: () => NOW, waitUntil: p => fila.push(p),
+    fetch: async (url, init) => {
+      if (String(url) === JWKS_URL) return s.fetchFn(url, init);
+      chamadas++;
+      return new Response(null, {status: 503});
+    },
+  });
+  assert.equal(r.status, 200);
+  await capturaErros(() => Promise.all(fila));
+  assert.equal(chamadas, 1);
+  const envio = () => rows(s.db, 'curso_email_envio')[0];
+  assert.ok(envio().payload_sha256 && envio().aulas_marcadas === 8);
+  assert.equal((await desmarcar(s, 4)).status, 204);
+  const e = envio();
+  assert.equal(e.chave, 'aula:4');
+  for (const campo of ['iniciado_em','aulas_marcadas','dia_id','dados_aula','payload_sha256']) assert.ok(e[campo] === null, campo);
+  assert.equal((await marcar(s, 4)).status, 200);
+  await rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW + 600000 });
+  assert.equal(s.emails.length, 0);
+  assert.deepEqual(envio(), e);
 });
