@@ -3,16 +3,21 @@
 import { TTL_MS } from './token.ts';
 import { checkBloqueado } from './bloqueio.ts';
 import { sha256Hex } from './conversoes.ts';
-import { CHATGPT, guardaCurso, PERMITIDO } from './curso-estado.ts';
-import { AULAS, cursoEmail, CURSO_URL, type Modelo } from './curso-email.ts';
+import { CHATGPT, CURSOS_PROGRESSO, guardaCurso, PERMITIDO } from './curso-estado.ts';
+import { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, type Modelo } from './curso-email.ts';
 import { saidaCurso } from './curso-links.ts';
 import type { Env, Deps } from './index.ts';
+export { REMETENTE } from './curso-email.ts';
 
 const DIA = 86400000;
 const LEASE = 300000;
-const TOTAL = AULAS.length;
+const TOTAL = CURSOS_PROGRESSO[CHATGPT];
 const LIMITE = 20;
-export const REMETENTE = 'ChatGPT no dia a dia <chatgpt-no-dia-a-dia@guifav.dev>';
+// A versão abrange os modelos, as URLs públicas e a serialização do Resend.
+// Uma nova versão precisa manter a anterior enquanto houver retries possíveis.
+const VERSAO = 1;
+const formatos = new Map([[1, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }]]);
+const VERSOES = [...formatos.keys()].join(',');
 const ATIVO = "status='active' AND emails=1";
 const CADASTRO = 'curso=? AND email=?';
 const ENTREGA = CADASTRO + ' AND chave=?';
@@ -30,24 +35,38 @@ export type Clock = Pick<Deps, 'fetch' | 'now' | 'forgetTimeoutMs'> & { pausa?: 
 type Inscricao = {
   email: string; uid: string | null; emails: number; status: string; opcao_versao: number;
   ultimo_email_em: string | null; proxima_aula: number | null; sem_praticar: number;
-  aulas: string | null; ultima: string | null;
+  feitas: number; ultima: string | null; marcadas: number | null;
 };
 type Opcao = Pick<Inscricao, 'email' | 'opcao_versao'>;
 type Plano = { chave: string; modelo: Modelo; aula: number; feitas: number };
-type Reserva = Plano & { atualizado_em: string; iniciado_em: string; tentativas: number; estado: string; opcao_versao: number };
+type Reserva = Plano & {
+  atualizado_em: string; iniciado_em: string; tentativas: number; estado: string; opcao_versao: number;
+  versao_email: number | null; aulas_marcadas: number | null; dia_id: string | null;
+  dados_aula: string | null; payload_sha256: string | null;
+};
 
-const LEITURA = `SELECT i.*,
-  (SELECT group_concat(aula) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND aula>0) AS aulas,
-  (SELECT max(assistida_em) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND aula>0) AS ultima
+// O mesmo número de aulas pode representar marcações diferentes.
+const MARCADAS = `(SELECT coalesce(sum(1 << (p.aula-1)),0) FROM curso_progresso p
+  WHERE p.curso=i.curso AND p.email=i.email AND p.aula BETWEEN 1 AND ${TOTAL})`;
+
+const LEITURA = `SELECT i.*, CASE WHEN i.uid IS NOT NULL THEN ${MARCADAS} END AS marcadas,
+  (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND aula BETWEEN 1 AND ${TOTAL}) AS feitas,
+  (SELECT max(assistida_em) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND aula BETWEEN 1 AND ${TOTAL}) AS ultima
   FROM curso_inscricao i`;
 
+function marcada(i: Inscricao, aula: number) {
+  return i.marcadas !== null && (i.marcadas & (1 << (aula - 1))) !== 0;
+}
+
 function proxima(i: Inscricao) {
-  const feitas = new Set(i.aulas ? i.aulas.split(',').map(Number) : []);
-  return { feitas: feitas.size, aula: i.uid ? AULAS.find(d => !feitas.has(d.aula))?.aula ?? TOTAL : i.proxima_aula ?? 1 };
+  if (!i.uid) return i.proxima_aula ?? 1;
+  for (let aula = 1; aula < TOTAL; aula++) if (!marcada(i, aula)) return aula;
+  return TOTAL;
 }
 
 export function diario(i: Inscricao, now: number): Plano | null {
-  const { feitas, aula } = proxima(i);
+  const { feitas } = i;
+  const aula = proxima(i);
   if (feitas === TOTAL) return { chave: 'conclusao', modelo: 'conclusao', aula, feitas };
   if (i.emails !== 1 || i.status !== 'active' || aula > TOTAL) return null;
   if (i.uid && i.ultima && i.ultima > iso(now - DIA) && (!i.ultimo_email_em || i.ultima > i.ultimo_email_em)) return null;
@@ -62,20 +81,23 @@ async function ler(env: Env, email: string, guard: string[]) {
     .bind(CHATGPT, email, ...guard, email).first<Inscricao>();
 }
 
-type Resultado = 'enviado' | 'falhou' | 'bloqueado' | 'adiado' | 'cancelado';
+type Resultado = 'enviado' | 'falhou' | 'conflito' | 'bloqueado' | 'adiado' | 'cancelado';
 
-export async function enviarResend(env: Env, deps: Clock, email: string, chave: string,
-  msg: { subject: string; html: string; text: string }, sair: string,
-  confirmarPermissao: () => Promise<unknown>): Promise<Resultado> {
+export async function enviarResend(env: Env, deps: Clock, email: string, chave: string | null,
+  body: string,
+  confirmarPermissao: (digest: string) => Promise<unknown>): Promise<Resultado> {
   if (env.CURSO_EMAILS_ATIVO !== '1' || !env.RESEND_API_KEY) return 'adiado';
-  const id = await sha256Hex([CHATGPT, email, chave].join('\n'));
+  const digest = await sha256Hex(body);
+  // Sem reserva, o próprio pedido de confirmação distingue origens assinadas
+  // no mesmo milissegundo. As chaves da fila continuam independentes do corpo.
+  const id = await sha256Hex([CHATGPT, email, chave ?? 'confirmar:' + digest].join('\n'));
   const bloqueio = await checkBloqueado(env.DB, email, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs);
   if (bloqueio === 'bloqueado') return 'bloqueado';
   if (bloqueio === 'error') return 'adiado';
   try {
     // Última guarda antes do Resend. O bloqueio pode ter demorado o
     // suficiente para a pessoa sair, revogar a opção ou pedir remoção.
-    if (!await confirmarPermissao()) return 'cancelado';
+    if (!await confirmarPermissao(digest)) return 'cancelado';
   } catch {
     console.error('curso: autorização indisponível');
     return 'adiado';
@@ -84,16 +106,13 @@ export async function enviarResend(env: Env, deps: Clock, email: string, chave: 
     const r = await deps.fetch('https://api.resend.com/emails', {
       method: 'POST', signal: AbortSignal.timeout(12000),
       headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json', 'Idempotency-Key': id },
-      body: JSON.stringify({
-        from: REMETENTE, to: [email], reply_to: env.REPLY_TO, ...msg,
-        headers: { 'List-Unsubscribe': '<' + env.WORKER_URL + '/curso/descadastro?' + sair + '>',
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-      }),
+      body,
     });
     if (r.ok) return 'enviado';
     if (r.status !== 409) return 'falhou';
     const error = await r.json() as { name?: string };
-    return error.name === 'invalid_idempotent_request' ? 'enviado' : 'falhou';
+    // concurrent_idempotent_requests pode repetir. Divergência é terminal.
+    return error.name === 'invalid_idempotent_request' ? 'conflito' : 'falhou';
   } catch {
     return 'falhou';
   }
@@ -107,7 +126,7 @@ export function prepararAula(env: Env, email: string, aula: number, when: string
   const nova = `${CADASTRO} AND ${PERMITIDO} AND ${PRINCIPAL}
     AND NOT EXISTS (SELECT 1 FROM curso_progresso WHERE ${CADASTRO} AND aula=?)`;
   const args = [CHATGPT, email, ...guard, email, CHATGPT, email, aula];
-  const feitas = `(SELECT count(*)+1 FROM curso_progresso WHERE ${CADASTRO} AND aula>0)`;
+  const feitas = `(SELECT count(*)+1 FROM curso_progresso WHERE ${CADASTRO} AND aula BETWEEN 1 AND ${TOTAL})`;
   const encerrar = env.DB.prepare(`UPDATE curso_inscricao SET status='completed',emails=0
     WHERE ${nova} AND status!='completed' AND (emails=0 OR ?=0 OR (aulas_locais & ?)!=0)
       AND ${feitas}=?`).bind(...args, Number(ativa), bit, CHATGPT, email, TOTAL);
@@ -116,19 +135,19 @@ export function prepararAula(env: Env, email: string, aula: number, when: string
   // A PK protege a mesma chave em POSTs concorrentes. A aula 31 avulsa
   // não tem notificação própria, só a conclusão das 31 aulas.
   const reservar = env.DB.prepare(`WITH nova AS (
-      SELECT curso,email,opcao_versao,${feitas} AS feitas FROM curso_inscricao
+      SELECT curso,email,opcao_versao,${feitas} AS feitas, ${MARCADAS} | ? AS marcadas FROM curso_inscricao AS i
       WHERE ${nova} AND ${ATIVO} AND (aulas_locais & ?)=0
     ), plano AS (
       SELECT *, CASE WHEN feitas=? THEN 'conclusao' ELSE ? END AS chave FROM nova
     )
     INSERT INTO curso_email_envio
-    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,opcao_versao)
+    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,opcao_versao,versao_email,aulas_marcadas)
     SELECT curso,email,chave,'reservado',1,?,?,CASE WHEN chave='conclusao' THEN 'conclusao' ELSE 'aula' END,
-      ?,feitas,opcao_versao FROM plano
+      ?,feitas,opcao_versao,${VERSAO},marcadas FROM plano
     WHERE (feitas=? OR ?) AND NOT EXISTS (SELECT 1 FROM curso_email_envio e
       WHERE e.curso=plano.curso AND e.email=plano.email AND e.chave=plano.chave || '${AUTORIZAR}')
     ON CONFLICT DO NOTHING`)
-    .bind(CHATGPT, email, ...args, bit, TOTAL, 'aula:' + aula, when, when, aula, TOTAL, Number(aula !== TOTAL));
+    .bind(CHATGPT, email, bit, ...args, bit, TOTAL, 'aula:' + aula, when, when, aula, TOTAL, Number(aula !== TOTAL));
   return [encerrar, reservar];
 }
 
@@ -139,22 +158,26 @@ async function entregar(env: Env, deps: Clock, i: Inscricao, plano: Plano | Rese
   const now = deps.now();
   const when = iso(now);
   const dia = plano.chave.startsWith('diario:') ? dataSP(now) : null;
-  const ativo = `EXISTS (SELECT 1 FROM curso_inscricao WHERE ${CADASTRO} AND ${ATIVO} AND opcao_versao IS ?)`;
+  // Se a prática mudou desde a leitura, nem a reserva pode regravar o mapa antigo.
+  const ativo = `EXISTS (SELECT 1 FROM curso_inscricao AS i WHERE ${CADASTRO} AND ${ATIVO}
+    AND opcao_versao IS ? AND uid IS ? AND proxima_aula IS ? AND ${MARCADAS}=?)`;
+  const cadastro = [CHATGPT, email, opcao, i.uid, i.proxima_aula, i.marcadas ?? 0];
   const key = [CHATGPT, email, plano.chave];
   // No retry, tomar o lease sem gastar a próxima tentativa de transporte.
   const anterior = 'tentativas' in plano ? plano : undefined;
   const r = anterior
-    ? await env.DB.prepare(`UPDATE OR IGNORE curso_email_envio SET dia_envio=?, atualizado_em=?
+    ? await env.DB.prepare(`UPDATE OR IGNORE curso_email_envio
+        SET dia_envio=?, atualizado_em=?, versao_email=coalesce(versao_email,${VERSAO}), aulas_marcadas=?
         WHERE ${RESERVA} AND estado!='enviado' AND atualizado_em<? AND iniciado_em>?
-          AND tentativas<4 AND ${PERMITIDO} AND ${ativo}`)
-        .bind(dia, when, ...key, anterior.atualizado_em, opcao, anterior.tentativas, anterior.estado,
-          iso(now - LEASE), iso(now - DIA), ...guard, CHATGPT, email, opcao).run()
+          AND tentativas<4 AND versao_email IS ? AND aulas_marcadas IS ? AND ${PERMITIDO} AND ${ativo}`)
+        .bind(dia, when, i.marcadas, ...key, anterior.atualizado_em, opcao, anterior.tentativas, anterior.estado,
+          iso(now - LEASE), iso(now - DIA), anterior.versao_email, anterior.aulas_marcadas, ...guard, ...cadastro).run()
     : await env.DB.prepare(`INSERT INTO curso_email_envio
-        (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,dia_envio,opcao_versao)
-        SELECT ?,?,?,'reservado',1,?,?,?,?,?,?,? WHERE ${PERMITIDO} AND ${ativo}
+        (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,dia_envio,opcao_versao,versao_email,aulas_marcadas)
+        SELECT ?,?,?,'reservado',1,?,?,?,?,?,?,?,${VERSAO},? WHERE ${PERMITIDO} AND ${ativo}
           AND NOT EXISTS (SELECT 1 FROM curso_email_envio WHERE ${ENTREGA})
         ON CONFLICT DO NOTHING`)
-        .bind(...key, when, when, plano.modelo, plano.aula, plano.feitas, dia, opcao, ...guard, CHATGPT, email, opcao,
+        .bind(...key, when, when, plano.modelo, plano.aula, plano.feitas, dia, opcao, i.marcadas, ...guard, ...cadastro,
           CHATGPT, email, plano.chave + AUTORIZAR).run();
   if (r.meta?.changes === 1) return despachar(env, deps, i, plano, guard, when, anterior);
 }
@@ -164,7 +187,7 @@ async function entregar(env: Env, deps: Clock, i: Inscricao, plano: Plano | Rese
 function suspender(env: Env, i: Opcao, guard: string[], now: number, envio?: (string | number)[]) {
   return env.DB.prepare(`UPDATE curso_inscricao SET emails=0, opcao_versao=opcao_versao+1,
     opcao_em=max(coalesce(opcao_em,''),?), status=CASE WHEN
-      (SELECT count(*) FROM curso_progresso WHERE ${CADASTRO} AND aula>0)=? THEN 'completed' ELSE status END
+      (SELECT count(*) FROM curso_progresso WHERE ${CADASTRO} AND aula BETWEEN 1 AND ${TOTAL})=? THEN 'completed' ELSE status END
     WHERE ${CADASTRO} AND ${ATIVO} AND opcao_versao=? AND ${PERMITIDO} AND ${PRINCIPAL}
       ${envio ? `AND EXISTS (SELECT 1 FROM curso_email_envio WHERE ${RESERVA})` : ''}`)
     .bind(iso(now), CHATGPT, i.email, TOTAL, CHATGPT, i.email, i.opcao_versao, ...guard, i.email, ...(envio ?? []));
@@ -173,30 +196,52 @@ function suspender(env: Env, i: Opcao, guard: string[], now: number, envio?: (st
 async function despachar(env: Env, deps: Clock, i: Inscricao, plano: Plano, guard: string[], reservadoEm: string, anterior?: Reserva) {
   if (!env.DB.batch) throw new Error('lote indisponível');
   const { email } = i;
-  const sair = await saidaCurso(email, env.CONFIRM_SECRET);
-  const msg = cursoEmail(plano.modelo, plano.aula, plano.feitas, CURSO_URL + 'unsubscribe/?' + sair);
+  const versao = anterior?.versao_email ?? VERSAO;
+  const formato = formatos.get(versao);
+  if (!formato) return 'cancelado';
+  const sair = await formato.saidaCurso(email, env.CONFIRM_SECRET);
+  const destino = plano.modelo === 'aula' ? proxima(i) : plano.aula;
+  // Depois da primeira autorização, só os dados públicos daquela tentativa
+  // podem determinar os bytes. A conclusão não consulta nenhuma aula.
+  let referencia;
+  if (plano.modelo !== 'conclusao') {
+    if (anterior?.payload_sha256) {
+      if (!anterior.dia_id || !anterior.dados_aula) throw new Error('referência da aula indisponível');
+      referencia = { id: anterior.dia_id, dados: JSON.parse(anterior.dados_aula) };
+    } else {
+      referencia = formato.referenciaAula(plano.modelo, plano.aula, destino);
+    }
+  }
+  const msg = formato.cursoEmail(plano.modelo, plano.aula, i.uid ? plano.feitas : null,
+    formato.CURSO_URL + 'unsubscribe/?' + sair, destino, referencia);
+  const body = formato.payloadCurso(email, plano.modelo, msg, sair);
   const chave = chaveEnvio(plano.chave);
   const tentativas = anterior?.tentativas ?? 1;
   const lease = [CHATGPT, email, plano.chave, reservadoEm, i.opcao_versao, tentativas, anterior?.estado ?? 'reservado'];
   const tentativa = anterior && chave === plano.chave ? tentativas + 1 : tentativas;
-  const resultado = await enviarResend(env, deps, email, chave, msg, sair, async () => {
+  const resultado = await enviarResend(env, deps, email, chave, body, async digest => {
+    if (anterior?.payload_sha256 && anterior.payload_sha256 !== digest) {
+      console.error('curso: repetição com conteúdo divergente');
+      return false;
+    }
     const agora = deps.now();
     const permissao = `SELECT 1 FROM (${LEITURA} WHERE i.curso=? AND i.email=?)
       WHERE ${ATIVO} AND opcao_versao IS ? AND uid IS ? AND proxima_aula IS ? AND sem_praticar=?
-      AND ultima IS ? AND aulas IS ? AND ${PERMITIDO} AND ${PRINCIPAL}`;
-    const args = [CHATGPT, email, i.opcao_versao, i.uid, i.proxima_aula, i.sem_praticar, i.ultima, i.aulas, ...guard, email];
+      AND ultima IS ? AND marcadas IS ? AND ultimo_email_em IS ? AND ${PERMITIDO} AND ${PRINCIPAL}`;
+    const args = [CHATGPT, email, i.opcao_versao, i.uid, i.proxima_aula, i.sem_praticar, i.ultima, i.marcadas, i.ultimo_email_em, ...guard, email];
     const validade = 'atualizado_em>=? AND iniciado_em>?';
     const cortes = [iso(agora - LEASE), iso(agora - DIA)];
-    if (!anterior) return env.DB.prepare(`${permissao}
-      AND EXISTS (SELECT 1 FROM curso_email_envio WHERE ${RESERVA} AND ${validade})`)
-      .bind(...args, ...lease, ...cortes).first();
-    // A autorização e a tomada da tentativa são uma única operação. OR IGNORE
-    // nunca substitui uma entrega que já tenha a chave definitiva.
+    // A mesma escrita valida a inscrição, fixa os bytes da primeira chamada e
+    // autoriza uma única tentativa. Um hash diferente nunca sai do Worker.
     const r = await env.DB.prepare(`UPDATE OR IGNORE curso_email_envio
-      SET chave=?, estado='reservado', tentativas=?
+      SET chave=?, estado='reservado', tentativas=?, dia_id=?, dados_aula=?, payload_sha256=?
       WHERE ${RESERVA} AND tentativas<4 AND ${validade}
+        AND versao_email=? AND aulas_marcadas IS ? AND modelo=? AND aula=? AND feitas=?
+        AND dia_id IS ? AND dados_aula IS ? AND payload_sha256 IS ? AND (payload_sha256 IS NULL OR payload_sha256=?)
         AND EXISTS (${permissao})`)
-      .bind(chave, tentativa, ...lease, ...cortes, ...args).run();
+      .bind(chave, tentativa, referencia?.id ?? null, referencia ? JSON.stringify(referencia.dados) : null,
+        digest, ...lease, ...cortes, versao, i.marcadas, plano.modelo, plano.aula, plano.feitas,
+        anterior?.dia_id ?? null, anterior?.dados_aula ?? null, anterior?.payload_sha256 ?? null, digest, ...args).run();
     return r.meta?.changes === 1;
   });
   const now = deps.now();
@@ -206,20 +251,23 @@ async function despachar(env: Env, deps: Clock, i: Inscricao, plano: Plano, guar
   }
   if (resultado === 'adiado' || resultado === 'cancelado') {
     if (!anterior) await env.DB.prepare(`UPDATE curso_email_envio SET chave=?
-      WHERE ${RESERVA} AND iniciado_em=? AND ${PERMITIDO} AND ${PRINCIPAL}`)
+      WHERE ${RESERVA} AND payload_sha256 IS NULL AND iniciado_em=? AND ${PERMITIDO} AND ${PRINCIPAL}`)
       .bind(chave + AUTORIZAR, ...lease, reservadoEm, ...guard, email).run();
     return resultado;
   }
   const envio = [CHATGPT, email, chave, reservadoEm, i.opcao_versao, tentativa, 'reservado'];
+  const conflito = resultado === 'conflito';
+  // A 0029 descarta o retrato ao encerrar a tentativa e preserva a chave.
   const confirmar = env.DB.prepare(`UPDATE curso_email_envio SET estado=?, atualizado_em=?
+      ${conflito ? ', iniciado_em=NULL' : ''}
     WHERE ${RESERVA} AND ${PERMITIDO} AND ${PRINCIPAL}`)
-    .bind(resultado, iso(now), ...envio, ...guard, email);
-  if (resultado === 'falhou') {
+    .bind(conflito ? 'falhou' : resultado, iso(now), ...envio, ...guard, email);
+  if (resultado === 'falhou' || conflito) {
     const lote = [confirmar];
     if (plano.modelo === 'conclusao') lote.push(concluir(env, i, guard, now));
     await env.DB.batch(lote);
-    console.error('curso: envio falhou');
-    return resultado;
+    console.error(conflito ? 'curso: conflito de idempotência' : 'curso: envio falhou');
+    return 'falhou';
   }
 
   // Não sobrescrever uma desativação ou prática concorrente. A reserva só é
@@ -233,15 +281,16 @@ async function despachar(env: Env, deps: Clock, i: Inscricao, plano: Plano, guar
     WHERE ${CADASTRO} AND ${PERMITIDO} AND ${PRINCIPAL} AND opcao_versao=?
       AND EXISTS (SELECT 1 FROM curso_email_envio WHERE ${RESERVA})`)
     .bind(iso(now), CHATGPT, email, ...guard, email, i.opcao_versao, ...envio);
-  const atualizar = env.DB.prepare(`UPDATE curso_inscricao SET
+  const atualizar = env.DB.prepare(`UPDATE curso_inscricao AS i SET
       status=?, emails=?, sem_praticar=sem_praticar+?,
       proxima_aula=CASE WHEN ? AND uid IS NULL THEN ? ELSE proxima_aula END
     WHERE ${CADASTRO} AND ${ATIVO} AND opcao_versao IS ? AND uid IS ? AND ${PERMITIDO} AND ${PRINCIPAL}
       AND EXISTS (SELECT 1 FROM curso_email_envio WHERE ${RESERVA})
-      AND (SELECT max(assistida_em) FROM curso_progresso WHERE ${CADASTRO} AND aula>0) IS ?
-      AND (SELECT count(*) FROM curso_progresso WHERE ${CADASTRO} AND aula>0)=?`)
+      AND (SELECT max(assistida_em) FROM curso_progresso WHERE ${CADASTRO} AND aula BETWEEN 1 AND ${TOTAL}) IS ?
+      AND ${MARCADAS}=? AND sem_praticar=? AND proxima_aula IS ?`)
     .bind(status, fim || (avanca && plano.aula === TOTAL) ? 0 : 1, passo, avanca ? 1 : 0,
-      plano.aula + 1, CHATGPT, email, i.opcao_versao, i.uid, ...guard, email, ...envio, CHATGPT, email, i.ultima, CHATGPT, email, proxima(i).feitas);
+      plano.aula + 1, CHATGPT, email, i.opcao_versao, i.uid, ...guard, email, ...envio,
+      CHATGPT, email, i.ultima, i.marcadas ?? 0, i.sem_praticar, i.proxima_aula);
   await env.DB.batch([registrar, atualizar, confirmar]);
   return resultado;
 }
@@ -255,7 +304,7 @@ const CONCLUSAO = `e.curso=i.curso AND e.email=i.email AND ${CHAVES_CONCLUSAO} A
 // A conclusão só espera enquanto ainda há uma entrega possível. A quarta
 // reserva pode estar em voo, ao contrário de uma quarta falha já confirmada.
 const FINALIZAVEL = `i.status!='completed' AND
-  (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND p.aula>0)=?
+  (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND p.aula BETWEEN 1 AND ${TOTAL})=?
   AND (i.emails=0 OR ?=0 OR EXISTS (SELECT 1 FROM curso_email_envio e WHERE ${CONCLUSAO} AND
     (e.estado='enviado' OR e.opcao_versao!=i.opcao_versao OR e.modelo IS NOT 'conclusao'
      OR e.iniciado_em IS NULL OR e.iniciado_em<=? OR e.aula IS NULL OR e.feitas IS NOT ?
@@ -293,19 +342,21 @@ async function reconciliar(env: Env, now: number) {
 export async function aposAula(env: Env, deps: Clock, email: string, aula: number, reservadoEm: string) {
   const guard = await guardaCurso(email, env);
   const i = await ler(env, email, guard);
-  if (!i || i.status === 'completed' || !i.emails || !i.aulas?.split(',').includes(String(aula))) return;
+  if (!i || i.status === 'completed' || !i.emails || !marcada(i, aula)) return;
   const reserva = await env.DB.prepare(`SELECT * FROM curso_email_envio WHERE ${CADASTRO}
     AND aula=? AND chave IN (?,'conclusao') AND modelo IN ('aula','conclusao') AND estado='reservado' AND tentativas=1
-    AND iniciado_em=? AND atualizado_em=? AND opcao_versao=?`)
+    AND iniciado_em=? AND atualizado_em=? AND opcao_versao=? AND versao_email=${VERSAO} AND payload_sha256 IS NULL`)
     .bind(CHATGPT, email, aula, 'aula:' + aula, reservadoEm, reservadoEm, i.opcao_versao).first<Reserva>();
-  if (!reserva || (proxima(i).feitas === TOTAL) !== (reserva.modelo === 'conclusao')) return;
+  if (!reserva || reserva.aulas_marcadas !== i.marcadas || reserva.feitas !== i.feitas
+    || (reserva.feitas === TOTAL) !== (reserva.modelo === 'conclusao')) return;
   await despachar(env, deps, i, reserva, guard, reservadoEm);
 }
 
 export async function boasVindas(env: Env, deps: Clock, email: string) {
   const i = await ler(env, email, await guardaCurso(email, env));
   if (!i || !i.emails || i.status !== 'active') return;
-  const { feitas, aula } = proxima(i);
+  const { feitas } = i;
+  const aula = proxima(i);
   if (feitas === TOTAL || aula > TOTAL) return;
   await entregar(env, deps, i, { chave: 'boas-vindas', modelo: 'boas-vindas', aula, feitas });
 }
@@ -315,22 +366,28 @@ export async function boasVindas(env: Env, deps: Clock, email: string) {
 type Item = Opcao & { repetir: string | null; ultimo_email_em: string | null };
 // Tratar todos os filtros antes do limite. Uma reserva obsoleta (por
 // exemplo, um lembrete anterior à última prática) não ocupa vaga na fila.
+// Só :autorizar comprova que o legado ainda não teve uma chamada. O
+// restante preserva a chave antiga sem tentar adivinhar o corpo enviado.
+const LEGADO_SEM_ENVIO = `e.versao_email IS NULL AND e.chave LIKE '%${AUTORIZAR}'
+  AND e.estado='reservado' AND e.tentativas=1 AND e.payload_sha256 IS NULL`;
+// Os bits abaixo da aula de destino precisam estar ligados e o dela, livre.
+const DESTINO_ATUAL = `CASE WHEN i.uid IS NULL THEN coalesce(i.proxima_aula,1)=e.aula
+  ELSE (i.marcadas & ((1 << e.aula)-1))=(1 << (e.aula-1))-1 END`;
 const PENDENTE = `e.curso=i.curso AND e.email=i.email AND e.estado IN ('reservado','falhou')
   AND (limites.contar=1 OR e.tentativas<4) AND e.iniciado_em>limites.corte AND e.opcao_versao=i.opcao_versao
-  AND ${SEM_DUPLICATA}
+  AND ${SEM_DUPLICATA} AND e.feitas=i.feitas
+  AND ((e.versao_email IN (${VERSOES}) AND (e.aulas_marcadas IS i.marcadas
+    OR (limites.contar=1 AND e.tentativas>=4))) OR (${LEGADO_SEM_ENVIO}))
   AND CASE
     WHEN i.feitas=? THEN ${CHAVES_CONCLUSAO} AND e.modelo='conclusao'
     WHEN e.modelo='conclusao' THEN 0
-    WHEN e.modelo='aula' THEN instr(','||i.aulas||',', ','||e.aula||',')>0
-    WHEN e.modelo='boas-vindas' THEN 1
-    ELSE i.pode_diario AND e.feitas=i.feitas AND (i.ultima IS NULL OR i.ultima<=e.iniciado_em)
+    WHEN e.modelo='aula' THEN e.aula<${TOTAL} AND (i.marcadas & (1 << (e.aula-1)))!=0
+    WHEN e.modelo='boas-vindas' THEN ${DESTINO_ATUAL}
+    ELSE i.pode_diario AND (i.ultima IS NULL OR i.ultima<=e.iniciado_em)
       AND e.modelo=CASE WHEN i.uid IS NULL OR i.sem_praticar=0 THEN 'nudge'
         WHEN i.sem_praticar=1 THEN 'urgency' WHEN i.sem_praticar=2 THEN 'fomo'
         WHEN i.sem_praticar=3 THEN 'self-investment' ELSE 'farewell' END
-      AND CASE WHEN i.uid IS NULL THEN i.proxima_aula=e.aula ELSE
-        (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email
-          AND p.aula>0 AND p.aula<e.aula)=e.aula-1
-        AND instr(','||coalesce(i.aulas,'')||',', ','||e.aula||',')=0 END
+      AND ${DESTINO_ATUAL}
       AND NOT EXISTS (SELECT 1 FROM curso_email_envio outro
         WHERE outro.curso=i.curso AND outro.email=i.email AND outro.dia_envio=limites.hoje AND outro.chave!=e.chave)
   END`;
@@ -339,7 +396,7 @@ async function fila(env: Env, now: number, contar = false, depois?: Item) {
   const hoje = dataSP(now);
   const query = env.DB.prepare(`WITH limites AS (SELECT ? AS hoje, ? AS inicio, ? AS corte, ? AS lease, ? AS contar),
   progresso AS (
-    SELECT dados.*, coalesce(length(aulas)-length(replace(aulas,',',''))+1,0) AS feitas,
+    SELECT dados.*,
       (uid IS NOT NULL OR (coalesce(proxima_aula,1)<=? AND coalesce(ultimo_email_em,'')<inicio))
       AND (ultima IS NULL OR ultima<=corte OR ultima<=ultimo_email_em) AS pode_diario
     FROM (${LEITURA} WHERE i.curso=? AND ${ATIVO}) dados, limites
@@ -400,13 +457,15 @@ async function processar(env: Env, deps: Clock, item: Item) {
   const plano = diario(i, deps.now());
   if (!repetir) return plano ? entregar(env, deps, i, plano) : undefined;
   if (plano?.modelo === 'conclusao' && chaveEnvio(repetir) !== 'conclusao') return entregar(env, deps, i, plano);
-  const reserva = await env.DB.prepare(`SELECT * FROM curso_email_envio WHERE ${ENTREGA} AND ${PERMITIDO}`)
-    .bind(CHATGPT, email, repetir, ...guard).first<Reserva>();
+  const reserva = await env.DB.prepare(`SELECT * FROM curso_email_envio e WHERE ${ENTREGA} AND ${PERMITIDO}
+    AND e.feitas=? AND ((e.versao_email IN (${VERSOES}) AND e.aulas_marcadas IS ?) OR (${LEGADO_SEM_ENVIO}))`)
+    .bind(CHATGPT, email, repetir, ...guard, i.feitas, i.marcadas).first<Reserva>();
   if (!reserva?.modelo || reserva.estado === 'enviado' || reserva.opcao_versao !== i.opcao_versao) return;
   // Não repetir uma despedida depois de a pessoa voltar a praticar.
   if (repetir.startsWith('diario:') && (!plano || plano.modelo !== reserva.modelo || plano.aula !== reserva.aula)) return;
+  if (reserva.modelo === 'boas-vindas' && proxima(i) !== reserva.aula) return;
   if (reserva.modelo === 'conclusao' && plano?.modelo !== 'conclusao') return;
-  if (reserva.modelo === 'aula' && !i.aulas?.split(',').includes(String(reserva.aula))) return;
+  if (reserva.modelo === 'aula' && !marcada(i, reserva.aula)) return;
   return entregar(env, deps, i, reserva);
 }
 
@@ -414,10 +473,28 @@ export async function rodadaCurso(env: Env, deps: Clock, agendado = deps.now()) 
   const now = deps.now();
   await env.DB.prepare(`DELETE FROM curso_email_envio WHERE curso=? AND chave LIKE 'diario:%' AND atualizado_em<?`)
     .bind(CHATGPT, iso(now - 30 * DIA)).run();
+  // Fechar a janela de forma irreversível antes de descartar o hash. Sem
+  // conta, o mapa já era nulo e não impediria um replay se o relógio recuasse.
+  await env.DB.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
+    WHERE curso=? AND estado!='enviado' AND iniciado_em<=?`)
+    .bind(CHATGPT, iso(now - DIA)).run();
+  // O quarto transporte pode ter sido interrompido antes de gravar o resultado.
+  await env.DB.prepare(`UPDATE curso_email_envio SET aulas_marcadas=NULL, dia_id=NULL, dados_aula=NULL, payload_sha256=NULL
+    WHERE curso=? AND estado='reservado' AND tentativas>=4 AND atualizado_em<?
+      AND (aulas_marcadas IS NOT NULL OR dia_id IS NOT NULL OR dados_aula IS NOT NULL OR payload_sha256 IS NOT NULL)`)
+    .bind(CHATGPT, iso(now - LEASE)).run();
   await env.DB.prepare('DELETE FROM curso_confirmacao_cancelada WHERE cancelada_em<=?')
     .bind(iso(now - TTL_MS)).run();
   await reconciliar(env, now);
   if (env.CURSO_EMAILS_ATIVO !== '1') return;
+  // Alerta de transição. Nunca transformar uma reserva sem renderizador
+  // compatível numa tentativa com a versão corrente.
+  const antigas = await env.DB.prepare(`SELECT count(*) AS total FROM curso_email_envio e
+    JOIN curso_inscricao i ON i.curso=e.curso AND i.email=e.email AND i.opcao_versao=e.opcao_versao
+    WHERE e.curso=? AND i.emails=1 AND e.estado!='enviado' AND e.iniciado_em>? AND e.tentativas<4
+      AND (e.versao_email IS NULL OR e.versao_email NOT IN (${VERSOES})) AND NOT (${LEGADO_SEM_ENVIO})`)
+    .bind(CHATGPT, iso(now - DIA)).first<{total: number}>();
+  if (antigas?.total) console.error('curso: reservas sem formato compatível', antigas.total);
   const atendidos = new Set<string>();
   let erros = 0;
   for await (const item of candidatos(env, now)) {

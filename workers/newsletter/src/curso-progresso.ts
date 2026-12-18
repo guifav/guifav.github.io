@@ -12,7 +12,7 @@
 import { verifyIdToken, extractBearer } from './identidade.ts';
 import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac, guardaCurso } from './curso-estado.ts';
 import { resolverConta } from './conta-vinculos.ts';
-import { aposAula, AUTORIZAR, prepararAula } from './curso-envio.ts';
+import { aposAula, prepararAula } from './curso-envio.ts';
 import type { Env, Deps } from './index.ts';
 export { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { motivo } from './conversoes.ts';
@@ -238,13 +238,14 @@ async function progressoTexto(
       const result = await db.batch([
         db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
           WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`).bind(bit, ...key, ...guard, alvo),
-        // Fechar a janela de repetição sem apagar a chave, inventar tentativas
-        // ou impedir a confirmação de um envio que já chegou ao provedor.
+        // O destino de qualquer mensagem pode mudar. Mesmo que a pessoa
+        // volte ao conjunto anterior de aulas, a janela de retry fica fechada.
+        // Preservar as chaves e a confirmação de envios já em voo.
         db.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
-          WHERE curso=? AND email=? AND chave IN (?,?,'conclusao','conclusao${AUTORIZAR}') AND estado!='enviado'
+          WHERE curso=? AND email=? AND iniciado_em IS NOT NULL AND estado!='enviado'
             AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
             AND EXISTS (SELECT 1 FROM curso_progresso WHERE curso=? AND email=? AND aula=?)`)
-          .bind(...key, 'aula:' + aula, 'aula:' + aula + AUTORIZAR, ...guard, alvo, ...key, aula),
+          .bind(...key, ...guard, alvo, ...key, aula),
         db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`)
           .bind(...key, aula, ...guard, alvo),
       ]);
