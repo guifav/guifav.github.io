@@ -67,7 +67,7 @@ export interface Env {
   DRIP_HMAC_SECRET?: string;
   /** Chave do HMAC-SHA256 da tabela `forgotten` (issue #134; 32 caracteres ou mais, igual no wrapper da KVM). */
   FORGET_HMAC_KEY: string;
-  /** Destino das mensagens de `contact@guifav.dev` no Email Worker (#253): segredo, nunca no wrangler.toml (repo público). */
+  /** Destino verificado de contact@ e cursos@. Segredo, nunca no wrangler.toml. */
   CONTACT_FORWARD_TO?: string;
   FROM: string;
   MATERIAL_FROM: string;
@@ -102,7 +102,7 @@ export interface Env {
   RESEND_HEATING_WEBHOOK_SECRET?: string;
   /** Remetentes (endereços separados por vírgula) cujo engajamento no heating entra no contexto `site`. */
   HEATING_REMETENTES_SITE?: string;
-  /** Slugs dos cursos (separados por vírgula) com engajamento próprio no heating (`<slug>@guifav.dev` -> `curso:<slug>`). */
+  /** Slugs permitidos no remetente legado ou na tag curso do remetente compartilhado. */
   HEATING_CURSOS?: string;
   /** Credenciais do app no LinkedIn (wrangler secret, issue #304). */
   LINKEDIN_CLIENT_ID?: string;
@@ -464,7 +464,7 @@ export function entrypoint(file?: Deps['file']) {
         pausa: () => new Promise(resolve => setTimeout(resolve, 125)),
       }, event.scheduledTime));
     },
-    // Email Worker da rota de contact@guifav.dev (#253): encaminha e depois registra só os metadados da resposta.
+    // contact@ e cursos@ (#253, #321) usam o mesmo encaminhamento. A rota é configurada no Email Routing.
     email: async (msg: EmailMensagem, env: Env) => {
       await handleEmail(msg, env, Date.now);
     },

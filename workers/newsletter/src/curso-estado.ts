@@ -3,6 +3,7 @@ import { emailHmac } from './forget.ts';
 import type { D1Like } from './conversoes.ts';
 
 export const CHATGPT = 'chatgpt-no-dia-a-dia';
+export const EMAIL_CURSOS = 'cursos@guifav.dev';
 /** Catálogo dos cursos do site com progresso: slug -> número de aulas (alinhar com CURSOS em heating_sync.py). */
 export const CURSOS_PROGRESSO: Readonly<Record<string, number>> = Object.freeze({ 'sutskever-30': 30, [CHATGPT]: 31 });
 export const PERMITIDO = 'NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context=? AND email_hmac=?)';
@@ -41,6 +42,7 @@ export async function pararCurso(
   quando: string,
   status: 'bounced' | 'unsubscribed',
   origem?: string,
+  via: 'pedido' | 'webhook' = 'pedido',
 ) {
   if (!env.DB.batch) throw new Error('lote indisponível');
   const seguirPrincipal = status !== 'bounced';
@@ -91,11 +93,18 @@ export async function pararCurso(
           .bind(g[1], quando, ...g, CHATGPT, alvo),
       );
     }
+    // No webhook, quando é o instante assinado. Reentregas não avançam a versão,
+    // mesmo sem histórico por oposição. Dois pedidos humanos no mesmo ms ainda
+    // invalidam duas confirmações. Bounce prevalece sobre uma saída anterior.
+    const filtro = via === 'webhook'
+      ? `AND (opcao_em IS NULL OR opcao_em < ? OR (? = 'bounced' AND status <> 'bounced')
+              OR (opcao_em = ? AND emails = 1))`
+      : '';
     stmts.push(
       env.DB.prepare(`UPDATE curso_inscricao SET emails=0, status=CASE WHEN status='bounced' THEN status ELSE ? END,
         opcao_versao=opcao_versao+1, opcao_em=max(coalesce(opcao_em,''),?)
-      WHERE curso=? AND email=? AND ${PERMITIDO}`)
-        .bind(status, quando, CHATGPT, alvoAtual, ...guard),
+      WHERE curso=? AND email=? AND ${PERMITIDO} ${filtro}`)
+        .bind(status, quando, CHATGPT, alvoAtual, ...guard, ...(via === 'webhook' ? [quando, status, quando] : [])),
     );
 
     try {

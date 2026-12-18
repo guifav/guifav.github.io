@@ -102,3 +102,15 @@ D1_DATABASE_ID=... FORGET_HMAC_KEY=... python3 scripts/newsletter_draft.py <slug
 - Remetente padrão `Guilherme Favaron | Expert Insights <insights@expert.guifav.dev>` (`NEWSLETTER_FROM` só aceita `expert.guifav.dev`), reply-to `contact@guifav.dev`.
 - `--aviso completo|curto` põe no topo o aviso da mudança de IA Aplicada para Expert Insights: `completo` no 1º envio (19/11/2026, também troca o preheader), `curto` no 2º e no 3º. Sem a flag, não há aviso. O rodapé lembra o nome antigo até 19/02/2027.
 - Testes: `python3 scripts/test_newsletter_draft.py` (sem rede; rodam no CI).
+
+### Respostas e engajamento
+
+O [Worker da newsletter](../workers/newsletter/README.md#webhook-e-respostas-do-curso-321)
+identifica o envio original também nas respostas que chegam em `contact@guifav.dev`.
+Em `scripts/heating_sync.py`, só a resposta do site vale pontos. A resposta do
+ChatGPT no dia a dia fica no contexto do curso, sem mudar nenhuma nota.
+`scripts/disparo_engajamento_sync.py` só usa respostas do site para atualizar
+os disparos e o último engajamento no CRM.
+
+Para conferir com dados artificiais, rode `python3 scripts/test_heating_sync.py`
+e `python3 scripts/test_disparo_engajamento_sync.py` a partir de `blog-src`.

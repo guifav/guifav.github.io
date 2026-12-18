@@ -1,4 +1,5 @@
-import { CHATGPT, pararCurso, guardaCurso, PERMITIDO } from './curso-estado.ts';
+import { CHATGPT, EMAIL_CURSOS, pararCurso, guardaCurso, PERMITIDO } from './curso-estado.ts';
+import { MODELOS } from './curso-email.ts';
 import { resolverConta } from './conta-vinculos.ts';
 // Webhook do Resend para o heating de contatos (épico #197, corte 1): POST /resend/webhook.
 // Recebe email.delivered, email.opened, email.clicked e email.complained de todos os envios da conta, verifica a
@@ -7,7 +8,7 @@ import { resolverConta } from './conta-vinculos.ts';
 // email de confirmação, pela tag `tipo=confirmacao`, também não), classifica o contexto a partir de `data.from` com
 // `HEATING_CURSOS` (`curso:<slug>` para `<slug>@guifav.dev` na lista, recusando qualquer slug cujo `<slug>@guifav.dev`
 // também esteja em `HEATING_REMETENTES_SITE`) e `HEATING_REMETENTES_SITE` (`site` só para endereços nessa lista;
-// qualquer outro remetente é ignorado sem gravar), exige lista `to` com exatamente um item (contando inválidos) para
+// cursos@ exige também as tags assinadas de curso e tipo), exige lista `to` com exatamente um item (contando inválidos) para
 // abertura e clique, respeita a oposição global em `heating_optout` e grava de forma síncrona em `engagement_events`
 // antes de responder 200. No clique, grava também o destino (`link`: esquema, host e caminho, sem consulta, fragmento
 // nem usuário; issue #226), ou nulo quando o caminho tem `@` ou o destino fica fora de 10 a 2048 caracteres. Em falha do D1, devolve 500 para o Resend reenviar, com log curto sem email.
@@ -362,9 +363,35 @@ function extractFromAddress(raw: unknown): string | null {
   return normalizeEmail(inside);
 }
 
-function resolveContext(from: unknown, cursos: Set<string>, siteSenders: Set<string>): string | null {
-  const addr = extractFromAddress(from);
+const TIPOS_CURSO = new Set<string>([...MODELOS, 'confirmacao']);
+
+// JSON.parse conserva só a última chave repetida. No JSON já validado e assinado,
+// percorre strings inteiras (inclusive escapes) e separa as chaves de cada objeto.
+function chavesAmbiguas(raw: string): boolean {
+  const objetos: Set<string>[] = [];
+  for (const [token, texto, doisPontos] of raw.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
+    if (token === '{') objetos.push(new Set());
+    else if (token === '}') objetos.pop();
+    else if (doisPontos) {
+      const chaves = objetos[objetos.length - 1];
+      const nome = JSON.parse(texto).trim().toLowerCase();
+      if (chaves.has(nome)) return true;
+      chaves.add(nome);
+    }
+  }
+  return false;
+}
+
+function resolveContext(addr: string | null, cursos: Set<string>, siteSenders: Set<string>, tags: unknown, raw: string): string | null {
   if (!addr) return null;
+  if (addr === EMAIL_CURSOS) {
+    // Endereço reservado, sem fallback para site ou para um curso chamado "cursos".
+    if (siteSenders.has(addr) || cursos.has('cursos') || !cursos.has(CHATGPT)) return null;
+    if (!isPlainObject(tags) || tags.curso !== CHATGPT || typeof tags.tipo !== 'string'
+        || !TIPOS_CURSO.has(tags.tipo) || Object.values(tags).some(v => typeof v !== 'string')
+        || chavesAmbiguas(raw)) return null;
+    return 'curso:' + CHATGPT;
+  }
   const at = addr.indexOf('@');
   const local = addr.slice(0, at);
   const domain = addr.slice(at + 1);
@@ -517,6 +544,15 @@ export async function handleResendWebhook(
   if (contato) return handleContato(eventType, occurredAt, data, svixId, env, now);
   if (!signal) return json(200, { ok: true, ignorado: eventType });
 
+  const siteSenders = parseHeatingSiteSenders(env.HEATING_REMETENTES_SITE);
+  const cursos = parseHeatingCursos(env.HEATING_CURSOS, siteSenders);
+  const addr = extractFromAddress(data.from);
+  const context = resolveContext(addr, cursos, siteSenders, data.tags, rawBody);
+  if (!context && addr === EMAIL_CURSOS) {
+    console.error('webhook resend: 1 evento ignorado por tags de curso inválidas ou configuração em conflito');
+    return json(200, { ok: true, ignorado: 'tags_curso_invalidas' });
+  }
+
   if (eventType === 'email.bounced') {
     if (!isPlainObject(data.bounce) || typeof data.bounce.type !== 'string') {
       return plain(400, 'tipo de devolução ausente ou inválido');
@@ -558,9 +594,6 @@ export async function handleResendWebhook(
   const campanha = campanhaDe(data.broadcast_id);
   const mensagem = mensagemDe(data.message_id);
 
-  const siteSenders = parseHeatingSiteSenders(env.HEATING_REMETENTES_SITE);
-  const cursos = parseHeatingCursos(env.HEATING_CURSOS, siteSenders);
-  const context = resolveContext(data.from, cursos, siteSenders);
   if (!context) {
     console.error('webhook resend: 1 evento ignorado por remetente desconhecido');
     return json(200, { ok: true, ignorado: 'remetente_desconhecido' });
@@ -591,9 +624,10 @@ export async function handleResendWebhook(
         await pararCurso(
           env,
           alvo,
-          recordedAt,
+          occurredAt,
           signal === 'email_bounce' ? 'bounced' : 'unsubscribed',
           signal === 'email_spam' ? email : undefined,
+          'webhook',
         );
       }
       const hmac = await heatingOptoutHmac(email, env.FORGET_HMAC_KEY);
@@ -610,7 +644,7 @@ export async function handleResendWebhook(
       if (typeof changes === 'number' && changes > 0) gravados += changes;
     }
   } catch (e) {
-    console.error(`webhook resend falhou: ${motivo(e)}`);
+    console.error(context === 'site' ? `webhook resend falhou: ${motivo(e)}` : 'webhook resend: falha ao registrar evento de curso');
     return plain(500, 'falha ao gravar evento');
   }
 
