@@ -167,12 +167,13 @@ def path(day):
 def index(program):
     weeks = []
     for w in program["weeks"]:
-        fields(w, "id weekLabel theme summary days" + (" notice" if "notice" in w else ""))
+        fields(w, "id weekLabel theme summary requirements days" + (" notice" if "notice" in w else ""))
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
                         f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}</b>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
         weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
-                     f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p><ol>{links}</ol></section>')
+                     f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p>'
+                     f'<p class="dica">{plain(w["requirements"])}</p><ol>{links}</ol></section>')
     return '<div id="aulas">' + "\n".join(weeks) + '</div>'
 
 

@@ -44,8 +44,9 @@
 <h1>GPT Pré-reunião com Diretoria</h1><p>Hoje: GPT que prepara reunião com diretoria. Você dá objetivo + audiência + tópicos crus, ele devolve agenda, riscos antecipados e perguntas esperadas. ~15 min.</p></header>
 <aside class="dica warning" aria-label="Aviso da semana"><p>Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.</p></aside>
 <p>Reunião com diretoria mal preparada é improviso público. Esse GPT força você a chegar com cabeça antes.</p>
-<ol><li>chatgpt.com → Meus GPTs → Criar → Configurar.</li><li>Nome: Pré-reunião com Diretoria.</li><li>Descrição: &#x27;Prepara reunião com diretoria/board.&#x27;</li></ol>
-<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Você é meu preparador de reuniões com diretoria. Eu te passo: objetivo da reunião (o que eu quero que aconteça depois dela), audiência (quem está na sala), e tópicos crus que pretendo cobrir. Você devolve uma preparação estruturada.
+<aside class="dica warning"><h3>Antes de usar exemplos da sua equipe</h3><p>Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela.</p></aside>
+<ol><li>Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.</li><li>Nome: Pré-reunião com Diretoria.</li><li>Descrição: &#x27;Prepara reunião com diretoria/board.&#x27;</li></ol>
+<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Prepare uma reunião fictícia com a diretoria. Vou passar o objetivo, os personagens e os assuntos da conversa.
 
 Formato:
 
@@ -59,19 +60,21 @@ Formato:
 
 5. <strong>Decisões pra eu sair com</strong>: 1-3 itens que se eu sair sem, a reunião não cumpriu objetivo. Definidos antes pra eu não voltar com &#x27;foi boa&#x27; e nada concreto.
 
-Leia &#x27;Sobre Mim&#x27; e &#x27;Sobre Meu Time&#x27;. Português brasileiro.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
-<ol><li>Conhecimento: &#x27;Sobre Mim&#x27; + &#x27;Sobre Meu Time&#x27;.</li><li>Capacidades: Web Browsing ON, Code Interpreter ON, DALL-E OFF.</li><li>Salve.</li></ol>
-<p>Teste:</p>
-<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Objetivo: alinhar com a diretoria que vou pausar o projeto X (que eles aprovaram em julho) por 2 trimestres pra liberar capacidade do time pra projeto Y (que faz mais sentido com a virada de prioridade da empresa).
+Use só o cenário fictício. Português brasileiro.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
+<ol><li>Para o teste, use a descrição da reunião abaixo.</li><li>Deixe de fora documentos internos e acessos a outras fontes.</li><li>Salve.</li></ol>
+<p>Mariana, Lucas e Ricardo são personagens. Use a reunião fictícia abaixo.</p>
+<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Reunião fictícia com os personagens Mariana, Lucas e Ricardo.
+
+Objetivo: alinhar com a diretoria que vou pausar o projeto X (que eles aprovaram em julho) por 2 trimestres pra liberar capacidade do time pra projeto Y (que faz mais sentido com a virada de prioridade da empresa).
 
 Audiência: CEO (Mariana), VP de Produto (Lucas, meu chefe), VP de Engenharia (Ricardo, par do meu chefe que ajudou a aprovar X em julho).
 
 Tópicos crus: por que pausar X agora; o que vai morrer junto se pausar; como Y é melhor uso da capacidade; plano se Y der errado.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
 <p>Bom resultado: ele antecipa que Ricardo (que aprovou X) pode resistir, sugere abrir reconhecendo isso, identifica decisões concretas pra sair com (ex: data de retomada de X, métrica de Y que dispara reavaliação).</p>
-<section class="rubrica"><h3>Preparação de reunião com diretoria — bom vs ruim</h3><section><h4>Objetivo refinado</h4><p><b>Bom</b> 1 frase do que você quer SAIR da reunião (decisão), não do que entrar (tópico)</p><p><b>Ruim</b> &quot;Alinhar sobre o projeto X&quot; (sem decisão saindo)</p></section><section><h4>Riscos antecipados nomeados</h4><p><b>Bom</b> Identifica pessoa, tópico ou decisão que pode descarrilhar (&quot;Ricardo aprovou X — vai resistir&quot;)</p><p><b>Ruim</b> &quot;Pode aparecer alguma resistência&quot;</p></section><section><h4>Perguntas hostis preparadas</h4><p><b>Bom</b> Resposta curta pra cada pergunta difícil — incluindo 1 hostil real da audiência</p><p><b>Ruim</b> &quot;Vou pensar conforme aparece&quot;</p></section><section><h4>Decisões pra sair com</h4><p><b>Bom</b> 1-3 itens concretos definidos antes (&quot;data de retomada, métrica de gatilho&quot;)</p><p><b>Ruim</b> &quot;Foi uma boa reunião&quot; sem nada concreto</p></section></section>
+<section class="rubrica"><h3>Preparação de reunião com diretoria — bom vs ruim</h3><section><h4>Objetivo refinado</h4><p><b>Bom</b> 1 frase do que você quer SAIR da reunião (decisão), não do que entrar (tópico)</p><p><b>Ruim</b> &quot;Alinhar sobre o projeto X&quot; (sem decisão saindo)</p></section><section><h4>Riscos antecipados nomeados</h4><p><b>Bom</b> Identifica pessoa, tópico ou decisão que pode descarrilhar (&quot;Ricardo aprovou X — vai resistir&quot;)</p><p><b>Ruim</b> &quot;Pode aparecer alguma resistência&quot;</p></section><section><h4>Perguntas hostis preparadas</h4><p><b>Bom</b> Prepara uma resposta curta pra cada pergunta difícil dos personagens.</p><p><b>Ruim</b> &quot;Vou pensar conforme aparece&quot;</p></section><section><h4>Decisões pra sair com</h4><p><b>Bom</b> 1-3 itens concretos definidos antes (&quot;data de retomada, métrica de gatilho&quot;)</p><p><b>Ruim</b> &quot;Foi uma boa reunião&quot; sem nada concreto</p></section></section>
 <p>Você terminou por hoje. Amanhã: auditoria dos GPTs da semana.</p>
 <section class="resumo"><h2>Para lembrar</h2><p>Pré-reunião antecipada vale mais que reunião improvisada.</p></section>
-<details><summary>E reunião 1:1 com chefia direta? Vale GPT separado?</summary><p>Pode usar o GPT de 1:1 do Dia 15. A diferença com diretoria é múltipla audiência, dados políticos, e mais formalidade — diferente o bastante pra justificar GPT específico.</p></details><details><summary>Se a diretoria muda muito de membro, ainda vale o GPT?</summary><p>Vale, porque a estrutura (objetivo, riscos, perguntas, decisões) é a mesma. Você só atualiza &#x27;audiência&#x27; a cada uso.</p></details>
+<details><summary>E reunião 1:1 com chefia direta? Vale GPT separado?</summary><p>Pode usar o GPT de 1:1 do Dia 15. A diferença com diretoria é múltipla audiência, dados políticos, e mais formalidade — diferente o bastante pra justificar GPT específico.</p></details><details><summary>Se a diretoria muda muito de membro, ainda vale o GPT?</summary><p>Troque um dos personagens e mantenha o objetivo da reunião. Compare as perguntas sugeridas nos dois casos.</p></details>
 <div class="concluir"><button type="button" data-marcar="21" aria-pressed="false" disabled>Marcar como concluída</button></div>
 <nav class="paginacao" aria-label="Aulas"><a href="/cursos/chatgpt-no-dia-a-dia/dia/week-3-day-19/">Dia anterior</a><a class="acao" href="/cursos/chatgpt-no-dia-a-dia/dia/week-3-day-21/">Próximo dia</a></nav>
 </article>

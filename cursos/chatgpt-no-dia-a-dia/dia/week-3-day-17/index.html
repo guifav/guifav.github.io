@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GPT Crítico de Comunicação | ChatGPT no dia a dia | Guilherme Favaron</title>
-  <meta name="description" content="Hoje: GPT que recebe um texto seu e devolve crítica direta — onde está confuso, longo, político ou fraco. ~10 min.">
+  <meta name="description" content="O Crítico de Comunicação revisa um email fictício e aponta trechos confusos, longos ou vagos.">
   <meta name="author" content="Guilherme Favaron">
   <meta property="og:title" content="GPT Crítico de Comunicação | ChatGPT no dia a dia | Guilherme Favaron">
-  <meta property="og:description" content="Hoje: GPT que recebe um texto seu e devolve crítica direta — onde está confuso, longo, político ou fraco. ~10 min.">
+  <meta property="og:description" content="O Crítico de Comunicação revisa um email fictício e aponta trechos confusos, longos ou vagos.">
   <meta property="og:url" content="https://guifav.dev/cursos/chatgpt-no-dia-a-dia/dia/week-3-day-17/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="pt_BR">
@@ -41,11 +41,12 @@
         <article class="dia">
 <a href="/cursos/chatgpt-no-dia-a-dia/#aulas">Todas as aulas</a>
 <header><span class="rotulo">Dia 17 de 30</span>
-<h1>GPT Crítico de Comunicação</h1><p>Hoje: GPT que recebe um texto seu e devolve crítica direta — onde está confuso, longo, político ou fraco. ~10 min.</p></header>
+<h1>GPT Crítico de Comunicação</h1><p>O Crítico de Comunicação revisa um email fictício e aponta trechos confusos, longos ou vagos.</p></header>
 <aside class="dica warning" aria-label="Aviso da semana"><p>Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.</p></aside>
-<p>O Crítico não escreve, ele revisa. Você cola um email, comunicado ou documento e recebe feedback estruturado antes de mandar.</p>
-<ol><li>Em chatgpt.com → Meus GPTs → Criar → aba Configurar.</li><li>Nome: Crítico de Comunicação.</li><li>Descrição: &#x27;Revisa textos meus antes de eu mandar.&#x27;</li></ol>
-<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Você é meu crítico de comunicação. Recebe um texto que eu vou mandar (email, comunicado, status, briefing) e devolve crítica estruturada — não reescreva, não suavize.
+<p>Use o exemplo de email sobre o atraso de uma contratação e compare a crítica com a sua leitura.</p>
+<aside class="dica warning"><h3>Antes de analisar arquivos</h3><p>Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa.</p></aside>
+<ol><li>Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.</li><li>Nome: Crítico de Comunicação.</li><li>Descrição: &#x27;Revisa textos meus antes de eu mandar.&#x27;</li></ol>
+<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Você é meu crítico de comunicação. Recebe um texto fictício do exercício (email, comunicado, status, briefing) e devolve uma crítica estruturada. Mantenha o texto original e seja direto.
 
 Formato:
 1. <strong>Verdadeiro propósito</strong>: em 1 frase, o que esse texto está realmente tentando fazer (decidir? alinhar? cobrir bunda? avisar?). Se a sua leitura não bate com o que eu disse que quero, sinaliza.
@@ -57,15 +58,17 @@ Não suavize. Se o texto está vago, diz vago. Se tem corporativês, diz qual. S
 Se eu não disser o destinatário e o objetivo, pergunte antes de revisar.
 
 Português brasileiro.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
-<ol><li>Em Conhecimento, anexe &#x27;Como Eu Comunico&#x27; (referência do que considero bom).</li><li>Capacidades: tudo OFF (revisão não precisa de browsing/code/DALL-E).</li><li>Salve.</li></ol>
-<p>Teste com um email recente seu (ou inventado):</p>
-<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Destinatário: minha diretoria. Objetivo: comunicar que vou demorar mais 2 semanas pra fechar a contratação que prometi pra hoje.
+<ol><li>Em Conhecimento, use só o Como Eu Comunico criado com os exemplos fictícios do Dia 11.</li><li>Capacidades: tudo OFF (revisão não precisa de browsing/code/DALL-E).</li><li>Salve.</li></ol>
+<p>Teste com o email fictício abaixo.</p>
+<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Email fictício para o exercício.
+
+Destinatário: minha diretoria. Objetivo: comunicar que vou demorar mais 2 semanas pra fechar a contratação que prometi pra hoje.
 
 Texto:
 
 &#x27;Oi pessoal, estou escrevendo pra atualizar vocês sobre o status da contratação do líder de growth. Como vocês sabem, era pra fechar essa semana, mas tivemos alguns desafios no processo — alguns candidatos finalistas não passaram nas referências e tivemos que voltar pra pipeline. Estimo que precisamos de mais 2 semanas pra fechar com qualidade. Sei que é frustrante e vou priorizar isso ao máximo. Qualquer dúvida, me avisem.&#x27;</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
 <p>Bom resultado: ele identifica que &#x27;estou escrevendo&#x27; é desnecessário, que &#x27;desafios&#x27; é vago, que falta data específica, que o fecho é apologético em excesso. Se vier elogio + meia-sugestão, edite as instruções pra reforçar &#x27;não suavize&#x27;.</p>
-<aside class="dica tip"><h3>No Brasil — adaptando pra Jurídico/Compliance/RH</h3><p>Quando o destinatário for área jurídica ou de compliance (revisão de comunicado de demissão, anúncio que mexe em CLT, política que afeta dados pessoais), edite as instruções do GPT antes de testar: &#x27;Considere também risco trabalhista, contratual e LGPD quando o destinatário for Jurídico, Compliance ou RH formal.&#x27; Sem isso, ele revisa gramática mas perde &#x27;isto aqui pode virar processo&#x27; — que é o que importa nesses casos.</p></aside>
+<aside class="dica tip"><h3>No Brasil — adaptando pra Jurídico/Compliance/RH</h3><p>Para treinar uma revisão com outro destinatário, imagine que o email fictício vai para o RH. Deixe de fora comunicados internos e situações de pessoas da empresa.</p></aside>
 <p>Você terminou por hoje. Amanhã: GPT Feedback Builder.</p>
 <section class="resumo"><h2>Para lembrar</h2><p>Crítico expõe o que você não viu na própria escrita.</p></section>
 <details><summary>Não vou ficar dependente?</summary><p>Use durante 3 meses; aí você internaliza os padrões e usa só nos casos importantes. É treino, não muleta.</p></details><details><summary>E se ele errar a leitura do propósito?</summary><p>Bom sinal — significa que o texto está confuso (a IA não foi adivinhar). Esclareça o propósito no próximo prompt e veja a crítica revisada.</p></details>

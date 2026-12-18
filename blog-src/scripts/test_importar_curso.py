@@ -1,5 +1,4 @@
 """Regressões da importação de #306. Tudo em memória, sem rede."""
-import hashlib
 import json
 import secrets
 import sqlite3
@@ -67,17 +66,44 @@ class TestImport(unittest.TestCase):
                 [imp.CONTEXT, imp.HS.curso_esquecido_hmac(imp.CONTEXT, ALICE, self.key), OLD])
 
     def test_catalogo_e_fidelidade(self):
-        expected = {f"week-{w}-day-{n}": n + 1 for w, days in enumerate(
-            [range(8), range(8, 15), range(15, 22), range(22, 31)], 1) for n in days}
-        self.assertEqual(imp.lessons(), expected)
-        original = json.loads(imp.PROGRAM.read_text(encoding="utf-8"))
-        del original["weeks"][2]["notice"]  # Único acréscimo da #321, na Semana 3.
-        for week in original["weeks"]:
-            for d in week["days"]:
-                del d["aula"]
-        # JSON canônico de academia-ia@2486ae9:content/program/v1/program.json, antes de acrescentar aula.
-        body = json.dumps(original, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-        self.assertEqual(hashlib.sha256(body).hexdigest(), "d510cfa55adc3d0456eda8bfa0118f65f382ab7de5c82ea1cdb4e981b3f9026a")
+        # A edição do texto na #321 preserva os vínculos de progresso migrados na #306.
+        # scripts/test_build_chatgpt_dia_a_dia.py confere o conteúdo das páginas com o JSON.
+        expected = [
+            ("week-1-day-0", 1),
+            ("week-1-day-1", 2),
+            ("week-1-day-2", 3),
+            ("week-1-day-3", 4),
+            ("week-1-day-4", 5),
+            ("week-1-day-5", 6),
+            ("week-1-day-6", 7),
+            ("week-1-day-7", 8),
+            ("week-2-day-8", 9),
+            ("week-2-day-9", 10),
+            ("week-2-day-10", 11),
+            ("week-2-day-11", 12),
+            ("week-2-day-12", 13),
+            ("week-2-day-13", 14),
+            ("week-2-day-14", 15),
+            ("week-3-day-15", 16),
+            ("week-3-day-16", 17),
+            ("week-3-day-17", 18),
+            ("week-3-day-18", 19),
+            ("week-3-day-19", 20),
+            ("week-3-day-20", 21),
+            ("week-3-day-21", 22),
+            ("week-4-day-22", 23),
+            ("week-4-day-23", 24),
+            ("week-4-day-24", 25),
+            ("week-4-day-25", 26),
+            ("week-4-day-26", 27),
+            ("week-4-day-27", 28),
+            ("week-4-day-28", 29),
+            ("week-4-day-29", 30),
+            ("week-4-day-30", 31),
+        ]
+        self.assertEqual(list(imp.lessons().items()), expected)
+        program = json.loads(imp.PROGRAM.read_text(encoding="utf-8"))
+        self.assertEqual([(d["id"], d["aula"]) for w in program["weeks"] for d in w["days"]], expected)
 
     def test_dry_run_e_repeticao(self):
         _, stats = imp.run(self, self.source, self.key)

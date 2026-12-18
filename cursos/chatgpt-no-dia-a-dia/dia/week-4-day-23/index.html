@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Codex + planilha | ChatGPT no dia a dia | Guilherme Favaron</title>
-  <meta name="description" content="Hoje: você manda uma planilha pro Codex e pede uma página de síntese executiva. Sem abrir Excel. ~15 min.">
+  <meta name="description" content="Hoje você vai pedir ao Codex uma síntese de uma página a partir de uma planilha de metas fictícias.">
   <meta name="author" content="Guilherme Favaron">
   <meta property="og:title" content="Codex + planilha | ChatGPT no dia a dia | Guilherme Favaron">
-  <meta property="og:description" content="Hoje: você manda uma planilha pro Codex e pede uma página de síntese executiva. Sem abrir Excel. ~15 min.">
+  <meta property="og:description" content="Hoje você vai pedir ao Codex uma síntese de uma página a partir de uma planilha de metas fictícias.">
   <meta property="og:url" content="https://guifav.dev/cursos/chatgpt-no-dia-a-dia/dia/week-4-day-23/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="pt_BR">
@@ -41,16 +41,16 @@
         <article class="dia">
 <a href="/cursos/chatgpt-no-dia-a-dia/#aulas">Todas as aulas</a>
 <header><span class="rotulo">Dia 23 de 30</span>
-<h1>Codex + planilha</h1><p>Hoje: você manda uma planilha pro Codex e pede uma página de síntese executiva. Sem abrir Excel. ~15 min.</p></header>
-<p>Planilhas são onde gestor mid-level perde 30% do tempo. Codex lê CSV/XLSX, faz análise, devolve markdown. Você lê a página, não a planilha.</p>
-<p>Pra esse exercício, pegue uma planilha real do seu trabalho — pesquisa de eNPS, dados de OKR, lista de tickets, qualquer coisa. Se preferir, baixa um sample do Drive de uma pesquisa interna.</p>
-<aside class="dica info"><h3>Sem planilha real disponível?</h3><p>Use <a href="/cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv" download>/cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv</a>: 12 KRs com risco real, dependência cruzada plantada e cobertura suficiente pro Codex tirar uma síntese executiva real. Salve em performance/ ou onde fizer sentido na sua gabinete-ia/.</p></aside>
-<ol><li>Salve a planilha em gabinete-ia/performance/ ou similar.</li><li>Abra Codex apontando pra gabinete-ia/.</li></ol>
-<section class="prompt" data-clarity-mask="true"><h3>Cole no Codex</h3><div class="prompt-body">Leia o arquivo [nome do arquivo] que está em performance/ (ou na pasta apropriada).
+<h1>Codex + planilha</h1><p>Hoje você vai pedir ao Codex uma síntese de uma página a partir de uma planilha de metas fictícias.</p></header>
+<p>Comece com uma pergunta sobre o trimestre. Quais metas estão em risco e o que elas têm em comum?</p>
+<aside class="dica warning"><h3>Antes de analisar arquivos</h3><p>Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa.</p></aside>
+<p>Baixe a planilha de metas em <a href="/cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv" download>/cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv</a>.</p>
+<ol><li>Salve o arquivo em gabinete-ia/performance/.</li><li>Abra no Codex só a pasta de prática do Dia 22.</li></ol>
+<section class="prompt" data-clarity-mask="true"><h3>Cole no Codex</h3><div class="prompt-body">Leia só performance/okrs-q3-time-ficticio.csv.
 
 Primeiro, me diga em 1 parágrafo o que você está vendo — quantas linhas, colunas relevantes, escala dos dados — pra eu confirmar que estamos olhando a mesma coisa.
 
-Depois, pergunte qual é a pergunta que eu quero responder com esses dados, antes de analisar. Se for óbvio pelo conteúdo (ex: pesquisa de NPS → &#x27;qual nosso NPS médio e segmentação&#x27;), proponha a pergunta e confirme.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
+Depois, pergunte qual é a pergunta que eu quero responder com esses dados, antes de analisar.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
 <p>Confirme o que ele pergunta. Quando alinhado:</p>
 <section class="prompt" data-clarity-mask="true"><h3>Follow-up</h3><div class="prompt-body">Agora analise e me devolve uma síntese executiva em 1 página markdown:
 - 3 a 5 bullets do que você descobriu (com número, não vibe)
@@ -59,12 +59,12 @@ Depois, pergunte qual é a pergunta que eu quero responder com esses dados, ante
 - 1 limitação dos dados que vale eu lembrar
 
 Salve em performance/[nome-da-análise]-síntese.md.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
-<p>Codex vai ler, analisar (talvez com Code Interpreter), e devolver + salvar o arquivo.</p>
-<p>Abra a síntese. Compare mentalmente com o que você encontraria abrindo a planilha à mão. Geralmente o Codex pega 80% e te poupa 90% do tempo.</p>
+<p>Confira se o arquivo com a síntese ficou na pasta performance/.</p>
+<p>Compare os números da síntese com a planilha do curso. Confira se a conclusão faz sentido para as metas que você identificou em risco.</p>
 <section class="rubrica"><h3>Síntese executiva de planilha — boa vs fraca</h3><section><h4>Confirma antes de analisar</h4><p><b>Bom</b> Resume o que viu (linhas, colunas, escala) e pergunta qual pergunta responder</p><p><b>Ruim</b> Pula direto pra análise sem confirmar entendimento</p></section><section><h4>Número, não vibe</h4><p><b>Bom</b> &quot;NPS subiu de 42 pra 51 (n=412)&quot;</p><p><b>Ruim</b> &quot;O NPS está em trajetória positiva&quot;</p></section><section><h4>Segmentação reveladora</h4><p><b>Bom</b> Aponta corte específico (&quot;clientes Tier 1 caíram 9pp, Tier 3 subiram 4pp&quot;)</p><p><b>Ruim</b> &quot;Variação nos segmentos&quot;</p></section><section><h4>Limitação reconhecida</h4><p><b>Bom</b> &quot;Amostra pequena no Tier 1 (n=23) — leitura provisória&quot;</p><p><b>Ruim</b> Não menciona limites; trata tudo como conclusão sólida</p></section></section>
 <p>Você terminou por hoje. Amanhã: notas de 1:1.</p>
 <section class="resumo"><h2>Para lembrar</h2><p>Planilha + Codex transforma horas de leitura em síntese de uma página.</p></section>
-<details><summary>E se a planilha tem dado sensível (salários, NPS individual com nome)?</summary><p>Anonimize antes de mandar (Codex roda local mas a análise sobe pra OpenAI). Ou aceite e leia política da sua empresa. Pra dados realmente sensíveis, planilha + cabeça humana ainda é o caminho.</p></details><details><summary>Codex consegue criar gráfico?</summary><p>Sim, com Code Interpreter. Pede &#x27;gere um PNG de barras com X eixo de Y&#x27;. Salva na pasta como imagem.</p></details>
+<details><summary>E se a planilha tem dado sensível (salários, NPS individual com nome)?</summary><p>Deixe essa planilha fora do exercício. Use o arquivo fictício de metas mesmo se você conseguir ocultar a coluna com os nomes.</p></details><details><summary>Codex consegue criar gráfico?</summary><p>Se a ferramenta estiver disponível, experimente pedir um gráfico de barras com o progresso das metas da planilha fictícia.</p></details>
 <div class="concluir"><button type="button" data-marcar="24" aria-pressed="false" disabled>Marcar como concluída</button></div>
 <nav class="paginacao" aria-label="Aulas"><a href="/cursos/chatgpt-no-dia-a-dia/dia/week-4-day-22/">Dia anterior</a><a class="acao" href="/cursos/chatgpt-no-dia-a-dia/dia/week-4-day-24/">Próximo dia</a></nav>
 </article>

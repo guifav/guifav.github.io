@@ -44,9 +44,10 @@
 <h1>GPT Feedback Builder (SBI)</h1><p>Hoje: GPT que estrutura feedback no formato SBI (Situação, Comportamento, Impacto). Você descreve cru, ele organiza. ~15 min.</p></header>
 <aside class="dica warning" aria-label="Aviso da semana"><p>Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.</p></aside>
 <p>Feedback é onde gestor mid-level mais erra: vira ataque pessoal ou vira tão suave que não chega. SBI é uma estrutura simples que ataca isso: nomeia situação, comportamento e impacto sem julgamento.</p>
-<p>O GPT vai te ajudar a montar feedback estruturado a partir de descrição crua.</p>
-<ol><li>chatgpt.com → Meus GPTs → Criar → Configurar.</li><li>Nome: Feedback Builder.</li><li>Descrição: &#x27;Estrutura meu feedback pra entrega clara.&#x27;</li></ol>
-<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Você é meu construtor de feedback. Eu te dou: nome da pessoa (apelido), situação crua (o que aconteceu), e meu sentimento sobre. Você devolve um feedback no formato SBI — pronto pra eu falar olho no olho ou escrever.
+<aside class="dica warning"><h3>Antes de usar exemplos da sua equipe</h3><p>Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela.</p></aside>
+<p>O exemplo usa uma reunião fictícia de planejamento com o João. Repare no que você consegue descrever sem adivinhar a intenção dele.</p>
+<ol><li>Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.</li><li>Nome: Feedback Builder.</li><li>Descrição: &#x27;Estrutura meu feedback pra entrega clara.&#x27;</li></ol>
+<section class="prompt" data-clarity-mask="true"><h3>Cole nas Instruções</h3><div class="prompt-body">Organize o feedback de uma situação fictícia no formato SBI. Vou descrever a cena, o que o personagem fez e como me senti.
 
 Formato:
 1. <strong>Situação</strong> (1-2 frases): contexto factual do quando/onde. Sem adjetivos.
@@ -54,21 +55,21 @@ Formato:
 3. <strong>Impacto</strong> (1-2 frases): efeito sobre você, sobre o time, sobre o trabalho.
 4. <strong>Pergunta de fechamento</strong>: 1 pergunta aberta que convida resposta (não &#x27;isso é claro?&#x27;).
 
-Leia o documento &#x27;Sobre Meu Time&#x27; se a pessoa estiver lá pra calibrar tom.
+Use só os detalhes da cena fictícia.
 
 Se o feedback é positivo, mantenha SBI igual — só sem o tom apologético/amaciador. Pessoa boa precisa ouvir o impacto exato do que faz bem.
 
 Se minha descrição estiver vaga ou misturando comportamento com julgamento, peça pra reformular antes de compor.
 
 Português brasileiro.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
-<ol><li>Em Conhecimento, anexe &#x27;Sobre Meu Time&#x27;.</li><li>Capacidades: tudo OFF.</li><li>Salve.</li></ol>
-<p>Teste com uma situação real recente:</p>
-<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Pessoa: João
+<ol><li>Use só a cena do exercício, sem anexar documentos de pessoas.</li><li>Capacidades: tudo OFF.</li><li>Salve.</li></ol>
+<p>Teste com a reunião fictícia abaixo.</p>
+<section class="prompt" data-clarity-mask="true"><h3>Teste</h3><div class="prompt-body">Personagem fictício chamado João
 Situação: Reunião de planejamento de Q4 na quarta passada (10 pessoas, eu apresentando o plano). João interrompeu 3 vezes durante minha apresentação, cada vez antes de eu terminar a frase, com perguntas que eu ia responder no slide seguinte. No final ele me mandou DM &#x27;show, ficou claro&#x27;.
 Meu sentimento: irritada e desrespeitada, mas também acho que ele só estava tentando se mostrar atento.</div><button type="button" data-copy>Copiar prompt</button><span role="status"></span></section>
 <p>Bom resultado: SBI separa fato de interpretação, impacto fica explícito, fechamento abre espaço pra ele responder. Se vier &#x27;João, eu sei que você é uma pessoa engajada mas...&#x27; aborte e ajuste as instruções.</p>
 <section class="rubrica"><h3>Feedback SBI — bom vs ruim</h3><section><h4>Situação factual</h4><p><b>Bom</b> &quot;Reunião de planejamento de Q4 na quarta, 10 pessoas&quot;</p><p><b>Ruim</b> &quot;Aquela reunião onde você não estava muito presente&quot;</p></section><section><h4>Comportamento observável</h4><p><b>Bom</b> &quot;Interrompeu três vezes durante minha apresentação&quot;</p><p><b>Ruim</b> &quot;Não se preocupou&quot;, &quot;foi desrespeitoso&quot; (julgamento, não fato)</p></section><section><h4>Impacto explícito</h4><p><b>Bom</b> &quot;Quebrou o ritmo e fez parecer pro time que eu não estava conduzindo&quot;</p><p><b>Ruim</b> &quot;Não foi legal pra todo mundo&quot;</p></section><section><h4>Fechamento aberto</h4><p><b>Bom</b> &quot;Como você viu essa reunião do seu lado?&quot;</p><p><b>Ruim</b> &quot;Isso é claro pra você?&quot; (fechado, intimida)</p></section></section>
-<aside class="dica tip" data-for="produto-ops comercial"><h3>Adaptação pra sua trilha</h3><p>SBI rende mesmo sem subordinado direto: feedback de fricção pra par (review de PR, briefing mal recebido), feedback pra fornecedor (entrega abaixo do combinado), feedback pra cliente (mudança de escopo unilateral). A estrutura é a mesma — só o que conta como &#x27;comportamento observável&#x27; muda.</p></aside>
+<aside class="dica tip" data-for="produto-ops comercial"><h3>Adaptação pra sua trilha</h3><p>Pra treinar em outro contexto, invente uma entrega de fornecedor que chegou depois do combinado. Como você descreveria o impacto do atraso?</p></aside>
 <p>Você terminou por hoje. Amanhã: GPT Decisão Difícil.</p>
 <section class="resumo"><h2>Para lembrar</h2><p>Feedback estruturado é mais difícil de errar e mais fácil de receber.</p></section>
 <details><summary>Posso usar pra feedback escrito (não 1:1)?</summary><p>Sim. SBI funciona em texto. Só ajuste o fechamento — pergunta aberta em texto pode virar &#x27;queria entender melhor seu lado nessa, fica à vontade pra me responder&#x27;.</p></details><details><summary>E feedback positivo, vale a estrutura?</summary><p>Sim, e melhora muito. Elogio sem SBI vira &#x27;você é incrível&#x27; que não treina nada. SBI: &#x27;Na reunião X, você fez Y, e o impacto foi Z&#x27; — replicável.</p></details>

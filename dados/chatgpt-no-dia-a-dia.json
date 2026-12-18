@@ -1,13 +1,14 @@
 {
   "version": "1",
   "productName": "ChatGPT no dia a dia",
-  "tagline": "30 dias para sair do chat e fazer a IA trabalhar com você.",
+  "tagline": "São 31 aulas gratuitas em texto. Você pode começar sem cadastro e entrar depois para salvar seu progresso em outros aparelhos.",
   "weeks": [
     {
       "id": "week-1",
       "weekLabel": "Semana 1",
       "theme": "Tirando mais de cada prompt",
-      "summary": "Antes da IA fazer trabalho por você, aprenda a pedir trabalho que se aproveita. Esta semana foca em técnicas que melhoram qualquer output — aplicáveis em qualquer ferramenta, demonstradas no ChatGPT.",
+      "summary": "Compare duas respostas para o mesmo pedido. Veja o que muda quando você explica o contexto, dá exemplos e pede à IA que confira o próprio trabalho.",
+      "requirements": "Comece no navegador. Para os exercícios dos Dias 6 e 7, use um computador com o aplicativo do ChatGPT.",
       "days": [
         {
           "id": "week-1-day-0",
@@ -17,17 +18,17 @@
           "blocks": [
             {
               "type": "paragraph",
-              "content": "São 30 dias de exercícios curtos — 10 a 20 minutos por dia, alguns dias da Semana 4 chegam a 30. Cada um usa um cenário real de gestão (status pra diretoria, 1:1, decisão difícil), com prompt pronto e exemplo concreto. Não é teoria; você aplica no seu trabalho enquanto lê."
+              "content": "O Dia 0 serve para escolher sua trilha. Nos 30 dias seguintes, você vai praticar com situações fictícias de gestão, como escrever um status pra diretoria ou preparar uma reunião. Separe de 10 a 20 minutos por dia. Alguns exercícios da Semana 4 levam até meia hora."
             },
             {
               "type": "diagnostic"
             },
             {
               "type": "paragraph",
-              "content": "Amanhã: o primeiro exercício, em duas abas do ChatGPT lado a lado. Pode começar com a conta grátis — no Dia 3, antes do programa pedir mais do modelo, voltamos a falar sobre quando vale assinar Plus."
+              "content": "Amanhã você vai comparar duas respostas do ChatGPT no navegador. Use os exemplos do curso e siga as regras da sua organização sobre o uso de IA."
             }
           ],
-          "takeaway": "O programa se ajusta ao seu papel, time e dor. Comece pelo que você já tem; a decisão de assinar vem depois, quando fizer sentido.",
+          "takeaway": "Escolha sua trilha pelo tipo de tarefa que você quer praticar.",
           "aula": 1
         },
         {
@@ -40,7 +41,7 @@
               "type": "numbered",
               "steps": [
                 "Abra chat.openai.com em duas abas diferentes. Você vai colar um prompt em cada uma para comparar os resultados lado a lado.",
-                "Em cada aba, use o modelo padrão da sua conta. Se você já tem plano pago, abra o seletor (canto superior) e escolha o melhor modelo de raciocínio disponível — quanto melhor o modelo enquanto está aprendendo, melhor."
+                "Use o mesmo modelo nas duas abas para comparar os pedidos."
               ]
             },
             {
@@ -51,7 +52,7 @@
                   "blocks": [
                     {
                       "type": "paragraph",
-                      "content": "Preencha o cargo e a empresa nos campos do prompt, copie e cole na primeira aba."
+                      "content": "Use um cargo e uma empresa fictícios nas duas abas. Confira os campos antes de copiar. Se preferir os exemplos do curso, deixe os campos em branco."
                     },
                     {
                       "type": "prompt-fillable",
@@ -59,12 +60,12 @@
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
@@ -89,12 +90,12 @@
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
@@ -148,7 +149,7 @@
             {
               "type": "numbered",
               "steps": [
-                "Abra chat.openai.com em duas abas. Use o modelo padrão da sua conta; se tem plano pago, troque pelo melhor modelo de raciocínio no seletor."
+                "Abra o ChatGPT em duas abas. Use o mesmo modelo, o mesmo cargo fictício e a mesma empresa fictícia nas duas."
               ]
             },
             {
@@ -163,12 +164,12 @@
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
@@ -185,24 +186,24 @@
                   "blocks": [
                     {
                       "type": "paragraph",
-                      "content": "Antes de colar o prompt, capture um screenshot da semana do seu calendário. No Mac, ⌃⇧⌘4 e arraste; no Windows, Win + Shift + S. Se seu calendário não reflete como você usou o tempo, escreva 3 linhas sobre o que ocupou mesmo a semana — reuniões, foco, qualquer coisa que tomou tempo real."
+                      "content": "Use a semana fictícia que já está no segundo pedido. Deixe sua agenda de trabalho fora da conversa."
                     },
                     {
                       "type": "prompt-fillable",
-                      "label": "Cole na Aba 2 e anexe o screenshot",
+                      "label": "Cole na Aba 2",
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Quero passar mais tempo no que importa de verdade e menos em trabalho de baixo impacto. O que devo cortar, mudar ou fazer diferente? Não me pergunte nada de volta. Aqui está como meu tempo realmente foi na última semana: [seu screenshot do calendário ou 3 linhas sobre a semana]."
+                      "body": "Sou {{jobTitle}} em {{workplace}}. Quero passar mais tempo no que importa de verdade e menos em trabalho de baixo impacto. O que devo cortar, mudar ou fazer diferente? Não me pergunte nada de volta. Na semana do exemplo, passei 18 horas em reuniões, 12 respondendo emails e 10 preparando relatórios. Preciso abrir duas horas na quarta pra planejar o próximo trimestre."
                     }
                   ]
                 }
@@ -214,7 +215,7 @@
             },
             {
               "type": "paragraph",
-              "content": "A Aba 1 entregou uma listinha genérica de produtividade. A Aba 2 olhou pra sua semana de verdade e nomeou coisas concretas que você poderia mudar. A lição não é só 'dê mais coisas pra IA' — é que descobrir qual contexto vai tornar a IA mais útil é, em si, uma habilidade. Toda vez que você está usando IA, pergunte: o que ela precisa saber pra fazer isso bem, e como entrego isso de forma eficiente?"
+              "content": "Compare as sugestões. Qual delas abre duas horas na quarta? Veja como um detalhe da semana muda o que você consegue aproveitar da resposta."
             },
             {
               "type": "paragraph",
@@ -225,11 +226,11 @@
           "explainers": [
             {
               "title": "Por que o contexto mudou tanto a resposta?",
-              "body": "Sem dados reais, o modelo não tem nada pra ancorar a recomendação — ele cai no padrão mais comum de 'dicas de produtividade'. Com seus dados reais, ele consegue identificar gargalos específicos do seu trabalho e propor algo que pode ser executado, não só lido."
+              "body": "Com a divisão das horas, dá pra discutir o que encurtar, adiar ou juntar. Você consegue testar cada sugestão na agenda fictícia."
             },
             {
               "title": "Qual contexto vale anexar?",
-              "body": "Pergunta-se: 'o que alguém realmente bom precisaria saber pra fazer isso bem?'. Geralmente cai em 3 buckets — dados (calendário, métricas, exemplos passados), audiência (pra quem é, o que ela espera), restrições (prazo, budget, política interna). Não tem que ser muito; tem que ser o certo."
+              "body": "Inclua os detalhes que mudam a decisão. Aqui bastam o tempo gasto em cada atividade e o prazo pra abrir espaço na agenda."
             }
           ],
           "aula": 3
@@ -243,7 +244,7 @@
             {
               "type": "numbered",
               "steps": [
-                "Abra chat.openai.com em duas abas. Use o modelo padrão da sua conta; se tem plano pago, troque pelo melhor modelo de raciocínio no seletor."
+                "Abra o ChatGPT em duas abas e use o mesmo modelo nas duas. Mantenha o cargo e a empresa fictícios. Se a pesquisa estiver disponível na sua conta, compare as fontes da segunda resposta."
               ]
             },
             {
@@ -258,12 +259,12 @@
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
@@ -284,16 +285,16 @@
                       "slots": [
                         {
                           "key": "jobTitle",
-                          "label": "seu cargo",
+                          "label": "cargo fictício",
                           "default": "gerente de produto"
                         },
                         {
                           "key": "workplace",
-                          "label": "onde você trabalha",
+                          "label": "empresa fictícia",
                           "default": "uma empresa de tecnologia"
                         }
                       ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Diretoria anunciou que vamos voltar para 5 dias presenciais a partir de 60 dias — antes era híbrido (2 dias). Eu lidero um time de 6, todos contratados sob o modelo híbrido, dois deles relocaram baseados nele. Dois dos meus mais fortes já indicaram que saem se a política mudar. Alguns estão tranquilos ou até preferem. Minha chefia está observando como vou conduzir. Antes de falar do que eu devo fazer, pesquise pra eu entender: quais empresas fizeram mandato de RTO completo nos últimos anos, o que de fato aconteceu (atrito, performance, moral), e o que os gestores que atravessaram bem fizeram diferente dos que tiveram time se desfazendo? O que dá pra aprender disso?"
+                      "body": "Sou {{jobTitle}} em {{workplace}}. Diretoria anunciou que vamos voltar para 5 dias presenciais a partir de 60 dias. Antes o trabalho era híbrido, com dois dias presenciais. Eu lidero um time de 6, todos contratados sob o modelo híbrido, dois deles relocaram baseados nele. Dois dos meus mais fortes já indicaram que saem se a política mudar. Alguns estão tranquilos ou até preferem. Minha chefia está observando como vou conduzir. Se puder pesquisar, consulte fontes públicas. Se faltar uma fonte, diga o que precisa de verificação. Quais empresas fizeram mandato de RTO completo nos últimos anos, o que de fato aconteceu (atrito, performance, moral), e o que os gestores que atravessaram bem fizeram diferente dos que tiveram time se desfazendo? O que dá pra aprender disso?"
                     },
                     {
                       "type": "paragraph",
@@ -314,7 +315,7 @@
             },
             {
               "type": "paragraph",
-              "content": "A primeira recomendação girou em torno do que você colocou no prompt. A segunda foi construída sobre o que de fato funcionou e falhou em outras empresas. Você não precisou ir buscar a pesquisa — só precisou pedir pra ela acontecer antes da decisão."
+              "content": "Confira se a segunda recomendação cita casos que você consegue verificar. Se a pesquisa não estiver disponível, anote quais afirmações ainda precisam de uma fonte."
             },
             {
               "type": "callout",
@@ -323,32 +324,8 @@
               "body": "Decisões dessa magnitude geralmente vazam no WhatsApp do time antes do anúncio oficial — alguém comenta com o par, o par avisa o subordinado. Você pode pedir explicitamente à pesquisa: 'considere que o anúncio formal pode vazar antes — como gestores brasileiros lidaram com isso bem ou mal'."
             },
             {
-              "type": "subheading",
-              "text": "Antes do Dia 4: hora de pensar no plano"
-            },
-            {
               "type": "paragraph",
-              "content": "Você fez três exercícios e viu como muda a qualidade quando o prompt e o contexto melhoram. Você não precisa decidir agora — mas daqui pra frente o programa começa a explorar funcionalidades que rendem muito mais com plano pago: comparações com os melhores modelos de raciocínio, Custom GPTs na Semana 3 e Codex na Semana 4. O plano grátis tem limite diário que pode te travar no meio dos exercícios. Se quiser explorar tudo o que o curso vai cobrir, essa é a hora natural pra avaliar se vale assinar."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "Já tem ChatGPT pago pela empresa?",
-              "body": "Se a sua empresa oferece ChatGPT Team, Enterprise ou Edu, você não precisa pagar — só garanta que está logado com o email do trabalho e pode pular direto para o Dia 4."
-            },
-            {
-              "type": "paragraph",
-              "content": "Se decidir assinar agora, dá pra resolver em três minutos:"
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Vá para chatgpt.com/pricing no navegador. Você vai cair na página de comparação de planos.",
-                "Se ainda não estiver logado, vai aparecer a tela de login (ou de criar conta). Use o email que você usa para trabalho.",
-                "Escolha Plus (US$ 20/mês, ~R$ 100). É suficiente para todo este programa e para o uso do dia a dia da maioria dos gestores. Pro só faz sentido se você já sabe que vai usar muito.",
-                "Clique em Upgrade no plano escolhido, preencha o pagamento e confirme.",
-                "Depois de assinar, abra chat.openai.com numa nova aba. No canto superior você deve conseguir trocar entre os modelos do seu plano — escolha o melhor modelo de raciocínio (em mai/2026, GPT-5.5 Thinking; nomes mudam). Se aparecer só o modelo grátis, atualize a página."
-              ]
+              "content": "Para os Dias 6 e 7, você vai precisar de um computador com o aplicativo do ChatGPT. O exercício do Dia 7 também usa o Codex. Confira o que está disponível na sua conta e o que sua organização permite."
             },
             {
               "type": "paragraph",
@@ -367,7 +344,7 @@
             },
             {
               "title": "E se o modelo que o programa cita não existir mais?",
-              "body": "Os nomes dos modelos da OpenAI mudam (GPT-5 Thinking foi retirado e virou GPT-5.5 Thinking em fev/2026; isso vai repetir). Quando o programa pedir um modelo específico, escolha o equivalente de raciocínio mais alto disponível no seu plano. Se ficar na dúvida visual, screenshot + pergunta (Dia 6) resolve."
+              "body": "Use um modelo disponível na sua conta. Ao comparar dois pedidos, mantenha o mesmo modelo para os dois."
             }
           ],
           "aula": 4
@@ -381,7 +358,7 @@
             {
               "type": "numbered",
               "steps": [
-                "Abra chat.openai.com em uma aba. Comece nova conversa, melhor modelo de raciocínio do seu plano selecionado."
+                "Comece uma conversa no ChatGPT. Use o cargo e a empresa fictícios do exemplo. Mantenha o caso do exercício sem acrescentar detalhes de colegas."
               ]
             },
             {
@@ -390,12 +367,12 @@
               "slots": [
                 {
                   "key": "jobTitle",
-                  "label": "seu cargo",
+                  "label": "cargo fictício",
                   "default": "gerente de produto"
                 },
                 {
                   "key": "workplace",
-                  "label": "onde você trabalha",
+                  "label": "empresa fictícia",
                   "default": "uma empresa de tecnologia"
                 }
               ],
@@ -460,7 +437,7 @@
             {
               "type": "numbered",
               "steps": [
-                "Abra chat.openai.com em duas abas. Em cada uma, o melhor modelo de raciocínio do seu plano no seletor."
+                "Abra o ChatGPT em duas abas e use o mesmo modelo nas duas. Os três exemplos já estão no segundo pedido."
               ]
             },
             {
@@ -531,7 +508,7 @@
           "id": "week-1-day-6",
           "weekdayLabel": "Dia 6",
           "title": "Quando travar, screenshot",
-          "subtitle": "Esta semana você esteve conversando com o ChatGPT no navegador. Isso tem limites: você não controla bem o que ele lembra de você, e ele não pode mexer em arquivos do seu computador. Pra ir além, vamos instalar o app desktop. Instalar software é o tipo de tarefa onde algo inesperado costuma aparecer. A lição real do dia é essa: quando algo estranho acontecer, screenshot + pergunta. Isso destrava você mais do que qualquer outra coisa neste programa.",
+          "subtitle": "Hoje você vai praticar como pedir ajuda quando trava numa tela. Para este exercício, use um computador com o aplicativo do ChatGPT.",
           "blocks": [
             {
               "type": "os-tabs",
@@ -568,7 +545,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Depois de logar, o app vai estar pronto pra conversar como o navegador. Mas a gente quer ir além: ativar o Codex, que é a parte do ChatGPT que pode mexer em arquivos do seu computador (e que vamos usar pesado na Semana 4)."
+              "content": "Se o Codex estiver disponível pra você, use a configuração dele como exemplo. Se não estiver, pratique com uma dúvida sobre o próprio aplicativo."
             },
             {
               "type": "subheading",
@@ -576,35 +553,41 @@
             },
             {
               "type": "paragraph",
-              "content": "Ativar o Codex pela primeira vez geralmente exige passos que você nunca viu — pode ser uma tela pedindo permissão de acesso, um download adicional, ou um menu de setup que não fica óbvio. Em vez de tentar adivinhar, treine a manobra:"
+              "content": "Antes de aceitar uma permissão, veja o que o aplicativo quer acessar. Se ficar em dúvida, pare e peça ajuda sem autorizar o acesso."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de compartilhar uma tela",
+              "body": "Recorte a imagem para mostrar só a parte em que você travou. Confira se ficaram de fora nomes, emails, conversas, senhas e códigos de acesso."
             },
             {
               "type": "numbered",
               "steps": [
-                "Tire um screenshot da tela onde você travou (Mac: ⌃⇧⌘4 e arraste; Windows: Win + Shift + S).",
-                "Vá em chat.openai.com no navegador e abra uma conversa nova com o melhor modelo de raciocínio do seu plano.",
-                "Cole o screenshot na conversa, cole o prompt abaixo, e dê Enter."
+                "Tire um screenshot só da parte da tela que gerou a dúvida. Se não conseguir esconder os dados, descreva a dúvida em texto.",
+                "Abra uma conversa no ChatGPT e confira mais uma vez o recorte antes de colar.",
+                "Envie a pergunta abaixo com o recorte ou com a sua descrição."
               ]
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole junto com o screenshot",
-              "body": "Estou tentando ativar o Codex no app desktop do ChatGPT pela primeira vez e cheguei nesta tela. Primeiro, me explique o que estou olhando e por que o app me mandou aqui. Depois, me guie exatamente no que fazer. Considere que sou inteligente mas nunca fiz nada parecido e não sou técnico."
+              "label": "Peça ajuda com a tela",
+              "body": "Travei nesta parte do aplicativo. O que ela quer dizer? Se houver um pedido de acesso, explique o que ele permite e o que devo verificar antes de decidir."
             },
             {
               "type": "paragraph",
-              "content": "Trabalhe os passos que ele sugerir. Se aparecer outra coisa estranha pelo caminho, novo screenshot, mesma manobra. Você vai se surpreender com o quanto isso te leva longe."
+              "content": "Confira se a explicação bate com a sua tela. Se precisar mandar outra imagem, recorte e confira de novo."
             },
             {
               "type": "paragraph",
-              "content": "Esta é a habilidade. Não saber o que cada tela significa — mas saber que um screenshot + pergunta clara quase sempre te destrava."
+              "content": "Deixe de fora qualquer tela interna que sua organização não permita compartilhar."
             },
             {
               "type": "paragraph",
               "content": "Você terminou por hoje. Amanhã: do chat para a ação."
             }
           ],
-          "takeaway": "Quando você não sabe o próximo passo, tire um screenshot e peça à IA pra te guiar. É a habilidade mais durável do programa.",
+          "takeaway": "Um recorte com a dúvida pode bastar. Se a imagem expõe dados, descreva o problema em texto.",
           "explainers": [
             {
               "title": "Por que screenshot é tão melhor que descrever o problema?",
@@ -612,7 +595,7 @@
             },
             {
               "title": "Funciona pra qualquer software?",
-              "body": "Sim — funciona melhor com software popular (ChatGPT vê muito sobre Mac/Windows/apps comuns) e tem mais dificuldade em interfaces internas raras. Mas mesmo com tela enterprise obscura, o modelo costuma identificar o padrão genérico e te orientar pelo método. Se errar, screenshot da próxima tela e segue."
+              "body": "Em uma tela de uso interno, prefira descrever a dúvida sem citar pessoas, sistemas ou dados da empresa."
             }
           ],
           "aula": 7
@@ -621,39 +604,38 @@
           "id": "week-1-day-7",
           "weekdayLabel": "Dia 7",
           "title": "Do chat para a ação",
-          "subtitle": "Ontem você instalou o app desktop. Hoje você vai apontar o Codex para a sua Desktop e dar uma instrução vaga de uma frase — e ver ele criar pastas, escrever arquivos, e tomar uma dúzia de decisões pequenas que você não detalhou. É a virada de 'IA que responde' para 'IA que faz coisas pra você'. É a base do resto do programa.",
+          "subtitle": "Hoje você vai usar o Codex para criar e editar um arquivo numa pasta vazia, reservada para o curso.",
           "blocks": [
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de abrir uma pasta no Codex",
+              "body": "Crie uma pasta vazia para a prática e selecione só essa pasta. Mesmo quando o Codex trabalha no seu computador, ele pode enviar à OpenAI trechos dos arquivos que lê para responder ao seu pedido."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Abra o app desktop do ChatGPT (se não estiver aberto).",
-                "Acesse a área de Codex (na barra lateral ou via menu — se não achou, screenshot + pergunta como aprendemos ontem).",
-                "Quando o Codex pedir, escolha sua pasta Desktop como diretório de trabalho.",
-                "Confirme que o modelo está no melhor de raciocínio do seu plano (em mai/2026, GPT-5.5 Thinking; algumas versões do Codex chamam de High Effort)."
+                "Crie uma pasta vazia chamada gabinete-ia. Se esse nome já estiver em uso, escolha outro nome e use essa nova pasta ao longo do curso.",
+                "Se você tiver acesso ao Codex, abra só a pasta que acabou de criar. Deixe de fora a área de trabalho e as pastas com outros documentos.",
+                "Confira cada pedido de permissão. Se o acesso passar do que o exercício precisa, pare sem autorizar."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Agora vamos dar a primeira instrução real. Cole o prompt abaixo no Codex e dê Enter."
+              "content": "Com a pasta de prática aberta, peça ao Codex que crie o primeiro arquivo."
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Crie uma pasta na minha Desktop chamada 'gabinete-ia'. Dentro dela, crie um arquivo chamado 'dia-7.md'. Escreva um resumo curto sobre o que é o Codex e por que alguém usaria ele em vez de só conversar com IA no navegador. Escreva como se estivesse explicando pra um amigo inteligente que está cético."
-            },
-            {
-              "type": "callout",
-              "variant": "info",
-              "title": "Permissões",
-              "body": "O Codex vai pedir permissão antes de criar qualquer coisa no seu computador. Clique Permitir uma vez. Se aparecer mais pedidos, continue Permitindo."
+              "body": "Crie dia-7.md na pasta aberta. Explique em poucas linhas o que o Codex faz e dê um exemplo de como ele pode editar um arquivo. Trabalhe só nesse arquivo."
             },
             {
               "type": "paragraph",
-              "content": "Quando ele terminar, vá na sua Desktop. A pasta 'gabinete-ia' deveria estar lá com o arquivo 'dia-7.md' dentro. Abra e leia."
+              "content": "Abra dia-7.md na pasta de prática e leia o texto."
             },
             {
               "type": "paragraph",
-              "content": "Agora vamos editar o arquivo todo com um único prompt. Preencha seu cargo no slot abaixo e cole no Codex."
+              "content": "Agora escolha um cargo fictício pra testar como a explicação muda."
             },
             {
               "type": "prompt-fillable",
@@ -661,7 +643,7 @@
               "slots": [
                 {
                   "key": "jobTitle",
-                  "label": "seu cargo",
+                  "label": "cargo fictício",
                   "default": "gerente de produto"
                 }
               ],
@@ -669,7 +651,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Volte ao arquivo na sua Desktop e abra de novo. Mudou. Você não abriu o documento e fez edições à mão. Você digitou uma frase e o arquivo no seu computador atualizou. É isso que o resto do programa é construído em cima."
+              "content": "Abra dia-7.md de novo. Qual parte da explicação ficou mais clara pra quem ocupa esse cargo?"
             },
             {
               "type": "subheading",
@@ -680,12 +662,8 @@
               "content": "Antes de fechar a semana, 5 minutos pra olhar pra trás. Anote em algum lugar (note do celular, papel ou gabinete-ia/registro-semana-1.md, se já criou a pasta hoje)."
             },
             {
-              "type": "numbered",
-              "steps": [
-                "Qual técnica desta semana já te poupou tempo em algo real?",
-                "Qual técnica você entendeu mas ainda não usou em trabalho?",
-                "Qual prompt vale guardar pra repetir?"
-              ]
+              "type": "paragraph",
+              "content": "Anote suas respostas em papel ou em registro-semana-1.md na pasta de prática. Se usar a pasta, deixe de fora qualquer detalhe de trabalho."
             },
             {
               "type": "paragraph",
@@ -693,18 +671,18 @@
             },
             {
               "type": "paragraph",
-              "content": "Você terminou a Semana 1. Próxima semana: onboarding do seu chefe de gabinete pessoal — quando o ChatGPT começa a saber quem você é."
+              "content": "Na próxima semana você vai montar três documentos com os personagens do curso."
             }
           ],
           "takeaway": "O momento em que um arquivo no seu computador muda por causa do que você digitou é onde 'conversar com IA' vira 'usar IA como ferramenta'.",
           "explainers": [
             {
               "title": "E se o Codex não estiver no meu app desktop ainda?",
-              "body": "Codex pode aparecer com nomes ligeiramente diferentes em versões diferentes do app — 'Codex', 'Agente', 'Build' ou similar. Se não achar, vá em chatgpt.com/codex no navegador e siga as instruções dali pra ativar. Se ainda travar, screenshot + pergunta funciona aqui também."
+              "body": "Você pode ler os pedidos e escrever sua versão de dia-7.md. Retome a edição pelo Codex quando tiver acesso."
             },
             {
-              "title": "Por que pasta na Desktop e não em Documentos?",
-              "body": "Desktop é o lugar mais visível do seu computador — você bate o olho e vê o que está lá. Pra os exercícios das próximas semanas, ter a pasta visível ajuda a sentir que o sistema é seu. Depois você pode mover pra qualquer lugar."
+              "title": "Por que separar uma pasta para o curso?",
+              "body": "Com uma pasta só de exemplos, fica mais fácil conferir quais arquivos você escolheu e perceber se entrou algo de fora."
             }
           ],
           "aula": 8
@@ -715,36 +693,36 @@
       "id": "week-2",
       "weekLabel": "Semana 2",
       "theme": "Onboarding do seu chefe de gabinete",
-      "summary": "Dê à IA o contexto que faria de qualquer pessoa nova um bom assistente. Esta semana você monta o briefing — Sobre Mim, Sobre Meu Time, Como Eu Comunico — que vai sustentar todo o resto.",
+      "summary": "Monte três documentos para uma equipe fictícia. Você vai usar o Sobre Mim, o Sobre Meu Time e o Como Eu Comunico para preparar reuniões e escrever emails.",
+      "requirements": "Use uma conta do ChatGPT para praticar com projetos e memória. As opções disponíveis dependem do seu plano e das permissões da sua organização.",
       "days": [
         {
           "id": "week-2-day-8",
           "weekdayLabel": "Dia 8",
           "title": "Crie seu Project",
-          "subtitle": "Até agora suas conversas foram avulsas — cada chat começa do zero. Hoje você cria um Project: uma sala de trabalho persistente com instruções fixas, arquivos e conversas no mesmo lugar. Esta semana inteira vai morar dentro dele.",
+          "subtitle": "Se a sua conta tiver projetos, crie um só para os exemplos do curso. Você vai organizar nele os textos e as conversas da semana.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Project é um conceito do ChatGPT (também aparece como 'Espaço de Trabalho' em algumas versões) onde você pode definir instruções fixas que se aplicam a todo chat dentro dele, anexar arquivos acessíveis em qualquer conversa, e organizar conversas relacionadas no mesmo lugar."
+              "content": "Um projeto reúne conversas, instruções e arquivos. Para praticar, mantenha os documentos de trabalho fora dele."
             },
             {
               "type": "numbered",
               "steps": [
                 "Abra chatgpt.com no navegador (ou o app desktop instalado no Dia 6).",
-                "Na barra lateral esquerda, clique em '+ Project' (ou 'Novo Project'). Se não achar, screenshot + pergunta — como aprendemos no Dia 6.",
-                "Dê um nome: 'ChatGPT no dia a dia' ou 'Trabalho de Gestão', o que fizer mais sentido pra você.",
-                "O Project abre vazio com 3 áreas: Instruções (instruções fixas), Arquivos (uploads), e a área de chat. Ainda não vamos preencher Instruções e Arquivos — isso vem nos próximos dias."
+                "Se tiver acesso a projetos, crie um para o curso. Se a opção não aparecer, use uma conversa com os exemplos fictícios.",
+                "Use o nome ChatGPT no dia a dia. Deixe os arquivos para os próximos exercícios."
               ]
             },
             {
               "type": "callout",
               "variant": "info",
               "title": "Por que Project e não chat avulso?",
-              "body": "Cada conversa nova num chat avulso é amnésia: a IA não lembra do que você falou ontem. Dentro de um Project, todas as conversas compartilham contexto e arquivos. Você gasta menos tempo re-explicando o que faz."
+              "body": "Com os exemplos juntos, fica mais fácil retomar o que você escreveu e conferir qual contexto entrou na resposta."
             },
             {
               "type": "paragraph",
-              "content": "Vamos testar o Project com uma conversa-base. Abra uma conversa nova DENTRO do Project (não num chat avulso fora dele) e cole o prompt abaixo."
+              "content": "Abra uma conversa no projeto ou use a conversa que separou para o curso. Confira o cargo e a empresa fictícios antes de copiar o pedido."
             },
             {
               "type": "prompt-fillable",
@@ -752,31 +730,31 @@
               "slots": [
                 {
                   "key": "jobTitle",
-                  "label": "seu cargo",
+                  "label": "cargo fictício",
                   "default": "gerente de produto"
                 },
                 {
                   "key": "workplace",
-                  "label": "onde você trabalha",
+                  "label": "empresa fictícia",
                   "default": "uma empresa de tecnologia"
                 }
               ],
-              "body": "Sou {{jobTitle}} em {{workplace}}. Estou começando a usar este Project como meu 'chefe de gabinete' — vou colocar aqui contexto sobre meu trabalho, meu time e meu jeito de comunicar nos próximos dias. Antes de começar, em duas frases: o que você espera que eu coloque aqui pra que sua ajuda seja melhor que num chat avulso?"
+              "body": "Neste exercício fictício, sou {{jobTitle}} em {{workplace}}. Vou preparar exemplos sobre uma equipe e o jeito dela de se comunicar. Que informações ajudam a escrever um status semanal? Responda em duas frases."
             },
             {
               "type": "paragraph",
-              "content": "A resposta dele te dá uma prévia do que precisa: instruções claras sobre quem você é, arquivos que ele pode consultar, e exemplos de bom trabalho. Você vai construir tudo isso ao longo da semana."
+              "content": "Guarde as sugestões que você consegue testar com os personagens e os documentos do curso."
             },
             {
               "type": "paragraph",
               "content": "Você terminou por hoje. Amanhã: documento 'Sobre Você'."
             }
           ],
-          "takeaway": "Project é onde a IA mora pro seu trabalho — chats avulsos perdem contexto a cada conversa.",
+          "takeaway": "Separe as conversas e os exemplos do curso para poder consultá-los ao longo da semana.",
           "explainers": [
             {
               "title": "E se eu não tiver Project no meu plano?",
-              "body": "Alguns planos ou regiões podem não ter Projects ainda. Alternativa: use 'Custom Instructions' (Configurações → Personalização) para definir instruções fixas que se aplicam a todos os chats. Menos compartimentado, mas funciona."
+              "body": "Use a mesma conversa para os exercícios e inclua nela só os trechos fictícios de que precisar."
             },
             {
               "title": "Devo criar um Project por área (Pessoas, Produto, Estratégia)?",
@@ -796,24 +774,30 @@
               "content": "O 'Sobre Mim' não é currículo. É o que um(a) chefe de gabinete novo(a) precisaria saber pra começar a te ajudar de verdade na primeira semana de trabalho com você."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+            },
+            {
               "type": "paragraph",
-              "content": "Vamos gerar a primeira versão com ajuda do próprio ChatGPT, dentro do Project que você criou ontem."
+              "content": "Vamos escrever a primeira versão do Sobre Mim com o ChatGPT. Imagine que você coordena uma equipe de produto que precisa reduzir o tempo de espera dos clientes."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra o Project criado no Dia 8.",
+                "Abra o projeto ou a conversa de prática do Dia 8.",
                 "Numa conversa nova dentro dele, cole o prompt abaixo."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Project",
-              "body": "Vou criar um documento 'Sobre Mim' que você vai usar como contexto fixo. Antes de eu escrever, faça 6 a 8 perguntas que você precisaria que eu respondesse pra te ajudar bem com o meu trabalho de gestão — tipo cargo, time, prioridades trimestrais, jeito de comunicar, contexto da empresa, o que me deixa frustrado(a) etc. Faça as perguntas, eu respondo, depois você compõe o documento final."
+              "body": "Vamos montar o documento Sobre Mim para uma personagem fictícia que coordena uma equipe de produto. Faça de 6 a 8 perguntas sobre o papel dela, o time, as prioridades do trimestre e o jeito de se comunicar. Use só o cenário do exercício."
             },
             {
               "type": "paragraph",
-              "content": "Ele vai listar as perguntas. Responda cada uma com o que vier — não precisa ser polido. Sintetize, não escreva ensaio."
+              "content": "Responda no papel da personagem. Invente os detalhes que faltarem, como o tamanho da equipe e o prazo pra reduzir a espera."
             },
             {
               "type": "paragraph",
@@ -828,14 +812,8 @@
               "type": "numbered",
               "steps": [
                 "Leia o que ele compôs. Edite onde achar que ele simplificou demais ou colocou nuance errada.",
-                "Salve esse documento numa nota local (gabinete-ia/contexto/sobre-mim.md ou similar). Vamos colá-lo no Project depois junto com Sobre Meu Time."
+                "Dentro da pasta de prática, crie a subpasta contexto e salve o exemplo como contexto/sobre-mim.md. Use só essa versão nas próximas aulas."
               ]
-            },
-            {
-              "type": "callout",
-              "variant": "warning",
-              "title": "Cuidado com dados sensíveis",
-              "body": "Não inclua dados confidenciais (NDAs, dados de pessoas identificáveis, segredos comerciais). Trate este documento como algo que poderia vazar — escreva de forma que se vazasse, não te quebraria."
             },
             {
               "type": "paragraph",
@@ -850,7 +828,7 @@
             },
             {
               "title": "Posso só copiar meu LinkedIn?",
-              "body": "Pode, mas é fraco. LinkedIn é vitrine pra externo. 'Sobre Mim' é briefing pra um auxiliar interno: tom, frustrações, jeito de trabalhar — coisas que não vão pro LinkedIn."
+              "body": "Pra praticar, mantenha o perfil fictício. Acrescente uma prioridade do trimestre e uma frase que mostre como a personagem prefere receber notícias."
             }
           ],
           "aula": 10
@@ -859,15 +837,21 @@
           "id": "week-2-day-10",
           "weekdayLabel": "Dia 10",
           "title": "Sobre seu time",
-          "subtitle": "Hoje você escreve um briefing leve sobre cada pessoa do seu time. Não é dossiê, é o que um(a) chefe de gabinete precisaria saber pra te ajudar a preparar 1:1, status e feedback. ~15 min.",
+          "subtitle": "Hoje você vai preparar um documento sobre uma equipe fictícia. Ele vai servir de base para reuniões individuais, status e feedback.",
           "blocks": [
             {
-              "type": "paragraph",
-              "content": "O 'Sobre Meu Time' tem um padrão simples por pessoa: nome (ou apelido se não puder identificar), função, há quanto tempo no time, ponto forte, um desafio atual, e o que você está observando."
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
             },
             {
               "type": "paragraph",
-              "content": "Pra time de 4 a 8 pessoas, são 5 minutos por pessoa. Sente, escreva. Pode usar o ChatGPT pra estruturar."
+              "content": "No Sobre Meu Time, reserve um trecho pra cada personagem. Inclua função, um ponto forte, um desafio e uma observação que ajude a preparar a próxima conversa."
+            },
+            {
+              "type": "paragraph",
+              "content": "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md e use os trechos de Lia e Pedro, dois personagens da equipe fictícia."
             },
             {
               "type": "numbered",
@@ -879,17 +863,11 @@
             {
               "type": "prompt-fillable",
               "label": "Cole no Project",
-              "body": "Vou te passar o time que reporta a mim. Pra cada pessoa, eu te dou: cargo, tempo de time, ponto forte, desafio atual, o que estou observando. Depois você organiza num documento 'Sobre Meu Time' — sintético, marcadores, fácil de consultar quando eu pedir pra preparar 1:1 ou feedback."
-            },
-            {
-              "type": "callout",
-              "variant": "warning",
-              "title": "Privacidade",
-              "body": "Use apelidos ou primeiros nomes apenas. Não escreva diagnósticos pesados ('procrastinador', 'difícil') que tu não dirias na cara da pessoa. Se vazasse, isso te queimaria. Mantenha factual e respeitoso."
+              "body": "Vou passar trechos das notas fictícias sobre Lia e Pedro. Para cada personagem, organize a função, os pontos fortes, os desafios e os fatos que ajudam a preparar uma reunião individual. Indique o que as notas deixam em aberto."
             },
             {
               "type": "paragraph",
-              "content": "Vai colando uma pessoa de cada vez. Quando terminar todas:"
+              "content": "Cole os trechos de Lia e Pedro, um de cada vez. Depois peça o documento final."
             },
             {
               "type": "prompt-fillable",
@@ -908,22 +886,22 @@
               ],
               "variant": "tip",
               "title": "Adaptação pra sua trilha",
-              "body": "Se você não tem subordinados diretos, faça este exercício pra 'Sobre Meus Stakeholders' — pares importantes, sponsor, cliente principal, fornecedor estratégico. O padrão (nome, função, ponto forte, atrito atual, observação) funciona igual. Salve em sobre-stakeholders.md."
+              "body": "Se você trabalha com clientes ou fornecedores, invente duas empresas e um projeto em comum. Use o mesmo formato para criar sobre-stakeholders.md com esses personagens."
             },
             {
               "type": "paragraph",
               "content": "Você terminou por hoje. Amanhã: como você comunica."
             }
           ],
-          "takeaway": "Pra ela falar do seu time, você precisa apresentar seu time. Sem dados sensíveis, sem julgamento de valor.",
+          "takeaway": "Um fato específico do exemplo ajuda a preparar uma pergunta melhor para a reunião.",
           "explainers": [
             {
               "title": "E se meu time muda muito (terceiros, freelas)?",
-              "body": "Documente quem está no momento, atualiza quando muda. Não é estado eterno; é snapshot que você refresca a cada trimestre, normalmente."
+              "body": "Simule uma mudança no time do exercício. Troque um personagem e veja quais trechos do documento precisam de revisão."
             },
             {
               "title": "Devo incluir meus pares (não-subordinados)?",
-              "body": "Não no 'Sobre Meu Time'. Crie outro doc 'Pares Importantes' se for útil — relacionamento, fricções, projeto comum. Separação ajuda quando você pede preparação de uma conversa específica."
+              "body": "Se quiser ensaiar uma conversa entre pares, crie dois personagens e uma tarefa que dependa dos dois."
             }
           ],
           "aula": 11
@@ -932,7 +910,7 @@
           "id": "week-2-day-11",
           "weekdayLabel": "Dia 11",
           "title": "Como você comunica",
-          "subtitle": "Hoje você cria o documento 'Como Eu Comunico' — exemplos seus que considera bons e o que evita. Estilo é exemplos, não adjetivos. ~15 min.",
+          "subtitle": "Hoje você monta o Como Eu Comunico a partir de cinco textos fictícios. Repare no que você manteria e no que mudaria em cada um.",
           "blocks": [
             {
               "type": "paragraph",
@@ -940,24 +918,30 @@
             },
             {
               "type": "paragraph",
-              "content": "Estratégia: dar 3-5 exemplos do que você considera bom e 2-3 do que evita. A IA extrai o padrão."
+              "content": "Compare os três exemplos bons com os dois que precisam de revisão."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra arquivos seus que você acha bons: um email pra diretoria, um comunicado pro time, um briefing pra fornecedor — qualquer coisa que sai bem. Sem exemplos próprios à mão? Use os exemplos fictícios em /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md (3 bons + 2 ruins, pra você adaptar ao seu estilo).",
-                "Selecione o melhor de cada categoria. Não precisa ser perfeito, precisa ser 'você no seu melhor'.",
-                "No Project, abra conversa nova e cole o prompt abaixo."
+                "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md.",
+                "Leia os cinco textos e escolha uma frase de cada um que ajude a explicar sua avaliação.",
+                "Abra a conversa de prática e cole o pedido abaixo."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Project",
-              "body": "Vou colar 3 a 5 exemplos de coisas que escrevi e que considero bem feitas, depois 2-3 exemplos de coisas que evito. A partir disso, você compõe um documento 'Como Eu Comunico' que vai servir de referência quando você escrever em meu nome.\n\nFaz sentido?"
+              "body": "Vou colar cinco exemplos fictícios de comunicação. Três deles mostram o que quero manter e dois mostram o que prefiro evitar. Espere os cinco para montar o documento Como Eu Comunico."
             },
             {
               "type": "paragraph",
-              "content": "Cole os exemplos um a um (cada um em uma mensagem). Identifique cada um (ex: 'Exemplo bom 1: email pra diretoria sobre contratação')."
+              "content": "Cole um exemplo do arquivo por mensagem, com o título de cada texto."
             },
             {
               "type": "paragraph",
@@ -989,7 +973,7 @@
             },
             {
               "title": "Posso usar exemplos públicos de outros (livros, posts)?",
-              "body": "Pode complementar, mas seu estilo está nos seus exemplos. Substitutos públicos te transformam num genérico desses autores."
+              "body": "Para comparar os estilos, os cinco exemplos do curso já bastam. Se quiser testar outra versão, reescreva um dos comunicados fictícios."
             }
           ],
           "aula": 12
@@ -998,33 +982,33 @@
           "id": "week-2-day-12",
           "weekdayLabel": "Dia 12",
           "title": "Memory — o que entra, o que não",
-          "subtitle": "Memory persiste informações sobre você entre conversas. Hoje você ativa, configura, decide o que vale guardar — e fecha com sua política de IA em uma página, que vai sustentar a Semana 4. ~15 min.",
+          "subtitle": "Hoje você vai escolher o que faz sentido guardar na memória do ChatGPT e escrever uma página com critérios para o uso de IA.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Memory é diferente de Project: Project tem contexto controlado por você (instruções e arquivos que você define). Memory é o ChatGPT lembrando coisas das conversas — automaticamente ou quando você pede explicitamente."
+              "content": "O ChatGPT pode usar informações de uma conversa em outra. As opções de memória dependem da sua conta e das permissões da organização."
             },
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Memory tem trade-off de privacidade",
-              "body": "Por padrão Memory pode armazenar dados sensíveis que você compartilhar. Você controla o que entra (e pode deletar). Use com consciência: ative apenas se você está disposto(a) a revisar de tempos em tempos."
+              "title": "Antes de usar a memória",
+              "body": "Uma informação salva pode aparecer em outras conversas. Deixe de fora nomes, dados da equipe, documentos internos e detalhes de clientes. Vale o mesmo cuidado com projetos e arquivos."
             },
             {
               "type": "paragraph",
-              "content": "Vamos ativar e configurar."
+              "content": "Você pode fazer o exercício sem ativar a memória."
             },
             {
               "type": "numbered",
               "steps": [
-                "No ChatGPT, vá em Configurações (canto inferior esquerdo) → Personalização → Memória.",
-                "Ative se ainda não estiver. Você verá a lista de tudo que ele já lembrou — pode estar vazia.",
-                "Revise: se houver itens lá que você não quer guardados, delete agora."
+                "Se a memória estiver disponível, confira suas opções e veja se há algo guardado que você quer rever.",
+                "Escolha uma preferência simples, como receber respostas curtas em português.",
+                "Se preferir manter a memória desligada, anote a preferência em papel e siga para a segunda parte."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Agora vamos ensiná-lo o que vale lembrar. Importante: cole numa conversa avulsa, NÃO no Project — Memory atua transversalmente."
+              "content": "Use o pedido abaixo só se quiser guardar essa preferência. Deixe os campos em branco para usar o cargo e a empresa fictícios do exemplo."
             },
             {
               "type": "prompt-fillable",
@@ -1032,26 +1016,26 @@
               "slots": [
                 {
                   "key": "jobTitle",
-                  "label": "seu cargo",
+                  "label": "cargo fictício",
                   "default": "gerente de produto"
                 },
                 {
                   "key": "workplace",
-                  "label": "onde você trabalha",
+                  "label": "empresa fictícia",
                   "default": "uma empresa de tecnologia"
                 }
               ],
-              "body": "Quero que você guarde de forma persistente as seguintes informações sobre mim, pra usar em qualquer conversa nossa daqui em diante:\n\n- Sou {{jobTitle}} em {{workplace}}\n- Falo português brasileiro, prefiro respostas diretas e sem corporativês\n- Quando eu pedir algo escrito (email, status, comunicado), use o documento 'Como Eu Comunico' que está no meu Project como referência se houver acesso\n- Se você não tiver certeza de quem eu estou pedindo pra você ser, pergunte — não chute"
+              "body": "Neste exercício, sou {{jobTitle}} em {{workplace}}. São dados fictícios. Quero guardar só uma preferência de escrita. Prefiro respostas curtas em português brasileiro."
             },
             {
               "type": "paragraph",
-              "content": "Ele vai confirmar que guardou. Vá em Configurações → Memória de novo e veja: as entradas devem aparecer."
+              "content": "Confira o que ficou salvo nas opções de memória, se você tiver acesso a elas. A resposta na conversa, sozinha, não confirma o que foi guardado."
             },
             {
               "type": "callout",
               "variant": "tip",
-              "title": "O que NÃO mandar pra Memory",
-              "body": "Dados de pessoas (nomes completos do time, problemas pessoais), números confidenciais (receita, salários, métricas internas), senhas, CNPJs/CPFs. Use Project pra contexto sensível — é mais fácil deletar tudo de uma vez se precisar."
+              "title": "O que deixar de fora",
+              "body": "Guarde os exemplos do curso na pasta de prática. Se uma tarefa exigir dados de trabalho, consulte as regras da sua organização antes de decidir se pode usar IA."
             },
             {
               "type": "subheading",
@@ -1059,30 +1043,26 @@
             },
             {
               "type": "paragraph",
-              "content": "Memory é só uma das fronteiras. Antes de seguir, gaste 5 min definindo sua política — o que pode subir pra qualquer IA, o que precisa anonimizar, o que nunca. Vai sustentar todo o resto do programa, especialmente a Semana 4 que mexe em dados de pessoas (performance review, notas de 1:1, QBR)."
+              "content": "Agora escreva uma política para a empresa fictícia do exercício. Comece decidindo que informações ficam de fora e a quem recorrer em caso de dúvida."
             },
             {
               "type": "paragraph",
-              "content": "Quatro perguntas antes de subir qualquer dado:"
+              "content": "Use estas quatro perguntas para orientar a decisão."
             },
             {
               "type": "numbered",
               "steps": [
                 "Esse dado identifica pessoa? (LGPD — nome, email, CPF, performance individual)",
                 "Tem cláusula contratual de confidencialidade? (NDA, contrato de cliente, política interna)",
-                "Se vazasse, me queimaria profissionalmente?",
+                "O que alguém poderia descobrir ao juntar esses detalhes com outras informações?",
                 "Sua empresa já publicou política de uso de IA? Você leu?"
               ]
             },
             {
               "type": "callout",
-              "variant": "warning",
-              "title": "Treino de modelo por plano (mai/2026)",
-              "body": "Plus/Pro: pode usar suas conversas pra treinar modelo por padrão — dá pra optar por sair em Configurações → Controles de dados. Business/Enterprise/Edu: não treina por padrão; tem painel admin. Codex roda local, mas o conteúdo da conversa sobe pra OpenAI igual. Confirme a política atual em help.openai.com antes de subir dado sensível — isso muda."
-            },
-            {
-              "type": "paragraph",
-              "content": "Pseudonimização barata: apelido ou função em vez de nome ('diretora de Ops' em vez de 'Mariana'), número relativo em vez de absoluto ('subiu 8%' em vez de 'R$ 12M'), setor em vez de cliente ('Tier 1 do varejo')."
+              "variant": "tip",
+              "title": "Um apelido ainda pode identificar alguém",
+              "body": "A função da pessoa, a data e o assunto da reunião podem revelar de quem você está falando. Invente a situação inteira para o exercício."
             },
             {
               "type": "prompt-fillable",
@@ -1090,30 +1070,30 @@
               "slots": [
                 {
                   "key": "workplace",
-                  "label": "onde você trabalha",
+                  "label": "empresa fictícia",
                   "default": "uma empresa de tecnologia"
                 }
               ],
-              "body": "Quero escrever uma política pessoal de uso de IA pra trabalhar em {{workplace}}. Me faça 5-7 perguntas curtas sobre: que dados eu já sei que NÃO posso subir, que ferramentas a empresa permite, se há política corporativa publicada, se tenho clientes com cláusula contra IA, qual o canal pra consultar Jurídico/Compliance quando duvidar. Depois compõe 'Minha política de IA' em 1 página com seções: O que NUNCA subo / O que anonimizo antes / Ferramentas permitidas / Quando consulto Jurídico/Compliance / Revisão semestral. Português brasileiro, direto."
+              "body": "Quero escrever uma página sobre o uso de IA em uma empresa fictícia, {{workplace}}. Faça cinco perguntas sobre quais informações deixar de fora, como verificar as ferramentas permitidas e a quem recorrer em caso de dúvida. Use só exemplos inventados. Depois das minhas respostas, organize os critérios em uma página."
             },
             {
               "type": "paragraph",
-              "content": "Salve a resposta como política-ia.md em algum lugar. Na Semana 4 ela vai morar em gabinete-ia/política-ia.md."
+              "content": "Salve o exemplo como política-ia.md na pasta de prática. Mantenha documentos internos da sua empresa fora da pasta."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: Apps (antigo Connectors)."
+              "content": "Amanhã você vai conferir o que um aplicativo pede para acessar."
             }
           ],
-          "takeaway": "Memory é poderoso, não é cofre. Escolha o que entra — e tenha uma política de IA escrita antes de subir dado de pessoa.",
+          "takeaway": "Antes de guardar uma informação, pense em quais outras conversas ela poderia aparecer.",
           "explainers": [
             {
               "title": "Memory funciona dentro do Project também?",
-              "body": "Sim, Memory atua transversal a Projects. Mas Project tem seu próprio escopo de instruções/arquivos com prioridade. Memory é o nível 'sobre mim sempre'."
+              "body": "Confira as opções da conta e do projeto antes de contar com a memória. Nos exercícios, use só os documentos fictícios preparados nesta semana."
             },
             {
               "title": "Posso desativar e recuperar depois?",
-              "body": "Pode desativar, e Memory para de salvar novas coisas. O que já estava salvo permanece (até você deletar). Reativar não recupera memória antiga (continua de onde parou)."
+              "body": "Se quiser mudar o uso da memória, confira também o que já ficou salvo. Trate a decisão de guardar informações novas e a revisão das anteriores como duas tarefas separadas."
             }
           ],
           "aula": 13
@@ -1122,57 +1102,57 @@
           "id": "week-2-day-13",
           "weekdayLabel": "Dia 13",
           "title": "Conecte Drive ou Gmail",
-          "subtitle": "Hoje você conecta uma fonte real de dados: Google Drive ou Gmail. Limita o escopo (uma pasta, um label) pra começar com confiança. ~10 min.",
+          "subtitle": "Hoje você vai conferir os pedidos de acesso ao Drive ou ao Gmail. Dá pra praticar com um arquivo do curso sem conectar nenhuma conta.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Apps (antigo Connectors — a OpenAI renomeou em dez/2025, funcionalidade igual) permitem que o ChatGPT busque dados de fontes externas — Google Drive, Gmail, GitHub, Notion, etc. — sem você ter que copiar e colar."
-            },
-            {
-              "type": "paragraph",
-              "content": "Hoje vamos conectar UMA fonte. Comece estreito: uma pasta no Drive ou um label específico no Gmail. Quando confiar, expande."
+              "content": "Um aplicativo conectado pode acessar dados da conta conforme as permissões concedidas. Confira se sua organização permite a conexão antes de considerar o uso no trabalho."
             },
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Pense antes de conectar",
-              "body": "App dá ao ChatGPT acesso de leitura à fonte. Se você conecta sua conta corporativa de Gmail/Drive, ele pode ler tudo lá dentro. Pra primeiro experimento, use uma pasta limitada — não a raiz da conta."
+              "title": "Antes de conectar uma conta",
+              "body": "Confira quais dados o aplicativo pede para acessar. Mencionar uma pasta ou um marcador na conversa não limita as permissões da conexão. Para praticar, você pode usar um arquivo de exemplo do curso sem conectar sua conta de trabalho."
+            },
+            {
+              "type": "paragraph",
+              "content": "Vamos testar um resumo com o primeiro comunicado de /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em ChatGPT, vá em Configurações → Apps (também aparece como 'Aplicativos', 'Conectores' ou 'Integrações' dependendo da versão).",
-                "Escolha entre Google Drive ou Gmail (use a conta que você usa pro trabalho).",
-                "Autorize. Limite o escopo se a opção aparecer (ex: pasta específica)."
+                "Para praticar sem conectar uma conta, copie o primeiro texto do arquivo e cole junto com o pedido abaixo.",
+                "Se quiser examinar uma conexão disponível, use uma conta de teste só com exemplos fictícios. Leia quais dados o aplicativo pede para consultar ou alterar.",
+                "Se o acesso for amplo demais ou se você ficar em dúvida, pare sem autorizar e use o texto copiado."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Agora vamos testar com algo real. Escolha um arquivo no Drive (ou um email no Gmail) que você já sabe o conteúdo."
+              "content": "Se já tiver uma conexão autorizada com a conta de teste, use uma cópia do mesmo comunicado fictício. Confira qual texto entrou na conversa antes de pedir o resumo."
             },
             {
               "type": "prompt-fillable",
               "label": "Cole numa conversa nova",
-              "body": "Use o app de Drive (ou Gmail) e leia o arquivo/email [nome ou linha do assunto]. Resuma em 5 bullets pra eu confirmar que você está vendo o que eu vejo."
+              "body": "Resuma o primeiro comunicado fictício do exercício em cinco pontos. Qual decisão foi tomada e qual foi o motivo? Se o texto estiver faltando, peça que eu cole o exemplo."
             },
             {
               "type": "paragraph",
-              "content": "Compare o resumo com o que você sabe que está lá. Se bater, o app está funcionando. Se não bater, screenshot do que aparece e pergunta como aprendemos no Dia 6."
+              "content": "Compare o resumo com o comunicado. Um resumo correto mostra que o texto foi lido. Para saber o que mais o aplicativo pode acessar, confira as permissões da conexão."
             },
             {
               "type": "paragraph",
               "content": "Você terminou por hoje. Amanhã: auditoria do contexto que construímos a semana toda."
             }
           ],
-          "takeaway": "Apps trazem dados reais; comece estreito, expanda quando confiar.",
+          "takeaway": "O pedido na conversa orienta a tarefa. As permissões da conexão definem o acesso.",
           "explainers": [
             {
               "title": "E se eu não tiver Drive ou Gmail no trabalho?",
-              "body": "Se você usa Outlook/OneDrive, há apps equivalentes (Microsoft 365). Se sua empresa não permite apps externos por política de segurança, pula este dia — você ainda tem Project + Sobre Mim + Memory."
+              "body": "Faça o exercício com o texto de exemplo. Você pode comparar o resumo com o original sem usar nenhum aplicativo conectado."
             },
             {
               "title": "Quanto a IA enxerga uma vez conectado?",
-              "body": "Em geral só quando você pede explicitamente que ela use o app ('use Drive pra...'). Mas verifique a documentação da versão atual — comportamentos mudam."
+              "body": "Confira as permissões concedidas ao aplicativo. Pedir uma busca em uma pasta do Drive ou em um marcador do Gmail não restringe o acesso da conexão."
             }
           ],
           "aula": 14
@@ -1188,17 +1168,23 @@
               "content": "Vamos rodar 4 testes. Os três primeiros checam se o contexto chegou; o último calibra sua intuição de quando duvidar da IA."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+            },
+            {
               "type": "subheading",
               "text": "Teste 1 — preparação de 1:1"
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Project (não em chat avulso)",
-              "body": "Prepare meu próximo 1:1 com [nome de uma pessoa do seu time] na próxima semana. Use o que você sabe sobre mim, sobre o time, e sobre como eu comunico. Estrutura: 3 tópicos pra abrir, perguntas que valem fazer dado o que está acontecendo, e 1 ponto que eu posso fechar com ela."
+              "body": "Prepare uma reunião individual com a Lia da equipe fictícia do Dia 10. Use só os exemplos Sobre Mim, Sobre Meu Time e Como Eu Comunico. Sugira três tópicos, perguntas pra abrir a conversa e um compromisso pra acompanhar."
             },
             {
               "type": "paragraph",
-              "content": "Resultado bom: ele usa o nome certo, sabe a função da pessoa, e os tópicos batem com o que você sabe que está acontecendo. Resultado ruim: genérico, falando em 'objetivos pessoais e desenvolvimento' — significa que o contexto não chegou."
+              "content": "Confira a função da Lia e compare cada tópico com as notas do exercício. Se a resposta ficar genérica, veja se o trecho sobre ela entrou na conversa."
             },
             {
               "type": "subheading",
@@ -1246,11 +1232,11 @@
             {
               "type": "prompt-fillable",
               "label": "Cole no Project",
-              "body": "Olhe pra esse meu Project como um(a) chefe de gabinete experiente que acabou de chegar. O que está faltando que faria sua ajuda 30% melhor? Não me poupe."
+              "body": "Revise os três documentos fictícios deste exercício. Que informação sobre os personagens ajudaria a preparar a reunião? Deixe de fora dados de outras conversas ou contas."
             },
             {
               "type": "paragraph",
-              "content": "Esse é diagnóstico: o que o ChatGPT acha que falta vai te dar a próxima rodada de melhorias. Salve a resposta e atualize o Project nos próximos dias se fizer sentido."
+              "content": "Escolha uma sugestão e complete o exemplo com um detalhe inventado."
             },
             {
               "type": "subheading",
@@ -1258,7 +1244,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Os três testes anteriores avaliam o contexto. Este avalia sua intuição de quando duvidar da IA. Volte ao status semanal do Teste 2 (ou ao 1:1 do Teste 1) e cole o output dela de volta — você vai pedir pra ela auditar o próprio trabalho."
+              "content": "Agora confira o texto do primeiro ou do segundo teste. Antes de copiar a resposta, veja se ficaram só os fatos e personagens fictícios do exercício."
             },
             {
               "type": "prompt-fillable",
@@ -1297,14 +1283,14 @@
             },
             {
               "type": "paragraph",
-              "content": "Você terminou a Semana 2. Próxima semana: construindo skills específicas — Custom GPTs."
+              "content": "Na próxima semana, leia o aviso sobre os exercícios de GPTs personalizados antes de praticar."
             }
           ],
-          "takeaway": "Se 'prepare meu 1:1 com a Marina' não dá um output útil, falta contexto, não falta IA.",
+          "takeaway": "Compare o que apareceu na pauta com o que as notas da Lia dizem.",
           "explainers": [
             {
               "title": "Quanto tempo isso vai durar?",
-              "body": "Project + arquivos + Memory são duráveis. Você atualiza trimestralmente (mudanças de time, prioridades novas). Não é setup eterno, é manutenção leve."
+              "body": "Quando mudar um exemplo, confira se a versão usada na conversa é a que você acabou de revisar."
             },
             {
               "title": "Vale ter dois Projects?",
@@ -1319,22 +1305,29 @@
       "id": "week-3",
       "weekLabel": "Semana 3",
       "theme": "Construa suas skills (Custom GPTs)",
-      "summary": "Cada GPT é um cargo na sua equipe: missão, instruções, conhecimento próprio. Esta semana você cria seis assistentes especializados que poupam preparação repetitiva.",
+      "summary": "Os exemplos desta semana mostram como organizar instruções para tarefas que se repetem, como preparar uma reunião ou revisar um comunicado.",
       "notice": "Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.",
+      "requirements": "Estou atualizando os exercícios sobre GPTs personalizados. A OpenAI desativou esse recurso na maioria das contas em dezembro de 2026.",
       "days": [
         {
           "id": "week-3-day-15",
           "weekdayLabel": "Dia 15",
           "title": "GPT Preparador de 1:1",
-          "subtitle": "Hoje você cria seu primeiro Custom GPT: o Preparador de 1:1. Você dá o nome do colaborador, ele devolve tópicos, perguntas e ações. ~15 min.",
+          "subtitle": "O exemplo do Preparador de 1:1 usa a Lia da equipe fictícia para sugerir tópicos, perguntas e ações.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Custom GPT é um ChatGPT configurado: instruções fixas, conhecimento próprio (arquivos), e capacidades específicas. Você cria UMA vez e usa quantas vezes quiser sem re-explicar."
+              "content": "Um GPT personalizado reunia instruções, arquivos de referência e recursos para tarefas que se repetem."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
             },
             {
               "type": "paragraph",
-              "content": "Vamos criar o GPT 'Preparador de 1:1' usando o documento 'Sobre Meu Time' que você já tem."
+              "content": "Se você ainda tiver acesso ao recurso, use a versão fictícia do Sobre Meu Time do Dia 10. Você também pode acompanhar o exemplo lendo as instruções e o teste."
             },
             {
               "type": "numbered",
@@ -1342,7 +1335,7 @@
                 "Vá em chatgpt.com → seu nome (canto superior direito) → Meus GPTs → Criar.",
                 "No editor que aparece, escolha aba 'Configurar' (Configure) — você define manualmente em vez de chat com ele.",
                 "Nome: Preparador de 1:1.",
-                "Descrição: 'Prepara minhas reuniões 1:1 com base no meu time.'"
+                "Descreva a tarefa como preparação de reuniões individuais com a equipe fictícia do exercício."
               ]
             },
             {
@@ -1352,13 +1345,13 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções do GPT",
-              "body": "Você é meu preparador de reuniões 1:1. Quando eu mandar o nome de uma pessoa do meu time, você prepara a próxima reunião com base no documento 'Sobre Meu Time' que está no conhecimento.\n\nFormato fixo de output:\n\n1. **Resumo**: 1 parágrafo sobre quem é a pessoa, função, ponto forte e desafio atual.\n2. **3 tópicos pra abrir**: ordenados por impacto, baseados no que está acontecendo agora pro time/pra ela.\n3. **Perguntas a fazer**: 4 a 6, mistura de tarefas concretas + perguntas sobre como ela está.\n4. **1 ponto pra eu fechar**: ação que eu prometi/deveria entregar pra ela.\n\nSe eu não der nome, peça. Se a pessoa não estiver no documento, peça contexto adicional antes de improvisar.\n\nEscreva em português brasileiro, direto, sem corporativês."
+              "body": "Você é meu preparador de reuniões 1:1. Quando eu mandar o nome de um personagem da equipe fictícia, você prepara a próxima reunião com base no documento 'Sobre Meu Time' que está no conhecimento.\n\nFormato fixo de output:\n\n1. **Resumo**: 1 parágrafo sobre quem é a pessoa, função, ponto forte e desafio atual.\n2. **3 tópicos pra abrir**: ordenados por impacto, baseados no que está acontecendo agora pro time/pra ela.\n3. **Perguntas a fazer**: 4 a 6, mistura de tarefas concretas + perguntas sobre como ela está.\n4. **1 ponto pra eu fechar**: ação que eu prometi/deveria entregar pra ela.\n\nSe o nome faltar ou estiver fora do exemplo, peça que eu escolha um personagem do documento fictício.\n\nEscreva em português brasileiro, direto, sem corporativês."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em 'Conhecimento' (Knowledge), faça upload do 'Sobre Meu Time' (Dia 10).",
-                "Em 'Capacidades' (Capabilities), deixe ativadas: Code Interpreter, Web Browsing — e desative DALL-E (não precisamos).",
+                "Em Conhecimento, use só o Sobre Meu Time com Lia e Pedro, do Dia 10.",
+                "As notas do exercício bastam para preparar as perguntas. Deixe de fora acessos a outras fontes.",
                 "Salve."
               ]
             },
@@ -1369,11 +1362,11 @@
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "[Nome de uma pessoa do seu time]"
+              "body": "Lia, da equipe fictícia do Dia 10."
             },
             {
               "type": "paragraph",
-              "content": "Ele deve devolver os 4 itens (resumo + tópicos + perguntas + ponto pra fechar). Se vier genérico, ele não está usando o documento — volte ao editor e confirme que o arquivo foi anexado em Conhecimento."
+              "content": "Compare o resumo, os tópicos, as perguntas e a ação sugerida com as notas fictícias da Lia. Se faltar contexto, confira os trechos do exemplo que você usou."
             },
             {
               "type": "paragraph",
@@ -1384,11 +1377,11 @@
           "explainers": [
             {
               "title": "Posso compartilhar GPTs com meu time?",
-              "body": "Pode (configurações de visibilidade do GPT). Mas pense: o conhecimento dele tem dados do seu time. Compartilhe só se o conteúdo for genérico ou se você curou o que entra."
+              "body": "Mantenha o exercício privado. Para demonstrar a ideia, mostre só a pauta fictícia depois de conferir o texto e o que aparece na tela."
             },
             {
               "title": "GPT lembra de conversas anteriores?",
-              "body": "Não por padrão. Cada chat com o GPT começa do zero. O que persiste é Instruções e Conhecimento."
+              "body": "Use só o contexto fictício necessário para esta reunião. Confira se cada pergunta faz sentido com as notas da Lia."
             }
           ],
           "aula": 16
@@ -1404,9 +1397,15 @@
               "content": "O Status Semanal é o caso onde 'Como Eu Comunico' brilha. O GPT usa esse documento pra escrever no seu tom."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+            },
+            {
               "type": "numbered",
               "steps": [
-                "Em chatgpt.com → Meus GPTs → Criar → aba Configurar.",
+                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
                 "Nome: Status Semanal.",
                 "Descrição: 'Transforma meus bullets crus em status pra diretoria.'"
               ]
@@ -1414,24 +1413,24 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções",
-              "body": "Você é meu redator de status semanal pra diretoria. Quando eu mandar bullets crus do que aconteceu na semana, você devolve um status pronto pra eu enviar.\n\nFormato:\n- Abertura curta (1 frase) com o que mais importa da semana.\n- Seção 'Entregas': 2-4 bullets do que foi terminado, com impacto se cabível.\n- Seção 'Riscos / Atenção': 1-3 bullets do que está ameaçado, com mitigação que estou aplicando.\n- Seção 'Próxima semana': 1-3 bullets do que vou priorizar.\n- Fecho: 1 frase, geralmente convidativa ('Tragam perguntas Q' ou similar).\n\nUse o documento 'Como Eu Comunico' que está no meu conhecimento como referência de tom — comprimento de frase, distribuição de detalhe, vocabulário. Não use corporativês.\n\nSe os bullets que eu mandar estiverem ambíguos ou faltarem dado de impacto, pergunte antes de escrever — não invente número.\n\nPortuguês brasileiro."
+              "body": "Você é meu redator de status semanal pra diretoria. Use os fatos da semana fictícia que eu vou passar e prepare um rascunho pra eu revisar.\n\nFormato:\n- Abertura curta (1 frase) com o que mais importa da semana.\n- Seção 'Entregas': 2-4 bullets do que foi terminado, com impacto se cabível.\n- Seção 'Riscos / Atenção': 1-3 bullets do que está ameaçado, com mitigação que estou aplicando.\n- Seção 'Próxima semana': 1-3 bullets do que vou priorizar.\n- Fecho: 1 frase, geralmente convidativa ('Tragam perguntas Q' ou similar).\n\nUse o documento 'Como Eu Comunico' que está no meu conhecimento como referência de tom — comprimento de frase, distribuição de detalhe, vocabulário. Não use corporativês.\n\nSe os bullets que eu mandar estiverem ambíguos ou faltarem dado de impacto, pergunte antes de escrever — não invente número.\n\nPortuguês brasileiro."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, faça upload do 'Como Eu Comunico' (Dia 11).",
-                "Capacidades: Code Interpreter ON, Web Browsing OFF (status interno não precisa de pesquisa), DALL-E OFF.",
+                "Use o Como Eu Comunico feito com os cinco textos fictícios do Dia 11.",
+                "Para este exemplo, deixe de fora a agenda, o Drive e outras fontes de trabalho.",
                 "Salve."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com a semana real (ou inventada):"
+              "content": "Use a semana fictícia abaixo. José e Sandra são personagens do exercício."
             },
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "Bullets da semana:\n- Lançamos a feature X (entregue na quarta, 50% mais rápido que estimado)\n- Onboarding novo de cliente Y atrasou — depende de aprovação jurídica que tá com a counterparty\n- Contratei o José pra liderar o squad de growth\n- Q4 OKR de retenção tá em risco — churn subiu 0.8% mês passado\n- Próxima semana: kickoff com o José, plano de rollback se churn não cair, review com a Sandra"
+              "body": "Semana fictícia com os personagens José e Sandra\n- Lançamos a feature X (entregue na quarta, 50% mais rápido que estimado)\n- Onboarding novo de cliente Y atrasou — depende de aprovação jurídica que tá com a counterparty\n- Contratei o José pra liderar o squad de growth\n- Q4 OKR de retenção tá em risco — churn subiu 0.8% mês passado\n- Próxima semana: kickoff com o José, plano de rollback se churn não cair, review com a Sandra"
             },
             {
               "type": "paragraph",
@@ -1472,11 +1471,11 @@
           "explainers": [
             {
               "title": "Posso fazer o GPT entender o calendário pra puxar fatos?",
-              "body": "Sim, com Apps (Calendar/Drive). Adicionar isso ao GPT requer que ele pergunte permissão pra acessar. Comece sem; adicione depois quando o fluxo simples estiver firme."
+              "body": "Para este teste, use os fatos inventados do exemplo. Conectar uma agenda pode expor compromissos e participantes de outras reuniões."
             },
             {
               "title": "E se a diretoria muda (chefia diferente, novo CEO)?",
-              "body": "Atualize o documento 'Como Eu Comunico' pra refletir o novo destinatário. O GPT lê o doc atualizado automaticamente."
+              "body": "Imagine uma mudança na diretoria da empresa fictícia. Ajuste o tom do exemplo e confira qual versão do documento entrou na resposta."
             }
           ],
           "aula": 17
@@ -1485,16 +1484,22 @@
           "id": "week-3-day-17",
           "weekdayLabel": "Dia 17",
           "title": "GPT Crítico de Comunicação",
-          "subtitle": "Hoje: GPT que recebe um texto seu e devolve crítica direta — onde está confuso, longo, político ou fraco. ~10 min.",
+          "subtitle": "O Crítico de Comunicação revisa um email fictício e aponta trechos confusos, longos ou vagos.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "O Crítico não escreve, ele revisa. Você cola um email, comunicado ou documento e recebe feedback estruturado antes de mandar."
+              "content": "Use o exemplo de email sobre o atraso de uma contratação e compare a crítica com a sua leitura."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em chatgpt.com → Meus GPTs → Criar → aba Configurar.",
+                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
                 "Nome: Crítico de Comunicação.",
                 "Descrição: 'Revisa textos meus antes de eu mandar.'"
               ]
@@ -1502,24 +1507,24 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções",
-              "body": "Você é meu crítico de comunicação. Recebe um texto que eu vou mandar (email, comunicado, status, briefing) e devolve crítica estruturada — não reescreva, não suavize.\n\nFormato:\n1. **Verdadeiro propósito**: em 1 frase, o que esse texto está realmente tentando fazer (decidir? alinhar? cobrir bunda? avisar?). Se a sua leitura não bate com o que eu disse que quero, sinaliza.\n2. **3 problemas** ordenados por impacto: cada um com (a) qual o problema, (b) como melhorar, (c) exemplo concreto da sua sugestão aplicada a 1 frase do texto.\n3. **Pergunta crítica**: 1 pergunta que se respondida deixaria o texto 50% mais forte.\n\nNão suavize. Se o texto está vago, diz vago. Se tem corporativês, diz qual. Se está desnecessariamente longo, diz quantas frases sobram.\n\nSe eu não disser o destinatário e o objetivo, pergunte antes de revisar.\n\nPortuguês brasileiro."
+              "body": "Você é meu crítico de comunicação. Recebe um texto fictício do exercício (email, comunicado, status, briefing) e devolve uma crítica estruturada. Mantenha o texto original e seja direto.\n\nFormato:\n1. **Verdadeiro propósito**: em 1 frase, o que esse texto está realmente tentando fazer (decidir? alinhar? cobrir bunda? avisar?). Se a sua leitura não bate com o que eu disse que quero, sinaliza.\n2. **3 problemas** ordenados por impacto: cada um com (a) qual o problema, (b) como melhorar, (c) exemplo concreto da sua sugestão aplicada a 1 frase do texto.\n3. **Pergunta crítica**: 1 pergunta que se respondida deixaria o texto 50% mais forte.\n\nNão suavize. Se o texto está vago, diz vago. Se tem corporativês, diz qual. Se está desnecessariamente longo, diz quantas frases sobram.\n\nSe eu não disser o destinatário e o objetivo, pergunte antes de revisar.\n\nPortuguês brasileiro."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, anexe 'Como Eu Comunico' (referência do que considero bom).",
+                "Em Conhecimento, use só o Como Eu Comunico criado com os exemplos fictícios do Dia 11.",
                 "Capacidades: tudo OFF (revisão não precisa de browsing/code/DALL-E).",
                 "Salve."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com um email recente seu (ou inventado):"
+              "content": "Teste com o email fictício abaixo."
             },
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "Destinatário: minha diretoria. Objetivo: comunicar que vou demorar mais 2 semanas pra fechar a contratação que prometi pra hoje.\n\nTexto:\n\n'Oi pessoal, estou escrevendo pra atualizar vocês sobre o status da contratação do líder de growth. Como vocês sabem, era pra fechar essa semana, mas tivemos alguns desafios no processo — alguns candidatos finalistas não passaram nas referências e tivemos que voltar pra pipeline. Estimo que precisamos de mais 2 semanas pra fechar com qualidade. Sei que é frustrante e vou priorizar isso ao máximo. Qualquer dúvida, me avisem.'"
+              "body": "Email fictício para o exercício.\n\nDestinatário: minha diretoria. Objetivo: comunicar que vou demorar mais 2 semanas pra fechar a contratação que prometi pra hoje.\n\nTexto:\n\n'Oi pessoal, estou escrevendo pra atualizar vocês sobre o status da contratação do líder de growth. Como vocês sabem, era pra fechar essa semana, mas tivemos alguns desafios no processo — alguns candidatos finalistas não passaram nas referências e tivemos que voltar pra pipeline. Estimo que precisamos de mais 2 semanas pra fechar com qualidade. Sei que é frustrante e vou priorizar isso ao máximo. Qualquer dúvida, me avisem.'"
             },
             {
               "type": "paragraph",
@@ -1529,7 +1534,7 @@
               "type": "callout",
               "variant": "tip",
               "title": "No Brasil — adaptando pra Jurídico/Compliance/RH",
-              "body": "Quando o destinatário for área jurídica ou de compliance (revisão de comunicado de demissão, anúncio que mexe em CLT, política que afeta dados pessoais), edite as instruções do GPT antes de testar: 'Considere também risco trabalhista, contratual e LGPD quando o destinatário for Jurídico, Compliance ou RH formal.' Sem isso, ele revisa gramática mas perde 'isto aqui pode virar processo' — que é o que importa nesses casos."
+              "body": "Para treinar uma revisão com outro destinatário, imagine que o email fictício vai para o RH. Deixe de fora comunicados internos e situações de pessoas da empresa."
             },
             {
               "type": "paragraph",
@@ -1560,13 +1565,19 @@
               "content": "Feedback é onde gestor mid-level mais erra: vira ataque pessoal ou vira tão suave que não chega. SBI é uma estrutura simples que ataca isso: nomeia situação, comportamento e impacto sem julgamento."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+            },
+            {
               "type": "paragraph",
-              "content": "O GPT vai te ajudar a montar feedback estruturado a partir de descrição crua."
+              "content": "O exemplo usa uma reunião fictícia de planejamento com o João. Repare no que você consegue descrever sem adivinhar a intenção dele."
             },
             {
               "type": "numbered",
               "steps": [
-                "chatgpt.com → Meus GPTs → Criar → Configurar.",
+                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
                 "Nome: Feedback Builder.",
                 "Descrição: 'Estrutura meu feedback pra entrega clara.'"
               ]
@@ -1574,24 +1585,24 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções",
-              "body": "Você é meu construtor de feedback. Eu te dou: nome da pessoa (apelido), situação crua (o que aconteceu), e meu sentimento sobre. Você devolve um feedback no formato SBI — pronto pra eu falar olho no olho ou escrever.\n\nFormato:\n1. **Situação** (1-2 frases): contexto factual do quando/onde. Sem adjetivos.\n2. **Comportamento** (1-2 frases): o que a pessoa fez, observável. Sem adivinhar intenção ('não se preocupou' não cabe; 'interrompeu três vezes' cabe).\n3. **Impacto** (1-2 frases): efeito sobre você, sobre o time, sobre o trabalho.\n4. **Pergunta de fechamento**: 1 pergunta aberta que convida resposta (não 'isso é claro?').\n\nLeia o documento 'Sobre Meu Time' se a pessoa estiver lá pra calibrar tom.\n\nSe o feedback é positivo, mantenha SBI igual — só sem o tom apologético/amaciador. Pessoa boa precisa ouvir o impacto exato do que faz bem.\n\nSe minha descrição estiver vaga ou misturando comportamento com julgamento, peça pra reformular antes de compor.\n\nPortuguês brasileiro."
+              "body": "Organize o feedback de uma situação fictícia no formato SBI. Vou descrever a cena, o que o personagem fez e como me senti.\n\nFormato:\n1. **Situação** (1-2 frases): contexto factual do quando/onde. Sem adjetivos.\n2. **Comportamento** (1-2 frases): o que a pessoa fez, observável. Sem adivinhar intenção ('não se preocupou' não cabe; 'interrompeu três vezes' cabe).\n3. **Impacto** (1-2 frases): efeito sobre você, sobre o time, sobre o trabalho.\n4. **Pergunta de fechamento**: 1 pergunta aberta que convida resposta (não 'isso é claro?').\n\nUse só os detalhes da cena fictícia.\n\nSe o feedback é positivo, mantenha SBI igual — só sem o tom apologético/amaciador. Pessoa boa precisa ouvir o impacto exato do que faz bem.\n\nSe minha descrição estiver vaga ou misturando comportamento com julgamento, peça pra reformular antes de compor.\n\nPortuguês brasileiro."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, anexe 'Sobre Meu Time'.",
+                "Use só a cena do exercício, sem anexar documentos de pessoas.",
                 "Capacidades: tudo OFF.",
                 "Salve."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com uma situação real recente:"
+              "content": "Teste com a reunião fictícia abaixo."
             },
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "Pessoa: João\nSituação: Reunião de planejamento de Q4 na quarta passada (10 pessoas, eu apresentando o plano). João interrompeu 3 vezes durante minha apresentação, cada vez antes de eu terminar a frase, com perguntas que eu ia responder no slide seguinte. No final ele me mandou DM 'show, ficou claro'.\nMeu sentimento: irritada e desrespeitada, mas também acho que ele só estava tentando se mostrar atento."
+              "body": "Personagem fictício chamado João\nSituação: Reunião de planejamento de Q4 na quarta passada (10 pessoas, eu apresentando o plano). João interrompeu 3 vezes durante minha apresentação, cada vez antes de eu terminar a frase, com perguntas que eu ia responder no slide seguinte. No final ele me mandou DM 'show, ficou claro'.\nMeu sentimento: irritada e desrespeitada, mas também acho que ele só estava tentando se mostrar atento."
             },
             {
               "type": "paragraph",
@@ -1631,7 +1642,7 @@
               ],
               "variant": "tip",
               "title": "Adaptação pra sua trilha",
-              "body": "SBI rende mesmo sem subordinado direto: feedback de fricção pra par (review de PR, briefing mal recebido), feedback pra fornecedor (entrega abaixo do combinado), feedback pra cliente (mudança de escopo unilateral). A estrutura é a mesma — só o que conta como 'comportamento observável' muda."
+              "body": "Pra treinar em outro contexto, invente uma entrega de fornecedor que chegou depois do combinado. Como você descreveria o impacto do atraso?"
             },
             {
               "type": "paragraph",
@@ -1655,16 +1666,22 @@
           "id": "week-3-day-19",
           "weekdayLabel": "Dia 19",
           "title": "GPT Decisão Difícil",
-          "subtitle": "Hoje: GPT que recebe um dilema seu, faz pesquisa, propõe uma decisão e roda os 4 checks de auditoria do Dia 4. ~15 min.",
+          "subtitle": "O exercício combina um dilema fictício, pesquisa e os quatro passos de auditoria do Dia 4.",
           "blocks": [
             {
               "type": "paragraph",
               "content": "Esse GPT junta tudo da Semana 1: contexto + pesquisa + auditoria. Você descreve o dilema; ele pesquisa, recomenda, e auto-audita."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+            },
+            {
               "type": "numbered",
               "steps": [
-                "chatgpt.com → Meus GPTs → Criar → Configurar.",
+                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
                 "Nome: Decisão Difícil.",
                 "Descrição: 'Recebe um dilema, pesquisa, recomenda e audita.'"
               ]
@@ -1672,28 +1689,28 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções",
-              "body": "Você é meu conselheiro de decisões difíceis. Eu te dou um dilema (gestão de pessoas, carreira, estratégia, conflito). Você devolve uma análise estruturada.\n\nFluxo obrigatório:\n\n1. **Reformule o dilema** em 2-3 frases pra confirmar que entendeu. Se algo crucial estiver faltando (escopo, prazo, stakeholders), pergunte antes de continuar.\n\n2. **Pesquise** o que outras empresas/gestores fizeram em situações análogas — evidência real, não palpite. Use web browsing.\n\n3. **Recomendação** em 3 partes:\n   - Qual a sua recomendação principal (1 frase clara).\n   - Por quê (apoiado em pesquisa, não em platitudes).\n   - Como implementar (3 passos concretos com prazo).\n\n4. **Auditoria** (rode os 4 checks da Semana 1):\n   - Confiança: probabilidade da recomendação estar correta. O que aumentaria/diminuiria.\n   - Contexto: sob quais circunstâncias estaria errada.\n   - Especialista: o que um(a) especialista da área (RH sênior, advogada, exec coach) adicionaria/mudaria.\n   - Verificação: como eu fact-checko isso por minha conta.\n\nLeia 'Sobre Mim' e 'Sobre Meu Time' se forem relevantes.\n\nPortuguês brasileiro. Direto."
+              "body": "Você é meu conselheiro de decisões difíceis. Eu te dou um dilema fictício. Você devolve uma análise estruturada.\n\nFluxo obrigatório:\n\n1. **Reformule o dilema** em 2-3 frases pra confirmar que entendeu. Se algo crucial estiver faltando (escopo, prazo, stakeholders), pergunte antes de continuar.\n\n2. Se tiver acesso a fontes públicas, **pesquise** o que outras empresas fizeram em situações parecidas. Use termos gerais e fontes públicas. Indique quando não puder verificar uma fonte.\n\n3. **Recomendação** em 3 partes:\n   - Qual a sua recomendação principal (1 frase clara).\n   - Por quê (apoiado em pesquisa, não em platitudes).\n   - Como implementar (3 passos concretos com prazo).\n\n4. **Auditoria** (rode os 4 checks da Semana 1):\n   - Confiança: probabilidade da recomendação estar correta. O que aumentaria/diminuiria.\n   - Contexto: sob quais circunstâncias estaria errada.\n   - Especialista: o que um(a) especialista da área (RH sênior, advogada, exec coach) adicionaria/mudaria.\n   - Verificação: como eu fact-checko isso por minha conta.\n\nConsidere só os documentos fictícios do exercício.\n\nPortuguês brasileiro. Direto."
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, anexe 'Sobre Mim' e 'Sobre Meu Time'.",
-                "Capacidades: Web Browsing ON, Code Interpreter ON, DALL-E OFF.",
+                "Se precisar de contexto, use só as versões fictícias de Sobre Mim e Sobre Meu Time.",
+                "Mantenha dados de pessoas e detalhes internos fora de qualquer pesquisa.",
                 "Salve."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com um dilema real (ou hipotético):"
+              "content": "Teste com o dilema fictício abaixo."
             },
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "Dilema: minha chefia acabou de me oferecer pra eu liderar um projeto novo importante, que ela vê como visibilidade pra mim. Mas isso somaria 25-30% de carga e meu time atual já está apertado. Se aceito, alguém do meu time provavelmente vai ter que abrir mão de coisa que importa pra eles. Se recuso, posso passar como pouco ambiciosa numa empresa que valoriza muito 'quem se voluntaria'. Tenho 2 dias pra decidir."
+              "body": "Caso fictício para o exercício.\n\nDilema: minha chefia acabou de me oferecer pra eu liderar um projeto novo importante, que ela vê como visibilidade pra mim. Mas isso somaria 25-30% de carga e meu time atual já está apertado. Se aceito, alguém do meu time provavelmente vai ter que abrir mão de coisa que importa pra eles. Se recuso, posso passar como pouco ambiciosa numa empresa que valoriza muito 'quem se voluntaria'. Tenho 2 dias pra decidir."
             },
             {
               "type": "paragraph",
-              "content": "Bom resultado: ele faz pesquisa real, recomenda algo defensível, e roda os 4 checks honestamente (não vira 'minha recomendação é perfeita'). Se ele pular pesquisa ou auditoria, edite instruções."
+              "content": "Confira as fontes que sustentam a recomendação e os quatro passos da auditoria. Sem acesso à pesquisa, marque o que ainda precisa de verificação."
             },
             {
               "type": "rubric",
@@ -1730,7 +1747,7 @@
           "explainers": [
             {
               "title": "E se o dilema for confidencial?",
-              "body": "Anonimize ('um membro sênior do time' em vez de 'João'). A análise não muda; a privacidade preserva."
+              "body": "Deixe o dilema confidencial fora da conversa. Mesmo sem o nome, os detalhes de um conflito podem identificar as pessoas. Use o projeto inventado do exercício."
             },
             {
               "title": "Vale rodar os 4 checks pra TODA decisão?",
@@ -1750,9 +1767,15 @@
               "content": "Reunião com diretoria mal preparada é improviso público. Esse GPT força você a chegar com cabeça antes."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+            },
+            {
               "type": "numbered",
               "steps": [
-                "chatgpt.com → Meus GPTs → Criar → Configurar.",
+                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
                 "Nome: Pré-reunião com Diretoria.",
                 "Descrição: 'Prepara reunião com diretoria/board.'"
               ]
@@ -1760,24 +1783,24 @@
             {
               "type": "prompt-fillable",
               "label": "Cole nas Instruções",
-              "body": "Você é meu preparador de reuniões com diretoria. Eu te passo: objetivo da reunião (o que eu quero que aconteça depois dela), audiência (quem está na sala), e tópicos crus que pretendo cobrir. Você devolve uma preparação estruturada.\n\nFormato:\n\n1. **Objetivo refinado**: minha versão em 1 frase + sua versão se você acha que pode ser mais clara. Se elas baterem, pula. Se divergirem, comente.\n\n2. **Agenda sugerida**: tópicos com tempo estimado, ordem de prioridade, e qual dado/visual vale levar pra cada um.\n\n3. **Riscos antecipados**: 3 coisas que podem dar errado nessa reunião — pessoas que vão atravessar, tópicos que vão derivar, decisões que vão ser pedidas que eu não tenho mandato pra tomar — e como me preparar.\n\n4. **Perguntas esperadas**: 5 perguntas difíceis que provavelmente vão me fazer, com resposta curta pra cada uma. Inclua 1 pergunta hostil se a audiência tiver alguém com história tensa comigo.\n\n5. **Decisões pra eu sair com**: 1-3 itens que se eu sair sem, a reunião não cumpriu objetivo. Definidos antes pra eu não voltar com 'foi boa' e nada concreto.\n\nLeia 'Sobre Mim' e 'Sobre Meu Time'. Português brasileiro."
+              "body": "Prepare uma reunião fictícia com a diretoria. Vou passar o objetivo, os personagens e os assuntos da conversa.\n\nFormato:\n\n1. **Objetivo refinado**: minha versão em 1 frase + sua versão se você acha que pode ser mais clara. Se elas baterem, pula. Se divergirem, comente.\n\n2. **Agenda sugerida**: tópicos com tempo estimado, ordem de prioridade, e qual dado/visual vale levar pra cada um.\n\n3. **Riscos antecipados**: 3 coisas que podem dar errado nessa reunião — pessoas que vão atravessar, tópicos que vão derivar, decisões que vão ser pedidas que eu não tenho mandato pra tomar — e como me preparar.\n\n4. **Perguntas esperadas**: 5 perguntas difíceis que provavelmente vão me fazer, com resposta curta pra cada uma. Inclua 1 pergunta hostil se a audiência tiver alguém com história tensa comigo.\n\n5. **Decisões pra eu sair com**: 1-3 itens que se eu sair sem, a reunião não cumpriu objetivo. Definidos antes pra eu não voltar com 'foi boa' e nada concreto.\n\nUse só o cenário fictício. Português brasileiro."
             },
             {
               "type": "numbered",
               "steps": [
-                "Conhecimento: 'Sobre Mim' + 'Sobre Meu Time'.",
-                "Capacidades: Web Browsing ON, Code Interpreter ON, DALL-E OFF.",
+                "Para o teste, use a descrição da reunião abaixo.",
+                "Deixe de fora documentos internos e acessos a outras fontes.",
                 "Salve."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste:"
+              "content": "Mariana, Lucas e Ricardo são personagens. Use a reunião fictícia abaixo."
             },
             {
               "type": "prompt-fillable",
               "label": "Teste",
-              "body": "Objetivo: alinhar com a diretoria que vou pausar o projeto X (que eles aprovaram em julho) por 2 trimestres pra liberar capacidade do time pra projeto Y (que faz mais sentido com a virada de prioridade da empresa).\n\nAudiência: CEO (Mariana), VP de Produto (Lucas, meu chefe), VP de Engenharia (Ricardo, par do meu chefe que ajudou a aprovar X em julho).\n\nTópicos crus: por que pausar X agora; o que vai morrer junto se pausar; como Y é melhor uso da capacidade; plano se Y der errado."
+              "body": "Reunião fictícia com os personagens Mariana, Lucas e Ricardo.\n\nObjetivo: alinhar com a diretoria que vou pausar o projeto X (que eles aprovaram em julho) por 2 trimestres pra liberar capacidade do time pra projeto Y (que faz mais sentido com a virada de prioridade da empresa).\n\nAudiência: CEO (Mariana), VP de Produto (Lucas, meu chefe), VP de Engenharia (Ricardo, par do meu chefe que ajudou a aprovar X em julho).\n\nTópicos crus: por que pausar X agora; o que vai morrer junto se pausar; como Y é melhor uso da capacidade; plano se Y der errado."
             },
             {
               "type": "paragraph",
@@ -1799,7 +1822,7 @@
                 },
                 {
                   "criterion": "Perguntas hostis preparadas",
-                  "good": "Resposta curta pra cada pergunta difícil — incluindo 1 hostil real da audiência",
+                  "good": "Prepara uma resposta curta pra cada pergunta difícil dos personagens.",
                   "bad": "\"Vou pensar conforme aparece\""
                 },
                 {
@@ -1822,7 +1845,7 @@
             },
             {
               "title": "Se a diretoria muda muito de membro, ainda vale o GPT?",
-              "body": "Vale, porque a estrutura (objetivo, riscos, perguntas, decisões) é a mesma. Você só atualiza 'audiência' a cada uso."
+              "body": "Troque um dos personagens e mantenha o objetivo da reunião. Compare as perguntas sugeridas nos dois casos."
             }
           ],
           "aula": 21
@@ -1831,86 +1854,88 @@
           "id": "week-3-day-21",
           "weekdayLabel": "Dia 21",
           "title": "Auditoria de GPTs",
-          "subtitle": "Você criou 6 GPTs nessa semana. Alguns vão ser usados todo dia, outros vão morrer. Hoje: cortar os zumbis. ~10 min.",
+          "subtitle": "Revise os seis exemplos da semana e escolha quais tarefas vale a pena repetir.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Manter GPT vivo é grátis tecnicamente, mas custa atenção. Você abre 'Meus GPTs', vê 6 cartões, hesita qual usar. Hesitação mata uso."
+              "content": "Se os GPTs estiverem indisponíveis pra você, faça a revisão com os seis roteiros de exercício da semana."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar exemplos da sua equipe",
+              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
             },
             {
               "type": "numbered",
               "steps": [
-                "Vá em chatgpt.com → Meus GPTs.",
-                "Olhe a coluna 'última vez usado' (pode estar como timestamp ou similar). Os que você não usou desde que criou são candidatos a corte.",
-                "Pra cada GPT, responda mentalmente: '(a) usei essa semana? (b) tenho situação concreta na próxima semana onde vou usar?'. Se as duas forem 'não', é zumbi."
+                "Liste os exemplos que você praticou ou leu.",
+                "Pra cada um, pense numa tarefa em que o roteiro seria útil na próxima semana.",
+                "Marque os roteiros que você quer testar de novo com os mesmos personagens."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Nessa primeira semana, é normal você só ter usado 2-3 dos 6. Os que sobraram não são fracassos — são otimismo. Aceite e ajuste."
+              "content": "Escolha um dos exemplos para a revisão de hoje."
             },
             {
               "type": "callout",
               "variant": "tip",
               "title": "Heurística do mantenedor",
-              "body": "Se em 30 dias você não usou um GPT, ele provavelmente não vai entrar na rotina sozinho. Delete ou archive. Você pode recriar em 10 minutos se mudar de ideia."
+              "body": "Guarde o roteiro se ele ajudar a repetir uma tarefa. Você pode revisar o texto sem criar ou publicar um GPT."
             },
             {
               "type": "paragraph",
-              "content": "Pra os GPTs que sobraram (os que você usou), faça uma rodada rápida de melhoria:"
+              "content": "Agora veja como melhorar as instruções."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra cada um.",
-                "Edite as Instruções: o que você precisou explicar de novo manualmente nas conversas? Cola isso nas Instruções pra ele aprender.",
-                "Edite o Conhecimento: tem documento atualizado que vale anexar? Versão antiga pra deletar?",
-                "Salve."
+                "Leia as instruções do exemplo escolhido.",
+                "Escreva com suas palavras o detalhe que faltou para resolver o caso fictício.",
+                "Confira se os arquivos citados são os exemplos do curso e se as instruções dependem só deles."
               ]
             },
             {
               "type": "subheading",
-              "text": "Versão publicável pro time"
-            },
-            {
-              "type": "paragraph",
-              "content": "Se algum dos GPTs sobreviventes vale compartilhar com o time, ele precisa ir sanitizado — o que está bom pra você (com nomes do time, métricas internas, jeitões pessoais) não é o que deve ir pro coletivo. Faz uma versão limpa de UM GPT (o que faria mais diferença pra outras pessoas)."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Duplique o GPT (chatgpt.com → seu GPT → ⋯ → Duplicate). Renomeie como '[Nome] — Time' ou '[Nome] — Pública'.",
-                "Em Conhecimento, remova os arquivos com dados internos (Sobre Meu Time, notas com nomes). Substitua por placeholders quando aplicável.",
-                "Edite as Instruções: troque referência específica por genérica ('a Mariana, CEO' → '<destinatário>'). Remova frases que dependem do seu contexto pessoal.",
-                "Em Capacidades, mantenha o estritamente necessário (Web Browsing só se realmente precisa; DALL-E geralmente OFF).",
-                "Em Visibilidade, escolha 'Só link' (não 'Todo mundo da internet'). Limita acidente.",
-                "Documente em 3 linhas: o que faz, quando usar, o que NÃO faz. Cola na descrição."
-              ]
+              "text": "Como mostrar o exemplo pra equipe"
             },
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Antes de enviar o link",
-              "body": "Abra o GPT publicável numa janela anônima (sem login) e teste com 1 prompt típico. Se aparecer nome, número interno ou referência pessoal no output, ainda tem dado seu lá — volte e remova. Se a empresa tem política de compartilhamento de IA externa, leia antes de mandar pra todo mundo."
+              "title": "Antes de apresentar o resultado",
+              "body": "Confira o texto, os nomes dos arquivos e o que aparece na tela. Para a demonstração, use só exemplos fictícios."
             },
             {
               "type": "paragraph",
-              "content": "Salve o link e a descrição em gabinete-ia/GPTs-publicáveis/[nome].md — registro do que existe pro time e do que precisa atualizar quando o original mudar."
+              "content": "Pra explicar o método, prepare uma demonstração curta. Um link pode circular fora da equipe."
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Separe o pedido e uma resposta sobre os personagens do exercício.",
+                "Se aparecer algum detalhe de trabalho, interrompa o ensaio e refaça o exemplo com dados fictícios.",
+                "Explique em três linhas o que pediu, como conferiu a resposta e o que mudaria."
+              ]
             },
             {
               "type": "paragraph",
-              "content": "Pra reflexão final da semana, pegue um trabalho real da próxima semana — preparar 1:1 + escrever status + revisar email. Veja em quanto tempo você faz cada um com seus GPTs vs sem. Anota."
+              "content": "Guarde só o roteiro de prática na pasta do curso. Para este exercício, você pode deixar o GPT privado e apresentar o texto."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou a Semana 3. Próxima semana: Codex e operação real — sair do chat e mexer em arquivos do trabalho."
+              "content": "Compare quanto tempo você leva pra preparar a reunião fictícia da Lia com e sem o roteiro."
+            },
+            {
+              "type": "paragraph",
+              "content": "Na próxima semana você vai usar o Codex com os arquivos fictícios do curso."
             }
           ],
           "takeaway": "Mantenha vivos só os GPTs que você usou esta semana — capacidade ociosa é ruído.",
           "explainers": [
             {
               "title": "Posso compartilhar GPTs com meu time?",
-              "body": "Pode. Mas tenha consciência: o conhecimento dele tem dados seus (Sobre Meu Time, Como Eu Comunico). Compartilhe versão sanitizada."
+              "body": "Para a prática, mostre o resultado fictício revisado. Antes de qualquer compartilhamento, confira quem teria acesso às instruções, aos arquivos e às respostas."
             },
             {
               "title": "Quando criar um sétimo GPT?",
@@ -1925,53 +1950,59 @@
       "id": "week-4",
       "weekLabel": "Semana 4",
       "theme": "Operação real com Codex",
-      "summary": "Última semana. No fim, gabinete-ia/ tem contexto vivo, 2 GPTs em uso, sínteses de planilha e 1:1, draft de review, briefing de QBR e auditoria de ROI. O Dia 30 fecha com sua página de uma — prova do que existe pra você mostrar pra chefia ou usar como portfólio.",
+      "summary": "Analise uma planilha, procure compromissos em notas de reuniões e prepare uma apresentação com os arquivos de exemplo do curso.",
+      "requirements": "Use um computador com o Codex e reserve uma pasta só para as atividades do curso.",
       "days": [
         {
           "id": "week-4-day-22",
           "weekdayLabel": "Dia 22",
           "title": "Primeiros passos no Codex",
-          "subtitle": "Você tocou o Codex no Dia 7. Hoje você cria a estrutura permanente do seu 'gabinete-ia' na Desktop e começa a usar como sistema de gestão. ~15 min.",
+          "subtitle": "Hoje você vai organizar uma pasta só para os exercícios da Semana 4 e testar o Codex com os documentos fictícios da Semana 2.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "No Dia 7, criamos uma pasta de teste. Hoje, fazemos a versão real: pasta com sub-estrutura que vai sustentar a Semana 4 inteira."
+              "content": "Nesta semana, o Codex vai trabalhar com os exemplos do curso. Vamos começar pela organização da pasta."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de abrir uma pasta no Codex",
+              "body": "Crie uma pasta vazia para a prática e selecione só essa pasta. Mesmo quando o Codex trabalha no seu computador, ele pode enviar à OpenAI trechos dos arquivos que lê para responder ao seu pedido."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra Codex (no app desktop ou em chatgpt.com/codex).",
-                "Aponte pra Desktop como diretório de trabalho.",
-                "Melhor modelo de raciocínio do seu plano (high effort se disponível)."
+                "Crie a pasta de prática da Semana 4. Nos exemplos vou chamá-la de gabinete-ia. Se já usou esse nome no Dia 7, escolha outro para a nova pasta.",
+                "Abra só essa pasta no Codex. Confira o caminho e as permissões antes de continuar. Se o pedido incluir outras pastas, pare sem autorizar."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Crie a seguinte estrutura na minha Desktop:\n\ngabinete-ia/\n  contexto/\n    sobre-mim.md (mova de onde estiver, ou crie placeholder)\n    sobre-time.md\n    como-comunico.md\n  reuniões/\n  status/\n  performance/\n  decisões/\n  README.md (explicando a estrutura, como usar, e regra: nada confidencial em texto plano)\n\nNo README, escreva como se estivesse explicando pra mim daqui a 6 meses, quando eu tiver esquecido."
+              "body": "Na pasta aberta, crie as subpastas contexto, reuniões, status, performance e decisões. Crie um README.md explicando para que serve cada uma e que aqui só entram exemplos fictícios do curso. Não procure nem mova arquivos de outros lugares."
             },
             {
               "type": "paragraph",
-              "content": "Codex vai pedir permissão. Permita. Em 30 segundos a estrutura está na sua Desktop."
-            },
-            {
-              "type": "paragraph",
-              "content": "Cole 'Sobre Mim', 'Sobre Meu Time' e 'Como Eu Comunico' (Semana 2) nos arquivos correspondentes em contexto/ (cole o conteúdo dos documentos, salve)."
+              "content": "Confira se as cinco subpastas e o README.md estão dentro da pasta que você escolheu."
             },
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Privacidade e backup",
-              "body": "Esses arquivos estão na sua Desktop, na sua máquina. Considere: tem alguma política da empresa contra ter dados de gestão fora de OneDrive/Drive corporativo? Se tem, mova a pasta pra dentro do Drive sincronizado. Codex pode trabalhar lá igual."
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
             },
             {
               "type": "paragraph",
-              "content": "Agora um teste real:"
+              "content": "Confira os textos da Semana 2. Salve só as versões fictícias de Sobre Mim, Sobre Meu Time e Como Eu Comunico em contexto/ com os nomes sobre-mim.md, sobre-time.md e como-comunico.md."
+            },
+            {
+              "type": "paragraph",
+              "content": "Agora teste o que dá pra preparar com esses exemplos."
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Leia os arquivos em contexto/ e me diga: o que está faltando que faria sua ajuda 30% melhor? Se pudesse adicionar 1 arquivo a esse contexto, qual seria e o que conteria?"
+              "body": "Leia só contexto/sobre-mim.md, contexto/sobre-time.md e contexto/como-comunico.md. Que detalhe sobre os personagens está faltando para preparar uma reunião? Se precisar de outro exemplo, descreva o que ele deveria conter."
             },
             {
               "type": "paragraph",
@@ -1979,7 +2010,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: Codex + planilha real."
+              "content": "Amanhã você vai analisar a planilha de exemplo do curso."
             }
           ],
           "takeaway": "Operar arquivos no seu computador é o salto de assistente para sistema.",
@@ -1999,33 +2030,33 @@
           "id": "week-4-day-23",
           "weekdayLabel": "Dia 23",
           "title": "Codex + planilha",
-          "subtitle": "Hoje: você manda uma planilha pro Codex e pede uma página de síntese executiva. Sem abrir Excel. ~15 min.",
+          "subtitle": "Hoje você vai pedir ao Codex uma síntese de uma página a partir de uma planilha de metas fictícias.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Planilhas são onde gestor mid-level perde 30% do tempo. Codex lê CSV/XLSX, faz análise, devolve markdown. Você lê a página, não a planilha."
-            },
-            {
-              "type": "paragraph",
-              "content": "Pra esse exercício, pegue uma planilha real do seu trabalho — pesquisa de eNPS, dados de OKR, lista de tickets, qualquer coisa. Se preferir, baixa um sample do Drive de uma pesquisa interna."
+              "content": "Comece com uma pergunta sobre o trimestre. Quais metas estão em risco e o que elas têm em comum?"
             },
             {
               "type": "callout",
-              "variant": "info",
-              "title": "Sem planilha real disponível?",
-              "body": "Use /cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv: 12 KRs com risco real, dependência cruzada plantada e cobertura suficiente pro Codex tirar uma síntese executiva real. Salve em performance/ ou onde fizer sentido na sua gabinete-ia/."
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+            },
+            {
+              "type": "paragraph",
+              "content": "Baixe a planilha de metas em /cursos/chatgpt-no-dia-a-dia/sandbox/okrs-q3-time-ficticio.csv."
             },
             {
               "type": "numbered",
               "steps": [
-                "Salve a planilha em gabinete-ia/performance/ ou similar.",
-                "Abra Codex apontando pra gabinete-ia/."
+                "Salve o arquivo em gabinete-ia/performance/.",
+                "Abra no Codex só a pasta de prática do Dia 22."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Leia o arquivo [nome do arquivo] que está em performance/ (ou na pasta apropriada).\n\nPrimeiro, me diga em 1 parágrafo o que você está vendo — quantas linhas, colunas relevantes, escala dos dados — pra eu confirmar que estamos olhando a mesma coisa.\n\nDepois, pergunte qual é a pergunta que eu quero responder com esses dados, antes de analisar. Se for óbvio pelo conteúdo (ex: pesquisa de NPS → 'qual nosso NPS médio e segmentação'), proponha a pergunta e confirme."
+              "body": "Leia só performance/okrs-q3-time-ficticio.csv.\n\nPrimeiro, me diga em 1 parágrafo o que você está vendo — quantas linhas, colunas relevantes, escala dos dados — pra eu confirmar que estamos olhando a mesma coisa.\n\nDepois, pergunte qual é a pergunta que eu quero responder com esses dados, antes de analisar."
             },
             {
               "type": "paragraph",
@@ -2038,11 +2069,11 @@
             },
             {
               "type": "paragraph",
-              "content": "Codex vai ler, analisar (talvez com Code Interpreter), e devolver + salvar o arquivo."
+              "content": "Confira se o arquivo com a síntese ficou na pasta performance/."
             },
             {
               "type": "paragraph",
-              "content": "Abra a síntese. Compare mentalmente com o que você encontraria abrindo a planilha à mão. Geralmente o Codex pega 80% e te poupa 90% do tempo."
+              "content": "Compare os números da síntese com a planilha do curso. Confira se a conclusão faz sentido para as metas que você identificou em risco."
             },
             {
               "type": "rubric",
@@ -2079,11 +2110,11 @@
           "explainers": [
             {
               "title": "E se a planilha tem dado sensível (salários, NPS individual com nome)?",
-              "body": "Anonimize antes de mandar (Codex roda local mas a análise sobe pra OpenAI). Ou aceite e leia política da sua empresa. Pra dados realmente sensíveis, planilha + cabeça humana ainda é o caminho."
+              "body": "Deixe essa planilha fora do exercício. Use o arquivo fictício de metas mesmo se você conseguir ocultar a coluna com os nomes."
             },
             {
               "title": "Codex consegue criar gráfico?",
-              "body": "Sim, com Code Interpreter. Pede 'gere um PNG de barras com X eixo de Y'. Salva na pasta como imagem."
+              "body": "Se a ferramenta estiver disponível, experimente pedir um gráfico de barras com o progresso das metas da planilha fictícia."
             }
           ],
           "aula": 24
@@ -2092,51 +2123,48 @@
           "id": "week-4-day-24",
           "weekdayLabel": "Dia 24",
           "title": "Codex + suas notas de 1:1",
-          "subtitle": "Você fez 1:1 com 6 pessoas nas últimas semanas. As notas estão dispersas — Notes, Notion, papel. Hoje você pede ao Codex pra ler tudo junto e devolver padrões. ~15 min.",
+          "subtitle": "Hoje você vai procurar compromissos esquecidos e assuntos recorrentes nas notas de reuniões de uma equipe fictícia.",
           "blocks": [
             {
               "type": "paragraph",
               "content": "Padrões só aparecem quando você lê tudo junto. E ler tudo junto é exatamente o que ninguém faz porque dói. Codex faz isso por você."
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+            },
+            {
               "type": "paragraph",
-              "content": "Reúna suas notas de 1:1 das últimas 4-6 semanas. Cole cada uma como arquivo separado em gabinete-ia/reuniões/1on1-[nome]-[data].md. Ou exporte do seu sistema atual."
+              "content": "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md e salve o arquivo em gabinete-ia/reuniões/. As conversas estão juntas em um arquivo só."
             },
             {
-              "type": "callout",
-              "variant": "info",
-              "title": "Sem notas de 1:1 acumuladas ainda?",
-              "body": "Use /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md: 6 pessoas × 4 semanas, com padrões plantados (frustração progressiva de uma pessoa, promessa esquecida, tópico evitado). O exercício abaixo vai realmente encontrar coisas nesse material."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "Atalho: pega só o último mês",
-              "body": "Mais antigo que isso é arqueologia. Foque em 4-6 semanas — é o que está vivo na cabeça das pessoas."
+              "type": "paragraph",
+              "content": "Leia as notas de uma das personagens e marque uma promessa que ficou em aberto. Depois confira se ela aparece na análise."
             },
             {
               "type": "numbered",
               "steps": [
-                "Codex apontando pra gabinete-ia/.",
-                "Melhor modelo de raciocínio do seu plano (high effort se disponível)."
+                "Abra só a pasta de prática no Codex e confira se o nome do arquivo bate com o do pedido."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Leia todos os arquivos em reuniões/ que começam com '1on1-'. Identifique:\n\n1. Padrões que aparecem em mais de uma pessoa (frustração comum, tópico recorrente, sinal de cultura).\n2. Pontos abertos que eu prometi acompanhar e provavelmente esqueci (procure linguagem de promessa: 'vou levantar', 'volto pra você', 'me mande X').\n3. Pessoas que aparecem mais frustradas/desalinhadas — sem nomeá-las publicamente, mas me dando o nome internamente.\n4. Tópicos que eu estou evitando — coisas que aparecem 2-3 vezes mas que eu nunca pego pra resolver de fato.\n\nSalve a análise em reuniões/análise-padrões-[data de hoje].md."
+              "body": "Leia só reuniões/notas-1on1-ficticias.md. Use as conversas fictícias para procurar os seguintes pontos.\n\n1. Assuntos que aparecem nas notas de mais de uma pessoa.\n2. Compromissos que assumi e que ficaram em aberto. Cite a frase da promessa.\n3. Sinais de que um assunto continua sem solução. Separe o que foi dito da sua interpretação.\n4. Perguntas que posso fazer na próxima reunião para retomar os compromissos.\n\nSalve a análise em reuniões/análise-padrões-[data de hoje].md."
             },
             {
               "type": "paragraph",
-              "content": "Codex vai ler tudo, sintetizar e salvar. Provavelmente leva 1-2 minutos."
+              "content": "Abra a análise e compare as promessas com o que você marcou no arquivo."
             },
             {
               "type": "paragraph",
-              "content": "Abra a análise. As partes que te machucam (pontos abertos esquecidos, tópicos que você está evitando) são as mais valiosas. São o que você não estava enxergando."
+              "content": "Confira as datas. Alguma conversa posterior já resolveu um dos pontos que pareciam em aberto?"
             },
             {
               "type": "paragraph",
-              "content": "Use isso pra preparar a próxima rodada de 1:1 e pra reagir aos pontos abandonados."
+              "content": "Escolha uma pergunta para a próxima reunião da equipe fictícia."
             },
             {
               "type": "track-callout",
@@ -2146,7 +2174,7 @@
               ],
               "variant": "tip",
               "title": "Sem 1:1 acumulados pra ler?",
-              "body": "Se você não faz 1:1 formal (tech lead solo, comercial sem subordinado), aplique o mesmo exercício no equivalente: notas de revisão de PR por autor, notas de ligação com cliente, threads do Slack com pares importantes. O Codex ainda encontra padrões — frustração recorrente, promessa esquecida, tópico evitado — onde você não viu juntando tudo de uma vez."
+              "body": "Escolha duas conversas do arquivo do curso. Imagine que são reuniões de acompanhamento de um projeto e procure compromissos que ficaram em aberto."
             },
             {
               "type": "paragraph",
@@ -2157,11 +2185,11 @@
           "explainers": [
             {
               "title": "Posso usar isso pra people analytics em escala?",
-              "body": "Aí entra território perigoso (privacidade, viés, percepção). Use individualmente pra TUA gestão; não pra rankear pessoas ou alimentar algoritmo de RH."
+              "body": "Fique nos compromissos da pessoa que conduziu as reuniões fictícias. Deixe avaliações e comparações de funcionários fora do exercício."
             },
             {
               "title": "E se eu não tomar nota de 1:1?",
-              "body": "Comece a tomar agora. Pode ser super crua (3 bullets em 30 segundos depois da reunião). O valor desse exercício depende de tu ter o input."
+              "body": "Use as notas prontas do curso. Elas permitem comparar várias conversas sem recorrer a registros de colegas."
             }
           ],
           "aula": 25
@@ -2170,41 +2198,41 @@
           "id": "week-4-day-25",
           "weekdayLabel": "Dia 25",
           "title": "Performance review com IA",
-          "subtitle": "Performance review é o trabalho que mais você procrastina. Hoje você usa Codex pra montar o primeiro draft de um review usando só a estrutura — você lapida e entrega. ~20 min.",
+          "subtitle": "Hoje você vai ensaiar uma avaliação de desempenho com a Lia, personagem das notas de reuniões do curso.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Review tem 3 inputs: (a) papel/expectativa da pessoa, (b) o que aconteceu (achievements + concerns), (c) seu padrão de qualidade pra esse tipo de doc. Você tem (a) em job descriptions, (b) em notas de 1:1 + status entregues + projetos, (c) em 'Como Eu Comunico'."
-            },
-            {
-              "type": "paragraph",
-              "content": "Pra esse exercício, escolha UMA pessoa do seu time. Reúna o que você tem dela em uma pasta dedicada."
+              "content": "Compare o que a função pede com os fatos das notas. Que parte da avaliação você consegue sustentar com um exemplo?"
             },
             {
               "type": "callout",
-              "variant": "info",
-              "title": "Sem material real pra usar?",
-              "body": "Use a Lia das notas fictícias (/cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md) + a JD em /cursos/chatgpt-no-dia-a-dia/sandbox/jd-ficticia-head-growth.md. A combinação dá nuance suficiente pra rascunhar um review com 'no nível' / 'abaixo do nível +1' — incluindo dilema real sobre como tratar as 4 reprovações de SDR."
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+            },
+            {
+              "type": "paragraph",
+              "content": "Use as notas da Lia em /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md e a descrição do cargo em /cursos/chatgpt-no-dia-a-dia/sandbox/jd-ficticia-head-growth.md."
             },
             {
               "type": "numbered",
               "steps": [
-                "Crie gabinete-ia/performance/[apelido]/.",
-                "Coloque dentro: notas de 1:1 dela (filtre só dela), exemplos de trabalho dela que você acompanhou (extratos, links pra docs, retrospectives), feedback que você já deu (formal e informal), JD da função."
+                "Crie a subpasta performance/lia/ na pasta de prática.",
+                "Salve nela os dois arquivos com os nomes originais. Abra só a pasta de prática no Codex."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex apontando para gabinete-ia/",
-              "body": "Vou te dar uma pessoa do meu time pra eu preparar review formal de fim de ciclo. Os arquivos relevantes estão em performance/[apelido]/.\n\nFluxo:\n\n1. Leia tudo na pasta. Resume em 3 frases o que você está enxergando dessa pessoa.\n\n2. Faça 4-6 perguntas que você precisa que eu responda pra escrever um review forte. (Ex: 'qual era a expectativa pro ciclo? qual o padrão de comparação? esta pessoa tem feito mais ou menos do que outra na mesma faixa? há algum incidente único que pesa positivo/negativo desproporcional?').\n\n3. Quando eu responder, escreva o review em estrutura: Resumo executivo (1 parágrafo), Pontos fortes (3-4 itens com exemplo concreto), Áreas de desenvolvimento (2-3 com plano), Próximo ciclo (foco). Use o documento 'como-comunico.md' como referência de tom.\n\nSalve em performance/[apelido]/review-rascunho-[data].md.\n\nNão entregue julgamento como fato. Se eu te disser 'ele é desleixado', pergunte: comparado a quê? em que situações? Reescreva como observação concreta."
+              "body": "Prepare um rascunho de avaliação da Lia, personagem fictícia do curso. Use só os trechos sobre a Lia em performance/lia/notas-1on1-ficticias.md e a descrição do cargo em performance/lia/jd-ficticia-head-growth.md.\n\n1. Resuma em três frases o que as notas mostram sobre o trabalho dela.\n\n2. Faça de quatro a seis perguntas sobre a expectativa para o ciclo e os fatos que sustentam a avaliação. Se faltar informação nos exemplos, registre a lacuna.\n\n3. Depois das minhas respostas, escreva um resumo, pontos fortes com exemplos, áreas de desenvolvimento com um plano e um foco para o próximo ciclo. Separe observações de interpretações.\n\nSalve em performance/lia/review-rascunho-[data].md."
             },
             {
               "type": "paragraph",
-              "content": "Codex vai ler tudo + perguntar. Responda. Ele compõe e salva."
+              "content": "Responda só com o que encontrar nos dois arquivos. Se faltar um dado, diga que as notas não trazem essa informação."
             },
             {
               "type": "paragraph",
-              "content": "Abra o draft. Edite. Compare com o que você teria escrito do zero — geralmente economia de 60-90 minutos. A primeira versão dele provavelmente está 70% pronto; os 30% que faltam é exatamente o que VOCÊ precisa adicionar (nuance, política, julgamento)."
+              "content": "Abra o rascunho e confira cada afirmação sobre a Lia nas notas e na descrição do cargo."
             },
             {
               "type": "rubric",
@@ -2233,10 +2261,8 @@
               ]
             },
             {
-              "type": "callout",
-              "variant": "warning",
-              "title": "No Brasil — CLT, processo e o que vai no doc oficial",
-              "body": "Review formal de fim de ciclo pode virar documento usado em desligamento ou processo trabalhista depois. Linguagem importa: 'subdesempenho recorrente' é diferente de 'baixa performance pontual' — uma sustenta justa causa, outra não. Se o review pode levar a desligamento ou PIP, antes de gravar a versão final no sistema oficial: (a) revise consigo qual a sua leitura jurídica, (b) compare com 1 review anterior dessa mesma faixa pra calibrar tom, (c) considere consultar RH ou Jurídico sobre a versão final. O Codex te poupa o draft; ele não te poupa a decisão."
+              "type": "paragraph",
+              "content": "Mantenha o rascunho na pasta de prática. A avaliação da Lia serve só para o exercício."
             },
             {
               "type": "track-callout",
@@ -2246,7 +2272,7 @@
               ],
               "variant": "tip",
               "title": "Sem subordinado pra fazer review formal?",
-              "body": "Performance review é território de gestor de pessoas. Pra outras trilhas, o exercício ainda vale como prática de estruturar feedback denso a partir de material disperso. Substitua 'review formal' por 'avaliação de fornecedor', 'retro de squad com pares' ou 'memorando de cliente que vai virar referência interna' — o mesmo método (input → perguntas → estrutura → tom) entrega."
+              "body": "Se quiser treinar outro formato, use o caso da Lia para preparar uma conversa fictícia sobre as prioridades do próximo ciclo."
             },
             {
               "type": "paragraph",
@@ -2257,11 +2283,11 @@
           "explainers": [
             {
               "title": "Posso usar pra calibração com pares?",
-              "body": "Calibração tem dimensão política que IA não captura. Use pra preparar SUA versão; calibração é cabeça humana."
+              "body": "Para treinar, compare dois rascunhos sobre a Lia com a mesma descrição de cargo. Evite trazer avaliações de colegas para a conversa."
             },
             {
               "title": "E se a pessoa pedir o review redondo (querer ver os bullets crus)?",
-              "body": "A versão final é tua, não da IA. Trate o draft do Codex como manuscrito. Se a pessoa pede o resto, você dá o resto da TUA cabeça, não a saída crua dele."
+              "body": "No ensaio, separe os trechos sobre a Lia que sustentam cada ponto e explique o que ainda ficou em aberto."
             }
           ],
           "aula": 26
@@ -2278,37 +2304,36 @@
             },
             {
               "type": "paragraph",
-              "content": "Codex monta o esqueleto narrativo a partir dos seus arquivos. Você converte em deck depois."
-            },
-            {
-              "type": "paragraph",
-              "content": "Reúna inputs: status semanais do trimestre, métricas chave, decisões importantes que tomamos, eventos externos que afetaram. Tudo em gabinete-ia/status/ (se você foi mantendo)."
+              "content": "Você vai trabalhar com os relatos de doze semanas e os eventos do mesmo trimestre fictício."
             },
             {
               "type": "callout",
-              "variant": "info",
-              "title": "Sem trimestre seu pra reconstruir?",
-              "body": "Use /cursos/chatgpt-no-dia-a-dia/sandbox/status-semanal-ficticio-trimestre.md (12 semanas com narrativa completa) + /cursos/chatgpt-no-dia-a-dia/sandbox/eventos-trimestre.md (eventos externos plantados). O conjunto entrega 3 ganchos narrativos diferentes pro Codex propor — exatamente o que o exercício pede."
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+            },
+            {
+              "type": "paragraph",
+              "content": "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/status-semanal-ficticio-trimestre.md e /cursos/chatgpt-no-dia-a-dia/sandbox/eventos-trimestre.md. Salve os dois arquivos em gabinete-ia/status/."
             },
             {
               "type": "numbered",
               "steps": [
-                "Codex apontando pra gabinete-ia/.",
-                "Melhor modelo de raciocínio do seu plano (high effort se disponível)."
+                "Abra só a pasta de prática no Codex. Confira os nomes dos dois arquivos antes de copiar o pedido."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Vou preparar QBR pro próximo trimestre. Leia tudo em status/ dos últimos 3 meses + qualquer arquivo relevante em decisões/.\n\nFluxo obrigatório:\n\n1. **Esqueleto narrativo** primeiro: qual é a história desse trimestre em 1 frase? Qual o gancho que prende a atenção da audiência nos primeiros 30 segundos? Apresente 3 versões possíveis e diga qual recomenda e por quê.\n\n2. Quando eu confirmar uma das narrativas, expanda em rascunho de QBR (markdown):\n   - Abertura (30 segundos): a frase narrativa + um número/imagem mental que sela.\n   - O que entregamos: 3-5 highlights (com número), ordenados por impacto. Cada um 1 frase.\n   - O que aprendemos: 2-3 lições (técnicas ou estratégicas) — incluindo o que NÃO funcionou.\n   - Próximo trimestre: 3 prioridades, ordenadas, com critério de sucesso de cada uma.\n   - Pedidos pra liderança: 1-3 itens que precisam de decisão deles (recursos, política, suporte).\n\n3. Salve em status/qbr-[trimestre]-rascunho.md.\n\nUse 'como-comunico.md' como referência. Português brasileiro. Direto."
+              "body": "Vou preparar a apresentação de um trimestre fictício. Leia só status/status-semanal-ficticio-trimestre.md e status/eventos-trimestre.md.\n\nFluxo obrigatório:\n\n1. **Esqueleto narrativo** primeiro: qual é a história desse trimestre em 1 frase? Qual o gancho que prende a atenção da audiência nos primeiros 30 segundos? Apresente 3 versões possíveis e diga qual recomenda e por quê.\n\n2. Quando eu confirmar uma das narrativas, expanda em rascunho de QBR (markdown):\n   - Abertura (30 segundos): a frase narrativa + um número/imagem mental que sela.\n   - O que entregamos: 3-5 highlights (com número), ordenados por impacto. Cada um 1 frase.\n   - O que aprendemos: 2-3 lições (técnicas ou estratégicas) — incluindo o que NÃO funcionou.\n   - Próximo trimestre: 3 prioridades, ordenadas, com critério de sucesso de cada uma.\n   - Pedidos pra liderança: 1-3 itens que precisam de decisão deles (recursos, política, suporte).\n\n3. Salve em status/qbr-[trimestre]-rascunho.md.\n\nPortuguês brasileiro. Direto."
             },
             {
               "type": "paragraph",
-              "content": "Codex puxa de tudo, sintetiza, propõe narrativas, espera você escolher, escreve."
+              "content": "Compare as três narrativas com os dois arquivos antes de escolher uma delas."
             },
             {
               "type": "paragraph",
-              "content": "Abra o rascunho. Edite. Mostra pra alguém de confiança antes de virar deck — narrativa fraca em texto fica pior em slide."
+              "content": "Revise o rascunho. Se for mostrá-lo a alguém, confira o que aparece na tela e use só os exemplos fictícios do trimestre."
             },
             {
               "type": "rubric",
@@ -2345,7 +2370,7 @@
           "explainers": [
             {
               "title": "Posso fazer Codex gerar slides direto?",
-              "body": "Pode (Code Interpreter sabe gerar PPTX), mas não recomendo. Slide gerado por máquina parece máquina. Texto → tu adapta visualmente é o caminho."
+              "body": "Se a sua versão permitir, dá pra testar com o trimestre fictício. Eu começaria pela revisão do texto e dos números."
             },
             {
               "title": "E o resto que QBR puxa: anexos, dashboards?",
@@ -2358,15 +2383,17 @@
           "id": "week-4-day-27",
           "weekdayLabel": "Dia 27",
           "title": "Demo do trimestre",
-          "subtitle": "Você marcou uma data pra demonstrar algo construído nesses 30 dias (Compromisso opcional, lembra?). Hoje é o ensaio. Você apresenta um fluxo automatizado pro seu chefe ou pro time. ~30 min, mas o output dura. É o seu race day.",
+          "subtitle": "Hoje você ensaia uma demonstração de cinco a sete minutos com os arquivos fictícios do curso.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Demo é o que sela a aprendizagem. Você não 'sabe usar IA' até alguém te ver usando IA pra resolver um trabalho real."
+              "content": "Escolha um exercício que ajude a explicar como você resolve uma tarefa que se repete."
             },
             {
-              "type": "paragraph",
-              "content": "Hoje você prepara e ensaia uma demo de 5-7 minutos onde você mostra UM fluxo que substituiu um trabalho repetitivo seu."
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de apresentar o resultado",
+              "body": "Confira o texto, os nomes dos arquivos e o que aparece na tela. Para a demonstração, use só exemplos fictícios."
             },
             {
               "type": "paragraph",
@@ -2375,24 +2402,24 @@
             {
               "type": "numbered",
               "steps": [
-                "Preparação de 1:1 (Dia 15): mostre você passando o nome → GPT devolvendo agenda. 'Antes eu fazia isso à mão, ~10 min por reunião.'",
-                "Status semanal (Dia 16): bullets crus → status pronto. Mostre lado a lado o que você teria escrito vs o que saiu.",
-                "Análise de planilha com Codex (Dia 23): mostre dados crus → síntese de 1 página em 2 minutos.",
-                "Síntese de 1:1 (Dia 24): notas dispersas → padrões de time. Esse impressiona pessoa cética porque é claramente trabalho que humano não faria a mão."
+                "Prepare a reunião da Lia com o exemplo do Dia 15 e mostre como escolheu as perguntas.",
+                "Compare os fatos da semana fictícia do Dia 16 com o rascunho do status.",
+                "Mostre uma meta da planilha do Dia 23 e onde ela aparece na síntese.",
+                "Escolha uma promessa das notas fictícias do Dia 24 e mostre como o Codex ajudou a encontrá-la."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Vou demonstrar pro meu time o fluxo X (substitua pelo escolhido) numa apresentação de 5-7 minutos. Me ajuda a estruturar o ensaio:\n\n1. Como abrir? Frase de abertura que explica o problema antes da solução.\n2. O que mostrar ao vivo? Sequência de cliques/prompts mais didática.\n3. Onde geralmente os céticos atacam essa demo? Qual a resposta curta pra cada um?\n4. Como fechar? Frase que conecta o demo a uma ação que eles podem tomar.\n5. Quanto tempo cada parte deveria levar?\n\nSalve em reuniões/demo-rascunho-[data].md."
+              "body": "Vou demonstrar [exercício escolhido] com exemplos fictícios do curso em cinco a sete minutos. Use só essa descrição para me ajudar a ensaiar.\n\n1. Como abrir? Frase de abertura que explica o problema antes da solução.\n2. O que mostrar ao vivo? Sequência de cliques/prompts mais didática.\n3. Onde geralmente os céticos atacam essa demo? Qual a resposta curta pra cada um?\n4. Como fechar? Frase que conecta o demo a uma ação que eles podem tomar.\n5. Quanto tempo cada parte deveria levar?\n\nSalve em reuniões/demo-rascunho-[data].md."
             },
             {
               "type": "paragraph",
-              "content": "Use a estrutura. Ensaie ao vivo (fala alto, vê quanto tempo leva). Ajuste."
+              "content": "Ensaie em voz alta com o material fictício. Marque o tempo e confira se a tela mostra só o que você quer apresentar."
             },
             {
               "type": "paragraph",
-              "content": "Quando o demo for de verdade, lembre: você está demonstrando o método, não promovendo a IA. As perguntas devem ser sobre como aplicar, não sobre 'a IA é confiável?'."
+              "content": "Reserve um momento para explicar quais arquivos você usou e o que o Codex pode enviar à OpenAI."
             },
             {
               "type": "subheading",
@@ -2417,8 +2444,8 @@
             {
               "type": "callout",
               "variant": "info",
-              "title": "Script C — Time ansioso (preocupação com vigilância)",
-              "body": "Antes do demo, avise: 'Vou começar a usar [ferramenta] pra encontrar padrões em coisas que prometi acompanhar. Não vou usar pra avaliar vocês individualmente. Os arquivos não saem do meu computador. Se alguém preferir que eu não inclua suas notas, me avisa.' Demo um fluxo que beneficia o time visivelmente (preparação de 1:1, análise de feedback). Termine perguntando o que ajudaria — pede permissão, não pede admiração."
+              "title": "Roteiro C. Como explicar o uso do Codex à equipe",
+              "body": "Vou mostrar como uso o Codex para encontrar compromissos que assumi nas reuniões. Preparei notas fictícias para a demonstração. Os arquivos ficam no meu computador e o Codex pode enviar trechos do conteúdo à OpenAI para fazer a análise. Quais compromissos vocês gostariam que eu acompanhasse melhor?"
             },
             {
               "type": "paragraph",
@@ -2429,11 +2456,11 @@
           "explainers": [
             {
               "title": "E se eu não tiver pra quem demonstrar?",
-              "body": "Grava video curto (~3 min) e manda pro seu chefe ou pro próprio time como assíncrono. 80% do valor vem do exercício de SE PREPARAR, não de quem assiste."
+              "body": "Você pode ensaiar sozinho. Se gravar a tela, confira a gravação inteira antes de mostrar a alguém. Veja se alguma notificação ou outra conversa apareceu."
             },
             {
               "title": "Posso compartilhar a demo externamente (LinkedIn, conferência)?",
-              "body": "Pode. Sem expor dados internos. A estrutura do fluxo é compartilhável."
+              "body": "Use só o exercício fictício. Confira o texto, os nomes dos arquivos e tudo o que aparece na gravação, inclusive no começo e no fim."
             }
           ],
           "aula": 28
@@ -2450,29 +2477,35 @@
             },
             {
               "type": "paragraph",
-              "content": "Vamos rodar uma medição leve. Não precisa ser preciso — precisa ser honesto."
+              "content": "Escolha um exercício do curso. Quanto tempo você levou pra fazer a tarefa à mão, com o Codex e na revisão?"
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra Codex apontando pra gabinete-ia/.",
-                "Cole o prompt abaixo."
+                "Crie performance/tempos.md na pasta de prática. Anote só o número do exercício, quantas vezes repetiu a tarefa e os minutos gastos à mão, com IA, em revisão e na preparação.",
+                "Abra só a pasta de prática no Codex. Mantenha conversas, histórico de uso e registros de trabalho fora da medição."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Audite meu uso do curso ChatGPT no dia a dia. Leia tudo na pasta gabinete-ia/.\n\nResponda em formato:\n\n1. **Quantas vezes** os GPTs/Codex foram usados nas últimas 4 semanas (estimando pelas datas dos arquivos gerados, conversas no Project, etc.)? Ranque por uso.\n\n2. **Estimativa de tempo poupado** por uso real: pra cada tipo de fluxo (1:1, status, planilha, decisão), estime quanto tempo eu teria gasto à mão e quanto gastei com IA. Soma total.\n\n3. **Tempo investido em setup** (criar GPTs, escrever Sobre Mim/Time, etc.). Estimativa.\n\n4. **Saldo líquido** (tempo poupado - tempo investido).\n\n5. **O que está sub-utilizado**: GPTs que existem mas que eu não uso. Vale matar?\n\n6. **O que está faltando**: 1-2 fluxos que eu provavelmente faço repetidamente e ainda não automatizei."
+              "body": "Leia só performance/tempos.md. Use as medições dos exercícios fictícios.\n\n1. Compare o tempo à mão com o tempo usando IA, incluindo a revisão.\n2. Desconte o tempo de preparação uma única vez e mostre o saldo em minutos.\n3. Aponte quais tarefas valeria a pena repetir.\n4. Indique o que faltou medir. Deixe em aberto os números que eu não registrei."
             },
             {
               "type": "paragraph",
-              "content": "Codex vai sintetizar honestamente. Saldo líquido pode ser negativo nas primeiras 4 semanas — isso é esperado. O ROI vem do mês 2-3 quando você usa o que construiu."
+              "content": "Refaça a conta com os tempos que anotou. Em qual exercício a revisão levou mais tempo?"
             },
             {
               "type": "callout",
               "variant": "tip",
               "title": "Honestidade brutal",
-              "body": "Se Codex disser 'você não usou GPT X em 3 semanas', acredite. É sinal de que esse GPT não casou com a tua rotina. Mata sem dor."
+              "body": "Se faltou medir uma etapa, repita a tarefa com o mesmo exemplo. A data de um arquivo sozinha não diz quanto tempo você trabalhou nele."
             },
             {
               "type": "paragraph",
@@ -2491,7 +2524,7 @@
             },
             {
               "title": "Devo mostrar essa auditoria pro meu chefe?",
-              "body": "Só se ela for boa. Não pra justificar tempo gasto — pra ilustrar onde IA gerou alavanca de gestão. Tem um pitch implícito ali pra mais investimento (em ferramenta, em prática do time)."
+              "body": "Se decidir mostrar a conta, confira antes os nomes dos arquivos e o que aparece na tela. Mostre só os tempos do exercício com dados fictícios."
             }
           ],
           "aula": 29
@@ -2524,7 +2557,7 @@
                 "GPTs que você abriu sozinho (sem este programa empurrando) — esses ficam vivos.",
                 "Fluxos no Codex que você executou voluntariamente — esses ficam vivos.",
                 "Documentos de contexto que você atualizou ou consultou — esses ficam vivos.",
-                "Tudo o resto: arquive ou delete sem dor."
+                "Separe os rascunhos do curso que você quer arquivar."
               ]
             },
             {
@@ -2533,12 +2566,12 @@
             },
             {
               "type": "paragraph",
-              "content": "Os documentos de contexto envelhecem. Time muda, prioridades mudam, você muda."
+              "content": "Revise a lista de arquivos da pasta de prática. Se usar o Codex, abra só essa pasta e confira o caminho antes de criar o lembrete."
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Crie um arquivo gabinete-ia/manutenção.md com:\n- O que reviso semanalmente (notas de 1:1, status semanal)\n- O que reviso mensalmente (Sobre Meu Time, prioridades trimestrais)\n- O que reviso trimestralmente (Sobre Mim, Como Eu Comunico, GPTs ativos)\n- Lembrete: a cada review, deletar o que ficou desatualizado em vez de só adicionar."
+              "body": "Crie manutenção.md na pasta aberta sem consultar outros arquivos. Monte um roteiro para revisar os exemplos fictícios do curso.\n\n- Toda semana, conferir os compromissos das notas e o status.\n- Todo mês, revisar o Sobre Meu Time e as prioridades do trimestre.\n- A cada trimestre, revisar o Sobre Mim, o Como Eu Comunico e os roteiros de prática.\n\nDeixe a decisão de alterar ou arquivar cada documento comigo."
             },
             {
               "type": "subheading",
@@ -2553,11 +2586,17 @@
               "content": "Algumas ideias pra continuar:"
             },
             {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de apresentar o resultado",
+              "body": "Confira o texto, os nomes dos arquivos e o que aparece na tela. Para a demonstração, use só exemplos fictícios."
+            },
+            {
               "type": "numbered",
               "steps": [
-                "Conectar Codex a uma fonte de dados maior (ex: dashboard de métricas do time) e gerar relatório mensal automaticamente.",
-                "Construir GPT específico pra área da empresa onde sua influência depende de comunicação (ex: 'Pré-RH' que prepara qualquer conversa de pessoas com base no contexto).",
-                "Compartilhar UM workflow seu com o time (não tudo) — uma demo curta sobre como você prepara 1:1 com IA. Coloca germe."
+                "Repita a análise da planilha fictícia do Dia 23 com outra pergunta sobre as metas.",
+                "Use os personagens da equipe fictícia para ensaiar uma nova conversa.",
+                "Refaça a demonstração do Dia 27 com um exemplo diferente do curso."
               ]
             },
             {
@@ -2586,40 +2625,52 @@
           "id": "week-4-day-30",
           "weekdayLabel": "Dia 30",
           "title": "Sua página de uma",
-          "subtitle": "Último dia. O Codex compõe o resumo do que você construiu em 30 dias — 1 página markdown que você pode mostrar pra chefia, salvar como portfólio interno ou postar (sanitizado). ~15 min.",
+          "subtitle": "Prepare uma página sobre os exercícios que você fez e escolha um exemplo fictício para mostrar como chegou ao resultado.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Você passou 30 dias construindo um sistema. Hoje sai com 1 página que prova o que existe."
+              "content": "Escolha até três exercícios que você quer guardar como referência."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de analisar arquivos",
+              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "Confirme rapidamente que gabinete-ia/ tem: contexto (Sobre Mim, Sobre Time, Como Comunico), GPTs ativos que sobreviveram ao Dia 29, sínteses e drafts da Semana 4, manutenção.md.",
-                "Abra Codex apontando para gabinete-ia/ no melhor modelo de raciocínio do seu plano (high effort se disponível)."
+                "Na pasta de prática, crie exercícios.md com o número de cada dia escolhido, a tarefa e o que você conferiu no resultado. Inclua só os casos fictícios do curso.",
+                "Se mediu o tempo no Dia 28, anote os minutos no mesmo arquivo. Em seguida, abra só a pasta de prática no Codex."
               ]
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex",
-              "body": "Leia tudo em gabinete-ia/. Componha gabinete-ia/uma-pagina.md com:\n\n1. **Setup atual** em 3 bullets: quantos GPTs vivos, quais docs de contexto estão atualizados, conectores/apps ativos.\n2. **3 fluxos automatizados** que substituíram trabalho manual nos últimos 30 dias — cada um com (a) o que faz, (b) quanto tempo economiza por uso, (c) quantas vezes usei (estime pelas datas dos arquivos gerados).\n3. **1 caso real** do mês onde a IA mudou um output meu — cite o exercício (\"preparação do review de X\", \"síntese da planilha de Y\"), não o conteúdo confidencial.\n4. **Próximo limite** que vou testar nos próximos 60 dias.\n\nTom: depoimento profissional, não publipost. Frase curta, frase longa quando precisa. Use 'como-comunico.md' como referência de estilo. Português brasileiro. Máximo 1 página de leitura."
+              "body": "Leia só exercícios.md e escreva uma-pagina.md na pasta de prática.\n\n1. Descreva em poucas linhas o que pratiquei.\n2. Explique até três tarefas e o que conferi em cada resultado. Inclua tempos apenas se eu os tiver registrado.\n3. Escolha um caso fictício do curso para mostrar como o pedido mudou o resultado.\n4. Proponha uma próxima experiência com os exemplos do curso.\n\nEscreva em português brasileiro. Use no máximo uma página."
             },
             {
               "type": "paragraph",
-              "content": "Codex vai ler tudo e compor. Abra uma-pagina.md e edite — o Codex propõe, você é dono da versão final. Tudo que soar inflado, corte."
+              "content": "Abra uma-pagina.md, confira os fatos e tire qualquer detalhe que tenha vindo de fora dos exercícios."
             },
             {
               "type": "subheading",
-              "text": "Versão sanitizada (se for compartilhar)"
+              "text": "Uma versão para apresentar"
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de apresentar o resultado",
+              "body": "Confira o texto, os nomes dos arquivos e o que aparece na tela. Para a demonstração, use só exemplos fictícios."
             },
             {
               "type": "paragraph",
-              "content": "Se você quer mostrar fora do seu computador (chefia, LinkedIn, conferência), peça a versão limpa — sem nomes próprios, sem números absolutos, sem dados de cliente."
+              "content": "Escolha um dos casos fictícios que você acabou de revisar. Deixe de fora dados de pessoas e da empresa, mesmo que os nomes tenham sido trocados."
             },
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex se for compartilhar",
-              "body": "Agora gere gabinete-ia/uma-pagina-publica.md — mesma estrutura da uma-pagina.md, mas anonimizada: substitua nomes de pessoa por função (\"diretora\", \"par senior\"), troque números absolutos por relativos (\"subiu 20%\" em vez de \"R$ 2M\"), remova qualquer nome de cliente ou fornecedor. Mantenha a substância do que aprendi."
+              "body": "Leia só uma-pagina.md. Escreva uma-pagina-publica.md com o objetivo, o pedido e o resultado de um exercício fictício do curso. Se encontrar nomes, dados internos ou algo que identifique uma pessoa, pare e indique qual parte preciso rever sem reproduzir os dados."
             },
             {
               "type": "subheading",
@@ -2627,7 +2678,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Você terminou o curso ChatGPT no dia a dia. O que sobrevive não é o número de GPTs nem o tamanho de gabinete-ia/ — é a habilidade de pegar trabalho ambíguo e fazer a IA virar ferramenta. Isso transfere quando o ChatGPT virar Claude virar o que vier."
+              "content": "Leia a versão final antes de mostrar a página. Confira se o exemplo é inteiramente fictício."
             },
             {
               "type": "paragraph",
@@ -2646,7 +2697,7 @@
             },
             {
               "title": "Posso usar como portfólio pra entrevista de emprego?",
-              "body": "Pode (versão sanitizada). Mostra que você opera com IA, não só conversa. Em entrevista de gestão sênior em 2026, isso pesa mais que listar 'sei usar ChatGPT' no currículo."
+              "body": "Escolha um exercício com os dados fictícios do curso. Confira se a página e a tela estão livres de documentos internos e informações de pessoas antes de apresentar."
             }
           ],
           "aula": 31
