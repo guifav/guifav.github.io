@@ -1724,7 +1724,7 @@
     if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
     lgpdModal.hidden = false;
     setBackgroundInert(true);
-    if ((vinculosState === 'error' || vinculosState === 'idle') && !vinculosLoading && loadedUid) {
+    if (loadedUid) {
       loadVinculos(loadedUid);
     } else {
       syncLgpdModalState();
@@ -1738,6 +1738,8 @@
     if (vinculoModal && !vinculoModal.hidden) {
       vinculoModal.hidden = true;
       vinculoModal.removeAttribute('aria-busy');
+      if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
+      if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
       if (!activeModal()) setBackgroundInert(false);
       setVinculoModalStatus('');
       vinculoRemoveTarget = '';
@@ -2594,6 +2596,7 @@
       profileError = false;
       saving = false;
       sendingLgpd = false;
+      vinculosRemoving = false;
       closeModal(false);
       closeVinculoModal(false);
       clearPersonalData();

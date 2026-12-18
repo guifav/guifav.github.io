@@ -8096,11 +8096,15 @@ class AccountUnirTest(unittest.TestCase):
                    title: str = "Unir contas | Guilherme Favaron",
                    css: str = "/assets/conta.css?v=202612171200",
                    unir_js: str = "/assets/conta-unir.js?v=202612171200",
+                   unir_attrs: str = "",
                    auth_js: str = "/assets/auth.js?v=202612162345",
+                   auth_attrs: str = "",
                    swap_scripts: bool = False,
                    extra: str = "") -> str:
-        unir_tag = f'<script src="{unir_js}"></script>' if unir_js else ""
-        auth_tag = f'<script src="{auth_js}"></script>' if auth_js else ""
+        ua = f" {unir_attrs}" if unir_attrs else ""
+        aa = f" {auth_attrs}" if auth_attrs else ""
+        unir_tag = f'<script{ua} src="{unir_js}"></script>' if unir_js else ""
+        auth_tag = f'<script{aa} src="{auth_js}"></script>' if auth_js else ""
         scripts = f'{auth_tag}{unir_tag}' if swap_scripts else f'{unir_tag}{auth_tag}'
         return (
             '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
@@ -8151,6 +8155,12 @@ class AccountUnirTest(unittest.TestCase):
             ("unir_js sem v=", {"unir_js": "/assets/conta-unir.js"}),
             ("auth_js v= diferente", {"auth_js": "/assets/auth.js?v=202612100000"}),
             ("ordem invertida", {"swap_scripts": True}),
+            ("unir_js async", {"unir_attrs": "async"}),
+            ("unir_js defer", {"unir_attrs": "defer"}),
+            ("unir_js module", {"unir_attrs": 'type="module"'}),
+            ("auth_js async", {"auth_attrs": "async"}),
+            ("auth_js defer", {"auth_attrs": "defer"}),
+            ("auth_js module", {"auth_attrs": 'type="module"'}),
             ("template com unir_js", {"unir_js": "", "extra": '<template><script src="/assets/conta-unir.js?v=202612171200"></script></template>'}),
             ("unir_js duplicado depois de auth.js", {"extra": '<script src="/assets/conta-unir.js?v=202612171200"></script>'}),
             ("GA4", {"extra": '<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'}),

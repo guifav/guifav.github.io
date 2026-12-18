@@ -4753,16 +4753,29 @@ def check_account_unir(site: Path) -> list[str]:
     auth_vers: list[str] = []
     unir_pat = re.compile(re.escape(ACCOUNT_UNIR_JS) + r"\?v=\d{12}")
     auth_pat = re.compile(re.escape(AUTH_PATH) + r"\?v=(\d{12})")
+
+    def _is_classic_sync(attrs: dict[str, str]) -> bool:
+        t = (attrs.get("type") or "").strip(_ASCII_WS).lower()
+        return "async" not in attrs and "defer" not in attrs and t != "module"
+
     for idx, (attrs, _) in enumerate(live_scripts):
         src = (attrs.get("src") or "").strip()
         if not src:
             continue
         if unir_pat.fullmatch(src):
             unir_positions.append(idx)
+            if not _is_classic_sync(attrs):
+                problems.append(
+                    f'{ACCOUNT_UNIR_PAGE}: {ACCOUNT_UNIR_JS} precisa executar de forma síncrona (sem async, defer ou type="module")'
+                )
         am = auth_pat.fullmatch(src)
         if am:
             auth_positions.append(idx)
             auth_vers.append(am.group(1))
+            if not _is_classic_sync(attrs):
+                problems.append(
+                    f'{ACCOUNT_UNIR_PAGE}: {AUTH_PATH} precisa executar como script clássico síncrono (sem async, defer ou type="module")'
+                )
 
     if len(unir_positions) != 1 or _track_loads(html, ACCOUNT_UNIR_JS) != 1:
         problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {ACCOUNT_UNIR_JS} uma vez com versão ?v= de 12 dígitos")
