@@ -235,20 +235,142 @@ test('bloqueio na aula e na conclusão preserva progresso, invalida a opção e 
   }
 });
 
-test('falha ao consultar o CRM impede o envio, conserva a opção e permite repetir a conclusão', async () => {
+const RODADA = 10 * 60000;
+
+function indisponivel(s: Cenario, timeout = false) {
+  const consulta = /FROM email_bloqueado/;
+  const erro = timeout ? d1(undefined, undefined, consulta) : d1(consulta);
+  const prepare = s.env.DB.prepare.bind(s.env.DB);
+  s.deps.forgetTimeoutMs = 10;
+  s.env.DB.prepare = sql => consulta.test(sql) ? erro.prepare(sql) : prepare(sql);
+  return () => { s.env.DB.prepare = prepare; erro.raw.close(); };
+}
+
+for (const tipo of ['erro D1', 'timeout']) {
+  test(`quatro rodadas com ${tipo} na consulta conservam a conclusão sincronizada para a quinta`, async () => {
+    const s = montar();
+    s.inscrever();
+    await sincronizar(s);
+    const recuperar = indisponivel(s, tipo === 'timeout');
+    const logs = await capturaErros(async () => {
+      for (let n = 0; n < 4; n++) {
+        await s.rodada();
+        s.avancar(RODADA);
+      }
+    });
+    recuperar();
+    const [i] = s.inscricoes();
+    const [pendente] = s.envios();
+    assert.equal(s.mensagens.length, 0);
+    await Promise.all([s.rodada(), s.rodada()]);
+    assert.deepEqual([i.status, i.emails, i.opcao_versao, i.ultimo_email_em], ['active', 1, 0, null]);
+    assert.deepEqual([pendente.estado, pendente.tentativas], ['reservado', 1]);
+    assert.equal(s.mensagens.length, 1);
+    assert.equal(logs.length, 4);
+    assert.ok(logs.every(l => l.includes('lista de emails bloqueados não lida') && !l.includes('@')));
+    assert.equal(pendente.iniciado_em, new Date(START).toISOString());
+    assert.deepEqual(s.envios().map(e => [e.chave, e.iniciado_em, e.estado, e.tentativas]),
+      [['conclusao', pendente.iniciado_em, 'enviado', 1]]);
+    assert.equal(s.inscricoes()[0].status, 'completed');
+  });
+}
+
+test('erros de consulta entre chamadas ao Resend preservam até a quarta tentativa, inclusive no POST', async () => {
+  for (const sync of [true, false]) {
+    const s = montar();
+    s.inscrever();
+    await sincronizar(s, 30);
+    s.responder(falha);
+    await capturaErros(async () => {
+      await s.aula(31, sync);
+      if (sync) await s.rodada();
+      for (let n = 1; n <= 3; n++) {
+        if (n !== 2) {
+          s.avancar(RODADA);
+          duranteConsulta(s, () => { throw new Error('consulta indisponível'); });
+          await s.rodada();
+          assert.equal(s.mensagens.length, n);
+          assert.equal(s.envios()[0].tentativas, n);
+          assert.equal(s.inscricoes()[0].emails, 1);
+        }
+        s.avancar(RODADA);
+        if (!sync && n === 3) s.responder(() => new Response('{}'));
+        await Promise.all([s.rodada(), s.rodada()]);
+      }
+      assert.equal(s.deps.now(), START + 50 * 60000);
+      await s.rodada();
+    });
+    assert.equal(s.mensagens.length, 4);
+    assert.ok(s.mensagens.every(m => m.id === s.mensagens[0].id));
+    assert.deepEqual(s.envios().map(e => [e.estado, e.tentativas]), [[sync ? 'falhou' : 'enviado', 4]]);
+    const [i] = s.inscricoes();
+    assert.deepEqual([i.status, i.emails, i.ultimo_email_em],
+      ['completed', 0, sync ? null : new Date(s.deps.now()).toISOString()]);
+  }
+});
+
+test('diário adiado usa a chave original e esgota quatro chamadas reais, mesmo com falha de rede', async () => {
+  const s = montar();
+  s.inscrever();
+  const recuperar = indisponivel(s);
+  await capturaErros(s.rodada);
+  recuperar();
+  s.responder(() => { throw new Error('conexão interrompida'); });
+  await capturaErros(async () => {
+    for (let n = 1; n <= 5; n++) {
+      s.avancar(RODADA);
+      await s.rodada();
+      assert.equal(s.mensagens.length, Math.min(n, 4));
+    }
+  });
+  assert.deepEqual(s.envios().map(e => [e.chave, e.estado, e.tentativas]), [['diario:2026-12-16', 'falhou', 4]]);
+  const normal = montar();
+  normal.inscrever();
+  await normal.rodada();
+  assert.ok(s.mensagens.every(m => m.id === normal.mensagens[0].id));
+});
+
+test('indisponibilidade da consulta não estende a validade de 24 horas da conclusão', async () => {
   const s = montar();
   s.inscrever();
   await sincronizar(s);
-  duranteConsulta(s, () => { throw new Error('consulta indisponível'); });
-  const logs = await capturaErros(s.rodada);
-  assert.ok(logs.length && logs.every(l => !l.includes('@')));
-  assert.equal(s.mensagens.length, 0);
+  const recuperar = indisponivel(s);
+  await capturaErros(async () => {
+    await s.rodada();
+    s.avancar(DIA - RODADA);
+    await s.rodada();
+  });
+  recuperar();
   assert.equal(s.inscricoes()[0].emails, 1);
-  assert.equal(s.inscricoes()[0].opcao_versao, 0);
-  s.avancar(LEASE + 1);
+  s.avancar(RODADA);
   await s.rodada();
-  assert.equal(s.mensagens.length, 1);
+  assert.equal(s.mensagens.length, 0);
+  assert.equal(s.envios()[0].iniciado_em, new Date(START).toISOString());
   assert.equal(s.inscricoes()[0].status, 'completed');
+});
+
+test('revalida a reserva após a recuperação da consulta, junto à chamada ao Resend', async () => {
+  for (const mudanca of ['opcao', 'reserva', 'lease', 'validade', 'bloqueio']) {
+    const s = montar();
+    s.inscrever();
+    await sincronizar(s);
+    duranteConsulta(s, () => { throw new Error('consulta indisponível'); });
+    await capturaErros(s.rodada);
+    s.avancar(mudanca === 'validade' ? DIA - 1 : LEASE + 1);
+    if (mudanca === 'bloqueio') await bloquear(s);
+    duranteConsulta(s, () => {
+      if (mudanca === 'opcao') s.raw.exec('UPDATE curso_inscricao SET opcao_versao=1');
+      if (mudanca === 'reserva') s.raw.exec("UPDATE curso_email_envio SET estado='falhou'");
+      if (mudanca === 'lease') s.avancar(LEASE + 1);
+      if (mudanca === 'validade') s.avancar(1);
+    });
+    await s.rodada();
+    assert.equal(s.mensagens.length, 0, mudanca);
+    assert.equal(s.envios()[0].tentativas, 1);
+    const [i] = s.inscricoes();
+    assert.equal(i.emails, mudanca === 'bloqueio' ? 0 : 1);
+    if (mudanca === 'bloqueio') assert.equal(i.opcao_versao, 1);
+  }
 });
 
 test('revalida a conclusão e a supressão diante de mudança concorrente durante a consulta do CRM', async () => {

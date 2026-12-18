@@ -12,7 +12,7 @@
 import { verifyIdToken, extractBearer } from './identidade.ts';
 import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac, guardaCurso } from './curso-estado.ts';
 import { resolverConta } from './conta-vinculos.ts';
-import { aposAula, prepararAula } from './curso-envio.ts';
+import { aposAula, AUTORIZAR, prepararAula } from './curso-envio.ts';
 import type { Env, Deps } from './index.ts';
 export { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { motivo } from './conversoes.ts';
@@ -241,10 +241,10 @@ async function progressoTexto(
         // Fechar a janela de repetição sem apagar a chave, inventar tentativas
         // ou impedir a confirmação de um envio que já chegou ao provedor.
         db.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
-          WHERE curso=? AND email=? AND chave IN (?,'conclusao') AND estado!='enviado'
+          WHERE curso=? AND email=? AND chave IN (?,?,'conclusao','conclusao${AUTORIZAR}') AND estado!='enviado'
             AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
             AND EXISTS (SELECT 1 FROM curso_progresso WHERE curso=? AND email=? AND aula=?)`)
-          .bind(...key, 'aula:' + aula, ...guard, alvo, ...key, aula),
+          .bind(...key, 'aula:' + aula, 'aula:' + aula + AUTORIZAR, ...guard, alvo, ...key, aula),
         db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`)
           .bind(...key, aula, ...guard, alvo),
       ]);

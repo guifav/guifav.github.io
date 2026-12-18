@@ -357,6 +357,55 @@ test('POST do Worker responde com aula e reserva duráveis enquanto o Resend agu
   }
 });
 
+function consultaIndisponivel(s: ReturnType<typeof setup>) {
+  const prepare = s.env.DB.prepare.bind(s.env.DB);
+  s.env.DB.prepare = sql => {
+    if (sql.includes('FROM email_bloqueado')) throw new Error('consulta indisponível');
+    return prepare(sql);
+  };
+  return () => { s.env.DB.prepare = prepare; };
+}
+
+test('POST preserva aula e conclusão até o cron recuperar a consulta de bloqueio', async () => {
+  for (const aula of [2, 31]) {
+    const s = setup();
+    comOpcao(s, aula - 1);
+    const recuperar = consultaIndisponivel(s);
+    const rodada = (n: number) => rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW + n * 600000 });
+    await capturaErros(async () => {
+      assert.equal((await marcar(s, aula)).status, 200);
+      assert.equal((await marcar(s, aula)).status, 200);
+      for (let n = 1; n < 4; n++) await rodada(n);
+    });
+    assert.equal(s.emails.length, 0);
+    assert.equal(s.prog().filter(p => p.aula === aula).length, 1);
+    const [i] = rows(s.db, 'curso_inscricao');
+    assert.deepEqual([i.status, i.emails, i.opcao_versao], ['active', 1, 0]);
+    const [pendente] = rows(s.db, 'curso_email_envio');
+    assert.deepEqual([pendente.iniciado_em, pendente.aula, pendente.tentativas], [NOW_ISO, aula, 1]);
+    recuperar();
+    await Promise.all([rodada(4), rodada(4)]);
+    assert.equal(s.emails.length, 1);
+    assert.deepEqual(rows(s.db, 'curso_email_envio').map(e => [e.chave, e.estado, e.tentativas]),
+      [[aula === 31 ? 'conclusao' : 'aula:2', 'enviado', 1]]);
+  }
+});
+
+test('desmarcar e remarcar durante falha na consulta cancela a autorização pendente', async () => {
+  for (const aula of [2, 31]) {
+    const s = setup();
+    comOpcao(s, aula - 1);
+    const recuperar = consultaIndisponivel(s);
+    await capturaErros(async () => assert.equal((await marcar(s, aula)).status, 200));
+    recuperar();
+    assert.equal((await desmarcar(s, aula)).status, 204);
+    assert.equal((await marcar(s, aula)).status, 200);
+    await rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW + 600000 });
+    assert.equal(s.emails.length, 0);
+    assert.deepEqual(rows(s.db, 'curso_email_envio').map(e => e.iniciado_em), [null]);
+  }
+});
+
 test('dois POSTs simultâneos da primeira marcação disputam uma única reserva', async () => {
   for (const aula of [2, 31]) {
     const s = setup();
