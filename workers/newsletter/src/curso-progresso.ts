@@ -10,9 +10,9 @@
 // Mesma verificação do ID token do /identidade (RS256, iss, aud, exp, iat, email_verified, tenant do site), CORS
 // restrito a SITE_ORIGIN sem credenciais, limite por IP e corpo urlencoded de até 256 bytes no Sutskever e 1024 no ChatGPT.
 import { verifyIdToken, extractBearer } from './identidade.ts';
-import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
+import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac, guardaCurso } from './curso-estado.ts';
 import { resolverConta } from './conta-vinculos.ts';
-import { aposAula } from './curso-envio.ts';
+import { aposAula, AUTORIZAR, prepararAula } from './curso-envio.ts';
 import type { Env, Deps } from './index.ts';
 export { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { motivo } from './conversoes.ts';
@@ -195,19 +195,20 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
 }
 
 const REMOVIDO = 'EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)';
+const NAO_ADICIONAL = 'NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)';
 
 async function progressoTexto(
   method: string, env: Env, deps: Deps, email: string, uid: string, aula: number | null,
   form: URLSearchParams, when: string, h: Record<string, string>,
 ): Promise<Response> {
   const db = env.DB;
-  const guard = [`curso:${CHATGPT}`, await cursoEsquecidoHmac(CHATGPT, email, env.FORGET_HMAC_KEY)];
-  const key = [CHATGPT, email];
   const json = (body: object) => new Response(JSON.stringify(body), {
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h },
   });
 
   if (method === 'GET') {
+    const guard = await guardaCurso(email, env);
+    const key = [CHATGPT, email];
     const row = await db.prepare(`SELECT ${REMOVIDO} AS bloqueado,
       (SELECT emails FROM curso_inscricao WHERE curso = ? AND email = ?) AS emails,
       (SELECT group_concat(aula) FROM curso_progresso WHERE curso = ? AND email = ? AND aula > 0) AS aulas`)
@@ -218,29 +219,37 @@ async function progressoTexto(
     return json({ inscrito: row.emails !== null, aulas, emails: row.emails === 1 });
   }
 
-  if (!db.batch || !aula) throw new Error('lote inválido');
-  const bit = 2 ** (aula - 1);
-  const naoAdicional = 'NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)';
+  if (!aula) throw new Error('lote inválido');
   let alvo = email;
 
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const guard = [`curso:${CHATGPT}`, await cursoEsquecidoHmac(CHATGPT, alvo, env.FORGET_HMAC_KEY)];
-    const key = [CHATGPT, alvo];
     const removido = async () => {
+      const guard = await guardaCurso(alvo, env);
       const row = await db.prepare(`SELECT ${REMOVIDO} AS b`).bind(...guard).first<{ b: number }>();
       if (!row) throw new Error('guarda indisponível');
       return row.b === 1;
     };
 
     if (method === 'DELETE') {
+      if (!db.batch) throw new Error('lote inválido');
+      const guard = await guardaCurso(alvo, env);
+      const key = [CHATGPT, alvo];
+      const bit = 2 ** (aula - 1);
       const result = await db.batch([
         db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
-          WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${naoAdicional}`).bind(bit, ...key, ...guard, alvo),
-        db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO} AND ${naoAdicional}`)
+          WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`).bind(bit, ...key, ...guard, alvo),
+        // Fechar a janela de repetição sem apagar a chave, inventar tentativas
+        // ou impedir a confirmação de um envio que já chegou ao provedor.
+        db.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
+          WHERE curso=? AND email=? AND chave IN (?,?,'conclusao','conclusao${AUTORIZAR}') AND estado!='enviado'
+            AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
+            AND EXISTS (SELECT 1 FROM curso_progresso WHERE curso=? AND email=? AND aula=?)`)
+          .bind(...key, 'aula:' + aula, 'aula:' + aula + AUTORIZAR, ...guard, alvo, ...key, aula),
+        db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`)
           .bind(...key, aula, ...guard, alvo),
       ]);
-      if (result.length !== 2 || result.some(r => typeof r.meta?.changes !== 'number')) throw new Error('exclusão incompleta');
-      if (!result[1].meta!.changes) {
+      if (result.length !== 3 || result.some(r => typeof r.meta?.changes !== 'number')) throw new Error('exclusão incompleta');
+      if (!result[2].meta!.changes) {
         const atual = await resolverConta(db, alvo);
         if (atual !== alvo && tentativa < 2) {
           alvo = atual;
@@ -251,33 +260,8 @@ async function progressoTexto(
       return empty(204, h);
     }
 
-    // Um único batch transacional. Só o primeiro INSERT vencedor sinaliza
-    // course_signup ao navegador. Um login no tenant pode ter um uid diferente
-    // do original, que continua sendo a chave dos eventos históricos.
-    const o = parseOrigem(form);
-    const results = await db.batch([
-      db.prepare(`INSERT INTO curso_inscricao
-        (curso, email, uid, criada_em, status, fonte, origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path)
-        SELECT ?, ?, ?, ?, 'active', 'google_login', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO} AND ${naoAdicional}
-        ON CONFLICT(curso, email) DO NOTHING`)
-        .bind(...key, uid, when, o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard, alvo),
-      // Uma aula já sincronizada, apagada ou marcada antes da opção de email
-      // não deve gerar uma notificação quando for marcada novamente.
-      db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
-        WHERE curso = ? AND email = ? AND (aulas_locais & ?) = 0 AND NOT ${REMOVIDO} AND ${naoAdicional}`)
-        .bind(bit, ...key, bit, ...guard, alvo),
-      db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL,
-        sem_praticar = CASE WHEN NOT EXISTS (SELECT 1 FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ?)
-          THEN 0 ELSE sem_praticar END
-        WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${naoAdicional}`)
-        .bind(uid, ...key, aula, ...key, ...guard, alvo),
-      ...[0, aula].map(n => db.prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
-        SELECT curso, email, ?, uid, CASE WHEN ? = 0 THEN criada_em ELSE ? END
-        FROM curso_inscricao WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${naoAdicional}
-        ON CONFLICT(curso, email, aula) DO NOTHING`).bind(n, n, when, ...key, ...guard, alvo)),
-    ]);
-    if (results.length !== 5 || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
-    if (!results[4].meta!.changes) {
+    const { gravou, created } = await gravarAulaTexto(env, deps, { alvo, uid, aula, form, when });
+    if (!gravou) {
       const atual = await resolverConta(db, alvo);
       if (atual !== alvo && tentativa < 2) {
         alvo = atual;
@@ -285,15 +269,57 @@ async function progressoTexto(
       }
       if (await removido()) return empty(409, h);
     }
-    if (results[4].meta!.changes === 1) {
-      try {
-        await aposAula(env, deps, alvo, aula, form.has('sincronizar'), results[1].meta!.changes === 1);
-      } catch {
-        // A aula está gravada. Um erro de email não deve induzir a repetição do POST.
-        console.error('curso: falha na notificação da aula');
-      }
-    }
-    return json({ created: results[0].meta!.changes === 1 });
+    return json({ created });
   }
   throw new Error('principal alterado repetidamente no progresso');
+}
+
+type Marcacao = {
+  alvo: string; uid: string; aula: number; form: URLSearchParams; when: string;
+};
+
+export async function gravarAulaTexto(env: Env, deps: Deps, { alvo, uid, aula, form, when }: Marcacao) {
+  const db = env.DB;
+  if (!db.batch) throw new Error('lote inválido');
+  const guard = await guardaCurso(alvo, env);
+  const key = [CHATGPT, alvo];
+  const bit = 2 ** (aula - 1);
+
+  // Um único batch transacional. Só o primeiro INSERT vencedor sinaliza
+  // course_signup ao navegador. Um login no tenant pode ter um uid diferente
+  // do original, que continua sendo a chave dos eventos históricos.
+  const o = parseOrigem(form);
+  const notificacao = prepararAula(env, alvo, aula, when, guard, form.has('sincronizar'));
+  const lote = [
+    db.prepare(`INSERT INTO curso_inscricao
+      (curso, email, uid, criada_em, status, fonte, origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path)
+      SELECT ?, ?, ?, ?, 'active', 'google_login', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
+      ON CONFLICT(curso, email) DO NOTHING`)
+      .bind(...key, uid, when, o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard, alvo),
+    ...notificacao,
+    // Uma aula já sincronizada, apagada ou marcada antes da opção de email
+    // não deve gerar uma notificação quando for marcada novamente.
+    db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
+      WHERE curso = ? AND email = ? AND (aulas_locais & ?) = 0 AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`)
+      .bind(bit, ...key, bit, ...guard, alvo),
+    db.prepare(`UPDATE curso_inscricao SET uid = coalesce(uid, ?), proxima_aula = NULL,
+      sem_praticar = CASE WHEN NOT EXISTS (SELECT 1 FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ?)
+        THEN 0 ELSE sem_praticar END
+      WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`)
+      .bind(uid, ...key, aula, ...key, ...guard, alvo),
+    ...[0, aula].map(n => db.prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
+      SELECT curso, email, ?, uid, CASE WHEN ? = 0 THEN criada_em ELSE ? END
+      FROM curso_inscricao WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
+      ON CONFLICT(curso, email, aula) DO NOTHING`).bind(n, n, when, ...key, ...guard, alvo)),
+  ];
+  const results = await db.batch(lote);
+  if (results.length !== lote.length || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
+  const gravou = Boolean(results.at(-1)!.meta!.changes);
+  if (gravou && notificacao.length === 2 && results[2].meta!.changes === 1) {
+    const tarefa = aposAula(env, deps, alvo, aula, when)
+      .catch(() => console.error('curso: falha na notificação da aula'));
+    if (deps.waitUntil) deps.waitUntil(tarefa);
+    else await tarefa;
+  }
+  return { gravou, created: results[0].meta!.changes === 1 };
 }

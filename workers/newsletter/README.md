@@ -150,12 +150,39 @@ O link de saída não expira e só
 sessão. O webhook assinado suspende os envios em caso de denúncia de spam
 ou devolução permanente, mesmo se a pessoa tiver recusado a pontuação.
 
+O POST grava a aula e a reserva da notificação elegível na mesma transação.
+O envio continua em `waitUntil` sem atrasar a resposta. Desmarcar a aula
+cancela as tentativas pendentes daquela aula e da conclusão. Remarcar
+preserva as chaves e não cria outra notificação. A sincronização continua
+sem envio imediato. Se completar as 31 aulas, a rodada verifica a conclusão.
+
 O cron roda das 9h às 9h50 de Brasília, de dez em dez minutos. Atende até
-20 pessoas em sequência por rodada. A chave de idempotência inclui o
-curso, o email e o tipo de envio com o identificador da aula ou a data
-local, quando aplicável. Reservas vencidas e falhas podem ser repetidas
-até três vezes dentro das primeiras 24 horas. A limpeza mantém os
-diários por 30 dias mesmo com o envio desligado. A reserva do diário
+20 pessoas em sequência por rodada. Um bloqueio confirmado no CRM desliga
+os emails do curso e invalida as reservas daquela opção, sem ocupar vaga
+nem apagar progresso. Se a consulta falhar ou exceder o prazo, o Worker
+mantém a opção e a reserva, sem chamar o Resend nem consumir uma tentativa.
+A contagem das 9h50 exclui bloqueios confirmados e conclusões já encerradas.
+
+A chave de idempotência inclui o curso, o email e o tipo de envio com o
+identificador da aula ou a data local, quando aplicável. Após cinco minutos,
+a fila pode retomar uma reserva abandonada ou uma falha com a mesma chave.
+São até quatro solicitações ao Resend nas 24 horas a partir da reserva
+original. Uma solicitação que pode ter saído antes de uma interrupção
+conta nesse limite.
+
+Como o banco exige `tentativas >= 1`, se a primeira consulta falhar, a
+mesma linha fica na etapa `:autorizar` (por exemplo, `conclusao:autorizar`).
+O número 1 identifica a primeira tentativa ainda disponível. Ao autorizar
+o envio, o Worker retoma a chave original na mesma linha, sem alterar
+`iniciado_em`. O sufixo nunca entra na chave de idempotência do Resend.
+
+Com 31 aulas, a inscrição passa a `completed` com `emails=0` também quando
+a entrega se esgota, expira ou perde a validade por mudança de opção.
+A rodada normal recupera inscrições antigas nessas condições sem registrar
+um envio fictício.
+
+A limpeza mantém os diários por 30 dias mesmo com o envio desligado.
+A reserva do diário
 também ocupa o dia efetivo da tentativa, incluindo quando a repetição
 acontece no dia seguinte. As demais chaves impedem repetições enquanto a
 inscrição existir. A remoção do curso elimina todas as chaves.
