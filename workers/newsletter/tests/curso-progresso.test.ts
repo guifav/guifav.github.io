@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { handle, type Env } from '../src/index.ts';
+import worker, { handle, type Env } from '../src/index.ts';
+import { rodadaCurso } from '../src/curso-envio.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CURSOS_PROGRESSO, CURSO_BODY_MAX, cursoEsquecidoHmac } from '../src/curso-progresso.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
@@ -78,8 +79,13 @@ function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; ent
     RL_CONTA: { limit: async () => ({ success: true }) },
     DB: db, GA4_MEASUREMENT_ID: tomlVar('GA4_MEASUREMENT_ID'),
   };
-  const run = (req: Request) => handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: () => {} });
-  return { run, env, emails, db: base.raw, rl, prog: () => rows(base.raw, 'curso_progresso') };
+  const run = async (req: Request) => {
+    const pendentes: Promise<unknown>[] = [];
+    const r = await handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: p => pendentes.push(p) });
+    await Promise.all(pendentes);
+    return r;
+  };
+  return { run, env, emails, fetchFn, db: base.raw, rl, prog: () => rows(base.raw, 'curso_progresso') };
 }
 
 function req(o: { method?: string; origin?: string | null; tok?: string | null; body?: string | Uint8Array; query?: string; ip?: string } = {}) {
@@ -275,6 +281,156 @@ const marcar = async (s: ReturnType<typeof setup>, aula: number, extra = '', uid
   post(s, `curso=${chat}&aula=${aula}${extra}`, await token({ sub: uid }));
 const desmarcar = async (s: ReturnType<typeof setup>, aula: number, curso = chat) =>
   s.run(req({ method: 'DELETE', body: `curso=${curso}&aula=${aula}`, tok: await token() }));
+
+function comOpcao(s: ReturnType<typeof setup>, anteriores = 0) {
+  s.env.CURSO_EMAILS_ATIVO = '1';
+  s.db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,status,emails,fonte,criada_em)
+    VALUES (?,?,'UidCurso123','active',1,'site',?)`).run(chat, 'leitor@exemplo.com', NOW_ISO);
+  const inserir = s.db.prepare('INSERT INTO curso_progresso SELECT curso,email,?,uid,criada_em FROM curso_inscricao');
+  for (let n = 1; n <= anteriores; n++) inserir.run(n);
+}
+
+test('POST do Worker responde com aula e reserva duráveis enquanto o Resend aguarda, sem duplicar POST ou rodada', async t => {
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  const tok = await token();
+  for (const aula of [2, 31]) {
+    const s = setup();
+    comOpcao(s, aula - 1);
+    const inicio = Promise.withResolvers<void>();
+    const liberar = Promise.withResolvers<Response>();
+    const ids: string[] = [];
+    const pendentes: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => pendentes.push(p) };
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === JWKS_URL) return s.fetchFn(input, init);
+      assert.equal(String(input), 'https://api.resend.com/emails');
+      ids.push(new Headers(init?.headers).get('Idempotency-Key')!);
+      inicio.resolve();
+      return ids.length === 1 ? liberar.promise : new Response('{}');
+    });
+    const enviar = () => worker.fetch(req({ tok, body: `curso=${chat}&aula=${aula}` }), s.env, ctx);
+    const rodada = async () => {
+      const cron: Promise<unknown>[] = [];
+      worker.scheduled({ scheduledTime: now }, s.env, { waitUntil: p => cron.push(p) });
+      await Promise.all(cron);
+    };
+    const estado = () => rows(s.db, 'curso_email_envio').map(e => [e.chave, e.estado, e.tentativas]);
+    const chave = aula === 31 ? 'conclusao' : 'aula:2';
+    const primeira = enviar();
+    try {
+      // Um turno do event loop depois de entrar no fetch, ainda sem resposta do provedor.
+      const r = await Promise.race([primeira, inicio.promise.then(() => new Promise<null>(resolve => setImmediate(resolve, null)))]);
+      assert.equal(r?.status, 200, 'POST ficou à espera do Resend');
+      assert.deepEqual(await r!.json(), { created: false });
+      assert.equal(s.prog().filter(p => p.aula === aula).length, 1);
+      assert.deepEqual(estado(), [[chave, 'reservado', 1]]);
+      await inicio.promise;
+      assert.equal((await enviar()).status, 200);
+      assert.equal(pendentes.length, 1);
+      await rodada();
+      assert.equal(ids.length, 1);
+      assert.deepEqual(estado(), [[chave, 'reservado', 1]]);
+      const logs = await capturaErros(async () => {
+        liberar.resolve(new Response(null, { status: 503 }));
+        await Promise.all(pendentes);
+      });
+      assert.deepEqual(logs, ['curso: envio falhou']);
+      assert.deepEqual(estado(), [[chave, 'falhou', 1]]);
+      now += 300001;
+      await rodada();
+      assert.deepEqual(estado(), [[chave, 'enviado', 2]]);
+      assert.match(ids[0], /^[a-f0-9]{64}$/);
+      assert.deepEqual(ids, [ids[0], ids[0]]);
+      if (aula === 31) {
+        const [i] = rows(s.db, 'curso_inscricao');
+        assert.deepEqual([i.status, i.emails], ['completed', 0]);
+        await rodada();
+        assert.equal(ids.length, 2);
+      }
+    } finally {
+      liberar.resolve(new Response('{}'));
+      await primeira;
+      await Promise.all(pendentes);
+      fetchMock.mock.restore();
+    }
+  }
+});
+
+test('dois POSTs simultâneos da primeira marcação disputam uma única reserva', async () => {
+  for (const aula of [2, 31]) {
+    const s = setup();
+    comOpcao(s, aula - 1);
+    const tok = await token();
+    const enviar = () => post(s, `curso=${chat}&aula=${aula}`, tok);
+    const respostas = await Promise.all([enviar(), enviar()]);
+    assert.deepEqual(respostas.map(r => r.status), [200, 200]);
+    assert.equal(s.prog().filter(p => p.aula === aula).length, 1);
+    assert.equal(s.emails.length, 1);
+    assert.deepEqual(rows(s.db, 'curso_email_envio').map(e => [e.estado, e.tentativas]), [['enviado', 1]]);
+  }
+});
+
+test('falha ao reservar a notificação não deixa uma aula sem intenção que o próximo POST não possa recuperar', async () => {
+  const s = setup({ d1Falha: /INSERT INTO curso_email_envio/ });
+  comOpcao(s);
+  const logs = await capturaErros(async () => assert.equal((await marcar(s, 2)).status, 500));
+  assert.ok(logs.length > 0 && logs.every(l => !l.includes('@')));
+  assert.equal(s.prog().length, 0);
+  assert.equal(rows(s.db, 'curso_inscricao')[0].aulas_locais, 0);
+  assert.equal(s.emails.length, 0);
+});
+
+test('desmarcar e remarcar a última aula sincronizada não cria notificação nem reativa a opção', async () => {
+  const s = setup();
+  comOpcao(s, 30);
+  await marcar(s, 31, '&sincronizar=1');
+  await desmarcar(s, 31);
+  const batch = s.env.DB.batch!.bind(s.env.DB);
+  s.env.DB.batch = async stmts => {
+    const result = await batch(stmts);
+    s.env.DB.batch = batch;
+    // O cron vê a transação assim que ela termina, antes de o POST continuar.
+    await rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW });
+    return result;
+  };
+  await marcar(s, 31);
+  assert.equal(s.emails.length, 0);
+  const [i] = rows(s.db, 'curso_inscricao');
+  assert.deepEqual([i.status, i.emails], ['completed', 0]);
+});
+
+test('interrupção após o POST deixa reserva recuperável e desmarcar não reabre uma notificação antiga', async () => {
+  for (const aula of [2, 31]) {
+    for (const remarcou of [false, true]) {
+      const s = setup();
+      comOpcao(s, aula - 1);
+      const prepare = s.env.DB.prepare.bind(s.env.DB);
+      s.env.DB.prepare = sql => {
+        if (sql.includes('FROM curso_inscricao i')) {
+          s.env.DB.prepare = prepare;
+          throw new Error('interrupção simulada');
+        }
+        return prepare(sql);
+      };
+      const logs = await capturaErros(async () => assert.equal((await marcar(s, aula)).status, 200));
+      assert.deepEqual(logs, ['curso: falha na notificação da aula']);
+      const entrega = () => rows(s.db, 'curso_email_envio').map(e => [e.estado, e.tentativas]);
+      assert.deepEqual(entrega(), [['reservado', 1]]);
+      if (remarcou) {
+        await desmarcar(s, aula);
+        await marcar(s, aula);
+      }
+      const rodada = (delta: number) => rodadaCurso(s.env, { fetch: s.fetchFn, now: () => NOW + delta });
+      await rodada(300000);
+      assert.equal(s.emails.length, 0);
+      await rodada(300001);
+      assert.equal(s.emails.length, remarcou ? 0 : 1);
+      if (!remarcou) assert.deepEqual(entrega(), [['enviado', 2]]);
+      if (aula === 31) assert.equal(rows(s.db, 'curso_inscricao')[0].status, 'completed');
+    }
+  }
+});
 
 test('curso de texto: ler e entrar não inscrevem, primeira aula informa criação uma vez e valida a origem', async () => {
   const s = setup();
