@@ -8007,7 +8007,8 @@ class AccountPageTest(unittest.TestCase):
             "União de contas de emails diferentes.",
             "até 3 emails adicionais",
             "link de confirmação de uso único, válido por 1 hora, para <code>guifav.dev/conta/unir/</code>",
-            "sem scripts de medição nem envio de dados a terceiros",
+            "página sem scripts de medição nem login automático; o token é enviado ao Cloudflare para validar e concluir o pedido, e o site carrega o login pelo Google Identity Platform apenas para autenticar sua conta",
+            "além do código do pedido em forma de hash, mantido por 1 hora de validade e por mais 24 horas após o vencimento antes de ser apagado na limpeza executada a cada novo pedido e na rotina diária de sincronização",
             "A união só acontece quando você abre o link com a sessão ativa na conta que fez o pedido e clica em \"Unir contas\".",
             "a relação entre o email adicional e o email principal com a data da confirmação",
             "pedidos de materiais e preferências de listas de email continuam ligados ao email usado no login",
@@ -8098,11 +8099,9 @@ class AccountUnirTest(unittest.TestCase):
                    auth_js: str = "/assets/auth.js?v=202612162345",
                    swap_scripts: bool = False,
                    extra: str = "") -> str:
-        scripts = (
-            f'<script src="{auth_js}"></script><script src="{unir_js}"></script>'
-            if swap_scripts
-            else f'<script src="{unir_js}"></script><script src="{auth_js}"></script>'
-        )
+        unir_tag = f'<script src="{unir_js}"></script>' if unir_js else ""
+        auth_tag = f'<script src="{auth_js}"></script>' if auth_js else ""
+        scripts = f'{auth_tag}{unir_tag}' if swap_scripts else f'{unir_tag}{auth_tag}'
         return (
             '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
             f'<title>{title}</title>{robots}{referrer}'
@@ -8152,6 +8151,8 @@ class AccountUnirTest(unittest.TestCase):
             ("unir_js sem v=", {"unir_js": "/assets/conta-unir.js"}),
             ("auth_js v= diferente", {"auth_js": "/assets/auth.js?v=202612100000"}),
             ("ordem invertida", {"swap_scripts": True}),
+            ("template com unir_js", {"unir_js": "", "extra": '<template><script src="/assets/conta-unir.js?v=202612171200"></script></template>'}),
+            ("unir_js duplicado depois de auth.js", {"extra": '<script src="/assets/conta-unir.js?v=202612171200"></script>'}),
             ("GA4", {"extra": '<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'}),
             ("Clarity", {"extra": '<script>window.c="https://www.clarity.ms/tag/"+i;</script>'}),
             ("track.js", {"extra": '<script src="/assets/track.js?v=202612162345"></script>'}),

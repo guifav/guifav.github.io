@@ -269,8 +269,41 @@ test('limpa fragmento #t=... sincronamente antes de fetch/auth, não expõe em w
   assert.equal(sFallback.location.hash, '');
   await flush();
 
-  // Token não fica gravado no DOM nem no window.
-  assert.ok(!JSON.stringify(Object.keys(s.ctx)).includes(secretToken));
+  // Token não fica gravado no DOM nem em valores/propriedades expostos em window.
+  const collectStrings = (root: unknown): string[] => {
+    const out: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (val: unknown, depth: number) => {
+      if (depth > 4 || val === null || val === undefined) return;
+      if (typeof val === 'string') {
+        out.push(val);
+        return;
+      }
+      if (typeof val !== 'object' && typeof val !== 'function') return;
+      if (seen.has(val)) return;
+      seen.add(val);
+      if (Array.isArray(val)) {
+        for (const item of val) walk(item, depth + 1);
+        return;
+      }
+      for (const prop of Object.getOwnPropertyNames(val)) {
+        out.push(prop);
+        try {
+          walk((val as Record<string, unknown>)[prop], depth + 1);
+        } catch {
+          /* getter protegido */
+        }
+      }
+    };
+    walk(root, 0);
+    return out;
+  };
+  const windowStrings = collectStrings(s.ctx);
+  assert.ok(windowStrings.every((str) => !str.includes(secretToken)), 'token não pode aparecer em nenhuma propriedade/valor de window');
+  // Auto-teste: se alguém gravar em window.vazou = secretToken, a inspeção realmente detecta.
+  s.ctx.vazou = secretToken;
+  assert.ok(collectStrings(s.ctx).some((str) => str.includes(secretToken)));
+  delete s.ctx.vazou;
   for (const el of Object.values(s.els)) {
     assert.ok(!el.textContent.includes(secretToken));
   }
@@ -455,4 +488,103 @@ test('mensagens por código de erro do Worker (pedido_invalido, ja_na_conta, ped
   await flush();
   assert.equal(s401.els['unir-entrar'].hidden, false);
   assert.match(s401.els['unir-entrar-status'].textContent, /sessão expirou/);
+});
+
+test('erros e retry em POST /conta/vinculos/confirmar (terminais, 401, 403, erro_interno, 429 e rede)', async () => {
+  const token = 'TokConfirmErros1234567890_abcdefghijklmnop';
+
+  // 1) Cada erro terminal no /confirmar fecha #unir-revisar e abre #unir-erro sem botão de retry.
+  const terminalCases: Array<[string, number, string]> = [
+    ['pedido_invalido', 404, 'Pedido não encontrado'],
+    ['ja_na_conta', 409, 'Email já unido'],
+    ['pedido_expirado', 410, 'Link expirado ou já usado'],
+    ['outra_conta', 409, 'Email em outra conta'],
+    ['limite', 409, 'Limite de emails atingido'],
+    ['restricao', 409, 'Não foi possível unir'],
+  ];
+  for (const [codigo, status, titulo] of terminalCases) {
+    const s = setupUnir({
+      hash: `#t=${token}`,
+      logged: true,
+      fetchFn: async (url) => {
+        if (url === PEDIDO_URL) {
+          return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'p@x.com', email: 'a@y.com', outros: [], resumo: { aulas: 0, salvos: 0, perfil: false } }) };
+        }
+        return { ok: false, status, json: async () => ({ ok: false, codigo }) };
+      },
+    });
+    await flush();
+    s.els['unir-btn-confirmar'].dispatch('click');
+    await flush();
+    assert.equal(s.els['unir-revisar'].hidden, true);
+    assert.equal(s.els['unir-erro'].hidden, false);
+    assert.equal(s.els['unir-erro-titulo'].textContent, titulo);
+    assert.equal(s.els['unir-btn-tentar'].hidden, true);
+  }
+
+  // 2) 403 outra_conta_logada no /confirmar abre #unir-outra-conta.
+  const s403 = setupUnir({
+    hash: `#t=${token}`,
+    logged: true,
+    fetchFn: async (url) => {
+      if (url === PEDIDO_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'p@x.com', email: 'a@y.com', outros: [], resumo: { aulas: 0, salvos: 0, perfil: false } }) };
+      }
+      return { ok: false, status: 403, json: async () => ({ ok: false, codigo: 'outra_conta_logada' }) };
+    },
+  });
+  await flush();
+  s403.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s403.els['unir-outra-conta'].hidden, false);
+
+  // 3) 401 no /confirmar volta para #unir-entrar.
+  const s401 = setupUnir({
+    hash: `#t=${token}`,
+    logged: true,
+    fetchFn: async (url) => {
+      if (url === PEDIDO_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'p@x.com', email: 'a@y.com', outros: [], resumo: { aulas: 0, salvos: 0, perfil: false } }) };
+      }
+      return { ok: false, status: 401, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+  s401.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s401.els['unir-entrar'].hidden, false);
+  assert.match(s401.els['unir-entrar-status'].textContent, /sessão expirou/);
+
+  // 4) Falhas transitórias (erro_interno, 429, rede) mantêm #unir-revisar aberto, mostram erro inline e permitem retry idempotente.
+  let confirmMode: 'erro_interno' | '429' | 'rede' | 'ok' = 'erro_interno';
+  const sRetry = setupUnir({
+    hash: `#t=${token}`,
+    logged: true,
+    fetchFn: async (url) => {
+      if (url === PEDIDO_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'p@x.com', email: 'a@y.com', outros: [], resumo: { aulas: 0, salvos: 0, perfil: false } }) };
+      }
+      if (confirmMode === 'erro_interno') return { ok: false, status: 500, json: async () => ({ ok: false, codigo: 'erro_interno' }) };
+      if (confirmMode === '429') return { ok: false, status: 429, json: async () => ({ ok: false }) };
+      if (confirmMode === 'rede') throw new TypeError('Failed to fetch');
+      return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'p@x.com', adicionais: [{ email: 'a@y.com', confirmado_em: '2026-12-17T10:00:00.000Z' }] }) };
+    },
+  });
+  await flush();
+
+  for (const [mode, pat] of [['erro_interno', /verificar o pedido/], ['429', /Muitas requisições/], ['rede', /Confira sua conexão/]] as const) {
+    confirmMode = mode;
+    sRetry.els['unir-btn-confirmar'].dispatch('click');
+    await flush();
+    assert.equal(sRetry.els['unir-revisar'].hidden, false);
+    assert.equal(sRetry.els['unir-confirmar-erro'].hidden, false);
+    assert.match(sRetry.els['unir-confirmar-erro'].textContent, pat);
+    assert.equal(sRetry.els['unir-btn-confirmar'].disabled, false);
+    assert.equal(sRetry.els['unir-btn-confirmar'].textContent, 'Unir contas');
+  }
+
+  confirmMode = 'ok';
+  sRetry.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(sRetry.els['unir-sucesso'].hidden, false);
 });

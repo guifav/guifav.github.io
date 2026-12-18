@@ -4747,12 +4747,25 @@ def check_account_unir(site: Path) -> list[str]:
     if not (site / ACCOUNT_UNIR_JS.lstrip("/")).is_file():
         problems.append(f"{ACCOUNT_UNIR_JS.lstrip('/')}: arquivo ausente no site montado")
 
-    unir_indices = [
-        i for i, s in enumerate(dom.js_srcs)
-        if re.fullmatch(re.escape(ACCOUNT_UNIR_JS) + r"\?v=\d{12}", s)
-    ]
-    if not unir_indices:
-        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {ACCOUNT_UNIR_JS} com versão ?v= de 12 dígitos")
+    live_scripts = _live_scripts(html)
+    unir_positions: list[int] = []
+    auth_positions: list[int] = []
+    auth_vers: list[str] = []
+    unir_pat = re.compile(re.escape(ACCOUNT_UNIR_JS) + r"\?v=\d{12}")
+    auth_pat = re.compile(re.escape(AUTH_PATH) + r"\?v=(\d{12})")
+    for idx, (attrs, _) in enumerate(live_scripts):
+        src = (attrs.get("src") or "").strip()
+        if not src:
+            continue
+        if unir_pat.fullmatch(src):
+            unir_positions.append(idx)
+        am = auth_pat.fullmatch(src)
+        if am:
+            auth_positions.append(idx)
+            auth_vers.append(am.group(1))
+
+    if len(unir_positions) != 1 or _track_loads(html, ACCOUNT_UNIR_JS) != 1:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {ACCOUNT_UNIR_JS} uma vez com versão ?v= de 12 dígitos")
 
     track_file = site / "assets/track.js"
     expected_auth_ver = None
@@ -4765,20 +4778,13 @@ def check_account_unir(site: Path) -> list[str]:
         else:
             problems.append("assets/track.js: versão ?v= de /assets/auth.js não encontrada")
 
-    auth_indices = []
-    auth_vers = []
-    for i, s in enumerate(dom.js_srcs):
-        am = re.fullmatch(re.escape(AUTH_PATH) + r"\?v=(\d{12})", s)
-        if am:
-            auth_indices.append(i)
-            auth_vers.append(am.group(1))
-    if len(auth_indices) != 1 or _track_loads(html, AUTH_PATH) != 1:
+    if len(auth_positions) != 1 or _track_loads(html, AUTH_PATH) != 1:
         problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {AUTH_PATH} uma vez com versão ?v= de 12 dígitos")
     elif expected_auth_ver is not None and auth_vers[0] != expected_auth_ver:
         problems.append(
             f"{ACCOUNT_UNIR_PAGE}: versão de {AUTH_PATH} ({auth_vers[0]}) diferente da de assets/track.js ({expected_auth_ver})"
         )
-    if unir_indices and auth_indices and unir_indices[0] > auth_indices[0]:
+    if unir_positions and auth_positions and unir_positions[0] > auth_positions[0]:
         problems.append(f"{ACCOUNT_UNIR_PAGE}: {ACCOUNT_UNIR_JS} precisa ser carregado antes de {AUTH_PATH}")
 
     return problems

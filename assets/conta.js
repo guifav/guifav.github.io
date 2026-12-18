@@ -875,7 +875,7 @@
       var st = d.getElementById('mat-status-' + id);
       if (btn) {
         btn.hidden = false;
-        btn.disabled = !profileLoaded;
+        btn.disabled = !isProfileTabsReady();
         btn.textContent = btn.getAttribute('data-label') || 'Receber link por email';
       }
       if (st) {
@@ -898,7 +898,7 @@
     if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
       materiaisLoading = false;
       materiaisState = 'error';
-      setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+      setHidden(materiaisErrEl, !isProfileTabsReady());
       return;
     }
 
@@ -906,7 +906,7 @@
       if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         materiaisState = 'error';
-        setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+        setHidden(materiaisErrEl, !isProfileTabsReady());
         return;
       }
       return w.fetch(MATERIAIS_URL, {
@@ -925,19 +925,19 @@
             return;
           }
           materiaisState = 'error';
-          setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+          setHidden(materiaisErrEl, !isProfileTabsReady());
         });
       });
     }).catch(function () {
       if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       materiaisState = 'error';
-      setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+      setHidden(materiaisErrEl, !isProfileTabsReady());
     }).finally(function () {
       if (reqSeq === materiaisReqSeq && seq === sessionSeq) {
         materiaisLoading = false;
         if (materiaisState === 'loading') {
           materiaisState = 'error';
-          setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+          setHidden(materiaisErrEl, !isProfileTabsReady());
         }
       }
     });
@@ -1253,7 +1253,7 @@
   }
 
   function toggleEmail(lista, triggerBtn) {
-    if ((triggerBtn === swRadarEl || triggerBtn === swEiEl) && !profileLoaded) return;
+    if ((triggerBtn === swRadarEl || triggerBtn === swEiEl) && !isProfileTabsReady()) return;
     if (emailsMutOp || emailsState !== 'loaded' || !emailsData || emailsData.bloqueado || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
@@ -1401,16 +1401,28 @@
       seen[s] = true;
       emails.push(s);
     };
-    if (vinculosData && vinculosData.principal) {
+    if (vinculosState === 'loaded' && vinculosData && vinculosData.principal) {
       add(vinculosData.principal);
       for (var i = 0; i < vinculosData.adicionais.length; i++) {
         add(vinculosData.adicionais[i].email);
       }
-    } else if (currentProfile.email) {
-      add(currentProfile.email);
     }
     if (lgpdModalEmail) lgpdModalEmail.textContent = formatEmailListPt(emails);
     if (lgpdModalListas) lgpdModalListas.textContent = emails.length > 1 ? 'esses emails' : 'o email';
+  }
+
+  function syncLgpdModalState() {
+    syncLgpdModalEmails();
+    var ready = Boolean(vinculosState === 'loaded' && vinculosData && vinculosData.principal);
+    if (lgpdConfirmBtn && !sendingLgpd) lgpdConfirmBtn.disabled = !ready;
+    if (!lgpdModal || lgpdModal.hidden || sendingLgpd) return;
+    if (ready) {
+      setModalStatus('');
+    } else if (vinculosLoading || vinculosState === 'loading') {
+      setModalStatus('Carregando todos os emails da conta...');
+    } else {
+      setModalStatus('Não foi possível carregar todos os emails da conta para confirmar a remoção. Feche este aviso, clique em Tentar novamente na seção Emails da conta e tente outra vez.');
+    }
   }
 
   function setVinculosFormStatus(msg, kind) {
@@ -1536,7 +1548,7 @@
     vinculosData = null;
     if (materiaisEmailEl) materiaisEmailEl.textContent = '';
     if (emailsEmailEl) emailsEmailEl.textContent = '';
-    syncLgpdModalEmails();
+    syncLgpdModalState();
     renderVinculos();
     syncProfileDependentTabs();
 
@@ -1544,6 +1556,7 @@
       vinculosLoading = false;
       vinculosState = 'error';
       vinculosErrorMsg = 'Não foi possível carregar os emails da conta neste navegador.';
+      syncLgpdModalState();
       renderVinculos();
       syncProfileDependentTabs();
       return;
@@ -1555,6 +1568,7 @@
         vinculosLoading = false;
         vinculosState = 'error';
         vinculosErrorMsg = 'Sua sessão expirou. Entre novamente.';
+        syncLgpdModalState();
         renderVinculos();
         syncProfileDependentTabs();
         return;
@@ -1586,6 +1600,7 @@
               : (res && res.status === 401
                 ? 'Sua sessão expirou. Entre novamente.'
                 : 'Não foi possível carregar os emails da conta agora.');
+            syncLgpdModalState();
             renderVinculos();
             syncProfileDependentTabs();
             return;
@@ -1609,7 +1624,7 @@
           vinculosLoading = false;
           vinculosState = 'loaded';
           vinculosErrorMsg = '';
-          syncLgpdModalEmails();
+          syncLgpdModalState();
           renderVinculos();
           syncProfileDependentTabs();
           if (profileLoaded && loggedEl && !loggedEl.hidden) {
@@ -1629,6 +1644,7 @@
       vinculosLoading = false;
       vinculosState = 'error';
       vinculosErrorMsg = 'Não foi possível carregar os emails da conta agora. Confira sua conexão e tente novamente.';
+      syncLgpdModalState();
       renderVinculos();
       syncProfileDependentTabs();
     }).finally(function () {
@@ -1639,6 +1655,7 @@
           vinculosData = null;
           vinculosState = 'error';
           vinculosErrorMsg = 'Não foi possível carregar os emails da conta agora.';
+          syncLgpdModalState();
           renderVinculos();
           syncProfileDependentTabs();
         }
@@ -1703,13 +1720,15 @@
   function openModal() {
     if (!lgpdModal || !gate || !gate.logged() || activeModal()) return;
     lastFocus = d.activeElement || lgpdOpenBtn;
-    syncLgpdModalEmails();
-    setModalStatus('');
     lgpdModal.removeAttribute('aria-busy');
-    if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
     if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
     lgpdModal.hidden = false;
     setBackgroundInert(true);
+    if ((vinculosState === 'error' || vinculosState === 'idle') && !vinculosLoading && loadedUid) {
+      loadVinculos(loadedUid);
+    } else {
+      syncLgpdModalState();
+    }
     if (lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') lgpdCancelBtn.focus();
     else if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
   }
@@ -2696,11 +2715,15 @@
             if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
             if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
             if (removedLogin) {
-              clearVinculosState();
-              clearSalvosState();
-              clearCursoState();
-              clearMateriaisState();
-              clearEmailsState();
+              sessionSeq += 1;
+              profileReqSeq += 1;
+              profileLoaded = false;
+              profileLoading = false;
+              profileError = false;
+              saving = false;
+              sendingLgpd = false;
+              if (saveBtn) saveBtn.disabled = true;
+              clearPersonalData();
               closeVinculoModal(true);
               showToast('Email removido. Você está agora na conta vazia de ' + targetEmail + '.');
               loadProfile(uid);
@@ -2711,7 +2734,7 @@
                   return it.email !== targetEmail;
                 });
               }
-              syncLgpdModalEmails();
+              syncLgpdModalState();
               renderVinculos();
               closeVinculoModal(true);
               showToast('Email adicional removido.');
@@ -2818,7 +2841,7 @@
   }
 
   function onConfirmLgpd() {
-    if (sendingLgpd || !gate || !gate.logged()) return;
+    if (sendingLgpd || vinculosState !== 'loaded' || !vinculosData || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
     var seq = sessionSeq;
@@ -2870,7 +2893,7 @@
       if (seq !== sessionSeq || uid !== loadedUid) return;
       sendingLgpd = false;
       if (lgpdModal) lgpdModal.removeAttribute('aria-busy');
-      if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
+      if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = !(vinculosState === 'loaded' && vinculosData);
       if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
       if (lgpdModal && !lgpdModal.hidden && lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') {
         lgpdCancelBtn.focus();

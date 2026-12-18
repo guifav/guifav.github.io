@@ -1131,6 +1131,13 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
           json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
         };
       }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }),
+        };
+      }
       if (url === LGPD_URL && init?.method === 'POST') return lgpdResp;
       return { ok: false, status: 500, json: async () => ({}) };
     },
@@ -1209,6 +1216,13 @@ test('modal LGPD durante envio pendente: aria-busy, foco preso no modal em Tab/S
           ok: true,
           status: 200,
           json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }),
         };
       }
       if (url === LGPD_URL && init?.method === 'POST') {
@@ -4213,3 +4227,233 @@ test('PR 2B (#304): DELETE /conta/vinculos confirma no modal, cancela sem API e 
   assert.equal(s.els['lgpd-modal-listas'].textContent, 'o email');
 });
 
+test('PR 2B (#304): modal LGPD bloqueia confirmação se GET /conta/vinculos falhou ou ainda carrega, e libera ao recuperar', async () => {
+  let resolveVinculos: ((v: FetchResp) => void) | null = null;
+  let vinculosMode: 'pending' | '500' | 'ok' = 'pending';
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidLgpd',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ email: 'p@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        if (vinculosMode === 'pending') return new Promise((r) => { resolveVinculos = r; });
+        if (vinculosMode === '500') return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'p@x.com',
+            login: 'p@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+          }),
+        };
+      }
+      if (url === LGPD_URL && m === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Pedido recebido.' }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Enquanto vínculos carrega, abrir o modal não exibe lista incompleta nem libera confirmação.
+  assert.ok(resolveVinculos, 'GET /conta/vinculos pendente');
+  s.els['lgpd-abrir'].dispatch('click');
+  assert.equal(s.els['lgpd-modal'].hidden, false);
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.equal(s.els['lgpd-modal-email'].textContent, '');
+  assert.match(s.els['lgpd-modal-status'].textContent, /Carregando todos os emails/);
+
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === LGPD_URL).length, 0);
+
+  // Se essa tentativa falhar (500), modal mostra erro explícito e mantém confirmação bloqueada.
+  resolveVinculos!({ ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) });
+  await flush();
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.equal(s.els['lgpd-modal-email'].textContent, '');
+  assert.match(s.els['lgpd-modal-status'].textContent, /Não foi possível carregar todos os emails/);
+
+  // Fecha e abre novamente com rede recuperada: openModal() retenta GET /conta/vinculos, lista os 2 emails e libera envio.
+  s.els['lgpd-cancelar'].dispatch('click');
+  assert.equal(s.els['lgpd-modal'].hidden, true);
+  vinculosMode = 'ok';
+  s.els['lgpd-abrir'].dispatch('click');
+  await flush();
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'p@x.com e extra@y.com');
+  assert.equal(s.els['lgpd-modal-listas'].textContent, 'esses emails');
+  assert.equal(s.els['lgpd-confirmar'].disabled, false);
+  assert.equal(s.els['lgpd-modal-status'].hidden, true);
+
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === LGPD_URL).length, 1);
+});
+
+test('PR 2B (#304): acessibilidade do #vinculo-remover-modal (Tab/Shift+Tab/Escape/backdrop) e bloqueio durante DELETE pendente', async () => {
+  let resolveDelete: ((v: FetchResp) => void) | null = null;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidModal',
+    hash: '#perfil',
+    vinculos: {
+      principal: 'p@x.com',
+      login: 'p@x.com',
+      adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+    },
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ email: 'p@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'p@x.com',
+            login: 'p@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        return new Promise((r) => { resolveDelete = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.focus();
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['conta-page'].inert, true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-cancelar']);
+
+  // Tab e Shift+Tab prendem o foco entre Cancelar e Remover email.
+  assert.equal(s.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-confirmar']);
+  assert.equal(s.keydown('Tab', { shiftKey: false }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-cancelar']);
+
+  // Escape fecha e devolve o foco ao botão da linha.
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.activeElement(), remBtn);
+
+  // Clique no backdrop também fecha.
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  s.els['vinculo-remover-modal'].dispatch('click', { target: s.els['vinculo-remover-modal'] });
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+
+  // Durante DELETE pendente: aria-busy, botões desabilitados, Escape/Tab/backdrop bloqueados.
+  remBtn.dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.ok(resolveDelete, 'DELETE pendente');
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), 'true');
+  assert.equal(s.els['vinculo-remover-cancelar'].disabled, true);
+  assert.equal(s.els['vinculo-remover-confirmar'].disabled, true);
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  s.els['vinculo-remover-modal'].dispatch('click', { target: s.els['vinculo-remover-modal'] });
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.keydown('Tab', { shiftKey: false }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-box']);
+
+  resolveDelete!({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), null);
+  assert.equal(s.els['conta-page'].inert, false);
+});
+
+test('PR 2B (#304): remover o próprio login invalida sessionSeq, descarta PUT atrasado e limpa tela se novo GET falhar', async () => {
+  let resolveSlowPut: ((v: FetchResp) => void) | null = null;
+  let failReloadPerfil = false;
+  let principalSrv = 'p@x.com';
+  let loginSrv = 'adic@y.com';
+  let adicionaisSrv = [{ email: 'adic@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }];
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidSep',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (failReloadPerfil) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: principalSrv, name: principalSrv === 'p@x.com' ? 'Conta Antiga' : '', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === PERFIL_URL && m === 'PUT') {
+        return new Promise((r) => { resolveSlowPut = r; });
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: principalSrv, login: loginSrv, adicionais: adicionaisSrv.map((x) => ({ ...x })) }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        principalSrv = loginSrv;
+        adicionaisSrv = [];
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(s.els['f-nome'].value, 'Conta Antiga');
+
+  // Dispara PUT /conta/perfil lento antes de remover o próprio login.
+  s.els['f-nome'].value = 'Nome Que Nao Pode Vazar';
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.ok(resolveSlowPut, 'PUT lento em andamento');
+
+  // Remove o próprio login enquanto o novo GET /conta/perfil retorna 500 -> campos antigos precisam estar limpos.
+  failReloadPerfil = true;
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+
+  assert.equal(s.els['conta-email'].textContent, '');
+  assert.equal(s.els['f-email'].value, '');
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+
+  // Resposta tardia do PUT antigo precisa ser descartada pelo sessionSeq incrementado.
+  resolveSlowPut!({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      email: 'p@x.com',
+      name: 'Nome Que Nao Pode Vazar',
+      role: 'CEO',
+      company: 'Antiga',
+      company_website: 'antiga.com',
+    }),
+  });
+  await flush();
+  assert.equal(s.els['f-nome'].value, '', 'PUT anterior não pode repovoar a conta recém-separada');
+  assert.equal(s.els['f-cargo'].value, '');
+  assert.equal(s.els['f-emp'].value, '');
+});
