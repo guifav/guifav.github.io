@@ -1,7 +1,7 @@
 # Eventos externos do trimestre — sandbox fictício (Q1 2026)
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer eventos reais da
-empresa.** Use pro Dia 26 (QBR) como contexto externo que influenciou
+**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
+Use pro Dia 26 (QBR) como contexto externo que influenciou
 o trimestre. Conecta com [status-semanal-ficticio-trimestre.md](status-semanal-ficticio-trimestre.md)
 e [okrs-q3-time-ficticio.csv](okrs-q3-time-ficticio.csv).
 

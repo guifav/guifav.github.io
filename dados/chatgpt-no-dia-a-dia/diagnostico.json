@@ -71,10 +71,12 @@
       "tagline": "Use Semana 3 com foco em GPT Decisão e Pré-reunião. Semana 4 com planilhas e narrativa de QBR rende muito."
     }
   ],
+  "safetyNotice": "Confira as regras da sua organização antes de usar IA. Se tiver dúvida ou se o uso for proibido, leia as aulas sem enviar nada. Para praticar, use só exemplos fictícios e uma ferramenta autorizada.",
   "hints": {
     "never": "Como você está começando do zero com IA, vale fazer a Semana 1 inteira sem pular nada — ela ensina o jeito de pensar antes da ferramenta.",
     "daily": "Você já usa IA diariamente — pode pular as duas primeiras lições da Semana 1 sem perda e ir direto pro Dia 3 (pesquisa antes de recomendar).",
-    "unknown": "Antes do Dia 4, verifique a política de uso de IA da sua empresa. Dia 12 cobre as perguntas que você precisa responder antes de subir qualquer dado de trabalho.",
-    "forbidden": "Sua empresa proíbe IA externa. Faça o programa em conta pessoal e use os exemplos do sandbox (/cursos/chatgpt-no-dia-a-dia/sandbox/) em vez de material real — Dia 12 cobre como construir sua política e quando consultar Jurídico/Compliance."
+    "unknown": "Confira com sua organização se você pode usar IA nos exercícios. Enquanto tiver dúvida, leia as aulas sem enviar nada. Se ela permitir, use só os exemplos fictícios do curso.",
+    "forbidden": "Enquanto valer a proibição, leia as aulas sem enviar nada. Só use IA se sua organização autorizar a prática com os exemplos fictícios do curso.",
+    "corp-only": "Se sua organização permitir os exercícios com IA, use apenas o plano corporativo autorizado e os exemplos fictícios do curso. Você também pode ler as aulas sem enviar nada."
   }
 }

@@ -1,7 +1,7 @@
 # Job Description — Head de Growth (sandbox fictício)
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer a JD real da pessoa
-do seu time.** Use pro Dia 25 (performance review) como referência de
+**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
+Use pro Dia 25 (performance review) como referência de
 expectativa da função. Esta JD é da fictícia "Lia" das notas de 1:1.
 
 ---

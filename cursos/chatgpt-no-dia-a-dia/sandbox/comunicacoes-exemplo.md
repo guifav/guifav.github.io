@@ -1,6 +1,6 @@
 # Comunicações de exemplo — sandbox fictício
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer seus próprios exemplos.**
+**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
 Use pro Dia 11 (Como Eu Comunico) quando o exercício pedir 3 exemplos
 bons + 2 ruins de comunicação. Os bons aqui têm 3 estilos diferentes pra
 você não copiar um único — escolha o que mais se aproxima do seu jeito ou
