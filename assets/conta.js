@@ -1452,6 +1452,10 @@
     clearChildren(vinculosListEl);
     if (materiaisEmailEl) materiaisEmailEl.textContent = '';
     if (emailsEmailEl) emailsEmailEl.textContent = '';
+    if (vinculosErrMsgEl) vinculosErrMsgEl.textContent = '';
+    if (vinculoModalEmail) vinculoModalEmail.textContent = '';
+    if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
+    if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
     if (vinculosInput) vinculosInput.value = '';
     if (vinculosAddBtn) {
       vinculosAddBtn.disabled = false;
@@ -1743,6 +1747,9 @@
       if (!activeModal()) setBackgroundInert(false);
       setVinculoModalStatus('');
       vinculoRemoveTarget = '';
+      if (vinculoModalEmail) vinculoModalEmail.textContent = '';
+      if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
+      if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
       if (restoreFocus !== false) {
         var target = vinculoLastFocus;
         vinculoLastFocus = null;
@@ -2657,7 +2664,11 @@
         return parseJsonSafe(res).then(function (data) {
           if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
-            if (vinculosInput) vinculosInput.value = '';
+            if (vinculosErrMsgEl) vinculosErrMsgEl.textContent = '';
+    if (vinculoModalEmail) vinculoModalEmail.textContent = '';
+    if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
+    if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
+    if (vinculosInput) vinculosInput.value = '';
             setVinculosFormStatus(
               'Se o endereço puder ser unido, enviamos um link de confirmação para ele. O link é de uso único e vale por 1 hora.',
               'ok'

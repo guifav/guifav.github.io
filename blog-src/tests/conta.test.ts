@@ -4596,4 +4596,62 @@ test('troca direta de UID (A -> B) durante DELETE /conta/vinculos pendente fecha
   await flush();
   assert.equal(s.els['conta-email'].textContent, 'b@x.com');
   assert.equal(s.els['conta-toast'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
+});
+
+test('abrir modal de remoção de vínculo e depois sair ou trocar de conta limpa emails do modal no DOM oculto', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#perfil',
+    fetchFn: async (url) => {
+      if (url === PERFIL_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'a@x.com',
+            login: 'a@x.com',
+            adicionais: [{ email: 'extra-a@y.com', confirmado_em: '2026-12-17T10:00:00Z' }],
+          }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra-a@y.com');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, 'extra-a@y.com');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, 'a@x.com');
+
+  s.els['vinculo-remover-cancelar'].dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
+
+  // Reabre e faz logout via Sair enquanto o modal esteve populado.
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra-a@y.com');
+  s.els['conta-sair'].dispatch('click');
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
 });

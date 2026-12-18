@@ -664,3 +664,22 @@ test('troca direta de UID (A -> B) durante POST /confirmar pendente libera B e d
   assert.equal(s.els['unir-sucesso'].hidden, false);
   assert.match(s.els['unir-sucesso-msg'].textContent, /b@x\.com/);
 });
+
+test('logout limpa emails e resumo no DOM de /conta/unir/', async () => {
+  const s = setupUnir({ hash: '#t=TokLogoutClean123', logged: true, uid: 'UidL' });
+  await flush();
+  assert.equal(s.els['unir-email-principal'].textContent, 'p@x.com');
+  assert.equal(s.els['unir-email-adicional'].textContent, 'a@y.com');
+
+  s.state.logged = false;
+  s.state.uid = null;
+  s.emitWin('guifav-auth-change');
+  await flush();
+
+  assert.equal(s.els['unir-entrar'].hidden, false);
+  assert.equal(s.els['unir-email-principal'].textContent, '');
+  assert.equal(s.els['unir-email-adicional'].textContent, '');
+  assert.equal(s.els['unir-outros-origem'].textContent, '');
+  assert.equal(s.els['unir-outros-lista'].children.length, 0);
+  assert.equal(s.els['unir-resumo-lista'].children.length, 0);
+});

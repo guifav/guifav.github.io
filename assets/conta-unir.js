@@ -287,9 +287,19 @@
     showPanel(revisarEl);
   }
 
+  function clearReviewDom() {
+    if (emailAdicionalEl) emailAdicionalEl.textContent = '';
+    if (emailPrincipalEl) emailPrincipalEl.textContent = '';
+    if (outrosOrigemEl) outrosOrigemEl.textContent = '';
+    clearChildren(outrosListaEl);
+    clearChildren(resumoListaEl);
+    if (outrosWrapEl) outrosWrapEl.hidden = true;
+  }
+
   function invalidateConfirm() {
     confirmReqSeq += 1;
     confirming = false;
+    clearReviewDom();
     if (!confirmed && confirmarBtn) {
       confirmarBtn.disabled = false;
       confirmarBtn.textContent = 'Unir contas';
