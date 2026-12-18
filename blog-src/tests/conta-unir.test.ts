@@ -588,3 +588,79 @@ test('erros e retry em POST /conta/vinculos/confirmar (terminais, 401, 403, erro
   await flush();
   assert.equal(sRetry.els['unir-sucesso'].hidden, false);
 });
+
+test('troca direta de UID (A -> B) durante POST /confirmar pendente libera B e descarta resposta e finally de A', async () => {
+  const token = 'TokTrocaDiretaConfirma123';
+  const resolvers: Record<string, (v: FetchResp) => void> = {};
+  const confirmarTokens: string[] = [];
+
+  const s = setupUnir({
+    hash: `#t=${token}`,
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    fetchFn: async (url, init) => {
+      const auth = init?.headers?.Authorization ?? '';
+      if (url === PEDIDO_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: auth === 'Bearer tok-A' ? 'a@x.com' : 'b@x.com',
+            email: 'extra@y.com',
+            outros: [],
+            resumo: { aulas: 0, salvos: 0, perfil: false },
+          }),
+        };
+      }
+      if (url === CONFIRMAR_URL) {
+        confirmarTokens.push(auth);
+        return new Promise((r) => { resolvers[auth] = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({ ok: false }) };
+    },
+  });
+  await flush();
+  assert.equal(s.els['unir-revisar'].hidden, false);
+
+  // Dispara confirmação por A (fica pendente).
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.deepEqual(confirmarTokens, ['Bearer tok-A']);
+  assert.equal(s.els['unir-btn-confirmar'].disabled, true);
+
+  // Troca direta para UidB enquanto o POST /confirmar de A ainda está pendente.
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['unir-revisar'].hidden, false);
+  assert.equal(s.els['unir-email-principal'].textContent, 'b@x.com');
+  assert.equal(s.els['unir-btn-confirmar'].disabled, false);
+
+  // B deve conseguir disparar sua própria confirmação imediatamente.
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.deepEqual(confirmarTokens, ['Bearer tok-A', 'Bearer tok-B']);
+  assert.equal(s.els['unir-btn-confirmar'].disabled, true);
+  assert.equal(s.els['unir-btn-confirmar'].textContent, 'Unindo...');
+
+  // Resposta tardia de A (mesmo ok ou erro) não altera o estado em andamento de B nem reabilita o botão de B.
+  resolvers['Bearer tok-A']({ ok: false, status: 403, json: async () => ({ ok: false, codigo: 'outra_conta_logada' }) });
+  await flush();
+  assert.equal(s.els['unir-outra-conta'].hidden, true);
+  assert.equal(s.els['unir-revisar'].hidden, false);
+  assert.equal(s.els['unir-btn-confirmar'].disabled, true);
+  assert.equal(s.els['unir-btn-confirmar'].textContent, 'Unindo...');
+
+  // Confirmação de B conclui com sucesso.
+  resolvers['Bearer tok-B']({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, principal: 'b@x.com', adicionais: [{ email: 'extra@y.com' }] }),
+  });
+  await flush();
+  assert.equal(s.els['unir-sucesso'].hidden, false);
+  assert.match(s.els['unir-sucesso-msg'].textContent, /b@x\.com/);
+});

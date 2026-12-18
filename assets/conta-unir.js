@@ -78,6 +78,7 @@
   var pedidoReqSeq = 0;
   var pedidoLoading = false;
   var pedidoLoaded = false;
+  var confirmReqSeq = 0;
   var confirming = false;
   var confirmed = false;
   var terminalError = false;
@@ -286,6 +287,15 @@
     showPanel(revisarEl);
   }
 
+  function invalidateConfirm() {
+    confirmReqSeq += 1;
+    confirming = false;
+    if (!confirmed && confirmarBtn) {
+      confirmarBtn.disabled = false;
+      confirmarBtn.textContent = 'Unir contas';
+    }
+  }
+
   function showEntrarPanel(msg) {
     setStatus(entrarStatusEl, msg || '');
     if (entrarBtn) entrarBtn.disabled = false;
@@ -369,6 +379,7 @@
     if (confirmed || terminalError || !token) return;
     if (!gate || !gate.logged()) {
       if (switchingAccount) return;
+      invalidateConfirm();
       currentUid = null;
       pedidoLoaded = false;
       showEntrarPanel('');
@@ -382,6 +393,7 @@
       }
       if (pedidoLoading) return;
     }
+    invalidateConfirm();
     currentUid = uid;
     pedidoLoaded = false;
     loadPedido(uid);
@@ -445,10 +457,12 @@
           switchingAccount = false;
           if (ok && gate.logged()) {
             setStatus(outraContaStatusEl, '');
+            invalidateConfirm();
             currentUid = null;
             pedidoLoaded = false;
             syncAuth();
           } else if (signedOut && !gate.logged()) {
+            invalidateConfirm();
             currentUid = null;
             pedidoLoaded = false;
             trocarBtn.disabled = false;
@@ -462,6 +476,7 @@
           switchingAccount = false;
           trocarBtn.disabled = false;
           if (signedOut && !gate.logged()) {
+            invalidateConfirm();
             currentUid = null;
             pedidoLoaded = false;
             showEntrarPanel('O login não foi concluído. Entre com a conta que fez o pedido para continuar.');
@@ -479,6 +494,7 @@
         setStatus(confirmarErroEl, 'Não foi possível confirmar a união neste navegador.');
         return;
       }
+      var reqSeq = ++confirmReqSeq;
       var uid = currentUid;
       confirming = true;
       confirmarBtn.disabled = true;
@@ -486,7 +502,7 @@
       setStatus(confirmarErroEl, '');
 
       Promise.resolve(gate.idToken()).then(function (idToken) {
-        if (confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
+        if (reqSeq !== confirmReqSeq || confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
         if (!idToken) {
           showEntrarPanel('Sua sessão expirou. Entre novamente.');
           return;
@@ -499,9 +515,9 @@
           },
           body: JSON.stringify({ token: token })
         }).then(function (res) {
-          if (confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
+          if (reqSeq !== confirmReqSeq || confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
           return parseJsonSafe(res).then(function (data) {
-            if (confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
+            if (reqSeq !== confirmReqSeq || confirmed || terminalError || uid !== currentUid || !gate || !gate.logged()) return;
             if (res && res.ok && data && data.ok) {
               confirmed = true;
               token = '';
@@ -536,9 +552,10 @@
           });
         });
       }).catch(function () {
-        if (confirmed || terminalError || uid !== currentUid) return;
+        if (reqSeq !== confirmReqSeq || confirmed || terminalError || uid !== currentUid) return;
         setStatus(confirmarErroEl, 'Não foi possível confirmar a união agora. Confira sua conexão e tente novamente.');
       }).finally(function () {
+        if (reqSeq !== confirmReqSeq || uid !== currentUid) return;
         confirming = false;
         if (!confirmed && confirmarBtn) {
           confirmarBtn.disabled = false;
@@ -551,6 +568,7 @@
   if (tentarBtn) {
     tentarBtn.addEventListener('click', function () {
       if (confirmed || terminalError || !token) return;
+      invalidateConfirm();
       currentUid = null;
       pedidoLoaded = false;
       syncAuth();
