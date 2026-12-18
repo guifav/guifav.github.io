@@ -82,14 +82,14 @@ export function remetenteDe(raw: string | null): string | null {
 }
 
 // A busca pelos IDs (índice de mensagem), a checagem de permissão e a gravação
-// veem a mesma versão do banco. Uma reentrega do webhook ou outro sinal do
-// mesmo envio não cria ambiguidade. Não escolha site se também há um curso.
+// veem a mesma versão do banco. O contexto vale para todos os IDs citados.
+// Verificamos colisões só no primeiro ID conhecido, sem pular para o próximo.
 const INSERT_RESPOSTA = `WITH citadas AS (
     SELECT mensagem, context, email, ref, campanha, occurred_at, ids.key AS ordem
     FROM json_each(?) AS ids CROSS JOIN engagement_events AS ev
     WHERE ev.source = 'resend' AND ev.mensagem = ids.value
   ), envio AS (
-    SELECT mensagem, context, campanha FROM citadas
+    SELECT mensagem, context, email, ref, campanha FROM citadas
     ORDER BY ordem, (campanha IS NULL), occurred_at DESC LIMIT 1
   )
   INSERT INTO engagement_events (id, context, email, signal, source, ref, occurred_at, recorded_at, campanha, mensagem)
@@ -97,10 +97,17 @@ const INSERT_RESPOSTA = `WITH citadas AS (
   FROM envio
   WHERE NOT EXISTS (SELECT 1 FROM heating_optout WHERE email_hmac = ?)
     AND NOT EXISTS (SELECT 1 FROM citadas WHERE context <> envio.context)
+    AND NOT EXISTS (
+      SELECT 1 FROM citadas AS c
+      WHERE c.mensagem = envio.mensagem AND (
+        c.email <> envio.email OR c.ref IS NOT envio.ref
+        OR (c.campanha IS NOT NULL AND c.campanha IS NOT envio.campanha)
+      )
+    )
     AND (context = 'site' OR (
       context = ? AND ${PERMITIDO}
-      AND NOT EXISTS (SELECT 1 FROM citadas WHERE mensagem <> envio.mensagem OR email <> ? OR ref IS NULL)
-      AND (SELECT count(DISTINCT ref) = 1 AND count(DISTINCT campanha) <= 1 FROM citadas)
+      AND envio.email = ? AND envio.ref IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM citadas WHERE mensagem <> envio.mensagem)
     ))
   ON CONFLICT(id) DO NOTHING`;
 

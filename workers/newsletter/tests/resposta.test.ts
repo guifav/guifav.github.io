@@ -201,11 +201,12 @@ test('remetente inválido não grava; oposição não grava; mesma resposta duas
   assert.equal(respostas(db3).length, 2);
 });
 
-test('vale o primeiro envio citado (In-Reply-To antes de References), mesmo sem campanha', async () => {
+test('site: In-Reply-To precede References mesmo sem campanha e com resposta de outro endereço', async () => {
   const db = banco();
   const { msg } = mensagem({ ...RESPOSTA, 'in-reply-to': ENVIO2, references: `${ENVIO} ${ENVIO2}` });
   assert.equal(await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA), 'gravado');
-  assert.deepEqual([respostas(db)[0].mensagem, respostas(db)[0].campanha], [ENVIO2, null]);
+  const [r] = respostas(db);
+  assert.deepEqual([r.mensagem, r.campanha, r.email], [ENVIO2, null, 'leitor@corp.com']);
 });
 
 test('instante gravado é o da chegada, lido antes do encaminhamento', async () => {
@@ -298,6 +299,31 @@ const CURSO = '<curso-1@ses>';
 const ALUNO = 'aluno@corp.com';
 const respostaCurso = { ...RESPOSTA, from: 'Aluno <Aluno@Corp.com>', 'in-reply-to': CURSO, references: CURSO };
 const config = (db: ReturnType<typeof banco>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
+
+for (const [colisao, email, ref, campanha] of [
+  ['destinatário', 'outro@corp.com', 'em-1', null],
+  ['ref', 'leitor@corp.com', 'em-2', null],
+  ['campanha', 'leitor@corp.com', 'em-1', '92aa9b2d-198c-423b-a15e-e59f3d0bb79e'],
+] as const) {
+  test(`#321: site encaminha sem gravar quando há colisão de ${colisao} no Message-ID escolhido`, async () => {
+    const db = banco();
+    // O conflito aparece logo antes do INSERT, depois de qualquer consulta prévia.
+    const prepare = db.prepare;
+    db.prepare = sql => {
+      if (/INSERT INTO engagement_events/.test(sql)) {
+        db.raw.prepare("UPDATE engagement_events SET email=?, ref=?, campanha=? WHERE id='rs:2'").run(email, ref, campanha);
+      }
+      return prepare(sql);
+    };
+    // Mesmo com outro envio válido em References, não há substituição do envio ambíguo.
+    for (const headers of [RESPOSTA, { ...RESPOSTA, references: ENVIO2 }, { ...RESPOSTA, 'in-reply-to': '' }]) {
+      const { msg, enviados } = mensagem(headers);
+      const resultado = await handleEmail(msg, config(db), () => AGORA);
+      assert.deepEqual(enviados, [DESTINO]);
+      assert.deepEqual([resultado, respostas(db).length], ['nao_responde_envio', 0]);
+    }
+  });
+}
 
 test('#321: ambas as rotas encaminham. O envio original identifica o curso, inclusive em contact e em References', async () => {
   for (const to of ['contact@guifav.dev', 'cursos@guifav.dev']) {

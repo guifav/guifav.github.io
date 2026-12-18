@@ -93,9 +93,10 @@ export async function pararCurso(
           .bind(g[1], quando, ...g, CHATGPT, alvo),
       );
     }
-    // No webhook, quando é o instante assinado. Reentregas não avançam a versão,
-    // mesmo sem histórico por oposição. Dois pedidos humanos no mesmo ms ainda
-    // invalidam duas confirmações. Bounce prevalece sobre uma saída anterior.
+    // A primeira denúncia vence o empate com a opção ativa. A reativação em
+    // curso-emails.ts avança opcao_em além da saída, então a reentrega com
+    // o mesmo instante assinado fica para trás, mesmo sem histórico de heating.
+    // Bounce prevalece e cada pedido humano continua invalidando confirmações.
     const filtro = via === 'webhook'
       ? `AND (opcao_em IS NULL OR opcao_em < ? OR (? = 'bounced' AND status <> 'bounced')
               OR (opcao_em = ? AND emails = 1))`

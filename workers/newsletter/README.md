@@ -316,10 +316,15 @@ No webhook assinado, o contrato esperado é um objeto, conforme os exemplos de
   impede o registro de engajamento. Devolução permanente suspende o endereço
   atingido e denúncia de spam suspende a conta principal, inclusive quando
   vem de um adicional (#304). Isso vale até para a confirmação e independe da
-  oposição. A supressão usa a hora do evento assinado para não avançar a versão
-  a cada reentrega. Uma nova opção de recebimento prevalece sobre uma denúncia
-  anterior. A devolução permanente impede a reativação. Entregas atrasadas não
-  reativam envios.
+  oposição. A devolução permanente impede a reativação. Entregas atrasadas
+  não reativam envios.
+- A primeira denúncia suspende os emails mesmo se a hora assinada coincidir
+  com a adesão. Ao reativar, o Worker grava em `opcao_em` o maior valor entre
+  a hora atual e a opção anterior mais 1 ms, no mesmo UPDATE que incrementa
+  `opcao_versao`. Assim, a reentrega da denúncia anterior não cancela a nova
+  opção nem altera sua versão, mesmo sem histórico de heating. Esse ajuste
+  não muda os horários de envio. Cada descadastro explícito continua
+  invalidando confirmações pendentes, inclusive no mesmo milissegundo.
 
 ### Recebimento e privacidade (#253 e #321)
 
@@ -336,8 +341,11 @@ inválido, com mais de 20 IDs distintos ou com referências a contextos diferent
 seguem para o destino sem registro. O filtro inclui envelope nulo, avisos de entrega, `Auto-Submitted`,
 `Precedence`, `X-Autoreply`, `X-Autorespond` e `List-Id`.
 
-- Para o site continua valendo o primeiro envio conhecido, com preferência
-  pela linha com campanha. A resposta vale 30 pontos, no máximo uma por dia UTC.
+- No site vale o primeiro Message-ID conhecido, mesmo quando a pessoa responde
+  de outro endereço. Se os eventos desse ID divergirem em destinatário ou
+  `ref`, ou indicarem campanhas diferentes, o Worker só encaminha a resposta,
+  sem tentar outro ID. Se apenas parte dos eventos tiver campanha, vale a
+  campanha conhecida. A resposta registrada vale 30 pontos, no máximo uma por dia UTC.
 - No curso, o `From` normalizado deve ser o próprio destinatário. Todas as
   referências conhecidas precisam apontar para um único envio do ChatGPT no
   dia a dia, sem conflito de destinatário, campanha ou identificador. Vale
