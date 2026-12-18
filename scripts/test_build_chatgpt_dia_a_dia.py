@@ -8,6 +8,10 @@ import re
 import build_chatgpt_dia_a_dia as curso
 
 
+AVISO = ("Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. "
+         "Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.")
+
+
 class TestCurso(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,6 +34,34 @@ class TestCurso(unittest.TestCase):
             text = unescape(re.sub(r"<[^>]*>", "", re.sub(
                 r'<input data-slot="(\w+)"[^>]*>', lambda m: "{{" + m[1] + "}}", page)))
             self.verify_text(day, text)
+
+    def test_aviso_unico_antes_dos_exercicios_apenas_nos_dias_15_a_21(self):
+        days = {f'dia/{d["id"]}/index.html': d for d in self.program["weeks"][2]["days"]}
+        self.assertEqual(set(days), {f"dia/week-3-day-{n}/index.html" for n in range(15, 22)})
+        notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{AVISO}</p></aside>'
+        for path, page in self.pages.items():
+            with self.subTest(path=path):
+                self.assertEqual(page.count(AVISO), int(path in days))
+                self.assertEqual(page.count('aria-label="Aviso da semana"'), int(path in days))
+                if path in days:
+                    first = curso.block(days[path]["blocks"][0])
+                    self.assertIn(f"</header>\n{notice}\n{first}", page)
+
+    def test_aviso_vem_do_json_da_semana(self):
+        modified = copy.deepcopy(self.program)
+        self.assertEqual([w["id"] for w in modified["weeks"] if "notice" in w], ["week-3"])
+        self.assertEqual(modified["weeks"][2]["notice"], AVISO)
+        modified["weeks"][2]["notice"] = "Aulas & exercícios"
+        pages = curso.build(modified)
+        for path, page in self.pages.items():
+            with self.subTest(path=path):
+                self.assertEqual(pages[path], page.replace(AVISO, "Aulas &amp; exercícios"))
+
+    def test_rejeita_html_no_aviso(self):
+        modified = copy.deepcopy(self.program)
+        modified["weeks"][2]["notice"] = "<script>alert(1)</script>"
+        with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
+            curso.build(modified)
 
     def verify_text(self, value, text):
         if isinstance(value, dict):

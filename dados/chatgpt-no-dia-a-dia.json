@@ -1320,6 +1320,7 @@
       "weekLabel": "Semana 3",
       "theme": "Construa suas skills (Custom GPTs)",
       "summary": "Cada GPT é um cargo na sua equipe: missão, instruções, conhecimento próprio. Esta semana você cria seis assistentes especializados que poupam preparação repetitiva.",
+      "notice": "Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.",
       "days": [
         {
           "id": "week-3-day-15",
