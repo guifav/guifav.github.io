@@ -1042,19 +1042,43 @@ test('#321 troca de destinatário, de conta ou de assinatura impede replay diver
   }
 });
 
-test('#321 autorização legada sem transporte usa o formato atual uma única vez', async () => {
+test('#321 autorização legada sem transporte usa o formato atual uma única vez a 1 ms do vencimento', async () => {
   const s = montar();
   s.inscrever(um, null);
   const inicio = new Date(START).toISOString();
   s.raw.prepare(`INSERT INTO curso_email_envio
     (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas)
     VALUES (?,?,'boas-vindas:autorizar','reservado',1,?,?,'boas-vindas',1,0)`).run(CHATGPT, um, inicio, inicio);
-  s.avancar(RODADA);
+  s.avancar(DIA - 1);
   await Promise.all([s.rodada(), s.rodada()]);
   assert.equal(s.mensagens.length, 1);
   assert.equal(s.mensagens[0].id, createHash('sha256').update([CHATGPT, um, 'boas-vindas'].join('\n')).digest('hex'));
   assert.deepEqual(s.envios().map(e => [e.chave, e.versao_email, e.estado, e.tentativas]), [['boas-vindas', 1, 'enviado', 1]]);
   assert.equal(s.inscricoes()[0].proxima_aula, 2);
+});
+
+test('#321 autorização legada expira às 24 horas mesmo com envios desligados e não revive se o relógio recuar', async () => {
+  const s = montar();
+  s.inscrever(um, null);
+  const inicio = new Date(START).toISOString();
+  // O diário já enviado impede que a rodada após o recuo gere um lembrete independente.
+  s.raw.prepare(`INSERT INTO curso_email_envio
+    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,dia_envio)
+    VALUES (?,?,'boas-vindas:autorizar','reservado',1,?,?,'boas-vindas',1,0,NULL),
+           (?,?,'diario:2026-12-16','enviado',1,?,?,'nudge',1,0,'2026-12-16')`)
+    .run(CHATGPT, um, inicio, inicio, CHATGPT, um, inicio, inicio);
+  const [reserva, enviado] = s.envios();
+  assert.equal(reserva.versao_email, null);
+  s.env.CURSO_EMAILS_ATIVO = '0';
+  s.avancar(DIA);
+  await s.rodada();
+  const vencidos = s.envios();
+  s.avancar(RODADA - DIA);
+  s.env.CURSO_EMAILS_ATIVO = '1';
+  await s.rodada();
+  assert.equal(s.mensagens.length, 0);
+  assert.deepEqual(vencidos, [{ ...reserva, iniciado_em: null }, enviado]);
+  assert.deepEqual(s.envios(), vencidos);
 });
 
 test('#321 retry em outra instância do módulo usa a versão, o dia e os bytes originais, sem guardar a mensagem', async () => {

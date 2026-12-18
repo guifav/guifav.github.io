@@ -476,7 +476,7 @@ export async function rodadaCurso(env: Env, deps: Clock, agendado = deps.now()) 
   // Fechar a janela de forma irreversível antes de descartar o hash. Sem
   // conta, o mapa já era nulo e não impediria um replay se o relógio recuasse.
   await env.DB.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
-    WHERE curso=? AND versao_email IS NOT NULL AND estado!='enviado' AND iniciado_em<=?`)
+    WHERE curso=? AND estado!='enviado' AND iniciado_em<=?`)
     .bind(CHATGPT, iso(now - DIA)).run();
   // O quarto transporte pode ter sido interrompido antes de gravar o resultado.
   await env.DB.prepare(`UPDATE curso_email_envio SET aulas_marcadas=NULL, dia_id=NULL, dados_aula=NULL, payload_sha256=NULL

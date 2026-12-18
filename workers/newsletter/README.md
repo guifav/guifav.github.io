@@ -117,10 +117,11 @@ válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
 A entrega 5 da #321 prepara os oito modelos e a confirmação. **A publicação
 deste código já troca o remetente dos envios ativos.** A configuração do
 repositório tem `CURSO_EMAILS_ATIVO = "1"`. Esta entrega não altera a chave,
-a agenda, as demais listas nem o roteamento. A liberação é da coordenação,
-depois das aprovações e da prova real descritas em [Ativação futura e
-reversão](#ativação-futura-e-reversão). A [imagem da #306](docs/curso-emails.png)
-é histórica e não serve para aprovar as novas mensagens.
+a agenda, as demais listas nem o roteamento. Para liberar o novo remetente
+à base, seguir a seção
+[Recebimento ativo e liberação do remetente](#recebimento-ativo-e-liberação-do-remetente).
+A [imagem da #306](docs/curso-emails.png) é histórica e não serve para
+aprovar as novas mensagens.
 
 Para validar localmente em `workers/newsletter`, rode `npm test` no Node 22.
 Os testes usam as migrações do painel em SQLite em memória, relógio controlado
@@ -435,41 +436,63 @@ ID citado no lugar dele. A chave vale para as duas rotas, inclusive em paralelo.
 O registro não recebe assunto, corpo, anexos ou cabeçalhos crus. O destino
 privado nunca entra no registro ou nos logs.
 
-### Ativação futura e reversão
+### Recebimento ativo e liberação do remetente
 
-**Pendente de teste externo e autorização.** A prova usa a recepção da
-entrega 4 (#325), com a política e o sincronizador compatíveis. A coordenação
-deve manter o envio regular na versão anterior durante a prova. Não publicar
-o Worker da entrega 5 para realizar esse teste.
+**Roteamento ativo em produção.** Em 18/12/2026, após a integração e a
+publicação da #325, a coordenação confirmou que a regra exata de
+`cursos@guifav.dev` já encaminhava diretamente ao mesmo destino privado
+verificado de `contato@`. Com autorização específica, alterou apenas a ação
+da regra para encaminhar ao Worker `blog-newsletter`. Duas releituras
+confirmaram a nova ação. O matcher, a prioridade, as outras três regras,
+o catch-all desligado, o DNS, os registros MX e o `REPLY_TO` global
+permaneceram inalterados.
 
-1. Conferir que a regra exata de `cursos@guifav.dev` encaminha diretamente
-   ao destino verificado correspondente a `CONTACT_FORWARD_TO`. Se houver
-   divergência, interromper. Não expor o destino em evidências ou no repositório.
-2. Em envio controlado autorizado, fora da fila, usar uma caixa de teste,
+Na próxima fase, conferir se a regra exata continua ativa e aponta para
+`blog-newsletter`. Em caso de divergência, interromper a verificação sem
+alterar a regra. Não expor o destino em evidências ou no repositório.
+
+**Liberação do remetente à base.** Os textos dos emails estão aprovados.
+O aceite da configuração de roteamento não autoriza envios de teste.
+O envio controlado ainda não foi autorizado e não há comprovação de envio
+real. A liberação à base depende da comprovação das tags e da resposta real
+conforme o plano abaixo, salvo decisão expressa posterior do responsável
+pelo projeto.
+
+A prova se aplica apenas à liberação do remetente à base. O merge técnico e
+a migração autorizada (0029) não ativam o novo remetente e podem ocorrer
+independentemente dessa prova.
+
+**Até a liberação, manter o Worker atual em produção.** Com
+`CURSO_EMAILS_ATIVO = "1"`, o deploy da entrega 5 já troca o remetente dos
+envios à base. Não publicar diretamente essa versão com a troca ativa.
+
+**Plano de teste, somente após autorização específica.** Usar a recepção da
+#325, com a política e o sincronizador compatíveis. Não publicar o Worker
+da entrega 5 para realizar o teste.
+
+1. Para o envio controlado, fora da fila, usar uma caixa de teste,
    remetente e resposta em `cursos@guifav.dev` só nesse envio e as tags acima.
    Conferir no webhook real assinado a presença, formato e valores de
    `data.tags`, `data.message_id` e `data.email_id`, a entrega no contexto
    correto e a deduplicação. Validar também os eventos de abertura, clique,
    devolução permanente e spam em testes controlados do provedor.
-   **Sem confirmação das tags na API real, a coordenação não libera a troca.**
-3. **Só com a recepção da #325 publicada e o ok específico do Gui**, trocar apenas a ação
-   da regra exata de `cursos@guifav.dev` para enviar ao Worker `blog-newsletter`.
-   Manter o endereço, a regra de `contact@`, as demais regras, MX, catch-all
-   e `REPLY_TO` global como estão.
-4. Responder de verdade pela caixa de teste ao envio controlado. Conferir
+2. Responder de verdade pela caixa de teste ao envio controlado. Conferir
    recebimento no destino verificado, um único `email_respondido` no contexto
    do curso, nenhuma mudança nas notas e ausência de conteúdo nos registros.
    Testar também uma mensagem sem vínculo e uma resposta de site em `contact@`.
-   Registrar só o resultado agregado. O envio regular depende de liberação posterior.
-5. A publicação da entrega 5 exige o ok do Gui para as prévias, a prova real de
-   resposta concluída, duas revisões aprovadas no mesmo head, CI verde e merge.
-   Só a coordenação publica. Depois do merge, aplicar a migração 0029 no D1
-   `blog-admin` **antes do deploy** e conferir as cinco colunas e os três
-   gatilhos. O Worker
-   anterior continua compatível e deixa a versão nula.
-6. Programar a troca fora do cron, sem sobrepor execuções. Deixar o Worker
-   anterior atender a fila nos horários normais. Desligar o envio para a fila
-   expirar pode perder pedidos e notificações. **Só trocar com a janela vazia.**
+   Registrar só o resultado agregado.
+
+**Publicação da entrega 5.** Só a coordenação publica, após duas revisões
+aprovadas no mesmo head, CI verde, merge e liberação do remetente à base.
+
+1. Depois do merge e **antes do deploy**, aplicar no D1 `blog-admin` somente
+   a migração 0029, a única aprovada para esta entrega. Conferir as cinco
+   colunas e os três gatilhos. O Worker anterior continua compatível e deixa
+   a versão nula.
+2. Após a liberação, programar a troca fora do cron, sem sobrepor execuções.
+   Deixar o Worker anterior atender a fila nos horários normais. Desligar o
+   envio para a fila expirar pode perder pedidos e notificações.
+   **Só trocar com a janela vazia.**
    Esperar também as respostas em voo do formulário e os `waitUntil` dos
    POSTs, que podem começar fora do cron. Repetir esta consulta agregada
    imediatamente antes e depois da troca.
@@ -506,10 +529,12 @@ exigir a pausa pelo controle existente, contabilizar as pendências antes,
 restabelecer o formato compatível a tempo de recuperá-las e registrar
 perdas por expiração separadamente. O descadastro continua disponível.
 
-Para **reverter o roteamento autorizado**, restaurar na mesma regra exata de `cursos@guifav.dev` a ação de
-encaminhamento direto ao mesmo destino verificado e conferir o recebimento.
-Nunca remover a regra. Não alterar MX, outras regras, catch-all ou `REPLY_TO`
-global. Manter a leitura dos eventos legados.
+**Rollback do roteamento.** Na mesma regra exata de `cursos@guifav.dev`,
+restaurar apenas a ação anterior de encaminhamento direto ao mesmo destino
+privado verificado correspondente a `CONTACT_FORWARD_TO`. Reler a configuração.
+**Nunca apagar a regra.** Preservar o matcher, a prioridade, as outras três regras,
+o catch-all desligado, o DNS, os registros MX e o `REPLY_TO` global. Manter
+a leitura dos eventos legados.
 
 ## Remetente
 
