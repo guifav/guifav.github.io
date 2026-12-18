@@ -4655,3 +4655,67 @@ test('abrir modal de remoção de vínculo e depois sair ou trocar de conta limp
   assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
   assert.equal(s.els['vinculo-remover-principal'].textContent, '');
 });
+
+test('POST /conta/vinculos concluído com modal de remoção aberto não apaga emails nem alvo do modal', async () => {
+  let resolveAdd!: (v: FetchResp) => void;
+  let deleteEmail: string | null = null;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidConc',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'a@x.com',
+            login: 'a@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-17T10:00:00Z' }],
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'POST') {
+        return new Promise((r) => { resolveAdd = r; });
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        deleteEmail = JSON.parse(String(init?.body ?? '{}')).email ?? null;
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  s.els['vinculos-novo-email'].value = 'outro@z.com';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  assert.ok(resolveAdd, 'POST /conta/vinculos em andamento');
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra@y.com');
+
+  resolveAdd({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+
+  assert.equal(s.els['vinculos-novo-email'].value, '');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra@y.com');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, 'extra@y.com');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, 'a@x.com');
+
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(deleteEmail, 'extra@y.com');
+});

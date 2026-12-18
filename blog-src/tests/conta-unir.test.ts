@@ -683,3 +683,90 @@ test('logout limpa emails e resumo no DOM de /conta/unir/', async () => {
   assert.equal(s.els['unir-outros-lista'].children.length, 0);
   assert.equal(s.els['unir-resumo-lista'].children.length, 0);
 });
+
+test('logout e troca de conta após sucesso ou erro terminal em /confirmar limpam emails e mensagem de sucesso', async () => {
+  // 1) Sucesso -> refresh mesmo UID preserva sucesso -> logout limpa DOM e oculta sucesso.
+  const sOk = setupUnir({ hash: '#t=TokOkLogout123', logged: true, uid: 'UidA' });
+  await flush();
+  sOk.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(sOk.els['unir-sucesso'].hidden, false);
+  assert.match(sOk.els['unir-sucesso-msg'].textContent, /p@x\.com/);
+
+  // Mesmo UID não perde o painel de sucesso.
+  sOk.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(sOk.els['unir-sucesso'].hidden, false);
+  assert.match(sOk.els['unir-sucesso-msg'].textContent, /p@x\.com/);
+
+  // Logout após sucesso limpa mensagem de sucesso e campos ocultos.
+  sOk.state.logged = false;
+  sOk.state.uid = null;
+  sOk.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(sOk.els['unir-sucesso'].hidden, true);
+  assert.equal(sOk.els['unir-erro'].hidden, false);
+  assert.equal(sOk.els['unir-erro-titulo'].textContent, 'Sessão encerrada');
+  assert.equal(sOk.els['unir-sucesso-msg'].textContent, '');
+  assert.equal(sOk.els['unir-email-principal'].textContent, '');
+  assert.equal(sOk.els['unir-email-adicional'].textContent, '');
+  assert.equal(sOk.els['unir-outros-origem'].textContent, '');
+  assert.equal(sOk.els['unir-outros-lista'].children.length, 0);
+  assert.equal(sOk.els['unir-resumo-lista'].children.length, 0);
+
+  // 2) Sucesso -> troca direta para UID B limpa sucesso e dados ocultos de A.
+  const sSwitch = setupUnir({ hash: '#t=TokOkSwitch123', logged: true, uid: 'UidA' });
+  await flush();
+  sSwitch.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(sSwitch.els['unir-sucesso'].hidden, false);
+
+  sSwitch.state.uid = 'UidB';
+  sSwitch.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(sSwitch.els['unir-sucesso'].hidden, true);
+  assert.equal(sSwitch.els['unir-erro'].hidden, false);
+  assert.equal(sSwitch.els['unir-erro-titulo'].textContent, 'Conta alterada');
+  assert.equal(sSwitch.els['unir-sucesso-msg'].textContent, '');
+  assert.equal(sSwitch.els['unir-email-principal'].textContent, '');
+  assert.equal(sSwitch.els['unir-email-adicional'].textContent, '');
+
+  // 3) Erro terminal em /confirmar -> logout limpa dados ocultos de revisão.
+  const sTerm = setupUnir({
+    hash: '#t=TokTermLogout123',
+    logged: true,
+    uid: 'UidA',
+    fetchFn: async (url) => {
+      if (url === PEDIDO_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'p@x.com',
+            email: 'a@y.com',
+            outros: ['a2@y.com'],
+            resumo: { aulas: 1, salvos: 0, perfil: false },
+          }),
+        };
+      }
+      return { ok: false, status: 410, json: async () => ({ ok: false, codigo: 'pedido_expirado' }) };
+    },
+  });
+  await flush();
+  sTerm.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(sTerm.els['unir-erro'].hidden, false);
+  assert.equal(sTerm.els['unir-erro-titulo'].textContent, 'Link expirado ou já usado');
+
+  sTerm.state.logged = false;
+  sTerm.state.uid = null;
+  sTerm.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(sTerm.els['unir-erro-titulo'].textContent, 'Sessão encerrada');
+  assert.equal(sTerm.els['unir-email-principal'].textContent, '');
+  assert.equal(sTerm.els['unir-email-adicional'].textContent, '');
+  assert.equal(sTerm.els['unir-outros-origem'].textContent, '');
+  assert.equal(sTerm.els['unir-outros-lista'].children.length, 0);
+  assert.equal(sTerm.els['unir-resumo-lista'].children.length, 0);
+});

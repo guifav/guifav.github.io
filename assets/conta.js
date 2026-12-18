@@ -2664,11 +2664,7 @@
         return parseJsonSafe(res).then(function (data) {
           if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
-            if (vinculosErrMsgEl) vinculosErrMsgEl.textContent = '';
-    if (vinculoModalEmail) vinculoModalEmail.textContent = '';
-    if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
-    if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
-    if (vinculosInput) vinculosInput.value = '';
+            if (vinculosInput) vinculosInput.value = '';
             setVinculosFormStatus(
               'Se o endereço puder ser unido, enviamos um link de confirmação para ele. O link é de uso único e vale por 1 hora.',
               'ok'

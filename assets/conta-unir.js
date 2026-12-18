@@ -291,6 +291,9 @@
     if (emailAdicionalEl) emailAdicionalEl.textContent = '';
     if (emailPrincipalEl) emailPrincipalEl.textContent = '';
     if (outrosOrigemEl) outrosOrigemEl.textContent = '';
+    if (sucessoMsgEl) sucessoMsgEl.textContent = '';
+    if (outraContaMsgEl) outraContaMsgEl.textContent = '';
+    setStatus(confirmarErroEl, '');
     clearChildren(outrosListaEl);
     clearChildren(resumoListaEl);
     if (outrosWrapEl) outrosWrapEl.hidden = true;
@@ -386,16 +389,38 @@
   }
 
   function syncAuth() {
-    if (confirmed || terminalError || !token) return;
-    if (!gate || !gate.logged()) {
-      if (switchingAccount) return;
+    var logged = Boolean(gate && gate.logged());
+    if (!logged) {
+      if (switchingAccount && !confirmed && !terminalError) return;
       invalidateConfirm();
       currentUid = null;
       pedidoLoaded = false;
+      if (confirmed || terminalError || !token) {
+        showErrorPanel({
+          titulo: 'Sessão encerrada',
+          msg: 'Você saiu da conta. Feche esta página ou volte para a área da conta.',
+          retry: false,
+          terminal: false
+        });
+        return;
+      }
       showEntrarPanel('');
       return;
     }
     var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+    if (confirmed || terminalError || !token) {
+      if (uid && uid === currentUid) return;
+      invalidateConfirm();
+      currentUid = uid;
+      pedidoLoaded = false;
+      showErrorPanel({
+        titulo: 'Conta alterada',
+        msg: 'Você trocou de conta após encerrar este pedido. Feche esta página ou volte para a área da conta.',
+        retry: false,
+        terminal: false
+      });
+      return;
+    }
     if (uid && uid === currentUid) {
       if (pedidoLoaded) {
         showPanel(revisarEl);
