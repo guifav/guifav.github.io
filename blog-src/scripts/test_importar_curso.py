@@ -71,6 +71,7 @@ class TestImport(unittest.TestCase):
             [range(8), range(8, 15), range(15, 22), range(22, 31)], 1) for n in days}
         self.assertEqual(imp.lessons(), expected)
         original = json.loads(imp.PROGRAM.read_text(encoding="utf-8"))
+        del original["weeks"][2]["notice"]  # Único acréscimo da #321, na Semana 3.
         for week in original["weeks"]:
             for d in week["days"]:
                 del d["aula"]

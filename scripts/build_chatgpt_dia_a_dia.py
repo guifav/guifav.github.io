@@ -167,7 +167,7 @@ def path(day):
 def index(program):
     weeks = []
     for w in program["weeks"]:
-        fields(w, "id weekLabel theme summary days")
+        fields(w, "id weekLabel theme summary days" + (" notice" if "notice" in w else ""))
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
                         f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}</b>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
@@ -191,8 +191,11 @@ def optin():
 </section>"""
 
 
-def lesson(day, days):
+def lesson(day, days, week):
     n = day["aula"]
+    notice = ""
+    if "notice" in week:
+        notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{plain(week["notice"])}</p></aside>\n'
     notes = []
     for item in day.get("explainers", []):
         fields(item, "title body")
@@ -204,7 +207,7 @@ def lesson(day, days):
 <a href="{BASE}#aulas">Todas as aulas</a>
 <header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
 <h1>{plain(day["title"])}</h1><p>{inline(day["subtitle"])}</p></header>
-{blocks(day["blocks"])}
+{notice}{blocks(day["blocks"])}
 <section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
 {''.join(notes)}
 <div class="concluir"><button type="button" data-marcar="{n}" aria-pressed="false" disabled>Marcar como concluída</button></div>
@@ -223,12 +226,12 @@ def landing(program, days):
 {index(program)}"""
 
 
-def render(parts, program, days, day=None):
+def render(parts, program, days, day=None, week=None):
     title = (day["title"] + " | " if day else "") + NAME + " | Guilherme Favaron"
     desc = description(day["subtitle"] if day else program["tagline"])
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
-    body = lesson(day, days) if day else landing(program, days)
+    body = lesson(day, days, week) if day else landing(program, days)
     return f"""<!DOCTYPE html>
 <html lang="pt-BR" data-curso-texto>
 <head>
@@ -327,8 +330,9 @@ def build(program=None):
     # app antigo. As novas aulas precisam da versão que reconhece seu HTML.
     parts["scripts"] = re.sub(r"/assets/track\.js\?v=\d{12}", asset("track.js"), parts["scripts"])
     pages = {"index.html": render(parts, program, days)}
-    for d in days:
-        pages[f'dia/{d["id"]}/index.html'] = render(parts, program, days, d)
+    for w in program["weeks"]:
+        for d in w["days"]:
+            pages[f'dia/{d["id"]}/index.html'] = render(parts, program, days, d, w)
     for action in ("unsubscribe", "confirmar"):
         pages[action + "/index.html"] = private_page(parts, action)
     pages.update({"sandbox/" + name: text for name, text in SANDBOX.items()})
