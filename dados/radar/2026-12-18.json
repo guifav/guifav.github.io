@@ -1,0 +1,116 @@
+{
+ "schema": 2,
+ "data": "2026-12-18",
+ "nome": "Permissões por parâmetro e prova do Signal",
+ "resumo": "Claude Code 2.1.352 aceita regras por parâmetro de ferramenta MCP; agentes provam propriedades de segurança do código de máquina do libsignal.",
+ "abertura": "Os dois sinais do dia tratam de confiança em software operado ou verificado por agentes: um no controle do que o agente pode fazer, outro na prova do que o código faz. Em 17 de dezembro de 2026, o Claude Code 2.1.352 passou a aceitar regras de negar e de perguntar sobre um parâmetro de uma ferramenta MCP, deu às organizações um ajuste gerenciado para trocar um plugin por uma cópia aprovada e avisou que, a partir de 5 de janeiro de 2027 ou depois, todas as assinaturas pagas atrás de proxy ou de autoridade certificadora própria vão enviar parte dos pedidos a caminhos sob `/v1/messages/`. Um dia antes, pesquisadores do Google DeepMind e do Google apresentaram o AlphaProof Code, em que agentes escreveram cerca de 4,0 milhões de linhas de provas em Lean sobre propriedades de segurança do código de máquina compilado do libsignal, apoiadas em especificações revisadas por humanos. O fio comum é onde a confiança passa a morar: na regra que olha o argumento da chamada e na especificação que a prova cumpre.",
+ "sinais": [
+  {
+   "titulo": "Claude Code 2.1.352 aceita regras por parâmetro de ferramenta MCP e muda caminhos atrás de proxy",
+   "ancora": "claude-code-2-1-352",
+   "entidades": [
+    "Claude Code",
+    "MCP",
+    "pluginRedirects",
+    "OpenTelemetry",
+    "proxy corporativo"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou o Claude Code 2.1.352 na tarde de 17 de dezembro de 2026, no horário de Brasília. Os arquivos de configuração passam a aceitar regras de negar (deny) e de perguntar (ask) sobre um parâmetro de uma ferramenta MCP, como `mcp__github__create_pull_request(repo:acme*)`. O ajuste gerenciado `pluginRedirects` permite à organização mover os usuários de um plugin para uma cópia aprovada num marketplace que ela administra, mantendo o estado de ativação e as opções não secretas do plugin. O `/code-review --stack` revisa numa só execução um branch e os branches sobre os quais ele está empilhado, com os achados agrupados por branch, e com `--comment` cada achado vai para o pull request do seu branch. A variável `OTEL_LOG_TOOL_NAMES` registra os nomes de servidores MCP, skills e plugins, sem as entradas das ferramentas, nos eventos de ferramenta, `skill_activated` e `plugin_loaded` do OpenTelemetry. Nas sessões Pro, Max e Ultra com certificado ou configuração de TLS próprios, parte dos pedidos ao modelo já passa a usar caminhos sob `/v1/messages/`, e as notas avisam que, a partir de 5 de janeiro de 2027 ou depois, todas as assinaturas pagas atrás de proxy ou de autoridade certificadora própria vão enviar parte dos pedidos a esses caminhos; as regras de proxy devem casar o prefixo `/v1/messages`. No runner auto-hospedado, duas mudanças são marcadas como incompatíveis: os textos de log mudaram, e `may be severed` e `NOT reaching the child` dão lugar a linhas `WARNING` com `NOT delivered` ou `never acked`; e o `EnterWorktree`, com a confiança de workspace, passa a recusar um submódulo ou um repositório com que a sessão não começou. A versão também corrige sessões headless, do SDK e na nuvem que perdiam a conversa anterior ao serem retomadas, e resultados do `claude -p` que traziam só a última parte da resposta, ou nada quando a resposta terminava em raciocínio.",
+   "o_que_significa": "A regra de negar ou de perguntar passa a poder olhar o valor de um parâmetro da chamada MCP, o que permite, por exemplo, pedir confirmação para abrir pull requests fora dos repositórios da organização sem bloquear a ferramenta inteira. As notas falam só de regras de negar e de perguntar, não de permitir, e mostram a sintaxe apenas pelo exemplo. O `pluginRedirects` trata a distribuição de plugins como questão de cadeia de suprimentos: a organização pode trocar o plugin público por uma cópia que ela revisou, sem que o usuário perca a ativação e as opções não secretas. A mudança de caminhos é a que mais pede ação de infraestrutura: um proxy corporativo que libera só caminhos exatos pode bloquear pedidos do Claude Code, já agora nas sessões Pro, Max e Ultra com TLS próprio e, a partir de 5 de janeiro de 2027 ou depois, em todas as assinaturas pagas atrás de proxy ou de autoridade certificadora própria. As notas não trazem avaliação independente das novas regras.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "uma linha nos arquivos de configuração, no formato do exemplo das notas, pode pedir confirmação antes de o agente usar uma ferramenta MCP sobre um repositório ou recurso fora do escopo da equipe."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "o `OTEL_LOG_TOOL_NAMES` permite auditar quais servidores MCP, skills e plugins foram usados sem gravar as entradas das ferramentas, que podem conter dado de cliente."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "redes com proxy corporativo ou autoridade certificadora própria precisam liberar o prefixo `/v1/messages`, já para as sessões Pro, Max e Ultra com TLS próprio e, para as demais assinaturas pagas, antes de 5 de janeiro de 2027, e o `pluginRedirects` permite padronizar plugins revisados em toda a organização."
+    }
+   ],
+   "segmento": "Equipes que usam o Claude Code com servidores MCP, plugins e redes corporativas com proxy, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas oficiais da versão no repositório público. As notas descrevem as regras por parâmetro só por um exemplo e não trazem teste independente de como elas tratam variações do valor; 5 de janeiro de 2027 é a data mais cedo anunciada para a mudança de caminhos em todas as assinaturas pagas, não uma data fixa.",
+   "o_que_fazer": "Atualizar para a 2.1.352 e escrever regras de perguntar ou de negar por parâmetro para as ferramentas MCP que agem fora da empresa, como a criação de pull requests, testando cada regra com um valor permitido e um proibido antes de distribuí-la. Em redes com proxy ou autoridade certificadora própria, liberar o prefixo `/v1/messages` nas regras do proxy já para as sessões Pro, Max e Ultra com TLS próprio e, para as demais assinaturas pagas, antes de 5 de janeiro de 2027. Onde houver runner auto-hospedado, trocar os alertas que procuravam `may be severed` ou `NOT reaching the child` pelas linhas `WARNING` com `NOT delivered` ou `never acked`, e revisar os fluxos em que o `EnterWorktree` entra em submódulos ou em repositórios com que a sessão não começou, usando `cd` ou `--add-dir` no wrapper, como indicam as notas. Avaliar o `pluginRedirects` para os plugins que a organização já revisa.",
+   "acao": "Liberar já o prefixo `/v1/messages` no proxy corporativo usado pelo Claude Code e testar regras por parâmetro nas ferramentas MCP.",
+   "o_que_monitorar": "A documentação da sintaxe das regras por parâmetro, testes independentes de como elas tratam variações do valor, a data efetiva da mudança de caminhos para todas as assinaturas pagas e se outros agentes de código adotam regras por argumento.",
+   "fontes": [
+    {
+     "nome": "Claude Code 2.1.352, notas da versão",
+     "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.352"
+    }
+   ]
+  },
+  {
+   "titulo": "AlphaProof Code prova propriedades de segurança do código de máquina do libsignal com agentes",
+   "ancora": "alphaproof-code-libsignal",
+   "entidades": [
+    "AlphaProof Code",
+    "Lean",
+    "libsignal",
+    "Signal",
+    "verificação formal"
+   ],
+   "o_que_aconteceu": "Pesquisadores do Google DeepMind e do Google publicaram no arXiv, na manhã de 16 de dezembro de 2026, no horário de Brasília, o AlphaProof Code, um sistema em que humanos e agentes de IA escrevem juntos especificações no assistente de provas Lean e agentes autônomos escrevem provas checadas por máquina. Com ele, os autores verificaram propriedades de segurança do código de máquina compilado do libsignal, a implementação de referência do protocolo Signal: o executável verificado é um build reproduzível, sem modificação no código, do libsignal v0.105.4 para Linux em Arm de 64 bits (AArch64), e builds de produção para celular com outras opções de compilação, outros linkers ou outras interfaces de sistema ficam fora do escopo formal. As provas somam cerca de 4,0 milhões de linhas de Lean e se apoiam em cerca de 15 mil linhas de especificações próprias do Signal revisadas por humanos e numa formalização reutilizável de cerca de 15 mil linhas da semântica de código de máquina Arm. Segundo os autores, são as primeiras provas de segurança para o código compilado sem modificação de uma implementação criptográfica amplamente implantada. As propriedades provadas incluem sigilo futuro (forward secrecy), segurança pós-comprometimento e confidencialidade e autenticidade das mensagens contra atacantes clássicos, e a garantia de que conversas gravadas continuam secretas mesmo contra futuros atacantes quânticos. O projeto levou cerca de 20 pessoas-semana de trabalho humano, gasto em dirigir os agentes e em escrever e revisar especificações, e nenhum autor escreveu código de prova. Para testar se as especificações pegam erros reais, os autores reintroduziram quatro vulnerabilidades já corrigidas do libsignal, avaliaram 17 defeitos sintéticos e 46 defeitos realistas escritos de forma independente e provaram em Lean que os executáveis com defeito dentro do escopo violam as especificações. As especificações e as provas estão públicas num repositório do Google DeepMind.",
+   "o_que_significa": "A verificação formal sempre esbarrou no custo: segundo o artigo, a prova do microkernel seL4 levou onze pessoas-ano e a do compilador CompCert, seis, e nos dois casos o código foi escrito pensando na verificação. Aqui os agentes provaram propriedades de um código de produção já existente, como sai do compilador, com cerca de 20 pessoas-semana de esforço humano. Os autores tiram duas lições: verificar código de máquina sem modificação em escala passou a ser prático, e o gargalo da verificação formal saiu das provas e foi para as especificações, que precisam capturar a intenção humana. A garantia vale até onde vão as especificações e as suposições: as provas cobrem sessões entre duas partes, não grupos nem vários dispositivos, ainda não estabelecem segurança pós-comprometimento contra atacantes quânticos nem descartam vazamentos por tempo de execução, e supõem que o hardware e o sistema operacional se comportam como especificado.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "não há ferramenta pronta para adotar; o que se aproveita já é o método dos autores para testar uma especificação, reintroduzindo falhas já corrigidas para ver se ela as rejeita."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "componentes de criptografia e autenticação ganham um caminho, ainda de pesquisa, para garantias sobre o código de máquina que de fato roda, e não só sobre o código-fonte, o que tira o compilador da lista do que precisa ser confiado."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "equipes de segurança que avaliam fornecedores podem passar a perguntar o que foi provado, sobre qual especificação, para qual build e com quais suposições, já que a prova transfere a confiança para as especificações, a semântica da máquina e o kernel do Lean, que continuam precisando de auditoria."
+    }
+   ],
+   "segmento": "Equipes de segurança, criptografia e plataformas críticas que avaliam garantias formais para software de produção, B2B e B2C, global.",
+   "evidencia": "Evidência parcial: preprint de 56 páginas com as especificações e as provas em Lean publicadas, sem revisão por pares nem replicação independente. As provas são checadas pelo kernel do Lean, mas a confiança depende das especificações, da semântica de Arm e Linux, das suposições criptográficas e do modelo de atacante, que fazem parte da base confiável declarada pelos autores.",
+   "o_que_fazer": "Antes de citar o resultado como garantia de um componente, ler as seções de limitações e de base confiável do artigo e registrar o que ficou de fora: grupos, vários dispositivos, vazamentos por tempo, segurança pós-comprometimento contra atacantes quânticos e builds diferentes do verificado. Em revisões de código assistidas por agentes, adotar o teste de fidelidade dos autores: reintroduzir falhas já corrigidas e conferir que os testes ou as especificações as rejeitam. Quem tem equipe de métodos formais pode reproduzir a verificação a partir do repositório público antes de considerar o método para código próprio.",
+   "acao": "Reintroduzir falhas já corrigidas num componente crítico e conferir que os testes ou as especificações as rejeitam.",
+   "o_que_monitorar": "Replicação por outros grupos, a extensão das provas a grupos, vários dispositivos, segurança pós-comprometimento contra atacantes quânticos e vazamentos por tempo, e a aplicação do método a outros alvos além do libsignal.",
+   "fontes": [
+    {
+     "nome": "Formally Verifying Signal's Security at the Machine-Code Level",
+     "url": "https://arxiv.org/abs/2612.26424"
+    },
+    {
+     "nome": "google-deepmind/code-verification, especificações e provas em Lean",
+     "url": "https://github.com/google-deepmind/code-verification"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Prova formal transfere a confiança",
+  "subtitulo": "A máquina confere a prova; a especificação continua humana.",
+  "paragrafos": [
+   "Testes, fuzzing e revisão de código revelam defeitos, mas não estabelecem a ausência deles. A verificação formal faz outra pergunta: dado um enunciado matemático do que o programa deve cumprir, a especificação, é possível provar que o programa o cumpre? Num assistente de provas como o Lean, definições, enunciados e provas são escritos como código, e um programa pequeno e confiável, o kernel, confere cada passo. Se a prova passa pelo kernel, ela vale, quem quer que a tenha escrito, inclusive um agente.",
+   "Por isso a confiança se desloca. Quem lê o resultado não precisa confiar nos milhões de linhas de prova, mas precisa confiar no que elas provam: os enunciados, as definições de que eles dependem e os modelos do ambiente. No AlphaProof Code, os autores declaram como base confiável cerca de 30 mil linhas, entre as especificações do Signal e a semântica de Arm e Linux, além das suposições criptográficas, do modelo de atacante, dos scripts de build reproduzível e do kernel do Lean; as provas e o compilador Rust ficam fora dessa base.",
+   "Provar no nível do código de máquina, e não do código-fonte, tira um elo da corrente: segundo os autores, uma prova sobre o código-fonte ainda pode ser invalidada por um erro do compilador ou por um modelo errado da linguagem. A especificação, porém, continua difícil: uma prova garante que o código cumpre a especificação, não que a especificação exclua todo defeito que importa. Por isso os autores testaram as especificações contra falhas conhecidas e injetadas, para medir se elas rejeitam o que deveriam rejeitar."
+  ]
+ },
+ "ruido": [
+  "Os pré-lançamentos 0.179.0-alpha.5.2, 0.180.0-alpha.3, 0.180.0-alpha.4 e 0.180.0-alpha.5 do Codex, publicados entre a tarde de 17 de dezembro de 2026 e a madrugada de 18 de dezembro de 2026, no horário de Brasília, trazem no corpo só o nome da versão."
+ ],
+ "metodo": {
+  "fontes": "Coletas automáticas de 17 de dezembro de 2026. A da manhã reuniu 880 itens: GitHub 163, arXiv 123, Hugging Face 85, blogs oficiais 263, X 97 e YouTube 149. A da noite reuniu 371 itens: GitHub 163, arXiv 123 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 20 repositórios de ferramentas de IA, dos quais 20 responderam, conferiu datas e versões publicadas até a madrugada de 18 de dezembro de 2026 e acrescentou 8 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.259 brutos, 1.103 após remover 104 itens já vistos na manhã e 52 na noite, 18 candidatos avaliados e dois publicados.",
+  "contagem": {
+   "brutos": 1259,
+   "novos": 1103,
+   "candidatos": 18,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 17 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios, e os itens dessas fontes na coleta da manhã são resultados de busca sem data de publicação, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.",
+   "As notas do Claude Code 2.1.352 mostram as regras por parâmetro só por um exemplo, sem a sintaxe completa.",
+   "O AlphaProof Code é um preprint sem revisão por pares nem replicação independente, e as provas cobrem um build do libsignal v0.105.4 para Linux em AArch64 e sessões entre duas partes."
+  ]
+ },
+ "correcoes": []
+}
