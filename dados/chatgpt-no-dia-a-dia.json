@@ -2670,7 +2670,7 @@
             {
               "type": "prompt-fillable",
               "label": "Cole no Codex se for compartilhar",
-              "body": "Leia só uma-pagina.md. Escreva uma-pagina-publica.md com o objetivo, o pedido e o resultado de um exercício fictício do curso. Se encontrar nomes, dados internos ou algo que identifique uma pessoa, pare e indique qual parte preciso rever sem reproduzir os dados."
+              "body": "Leia só uma-pagina.md. Escreva uma-pagina-publica.md com o objetivo, o pedido e o resultado de um exercício fictício do curso. Omita os nomes dos personagens fictícios, como Lia ou Pedro, e continue o exercício. Se encontrar dados internos, informações que identifiquem uma pessoa real ou tiver dúvida sobre a origem de um exemplo, pare e indique qual parte preciso rever sem reproduzir os dados."
             },
             {
               "type": "subheading",

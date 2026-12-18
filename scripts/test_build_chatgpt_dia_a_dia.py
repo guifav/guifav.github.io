@@ -161,6 +161,18 @@ class TestCurso(unittest.TestCase):
                     self.assertIn(activity, article)
                     self.assertLess(article.index("</aside>", article.index(notice)), article.index(activity))
 
+    def test_prompt_de_compartilhamento_do_dia_30(self):
+        prompts = re.findall(
+            r'<h3>Cole no Codex se for compartilhar</h3><div class="prompt-body">(.*?)</div>',
+            self.article(30), re.S,
+        )
+        self.assertEqual(prompts, [
+            "Leia só uma-pagina.md. Escreva uma-pagina-publica.md com o objetivo, o pedido e o resultado "
+            "de um exercício fictício do curso. Omita os nomes dos personagens fictícios, como Lia ou Pedro, "
+            "e continue o exercício. Se encontrar dados internos, informações que identifiquem uma pessoa real "
+            "ou tiver dúvida sobre a origem de um exemplo, pare e indique qual parte preciso rever sem reproduzir os dados."
+        ])
+
     def test_aviso_fixo_no_resultado_do_dia_0_sem_respostas(self):
         notice = ("Confira as regras da sua organização antes de usar IA. Se tiver dúvida ou se o uso for proibido, "
                   "leia as aulas sem enviar nada. Para praticar, use só exemplos fictícios e uma ferramenta autorizada.")
