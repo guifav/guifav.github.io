@@ -1304,20 +1304,25 @@
     {
       "id": "week-3",
       "weekLabel": "Semana 3",
-      "theme": "Construa suas skills (Custom GPTs)",
-      "summary": "Os exemplos desta semana mostram como organizar instruções para tarefas que se repetem, como preparar uma reunião ou revisar um comunicado.",
-      "notice": "Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.",
-      "requirements": "Estou atualizando os exercícios sobre GPTs personalizados. A OpenAI desativou esse recurso na maioria das contas em dezembro de 2026.",
+      "theme": "Um assistente para as tarefas que se repetem",
+      "summary": "Prepare a conversa com a Lia e guarde o roteiro. Use as mesmas instruções para resumir a semana, revisar um email, conversar com a equipe e comparar opções. Depois, mude uma instrução e teste de novo.",
+      "requirements": "Use uma conversa do ChatGPT e uma nota à parte para guardar o roteiro do assistente.",
+      "sharedPrompt": {
+        "type": "prompt-fillable",
+        "label": "Roteiro do assistente",
+        "body": "Você é meu assistente. Ajude a preparar conversas, revisar textos e comparar opções. Escreva em português brasileiro e siga o formato do pedido.\nUse apenas os fatos do caso fictício desta mensagem. Deixe claro o que é sugestão. Se faltar uma informação, diga o que falta."
+      },
+      "noScript": "Sem JavaScript, selecione e copie o texto dos quadros pelo navegador. Ao terminar, anote a conclusão da aula na sua nota. O site não salva o progresso nesse modo.",
       "days": [
         {
           "id": "week-3-day-15",
           "weekdayLabel": "Dia 15",
-          "title": "GPT Preparador de 1:1",
-          "subtitle": "O exemplo do Preparador de 1:1 usa a Lia da equipe fictícia para sugerir tópicos, perguntas e ações.",
+          "title": "Monte e teste seu assistente",
+          "subtitle": "Guarde as instruções do assistente e teste o roteiro com as notas fictícias da Lia. Que pergunta você levaria para a reunião?",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Um GPT personalizado reunia instruções, arquivos de referência e recursos para tarefas que se repetem."
+              "content": "Quando preparo uma reunião, gosto de voltar ao último combinado. No caso da Lia, quero saber se ela conseguiu reservar tempo para criar as campanhas."
             },
             {
               "type": "callout",
@@ -1327,61 +1332,54 @@
             },
             {
               "type": "paragraph",
-              "content": "Se você ainda tiver acesso ao recurso, use a versão fictícia do Sobre Meu Time do Dia 10. Você também pode acompanhar o exemplo lendo as instruções e o teste."
+              "content": "Seu assistente é um roteiro que você guarda numa nota fora do ChatGPT. Você escreve as instruções uma vez e troca o caso a cada uso. Ao colar os dois juntos, você pode começar uma conversa do zero, sem depender da memória do ChatGPT."
             },
             {
               "type": "numbered",
               "steps": [
-                "Vá em chatgpt.com → seu nome (canto superior direito) → Meus GPTs → Criar.",
-                "No editor que aparece, escolha aba 'Configurar' (Configure) — você define manualmente em vez de chat com ele.",
-                "Nome: Preparador de 1:1.",
-                "Descreva a tarefa como preparação de reuniões individuais com a equipe fictícia do exercício."
+                "Use só o caso fictício desta página. Deixe de fora dados pessoais e corporativos.",
+                "Selecione o texto do primeiro quadro, “Roteiro do assistente”, e copie para uma nota chamada “Meu assistente”.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT e cole o roteiro da nota. Logo abaixo, cole o caso da Lia e envie tudo na mesma mensagem."
               ]
             },
             {
-              "type": "paragraph",
-              "content": "Cole as instruções abaixo no campo 'Instruções'."
+              "type": "shared-prompt"
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole nas Instruções do GPT",
-              "body": "Você é meu preparador de reuniões 1:1. Quando eu mandar o nome de um personagem da equipe fictícia, você prepara a próxima reunião com base no documento 'Sobre Meu Time' que está no conhecimento.\n\nFormato fixo de output:\n\n1. **Resumo**: 1 parágrafo sobre quem é a pessoa, função, ponto forte e desafio atual.\n2. **3 tópicos pra abrir**: ordenados por impacto, baseados no que está acontecendo agora pro time/pra ela.\n3. **Perguntas a fazer**: 4 a 6, mistura de tarefas concretas + perguntas sobre como ela está.\n4. **1 ponto pra eu fechar**: ação que eu prometi/deveria entregar pra ela.\n\nSe o nome faltar ou estiver fora do exemplo, peça que eu escolha um personagem do documento fictício.\n\nEscreva em português brasileiro, direto, sem corporativês."
+              "label": "O caso da Lia",
+              "body": "Vou conversar com a Lia. Estas são as notas da nossa última reunião fictícia.\nLia está dividida entre a prospecção de clientes e a criação de campanhas. A diretoria aprovou uma vaga para a equipe. A vaga continua aberta. Combinamos que Lia reservaria duas horas por dia para criar as campanhas.\nPrepare uma pauta com uma pergunta para saber como foi esse combinado e uma ação que eu possa oferecer à Lia."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, use só o Sobre Meu Time com Lia e Pedro, do Dia 10.",
-                "As notas do exercício bastam para preparar as perguntas. Deixe de fora acessos a outras fontes.",
-                "Salve."
+                "A pergunta menciona as duas horas e deixa a Lia contar se conseguiu usá-las?",
+                "A ação é algo que você pode fazer enquanto a vaga está aberta? Corte qualquer frase que já dê a contratação como certa."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Agora teste. Numa conversa nova com o GPT (clique em 'Visualizar' ou abra-o no menu de GPTs), digite só:"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Lia, da equipe fictícia do Dia 10."
+              "content": "Eu diria “Lia, como foi tentar reservar as duas horas para criar as campanhas? Posso assumir a prospecção de quarta para você ter esse tempo livre.” As duas horas estão nas notas. A oferta de ajuda na quarta é uma sugestão minha."
             },
             {
               "type": "paragraph",
-              "content": "Compare o resumo, os tópicos, as perguntas e a ação sugerida com as notas fictícias da Lia. Se faltar contexto, confira os trechos do exemplo que você usou."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: GPT Status Semanal."
+              "content": "**Pode marcar a aula como concluída** quando tiver guardado o roteiro e escolhido uma pergunta e uma ação que façam sentido para a Lia."
             }
           ],
-          "takeaway": "GPT bem feito poupa preparação repetitiva sem virar conversa de novo.",
+          "takeaway": "Guarde as instruções que você quer repetir. Deixe os fatos de cada reunião junto do pedido.",
           "explainers": [
             {
-              "title": "Posso compartilhar GPTs com meu time?",
-              "body": "Mantenha o exercício privado. Para demonstrar a ideia, mostre só a pauta fictícia depois de conferir o texto e o que aparece na tela."
+              "title": "O que fica na nota?",
+              "body": "Só as instruções do primeiro quadro. Se você guardar a história da Lia junto, pode acabar levando a vaga aberta para uma conversa sobre outro assunto."
             },
             {
-              "title": "GPT lembra de conversas anteriores?",
-              "body": "Use só o contexto fictício necessário para esta reunião. Confira se cada pergunta faz sentido com as notas da Lia."
+              "title": "E se eu começar por outra aula?",
+              "body": "O roteiro está em todas as aulas desta semana. Salve a conversa atual numa nota à parte antes de abrir outra. Depois, cole o roteiro e o caso da aula na mesma mensagem. No teste de 18 de dezembro de 2026 com o ChatGPT na web em português e sem login, a opção “Novo chat” abriu a tela “Limpar chat atual?” com o aviso de que a conversa seria perdida."
             }
           ],
           "aula": 16
@@ -1389,12 +1387,12 @@
         {
           "id": "week-3-day-16",
           "weekdayLabel": "Dia 16",
-          "title": "GPT Status Semanal",
-          "subtitle": "Hoje: GPT que transforma bullets crus em status pra diretoria no seu padrão. ~15 min.",
+          "title": "Resuma a semana para a diretoria",
+          "subtitle": "Resuma para a diretoria a semana fictícia de José e Sandra. Confira o que foi entregue e o que ainda depende de aprovação.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "O Status Semanal é o caso onde 'Como Eu Comunico' brilha. O GPT usa esse documento pra escrever no seu tom."
+              "content": "Quando leio um resumo para a diretoria, procuro o que ainda está pendente. Neste caso, a equipe já pode receber o cliente ou ainda espera uma aprovação?"
             },
             {
               "type": "callout",
@@ -1405,77 +1403,76 @@
             {
               "type": "numbered",
               "steps": [
-                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
-                "Nome: Status Semanal.",
-                "Descrição: 'Transforma meus bullets crus em status pra diretoria.'"
+                "O caso fictício está todo nesta página. Deixe de fora anexos, dados pessoais e dados corporativos.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
+                "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
               ]
             },
             {
+              "type": "shared-prompt"
+            },
+            {
               "type": "prompt-fillable",
-              "label": "Cole nas Instruções",
-              "body": "Você é meu redator de status semanal pra diretoria. Use os fatos da semana fictícia que eu vou passar e prepare um rascunho pra eu revisar.\n\nFormato:\n- Abertura curta (1 frase) com o que mais importa da semana.\n- Seção 'Entregas': 2-4 bullets do que foi terminado, com impacto se cabível.\n- Seção 'Riscos / Atenção': 1-3 bullets do que está ameaçado, com mitigação que estou aplicando.\n- Seção 'Próxima semana': 1-3 bullets do que vou priorizar.\n- Fecho: 1 frase, geralmente convidativa ('Tragam perguntas Q' ou similar).\n\nUse o documento 'Como Eu Comunico' que está no meu conhecimento como referência de tom — comprimento de frase, distribuição de detalhe, vocabulário. Não use corporativês.\n\nSe os bullets que eu mandar estiverem ambíguos ou faltarem dado de impacto, pergunte antes de escrever — não invente número.\n\nPortuguês brasileiro."
+              "label": "A semana de José e Sandra",
+              "body": "Resuma esta semana fictícia para a diretoria em quatro linhas. Use os títulos Entregas, Risco, Pendência e Próximo passo.\nNa quarta, lançamos a nova busca. Contratamos José para liderar a equipe de crescimento. A entrada de um cliente atrasou porque falta a aprovação do jurídico do cliente. Os cancelamentos aumentaram e a meta de retenção está em risco. Na próxima semana, vou rever os cancelamentos com Sandra."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Use o Como Eu Comunico feito com os cinco textos fictícios do Dia 11.",
-                "Para este exemplo, deixe de fora a agenda, o Drive e outras fontes de trabalho.",
-                "Salve."
+                "A busca e a contratação de José aparecem entre as entregas? A entrada do cliente precisa ficar nas pendências.",
+                "A meta de retenção aparece como risco? Confira se a revisão com Sandra ficou para a próxima semana."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Use a semana fictícia abaixo. José e Sandra são personagens do exercício."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Semana fictícia com os personagens José e Sandra\n- Lançamos a feature X (entregue na quarta, 50% mais rápido que estimado)\n- Onboarding novo de cliente Y atrasou — depende de aprovação jurídica que tá com a counterparty\n- Contratei o José pra liderar o squad de growth\n- Q4 OKR de retenção tá em risco — churn subiu 0.8% mês passado\n- Próxima semana: kickoff com o José, plano de rollback se churn não cair, review com a Sandra"
+              "content": "Compare “O jurídico aprovou a entrada do cliente” com “A entrada do cliente atrasou e depende da aprovação do jurídico dele”. Só a segunda frase cabe no resumo. Se a primeira aparecer, troque a linha inteira."
             },
             {
               "type": "paragraph",
-              "content": "Resultado bom: status na sua voz, com os fatos certos, sem fluff. Se ficou seco ou genérico, edite as instruções (ex: adicione 'Mantenha tom firme mas não frio. Use exemplos concretos quando possível')."
+              "content": "**Pode marcar a aula como concluída** quando tiver as quatro linhas conferidas e souber dizer de quem depende a aprovação."
             },
             {
-              "type": "rubric",
-              "title": "Status do GPT — está em forma vs precisa ajuste",
-              "criteria": [
-                {
-                  "criterion": "Estrutura presente",
-                  "good": "Abertura curta + Entregas + Risco/Atenção + Próxima semana + Fecho",
-                  "bad": "Bullets soltos sem seções"
-                },
-                {
-                  "criterion": "Risco com mitigação",
-                  "good": "\"Churn subiu — vou aplicar plano de rollback se não cair em 2 semanas\"",
-                  "bad": "\"Risco: churn alto\""
-                },
-                {
-                  "criterion": "Dado quantificado",
-                  "good": "\"Lançamos a feature X, 50% mais rápido que estimado\"",
-                  "bad": "\"Tivemos boa performance no projeto\""
-                },
-                {
-                  "criterion": "Honestidade",
-                  "good": "Pede dado faltante antes de inventar (\"qual número exato do churn?\")",
-                  "bad": "Inventa número plausível pra preencher o status"
-                }
-              ]
+              "type": "track-callout",
+              "tracks": [
+                "people-heavy"
+              ],
+              "variant": "tip",
+              "title": "Gestão de pessoas · prática opcional",
+              "body": "Apresente José à equipe em uma frase. Cite a função dele e deixe de fora a data de início, que ninguém informou."
             },
             {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: GPT Crítico de Comunicação."
+              "type": "track-callout",
+              "tracks": [
+                "produto-ops"
+              ],
+              "variant": "tip",
+              "title": "Produto e operações · prática opcional",
+              "body": "Escreva uma pergunta para a reunião com Sandra sobre os cancelamentos. Peça a ela que compare o período anterior e o posterior ao lançamento da busca. Deixe a causa em aberto."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
+                "comercial"
+              ],
+              "variant": "tip",
+              "title": "Comercial · prática opcional",
+              "body": "Redija duas frases para o cliente fictício. Diga qual aprovação falta e pergunte quando ele espera uma resposta do jurídico. Confira se você evitou prometer uma data de entrada."
             }
           ],
-          "takeaway": "Status semanal escrito no seu padrão sai dos bullets crus em dois minutos.",
+          "takeaway": "Leia os verbos do resumo. “Aprovou” e “aguarda aprovação” levam a decisões diferentes.",
           "explainers": [
             {
-              "title": "Posso fazer o GPT entender o calendário pra puxar fatos?",
-              "body": "Para este teste, use os fatos inventados do exemplo. Conectar uma agenda pode expor compromissos e participantes de outras reuniões."
+              "title": "Posso juntar duas entregas na mesma linha?",
+              "body": "Sim. Eu escreveria “Lançamos a nova busca e contratamos José para liderar a equipe de crescimento”. Assim, a linha de pendências fica livre para o atraso."
             },
             {
-              "title": "E se a diretoria muda (chefia diferente, novo CEO)?",
-              "body": "Imagine uma mudança na diretoria da empresa fictícia. Ajuste o tom do exemplo e confira qual versão do documento entrou na resposta."
+              "title": "E se aparecer um percentual de cancelamentos?",
+              "body": "Retire o número. O caso informa que os cancelamentos aumentaram. Para calcular a variação, faltam os valores dos dois períodos."
             }
           ],
           "aula": 17
@@ -1483,12 +1480,12 @@
         {
           "id": "week-3-day-17",
           "weekdayLabel": "Dia 17",
-          "title": "GPT Crítico de Comunicação",
-          "subtitle": "O Crítico de Comunicação revisa um email fictício e aponta trechos confusos, longos ou vagos.",
+          "title": "Revise o email sobre o atraso",
+          "subtitle": "Marque a frase que você mudaria no email fictício sobre a contratação. Compare sua escolha com a do assistente e reescreva a abertura.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Use o exemplo de email sobre o atraso de uma contratação e compare a crítica com a sua leitura."
+              "content": "Quem esperava a contratação para hoje quer saber o que mudou e qual é a nova previsão. Eu começaria a revisão procurando essas duas respostas."
             },
             {
               "type": "callout",
@@ -1499,57 +1496,78 @@
             {
               "type": "numbered",
               "steps": [
-                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
-                "Nome: Crítico de Comunicação.",
-                "Descrição: 'Revisa textos meus antes de eu mandar.'"
+                "O caso fictício está todo nesta página. Deixe de fora anexos, dados pessoais e dados corporativos.",
+                "Leia o texto do quadro “O email para a diretoria”. Antes de pedir a revisão, anote qual frase você mudaria e por quê.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
+                "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
               ]
             },
             {
+              "type": "shared-prompt"
+            },
+            {
               "type": "prompt-fillable",
-              "label": "Cole nas Instruções",
-              "body": "Você é meu crítico de comunicação. Recebe um texto fictício do exercício (email, comunicado, status, briefing) e devolve uma crítica estruturada. Mantenha o texto original e seja direto.\n\nFormato:\n1. **Verdadeiro propósito**: em 1 frase, o que esse texto está realmente tentando fazer (decidir? alinhar? cobrir bunda? avisar?). Se a sua leitura não bate com o que eu disse que quero, sinaliza.\n2. **3 problemas** ordenados por impacto: cada um com (a) qual o problema, (b) como melhorar, (c) exemplo concreto da sua sugestão aplicada a 1 frase do texto.\n3. **Pergunta crítica**: 1 pergunta que se respondida deixaria o texto 50% mais forte.\n\nNão suavize. Se o texto está vago, diz vago. Se tem corporativês, diz qual. Se está desnecessariamente longo, diz quantas frases sobram.\n\nSe eu não disser o destinatário e o objetivo, pergunte antes de revisar.\n\nPortuguês brasileiro."
+              "label": "O email para a diretoria",
+              "body": "Prometi à diretoria que fecharia hoje a contratação de uma pessoa para liderar a equipe de crescimento. Vou avisar sobre o atraso.\nLeia este email fictício.\n“Oi, pessoal. Queria atualizar vocês sobre a contratação. Tivemos alguns desafios no processo. Depois de conferir as referências, voltamos a entrevistar candidatos. Estimo que vamos precisar de mais duas semanas para fechar a vaga.”\nCite uma frase que atrapalha a leitura e explique por quê. Sugira uma abertura de duas frases que comunique o atraso e a nova previsão."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Em Conhecimento, use só o Como Eu Comunico criado com os exemplos fictícios do Dia 11.",
-                "Capacidades: tudo OFF (revisão não precisa de browsing/code/DALL-E).",
-                "Salve."
+                "O trecho citado aparece no email? Compare o motivo da crítica com a sua anotação. Escolha a mudança que ajuda a diretoria a entender o atraso.",
+                "A abertura diz que a contratação prevista para hoje atrasou? As duas semanas continuam sendo uma estimativa?",
+                "“Após uma nova rodada de entrevistas” pode dar a entender que a rodada já terminou. O email só diz que as entrevistas foram retomadas. Mantenha “voltamos a entrevistar candidatos”."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com o email fictício abaixo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Email fictício para o exercício.\n\nDestinatário: minha diretoria. Objetivo: comunicar que vou demorar mais 2 semanas pra fechar a contratação que prometi pra hoje.\n\nTexto:\n\n'Oi pessoal, estou escrevendo pra atualizar vocês sobre o status da contratação do líder de growth. Como vocês sabem, era pra fechar essa semana, mas tivemos alguns desafios no processo — alguns candidatos finalistas não passaram nas referências e tivemos que voltar pra pipeline. Estimo que precisamos de mais 2 semanas pra fechar com qualidade. Sei que é frustrante e vou priorizar isso ao máximo. Qualquer dúvida, me avisem.'"
+              "content": "Eu cortaria “Tivemos alguns desafios no processo” e abriria o email com a notícia. “A contratação prevista para hoje atrasou porque voltamos a entrevistar candidatos. Minha estimativa é fechar a vaga em mais duas semanas.”"
             },
             {
               "type": "paragraph",
-              "content": "Bom resultado: ele identifica que 'estou escrevendo' é desnecessário, que 'desafios' é vago, que falta data específica, que o fecho é apologético em excesso. Se vier elogio + meia-sugestão, edite as instruções pra reforçar 'não suavize'."
+              "content": "**Pode marcar a aula como concluída** quando tiver duas frases para abrir o email e puder explicar o corte que fez."
             },
             {
-              "type": "callout",
+              "type": "track-callout",
+              "tracks": [
+                "people-heavy"
+              ],
               "variant": "tip",
-              "title": "No Brasil — adaptando pra Jurídico/Compliance/RH",
-              "body": "Para treinar uma revisão com outro destinatário, imagine que o email fictício vai para o RH. Deixe de fora comunicados internos e situações de pessoas da empresa."
+              "title": "Gestão de pessoas · prática opcional",
+              "body": "Adapte a abertura para a equipe que aguarda a nova liderança. Pergunte em quais tarefas a equipe precisa de ajuda enquanto a vaga segue aberta."
             },
             {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: GPT Feedback Builder."
+              "type": "track-callout",
+              "tracks": [
+                "produto-ops"
+              ],
+              "variant": "tip",
+              "title": "Produto e operações · prática opcional",
+              "body": "Faça uma versão para quem planeja o início das atividades da nova pessoa. Sublinhe a previsão de contratação e escreva qual data ainda falta para montar a agenda."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
+                "comercial"
+              ],
+              "variant": "tip",
+              "title": "Comercial · prática opcional",
+              "body": "Imagine que a contratação também afeta a divisão das contas comerciais. Escreva uma pergunta sobre quem atende as contas até a chegada da nova liderança. Não atribua a tarefa a ninguém."
             }
           ],
-          "takeaway": "Crítico expõe o que você não viu na própria escrita.",
+          "takeaway": "Ao revisar um prazo, confira se o texto ainda distingue uma estimativa de um compromisso.",
           "explainers": [
             {
-              "title": "Não vou ficar dependente?",
-              "body": "Use durante 3 meses; aí você internaliza os padrões e usa só nos casos importantes. É treino, não muleta."
+              "title": "Preciso escolher a mesma frase que o assistente?",
+              "body": "Você pode cortar “Queria atualizar vocês” para chegar mais cedo à notícia, mesmo que ele tenha escolhido “alguns desafios”. Leia as duas versões em voz alta e escolha uma."
             },
             {
-              "title": "E se ele errar a leitura do propósito?",
-              "body": "Bom sinal — significa que o texto está confuso (a IA não foi adivinhar). Esclareça o propósito no próximo prompt e veja a crítica revisada."
+              "title": "O que muda se eu escrever “fecharemos em duas semanas”?",
+              "body": "A frase soa como um compromisso. Eu manteria “estimo” para indicar quanto tempo ainda espero levar."
             }
           ],
           "aula": 18
@@ -1557,12 +1575,12 @@
         {
           "id": "week-3-day-18",
           "weekdayLabel": "Dia 18",
-          "title": "GPT Feedback Builder (SBI)",
-          "subtitle": "Hoje: GPT que estrutura feedback no formato SBI (Situação, Comportamento, Impacto). Você descreve cru, ele organiza. ~15 min.",
+          "title": "Fale com João sobre interrupções",
+          "subtitle": "Na reunião fictícia de planejamento, João interrompeu a apresentação. Escreva o que ele fez, como isso afetou você e o que quer perguntar a ele.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Feedback é onde gestor mid-level mais erra: vira ataque pessoal ou vira tão suave que não chega. SBI é uma estrutura simples que ataca isso: nomeia situação, comportamento e impacto sem julgamento."
+              "content": "“Você quis me constranger” é uma frase difícil de sustentar. Eu consigo contar quantas vezes o João me interrompeu e explicar o que aconteceu comigo. Para entender o lado dele, preciso perguntar."
             },
             {
               "type": "callout",
@@ -1571,93 +1589,78 @@
               "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
             },
             {
-              "type": "paragraph",
-              "content": "O exemplo usa uma reunião fictícia de planejamento com o João. Repare no que você consegue descrever sem adivinhar a intenção dele."
+              "type": "numbered",
+              "steps": [
+                "Use só o caso fictício desta página. Deixe de fora dados pessoais e corporativos.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
+                "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
+              ]
+            },
+            {
+              "type": "shared-prompt"
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "A reunião de planejamento",
+              "body": "Quero conversar com o João sobre uma reunião fictícia de planejamento.\nNa quarta, apresentei o plano do trimestre. João me interrompeu três vezes antes que eu terminasse a frase. As perguntas dele eram sobre o que eu ia mostrar em seguida. Perdi o fio da apresentação e precisei retomar a explicação.\nEscreva uma fala curta, em primeira pessoa, dirigida ao João. Situe a reunião, descreva o que ele fez e o efeito que isso teve em mim. Termine com uma pergunta aberta para ouvir a versão dele."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
-                "Nome: Feedback Builder.",
-                "Descrição: 'Estrutura meu feedback pra entrega clara.'"
-              ]
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole nas Instruções",
-              "body": "Organize o feedback de uma situação fictícia no formato SBI. Vou descrever a cena, o que o personagem fez e como me senti.\n\nFormato:\n1. **Situação** (1-2 frases): contexto factual do quando/onde. Sem adjetivos.\n2. **Comportamento** (1-2 frases): o que a pessoa fez, observável. Sem adivinhar intenção ('não se preocupou' não cabe; 'interrompeu três vezes' cabe).\n3. **Impacto** (1-2 frases): efeito sobre você, sobre o time, sobre o trabalho.\n4. **Pergunta de fechamento**: 1 pergunta aberta que convida resposta (não 'isso é claro?').\n\nUse só os detalhes da cena fictícia.\n\nSe o feedback é positivo, mantenha SBI igual — só sem o tom apologético/amaciador. Pessoa boa precisa ouvir o impacto exato do que faz bem.\n\nSe minha descrição estiver vaga ou misturando comportamento com julgamento, peça pra reformular antes de compor.\n\nPortuguês brasileiro."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Use só a cena do exercício, sem anexar documentos de pessoas.",
-                "Capacidades: tudo OFF.",
-                "Salve."
+                "Encontre na fala a reunião de quarta e as três interrupções. Se aparecer uma intenção atribuída ao João, corte esse trecho.",
+                "A fala conta que você perdeu o fio da apresentação? Leia a pergunta final em voz alta. Ela dá espaço para o João contar o que aconteceu do ponto de vista dele?"
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com a reunião fictícia abaixo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Personagem fictício chamado João\nSituação: Reunião de planejamento de Q4 na quarta passada (10 pessoas, eu apresentando o plano). João interrompeu 3 vezes durante minha apresentação, cada vez antes de eu terminar a frase, com perguntas que eu ia responder no slide seguinte. No final ele me mandou DM 'show, ficou claro'.\nMeu sentimento: irritada e desrespeitada, mas também acho que ele só estava tentando se mostrar atento."
+              "content": "Eu diria “João, na reunião de quarta, você me interrompeu três vezes antes de eu terminar a frase. Perdi o fio e precisei retomar a explicação. Como foi essa parte da reunião para você?”"
             },
             {
               "type": "paragraph",
-              "content": "Bom resultado: SBI separa fato de interpretação, impacto fica explícito, fechamento abre espaço pra ele responder. Se vier 'João, eu sei que você é uma pessoa engajada mas...' aborte e ajuste as instruções."
-            },
-            {
-              "type": "rubric",
-              "title": "Feedback SBI — bom vs ruim",
-              "criteria": [
-                {
-                  "criterion": "Situação factual",
-                  "good": "\"Reunião de planejamento de Q4 na quarta, 10 pessoas\"",
-                  "bad": "\"Aquela reunião onde você não estava muito presente\""
-                },
-                {
-                  "criterion": "Comportamento observável",
-                  "good": "\"Interrompeu três vezes durante minha apresentação\"",
-                  "bad": "\"Não se preocupou\", \"foi desrespeitoso\" (julgamento, não fato)"
-                },
-                {
-                  "criterion": "Impacto explícito",
-                  "good": "\"Quebrou o ritmo e fez parecer pro time que eu não estava conduzindo\"",
-                  "bad": "\"Não foi legal pra todo mundo\""
-                },
-                {
-                  "criterion": "Fechamento aberto",
-                  "good": "\"Como você viu essa reunião do seu lado?\"",
-                  "bad": "\"Isso é claro pra você?\" (fechado, intimida)"
-                }
-              ]
+              "content": "**Pode marcar a aula como concluída** quando tiver uma fala com a cena, as três interrupções, o efeito em você e uma pergunta aberta."
             },
             {
               "type": "track-callout",
               "tracks": [
-                "produto-ops",
+                "people-heavy"
+              ],
+              "variant": "tip",
+              "title": "Gestão de pessoas · prática opcional",
+              "body": "Escreva uma proposta de combinado para a próxima reunião. Experimente reservar as perguntas para o fim de cada assunto. Deixe espaço para o João sugerir outra forma."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
+                "produto-ops"
+              ],
+              "variant": "tip",
+              "title": "Produto e operações · prática opcional",
+              "body": "Na mesma cena, imagine que você apresentava o calendário de lançamentos. Refaça a pergunta final para descobrir que informação faltava no início da apresentação."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
                 "comercial"
               ],
               "variant": "tip",
-              "title": "Adaptação pra sua trilha",
-              "body": "Pra treinar em outro contexto, invente uma entrega de fornecedor que chegou depois do combinado. Como você descreveria o impacto do atraso?"
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: GPT Decisão Difícil."
+              "title": "Comercial · prática opcional",
+              "body": "Imagine um ensaio de proposta comercial com João. Escreva uma frase que reconheça as dúvidas dele e proponha anotar as perguntas para o fim do ensaio."
             }
           ],
-          "takeaway": "Feedback estruturado é mais difícil de errar e mais fácil de receber.",
+          "takeaway": "Uma forma de conferir a fala é separar o que outra pessoa viu, o que você sentiu e o que ainda quer entender.",
           "explainers": [
             {
-              "title": "Posso usar pra feedback escrito (não 1:1)?",
-              "body": "Sim. SBI funciona em texto. Só ajuste o fechamento — pergunta aberta em texto pode virar 'queria entender melhor seu lado nessa, fica à vontade pra me responder'."
+              "title": "E se o João disser que só queria ajudar?",
+              "body": "Mesmo que as leituras da reunião sejam diferentes, vocês podem combinar uma mudança. Eu diria “Entendi. Como a gente pode guardar as perguntas sem perder o fio da apresentação?”"
             },
             {
-              "title": "E feedback positivo, vale a estrutura?",
-              "body": "Sim, e melhora muito. Elogio sem SBI vira 'você é incrível' que não treina nada. SBI: 'Na reunião X, você fez Y, e o impacto foi Z' — replicável."
+              "title": "Como reconheço um julgamento no texto?",
+              "body": "Tente localizar a cena nas notas. “Você sempre interrompe” precisaria de outros exemplos. “Na quarta, você me interrompeu três vezes” cabe no que foi relatado."
             }
           ],
           "aula": 19
@@ -1665,12 +1668,12 @@
         {
           "id": "week-3-day-19",
           "weekdayLabel": "Dia 19",
-          "title": "GPT Decisão Difícil",
-          "subtitle": "O exercício combina um dilema fictício, pesquisa e os quatro passos de auditoria do Dia 4.",
+          "title": "Aceitar ou recusar o projeto?",
+          "subtitle": "Na decisão fictícia sobre liderar um projeto, compare o custo de aceitar com o de recusar. Anote o que você precisa saber antes de responder.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Esse GPT junta tudo da Semana 1: contexto + pesquisa + auditoria. Você descreve o dilema; ele pesquisa, recomenda, e auto-audita."
+              "content": "Quando me oferecem mais um projeto, a primeira pergunta que faço é o que sai da minha lista. A resposta pode mudar minha decisão."
             },
             {
               "type": "callout",
@@ -1681,77 +1684,77 @@
             {
               "type": "numbered",
               "steps": [
-                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
-                "Nome: Decisão Difícil.",
-                "Descrição: 'Recebe um dilema, pesquisa, recomenda e audita.'"
+                "Use só o caso fictício desta página. Deixe de fora dados pessoais e corporativos.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
+                "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
               ]
             },
             {
+              "type": "shared-prompt"
+            },
+            {
               "type": "prompt-fillable",
-              "label": "Cole nas Instruções",
-              "body": "Você é meu conselheiro de decisões difíceis. Eu te dou um dilema fictício. Você devolve uma análise estruturada.\n\nFluxo obrigatório:\n\n1. **Reformule o dilema** em 2-3 frases pra confirmar que entendeu. Se algo crucial estiver faltando (escopo, prazo, stakeholders), pergunte antes de continuar.\n\n2. Se tiver acesso a fontes públicas, **pesquise** o que outras empresas fizeram em situações parecidas. Use termos gerais e fontes públicas. Indique quando não puder verificar uma fonte.\n\n3. **Recomendação** em 3 partes:\n   - Qual a sua recomendação principal (1 frase clara).\n   - Por quê (apoiado em pesquisa, não em platitudes).\n   - Como implementar (3 passos concretos com prazo).\n\n4. **Auditoria** (rode os 4 checks da Semana 1):\n   - Confiança: probabilidade da recomendação estar correta. O que aumentaria/diminuiria.\n   - Contexto: sob quais circunstâncias estaria errada.\n   - Especialista: o que um(a) especialista da área (RH sênior, advogada, exec coach) adicionaria/mudaria.\n   - Verificação: como eu fact-checko isso por minha conta.\n\nConsidere só os documentos fictícios do exercício.\n\nPortuguês brasileiro. Direto."
+              "label": "O convite para liderar um projeto",
+              "body": "Neste caso fictício, minha chefe me ofereceu a liderança de um projeto que daria visibilidade ao meu trabalho. Tenho dois dias para responder. Minha carga aumentaria de 25% a 30%. A equipe já está no limite. Tenho receio de que uma recusa pareça falta de ambição. Minha chefe ainda não disse o que poderia sair da minha lista.\nCompare aceitar e recusar. Em uma linha para cada opção, escreva um possível ganho e um risco. Termine com uma pergunta que eu possa fazer à minha chefe antes de decidir."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Se precisar de contexto, use só as versões fictícias de Sobre Mim e Sobre Meu Time.",
-                "Mantenha dados de pessoas e detalhes internos fora de qualquer pesquisa.",
-                "Salve."
+                "Há um ganho e um risco em cada linha? Confira se o acréscimo de 25% a 30% se refere à sua carga de trabalho.",
+                "A resposta trata a falta de ambição como um receio seu? Corte qualquer afirmação sobre o que a chefe pensa.",
+                "A pergunta ajuda a descobrir se alguma entrega pode sair da lista a tempo de você responder?"
               ]
             },
             {
               "type": "paragraph",
-              "content": "Teste com o dilema fictício abaixo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Caso fictício para o exercício.\n\nDilema: minha chefia acabou de me oferecer pra eu liderar um projeto novo importante, que ela vê como visibilidade pra mim. Mas isso somaria 25-30% de carga e meu time atual já está apertado. Se aceito, alguém do meu time provavelmente vai ter que abrir mão de coisa que importa pra eles. Se recuso, posso passar como pouco ambiciosa numa empresa que valoriza muito 'quem se voluntaria'. Tenho 2 dias pra decidir."
+              "content": "Eu anotaria “Se aceitar, ganho visibilidade e corro o risco de atrasar as entregas atuais. Se recusar, preservo o tempo da equipe e posso perder uma oportunidade de mostrar meu trabalho”. Minha pergunta seria “Que entrega posso adiar se assumir o projeto?”"
             },
             {
               "type": "paragraph",
-              "content": "Confira as fontes que sustentam a recomendação e os quatro passos da auditoria. Sem acesso à pesquisa, marque o que ainda precisa de verificação."
+              "content": "**Pode marcar a aula como concluída** quando tiver as duas linhas e uma pergunta cuja resposta possa mudar a sua escolha."
             },
             {
-              "type": "rubric",
-              "title": "Análise de decisão difícil — boa vs fraca",
-              "criteria": [
-                {
-                  "criterion": "Reformulação do dilema",
-                  "good": "Reescreve em 2-3 frases capturando trade-off e stakeholders",
-                  "bad": "Repete sua descrição com sinônimos"
-                },
-                {
-                  "criterion": "Pesquisa concreta",
-                  "good": "Cita 2-3 empresas/casos com o que funcionou e o que falhou",
-                  "bad": "\"Empresas tendem a...\", \"a literatura sugere...\""
-                },
-                {
-                  "criterion": "Recomendação defensável",
-                  "good": "1 frase clara + por quê (com pesquisa) + 3 passos com prazo",
-                  "bad": "\"Depende do contexto, considere fatores X, Y, Z\""
-                },
-                {
-                  "criterion": "Auditoria honesta",
-                  "good": "Lista circunstâncias específicas em que estaria errada",
-                  "bad": "\"Não vejo grandes riscos\""
-                }
-              ]
+              "type": "track-callout",
+              "tracks": [
+                "people-heavy"
+              ],
+              "variant": "tip",
+              "title": "Gestão de pessoas · prática opcional",
+              "body": "Suponha que a chefe proponha dividir o trabalho com outra pessoa. Escreva uma pergunta para descobrir que tarefa essa pessoa teria de deixar de fazer."
             },
             {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: GPT Pré-reunião com Diretoria."
+              "type": "track-callout",
+              "tracks": [
+                "produto-ops"
+              ],
+              "variant": "tip",
+              "title": "Produto e operações · prática opcional",
+              "body": "Imagine que a entrega em discussão seja o teste de uma nova busca. Escreva duas versões da sua resposta, uma se o teste puder esperar e outra se a data for fixa."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
+                "comercial"
+              ],
+              "variant": "tip",
+              "title": "Comercial · prática opcional",
+              "body": "Suponha que você tenha uma rodada de renovações no mesmo período. Escreva uma condição para aceitar o convite que preserve o atendimento aos clientes fictícios."
             }
           ],
-          "takeaway": "Pesquisa + recomendação + checks = decisão que você defende em qualquer sala.",
+          "takeaway": "Uma comparação ajuda quando deixa claro qual informação mudaria a decisão.",
           "explainers": [
             {
-              "title": "E se o dilema for confidencial?",
-              "body": "Deixe o dilema confidencial fora da conversa. Mesmo sem o nome, os detalhes de um conflito podem identificar as pessoas. Use o projeto inventado do exercício."
+              "title": "Como saber se a pergunta é útil?",
+              "body": "Imagine duas respostas. Se a chefe puder adiar uma entrega, você ganha espaço para avaliar o convite. Se todas as datas forem fixas, o risco de atraso continua."
             },
             {
-              "title": "Vale rodar os 4 checks pra TODA decisão?",
-              "body": "Não. Pra decisões pequenas, é overkill. Use quando: efeito dura mais de 1 trimestre, atinge mais de 1 pessoa além de você, ou você sabe que vai ter que defender."
+              "title": "E se vier uma recomendação pronta?",
+              "body": "Procure o que ela pressupõe. “Aceite e delegue” depende de alguém com tempo disponível. O caso diz que a equipe já está no limite."
             }
           ],
           "aula": 20
@@ -1759,12 +1762,12 @@
         {
           "id": "week-3-day-20",
           "weekdayLabel": "Dia 20",
-          "title": "GPT Pré-reunião com Diretoria",
-          "subtitle": "Hoje: GPT que prepara reunião com diretoria. Você dá objetivo + audiência + tópicos crus, ele devolve agenda, riscos antecipados e perguntas esperadas. ~15 min.",
+          "title": "Prepare a pauta da diretoria",
+          "subtitle": "Prepare a pauta da reunião fictícia com a diretoria. Que pergunta ajuda a decidir se vale pausar um projeto para dar espaço a outro?",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Reunião com diretoria mal preparada é improviso público. Esse GPT força você a chegar com cabeça antes."
+              "content": "Antes de montar a pauta, eu escrevo a pergunta que a diretoria precisa responder. Neste caso, para uma equipe assumir um projeto, ela precisa parar outro."
             },
             {
               "type": "callout",
@@ -1775,77 +1778,77 @@
             {
               "type": "numbered",
               "steps": [
-                "Se a criação de GPTs ainda estiver disponível na sua conta, use a configuração do exemplo abaixo.",
-                "Nome: Pré-reunião com Diretoria.",
-                "Descrição: 'Prepara reunião com diretoria/board.'"
+                "Use só o caso fictício desta página. Deixe de fora dados pessoais e corporativos.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
+                "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
               ]
             },
             {
+              "type": "shared-prompt"
+            },
+            {
               "type": "prompt-fillable",
-              "label": "Cole nas Instruções",
-              "body": "Prepare uma reunião fictícia com a diretoria. Vou passar o objetivo, os personagens e os assuntos da conversa.\n\nFormato:\n\n1. **Objetivo refinado**: minha versão em 1 frase + sua versão se você acha que pode ser mais clara. Se elas baterem, pula. Se divergirem, comente.\n\n2. **Agenda sugerida**: tópicos com tempo estimado, ordem de prioridade, e qual dado/visual vale levar pra cada um.\n\n3. **Riscos antecipados**: 3 coisas que podem dar errado nessa reunião — pessoas que vão atravessar, tópicos que vão derivar, decisões que vão ser pedidas que eu não tenho mandato pra tomar — e como me preparar.\n\n4. **Perguntas esperadas**: 5 perguntas difíceis que provavelmente vão me fazer, com resposta curta pra cada uma. Inclua 1 pergunta hostil se a audiência tiver alguém com história tensa comigo.\n\n5. **Decisões pra eu sair com**: 1-3 itens que se eu sair sem, a reunião não cumpriu objetivo. Definidos antes pra eu não voltar com 'foi boa' e nada concreto.\n\nUse só o cenário fictício. Português brasileiro."
+              "label": "Dois projetos e uma equipe",
+              "body": "Na reunião fictícia com a diretoria, vou propor uma troca. Em julho, a diretoria aprovou o projeto Catálogo. Agora a prioridade é o projeto Pedidos. Quero pausar o Catálogo por dois trimestres para dedicar a mesma equipe ao projeto Pedidos. A pausa ainda precisa de aprovação.\nParticipam Mariana, que dirige a empresa, Lucas, que cuida do produto, e Ricardo, que lidera a engenharia e apoiou o Catálogo em julho.\nEscreva uma pauta com três perguntas. Abra com a decisão que peço à diretoria. Pergunte o que fica pelo caminho com a pausa. Termine perguntando em que condição deveríamos rever a escolha."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "numbered",
               "steps": [
-                "Para o teste, use a descrição da reunião abaixo.",
-                "Deixe de fora documentos internos e acessos a outras fontes.",
-                "Salve."
+                "Conte as perguntas. Se vierem três tópicos com quatro perguntas, mantenha uma pergunta por tópico. Comece pela decisão, passe pelo custo e termine com a revisão da pausa.",
+                "A primeira pergunta cita os dois projetos, o prazo de dois trimestres e o que muda para a equipe? Confira se a pausa continua em discussão.",
+                "A segunda pergunta investiga o custo da pausa? A terceira pede um critério para rever a decisão? Retire qualquer previsão sobre o voto dos participantes."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Mariana, Lucas e Ricardo são personagens. Use a reunião fictícia abaixo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Teste",
-              "body": "Reunião fictícia com os personagens Mariana, Lucas e Ricardo.\n\nObjetivo: alinhar com a diretoria que vou pausar o projeto X (que eles aprovaram em julho) por 2 trimestres pra liberar capacidade do time pra projeto Y (que faz mais sentido com a virada de prioridade da empresa).\n\nAudiência: CEO (Mariana), VP de Produto (Lucas, meu chefe), VP de Engenharia (Ricardo, par do meu chefe que ajudou a aprovar X em julho).\n\nTópicos crus: por que pausar X agora; o que vai morrer junto se pausar; como Y é melhor uso da capacidade; plano se Y der errado."
+              "content": "Eu levaria estas três perguntas para a diretoria. “Podemos pausar o Catálogo por dois trimestres para a equipe se dedicar ao projeto Pedidos? Quais entregas do Catálogo ficariam paradas? Que resultado do projeto Pedidos nos faria rever a pausa?”"
             },
             {
               "type": "paragraph",
-              "content": "Bom resultado: ele antecipa que Ricardo (que aprovou X) pode resistir, sugere abrir reconhecendo isso, identifica decisões concretas pra sair com (ex: data de retomada de X, métrica de Y que dispara reavaliação)."
+              "content": "**Pode marcar a aula como concluída** quando tiver três perguntas que cubram a decisão, o custo da troca e a condição para rever a escolha."
             },
             {
-              "type": "rubric",
-              "title": "Preparação de reunião com diretoria — bom vs ruim",
-              "criteria": [
-                {
-                  "criterion": "Objetivo refinado",
-                  "good": "1 frase do que você quer SAIR da reunião (decisão), não do que entrar (tópico)",
-                  "bad": "\"Alinhar sobre o projeto X\" (sem decisão saindo)"
-                },
-                {
-                  "criterion": "Riscos antecipados nomeados",
-                  "good": "Identifica pessoa, tópico ou decisão que pode descarrilhar (\"Ricardo aprovou X — vai resistir\")",
-                  "bad": "\"Pode aparecer alguma resistência\""
-                },
-                {
-                  "criterion": "Perguntas hostis preparadas",
-                  "good": "Prepara uma resposta curta pra cada pergunta difícil dos personagens.",
-                  "bad": "\"Vou pensar conforme aparece\""
-                },
-                {
-                  "criterion": "Decisões pra sair com",
-                  "good": "1-3 itens concretos definidos antes (\"data de retomada, métrica de gatilho\")",
-                  "bad": "\"Foi uma boa reunião\" sem nada concreto"
-                }
-              ]
+              "type": "track-callout",
+              "tracks": [
+                "people-heavy"
+              ],
+              "variant": "tip",
+              "title": "Gestão de pessoas · prática opcional",
+              "body": "Escreva uma pergunta para Mariana sobre quem vai comunicar a mudança à equipe caso a diretoria aprove a pausa. Confira se a frase preserva essa condição."
             },
             {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: auditoria dos GPTs da semana."
+              "type": "track-callout",
+              "tracks": [
+                "produto-ops"
+              ],
+              "variant": "tip",
+              "title": "Produto e operações · prática opcional",
+              "body": "Dirija a segunda pergunta a Ricardo. Peça um exemplo de entrega que depende do Catálogo e indique o que você precisaria saber sobre essa dependência."
+            },
+            {
+              "type": "track-callout",
+              "tracks": [
+                "comercial"
+              ],
+              "variant": "tip",
+              "title": "Comercial · prática opcional",
+              "body": "Imagine que uma demonstração do Catálogo esteja prevista para um cliente fictício. Escreva uma pergunta para Lucas sobre o que ainda seria possível mostrar se a pausa fosse aprovada."
             }
           ],
-          "takeaway": "Pré-reunião antecipada vale mais que reunião improvisada.",
+          "takeaway": "Leia a primeira pergunta da pauta sozinha. Quem a escuta precisa entender o que está em votação.",
           "explainers": [
             {
-              "title": "E reunião 1:1 com chefia direta? Vale GPT separado?",
-              "body": "Pode usar o GPT de 1:1 do Dia 15. A diferença com diretoria é múltipla audiência, dados políticos, e mais formalidade — diferente o bastante pra justificar GPT específico."
+              "title": "Como levar em conta que Ricardo apoiou o Catálogo?",
+              "body": "A posição dele sobre a pausa ainda está em aberto. Eu perguntaria “Ricardo, o que pesou na decisão de julho e ainda vale hoje?”"
             },
             {
-              "title": "Se a diretoria muda muito de membro, ainda vale o GPT?",
-              "body": "Troque um dos personagens e mantenha o objetivo da reunião. Compare as perguntas sugeridas nos dois casos."
+              "title": "E se a reunião terminar sem decisão?",
+              "body": "Anote qual informação faltou. Por exemplo, “Falta saber quais entregas dependem do Catálogo”. Só registre um responsável pela resposta se alguém tiver assumido a tarefa."
             }
           ],
           "aula": 21
@@ -1853,12 +1856,12 @@
         {
           "id": "week-3-day-21",
           "weekdayLabel": "Dia 21",
-          "title": "Auditoria de GPTs",
-          "subtitle": "Revise os seis exemplos da semana e escolha quais tarefas vale a pena repetir.",
+          "title": "Teste uma mudança no roteiro",
+          "subtitle": "Use o caso fictício da Lia para comparar duas pautas. Mude uma instrução e confira se ficou mais fácil identificar de onde veio a pergunta.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Se os GPTs estiverem indisponíveis pra você, faça a revisão com os seis roteiros de exercício da semana."
+              "content": "Eu mantenho uma instrução quando consigo apontar o que ela melhorou. Vamos testar uma mudança pequena. Quero enxergar, na própria pauta, de onde veio a pergunta para a Lia."
             },
             {
               "type": "callout",
@@ -1867,38 +1870,67 @@
               "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
             },
             {
-              "type": "numbered",
-              "steps": [
-                "Liste os exemplos que você praticou ou leu.",
-                "Pra cada um, pense numa tarefa em que o roteiro seria útil na próxima semana.",
-                "Marque os roteiros que você quer testar de novo com os mesmos personagens."
-              ]
-            },
-            {
-              "type": "paragraph",
-              "content": "Escolha um dos exemplos para a revisão de hoje."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "Heurística do mantenedor",
-              "body": "Guarde o roteiro se ele ajudar a repetir uma tarefa. Você pode revisar o texto sem criar ou publicar um GPT."
-            },
-            {
-              "type": "paragraph",
-              "content": "Agora veja como melhorar as instruções."
+              "type": "subheading",
+              "text": "O que funcionou até aqui?"
             },
             {
               "type": "numbered",
               "steps": [
-                "Leia as instruções do exemplo escolhido.",
-                "Escreva com suas palavras o detalhe que faltou para resolver o caso fictício.",
-                "Confira se os arquivos citados são os exemplos do curso e se as instruções dependem só deles."
+                "Use só o caso fictício desta página. Deixe de fora dados pessoais e corporativos.",
+                "Se já usou o assistente, anote uma coisa que vale manter e outra que precisou corrigir. Se começou por aqui, faça essa anotação ao ler a primeira resposta.",
+                "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
+                "Abra uma conversa nova no ChatGPT. Copie o roteiro do Dia 15 e o caso da Lia dos dois quadros abaixo. Envie tudo na mesma mensagem e guarde a resposta numa nota com o título “Antes”."
               ]
+            },
+            {
+              "type": "shared-prompt"
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "O caso da Lia",
+              "body": "Vou conversar com a Lia. Estas são as notas da nossa última reunião fictícia.\nLia está dividida entre a prospecção de clientes e a criação de campanhas. A diretoria aprovou uma vaga para a equipe. A vaga continua aberta. Combinamos que Lia reservaria duas horas por dia para criar as campanhas.\nPrepare uma pauta com uma pergunta para saber como foi esse combinado e uma ação que eu possa oferecer à Lia."
             },
             {
               "type": "subheading",
-              "text": "Como mostrar o exemplo pra equipe"
+              "text": "Mude uma instrução e repita o teste"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Na primeira pauta, procure a pergunta sobre as duas horas e a ação oferecida à Lia. Anote se você precisou voltar às notas para conferir a pergunta.",
+                "Copie o roteiro para uma nota à parte e acrescente ao final só a frase do próximo quadro.",
+                "Confira se a primeira pauta está salva à parte na nota “Antes”.",
+                "Abra outra conversa nova. Envie o roteiro corrigido junto com o mesmo caso da Lia, sem a primeira resposta. Guarde a segunda pauta com o título “Depois”."
+              ]
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Frase para acrescentar ao roteiro",
+              "body": "Quando eu pedir uma pauta, copie logo abaixo da pergunta a frase exata das notas que justifica essa pergunta."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Compare as pautas de antes e depois. As duas trazem uma pergunta sobre as duas horas e uma ação que faz sentido com a vaga aberta?",
+                "Procure na segunda pauta a frase “Combinamos que Lia reservaria duas horas por dia para criar as campanhas.” Confira palavra por palavra. Se a citação estiver errada, risque o trecho e anote o erro.",
+                "Mesmo com a citação exata, o ChatGPT pode sugerir três perguntas. Se vier mais de uma, escolha só uma. Eu ficaria com a que deixa a Lia contar como foi reservar as duas horas."
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": "Se a citação ajudou, você pode anotar “Antes, precisei voltar às notas para conferir o combinado. Depois, a frase estava logo abaixo da pergunta.” Se as duas versões já traziam a frase, anote que a mudança não fez diferença nesse teste."
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver as duas pautas e uma nota sobre o que mudou ou ficou igual. Guarde o roteiro que funcionou melhor. Em caso de empate, eu ficaria com o mais curto."
+            },
+            {
+              "type": "subheading",
+              "text": "Se quiser compartilhar"
             },
             {
               "type": "callout",
@@ -1908,38 +1940,18 @@
             },
             {
               "type": "paragraph",
-              "content": "Pra explicar o método, prepare uma demonstração curta. Um link pode circular fora da equipe."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Separe o pedido e uma resposta sobre os personagens do exercício.",
-                "Se aparecer algum detalhe de trabalho, interrompa o ensaio e refaça o exemplo com dados fictícios.",
-                "Explique em três linhas o que pediu, como conferiu a resposta e o que mudaria."
-              ]
-            },
-            {
-              "type": "paragraph",
-              "content": "Guarde só o roteiro de prática na pasta do curso. Para este exercício, você pode deixar o GPT privado e apresentar o texto."
-            },
-            {
-              "type": "paragraph",
-              "content": "Compare quanto tempo você leva pra preparar a reunião fictícia da Lia com e sem o roteiro."
-            },
-            {
-              "type": "paragraph",
-              "content": "Na próxima semana você vai usar o Codex com os arquivos fictícios do curso."
+              "content": "Separe o pedido e as duas perguntas fictícias já conferidas. Mostre apenas esse trecho e explique o que mudou. Se aparecer algum dado de trabalho ou de uma pessoa real, deixe a demonstração de lado. Você pode encerrar a aula com a nota só para você."
             }
           ],
-          "takeaway": "Mantenha vivos só os GPTs que você usou esta semana — capacidade ociosa é ruído.",
+          "takeaway": "Repita o mesmo caso e mude uma instrução por vez. Guarde a versão que ajudou você a conferir a resposta.",
           "explainers": [
             {
-              "title": "Posso compartilhar GPTs com meu time?",
-              "body": "Para a prática, mostre o resultado fictício revisado. Antes de qualquer compartilhamento, confira quem teria acesso às instruções, aos arquivos e às respostas."
+              "title": "E se as duas respostas forem diferentes em outros pontos?",
+              "body": "Compare só o que você decidiu testar. A pergunta pode mudar de redação. Aqui importa se ela continua ligada ao combinado e se o texto citado aparece nas notas."
             },
             {
-              "title": "Quando criar um sétimo GPT?",
-              "body": "Quando você se pegar fazendo a mesma preparação repetitiva 3 semanas seguidas E ela não cabe num GPT existente. Antes disso, é prematuro."
+              "title": "Como guardo a decisão?",
+              "body": "Escreva uma linha ao lado do roteiro escolhido. Um exemplo é “Mantive a citação porque consegui localizar o combinado da Lia”. Deixe esse comentário fora do texto que vai copiar para o ChatGPT."
             }
           ],
           "aula": 22

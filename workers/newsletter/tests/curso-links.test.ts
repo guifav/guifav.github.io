@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from '../src/curso-links.ts';
-import { cursoEmail, confirmacaoCurso, payloadCurso, MODELOS, AULAS, CURSO_URL, type Modelo } from '../src/curso-email.ts';
+import { cursoEmail, confirmacaoCurso, payloadCurso, referenciaAula, MODELOS, AULAS, CURSO_URL, type Modelo } from '../src/curso-email.ts';
 import { parseOrigem } from '../src/origem.ts';
 import { signLink, TTL_MS } from '../src/token.ts';
 import programa from '../../../dados/chatgpt-no-dia-a-dia.json' with { type: 'json' };
@@ -41,7 +41,8 @@ const modelos = () => [
   ...MODELOS.map(tipo => cursoEmail(tipo, 1, tipo === 'conclusao' ? 31 : 1, sair, 2)),
   confirmacaoCurso(confirmar, sair),
 ];
-const dias = programa.weeks.flatMap(w => w.days.map(d => ({...d, aviso: w.id === 'week-3' && !!w.notice})));
+type Dia = { aula: number; id: string; title: string; weekdayLabel: string; durationMinutes?: number };
+const dias = programa.weeks.flatMap<Dia>(w => w.days);
 const escapar = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 
@@ -57,6 +58,16 @@ function equivalentes({html, text}: ReturnType<typeof cursoEmail>) {
   return simples;
 }
 
+const tempo = /Prática principal · |(?:\b|\d)min(?:utos?)?\b/i;
+function conferirTempo(m: ReturnType<typeof cursoEmail>, destino?: Dia) {
+  const minutos = destino?.durationMinutes;
+  const linhas = m.text.split('\n\n');
+  assert.doesNotMatch(m.subject, tempo);
+  assert.deepEqual(linhas.filter(p => tempo.test(p)),
+    minutos === undefined ? [] : ['Prática principal · ' + minutos + ' min']);
+  return linhas.slice(2, -7).filter(p => !tempo.test(p));
+}
+
 test('#321 os 31 dias públicos têm assunto específico, título intacto e botão do mesmo dia', () => {
   assert.equal(dias.length, 31);
   for (const d of dias) {
@@ -68,13 +79,59 @@ test('#321 os 31 dias públicos têm assunto específico, título intacto e bot�
       const assunto = tipo === 'aula' ? feita : d;
       assert.ok(m.subject.includes(assunto.weekdayLabel) && m.subject.includes(assunto.title), tipo);
       const visivel = equivalentes(m);
+      conferirTempo(m, d);
       assert.ok(visivel.includes(d.title) && m.html.includes(escapar(d.title)));
       const botao = m.html.match(/<a [^>]*>([^<]+)<\/a>/)![1];
       assert.ok(botao.endsWith(d.weekdayLabel) && m.text.includes(botao));
-      assert.doesNotMatch(visivel, /\baula \d+\b|\bDia 31\b|\bminutos?\b|\d+\s*min\b|\b(boas?[- ]vind[oa]s?|bem[- ]vind[oa]|alun[oa])\b/i);
+      assert.doesNotMatch(visivel, /\baula \d+\b|\bDia 31\b|\b(boas?[- ]vind[oa]s?|bem[- ]vind[oa]|alun[oa])\b/i);
       assert.doesNotMatch(visivel.replaceAll(d.title, '').replaceAll(assunto.title, '').replaceAll('1:1', ''), /[—–:;]/);
     }
   }
+});
+
+// Recarrega só o módulo que monta AULAS a partir do JSON em memória.
+async function cursoComFixture(semanas: typeof programa.weeks, nome: string): Promise<typeof import('../src/curso-email.ts')> {
+  const originais = programa.weeks;
+  try {
+    programa.weeks = semanas;
+    return await import(new URL('../src/curso-email.ts?' + nome, import.meta.url).href);
+  } finally {
+    programa.weeks = originais;
+  }
+}
+
+test('#321 os sete modelos usam a duração do destino mesmo com o JSON em ordem inversa', async () => {
+  const semanas = structuredClone(programa.weeks).reverse();
+  for (const semana of semanas) {
+    for (const dia of semana.days.reverse()) Object.assign(dia, { durationMinutes: 100 + dia.aula });
+  }
+  const curso = await cursoComFixture(semanas, 'duracoes');
+  assert.deepEqual(curso.AULAS.map(d => d.id), dias.map(d => d.id));
+  for (const destino of semanas.flatMap<Dia>(w => w.days)) {
+    for (const tipo of MODELOS.slice(0, 7)) {
+      const marcada = destino.aula === 24 ? 1 : 24;
+      const m = curso.cursoEmail(tipo, marcada, 1, sair, destino.aula);
+      equivalentes(m);
+      conferirTempo(m, destino);
+      assert.ok(m.text.includes(CURSO_URL + 'dia/' + destino.id + '/'));
+    }
+  }
+  for (const m of [curso.confirmacaoCurso(confirmar, sair), curso.cursoEmail('conclusao', 31, 31, sair)]) {
+    equivalentes(m);
+    conferirTempo(m);
+  }
+});
+
+test('#321 a duração da marcada não preenche uma pendência sem medição', async () => {
+  const semanas = structuredClone(programa.weeks);
+  const pendente: Dia = semanas[2].days[0];
+  delete pendente.durationMinutes;
+  Object.assign(semanas[3].days[1], { durationMinutes: 13 });
+  const curso = await cursoComFixture(semanas, 'sem-medicao');
+  const m = curso.cursoEmail('aula', 24, 1, sair, pendente.aula);
+  equivalentes(m);
+  assert.doesNotMatch(m.text, tempo);
+  assert.ok(m.text.includes(CURSO_URL + 'dia/' + pendente.id + '/'));
 });
 
 test('#321 títulos com pontuação e caracteres especiais são texto em assunto, HTML e versão simples', () => {
@@ -98,9 +155,9 @@ test('#321 o diário orienta o uso da aula real com dados fictícios, sem exerc�
   const orientacoes = new Set<string>();
   for (const d of dias) {
     const m = cursoEmail('nudge', d.aula, null, sair);
-    const corpo = m.text.split('\n\n').slice(2, -7).join(' ');
+    const corpo = conferirTempo(m, d).join(' ');
     assert.match(corpo, /fictíci|inventad/i);
-    assert.doesNotMatch(corpo, /minutos?|\d+\s*min\b|\{\{|https?:|\/sandbox\//i);
+    assert.doesNotMatch(corpo, /\{\{|https?:|\/sandbox\//i);
     orientacoes.add(corpo);
     if (d.weekdayLabel === 'Dia 0') assert.match(corpo, /trilha|diagnóstico/i);
     if (d.weekdayLabel === 'Dia 1') assert.match(corpo, /critérios|status/i);
@@ -113,19 +170,55 @@ test('#321 o diário orienta o uso da aula real com dados fictícios, sem exerc�
   assert.equal(orientacoes.size, 31);
 });
 
-test('#321 a ressalva segue o aviso da Semana 3 e o destino, inclusive ao avançar fora de ordem', () => {
+test('#321 os sete emails da Semana 3 usam o subtítulo da aula como única orientação', () => {
+  const semana = programa.weeks[2];
+  assert.equal(semana.days.length, 7);
+  for (const d of semana.days) {
+    assert.match(d.subtitle, /fictíci/i);
+    for (const tipo of ['boas-vindas', 'nudge'] as const) {
+      const ref = referenciaAula(tipo, d.aula, d.aula);
+      assert.equal(ref.dados.orientacao, d.subtitle);
+      assert.ok(!('aviso' in ref.dados));
+      const m = cursoEmail(tipo, d.aula, null, sair);
+      equivalentes(m);
+      const corpo = conferirTempo(m, d);
+      assert.deepEqual(tipo === 'boas-vindas' ? corpo.slice(1) : corpo, [d.subtitle]);
+      assert.equal(m.html.split(escapar(d.subtitle)).length, 2);
+      assert.ok(m.text.includes(CURSO_URL + 'dia/' + d.id + '/'));
+    }
+  }
+});
+
+test('#321 novos emails sem aviso, inclusive entre aulas da Semana 3 fora de ordem', () => {
   for (const d of dias) {
     for (const tipo of MODELOS.slice(0, 7)) {
-      const m = tipo === 'aula' ? cursoEmail(tipo, d.aviso ? 2 : 16, 1, sair, d.aula)
+      const feita = dias[d.aula === 16 ? 20 : 15];
+      const m = tipo === 'aula' ? cursoEmail(tipo, feita.aula, 1, sair, d.aula)
         : cursoEmail(tipo, d.aula, 0, sair);
+      if (tipo === 'aula') assert.equal(m.subject, 'Aula concluída · ' + feita.weekdayLabel + ' · ' + feita.title);
+      equivalentes(m);
       for (const parte of [m.html, m.text]) {
-        assert.equal(/se .*não encontrar .*GPTs/i.test(parte), d.aviso, tipo);
-        if (d.aviso) {
-          assert.match(parte, /atualiza/i);
-          assert.match(parte, /roteiro|instruções/i);
-          assert.doesNotMatch(parte, /crie (um|seu) GPT/i);
-        }
+        assert.ok(parte.includes(CURSO_URL + 'dia/' + d.id + '/'));
+        assert.doesNotMatch(parte, /\bGPTs?\b|em atualização|Plugin Creator/i);
       }
+    }
+  }
+});
+
+test('#321 a ressalva e o título anterior permanecem nas referências antigas de todos os modelos com destino', () => {
+  for (const tipo of MODELOS.slice(0, 7)) {
+    const ref = referenciaAula(tipo, 24, 16);
+    delete ref.dados.durationMinutes;
+    Object.assign(ref.dados, { aviso: true, titulo: 'GPT Preparador de 1:1' });
+    const m = cursoEmail(tipo, 24, 1, sair, 16, ref);
+    equivalentes(m);
+    assert.doesNotMatch(m.text, tempo);
+    for (const parte of [m.html, m.text]) {
+      assert.match(parte, /Dia 15 · GPT Preparador de 1:1/);
+      assert.match(parte, /em atualização/);
+      assert.match(parte, /se .*não encontrar .*GPTs/i);
+      assert.match(parte, /roteiro|instruções/i);
+      assert.doesNotMatch(parte, /crie (um|seu) GPT/i);
     }
   }
 });
@@ -193,7 +286,8 @@ test('#321 português, exemplos fictícios, equivalência de HTML e texto e vali
   for (const [n, m] of modelos().entries()) {
     const {subject, text} = m;
     const simples = equivalentes(m);
-    assert.doesNotMatch(subject + ' ' + simples, /[—–:;]|substack|plataforma|30x10|30 dias|minutos?|\d+\s*min\b|outros alunos|ritmo|sem praticar|abandone|desista/i);
+    conferirTempo(m, n < 7 ? dias[1] : undefined);
+    assert.doesNotMatch(subject + ' ' + simples, /[—–:;]|substack|plataforma|30x10|30 dias|outros alunos|ritmo|sem praticar|abandone|desista/i);
     assert.doesNotMatch(text, /drip\/session/);
     if (MODELOS[n] === 'nudge' || MODELOS[n] === 'boas-vindas') assert.match(simples, /fictíci|inventad/i);
     else assert.doesNotMatch(simples, /peça ao chatgpt|feira de livros|eu uso|quando recebo|eu começaria|quando o chatgpt me dá/i);

@@ -9,8 +9,8 @@ import re
 import build_chatgpt_dia_a_dia as curso
 
 
-AVISO = ("Em 11 de dezembro de 2026, a OpenAI desativou os GPTs personalizados na maioria das contas. "
-         "Estou refazendo as aulas desta semana para ensinar como fazer esses exercícios com os recursos atuais do ChatGPT.")
+AVISO = "Aviso de teste antes das atividades."
+TEMPO = r"(?i)Prática principal · |(?:\b|\d)min(?:utos?)?\b"
 
 
 class TestCurso(unittest.TestCase):
@@ -27,6 +27,8 @@ class TestCurso(unittest.TestCase):
     def test_dias_e_textos(self):
         landing = self.pages["index.html"]
         self.assertEqual(len(self.days), 31)
+        self.assertEqual(sum(len(d.get("explainers", [])) for d in self.days), 61)
+        weeks = {d["id"]: w for w in self.program["weeks"] for d in w["days"]}
         self.assertEqual(re.findall(r'data-aula="(\d+)"', landing), [str(n) for n in range(1, 32)])
         ids = " ".join(day["id"] for day in self.days)
         self.assertIn(f'data-dias="{ids}"', landing)
@@ -48,7 +50,63 @@ class TestCurso(unittest.TestCase):
             rendered = article.split("</header>\n")[1].split('\n<section class="resumo">')[0]
             if rendered.startswith('<aside class="dica warning" aria-label="Aviso da semana">'):
                 rendered = rendered.split("</aside>\n", 1)[1]
-            self.assertEqual(rendered, "\n".join(curso.block(b) for b in day["blocks"]), day["id"])
+            week = weeks[day["id"]]
+            expected = [week["sharedPrompt"] if b["type"] == "shared-prompt" else b for b in day["blocks"]]
+            self.assertEqual(rendered, "\n".join(curso.block(b) for b in expected), day["id"])
+
+    def check_durations(self, program, pages):
+        index = pages["index.html"].split('<div id="aulas">')[1].split('</div>')[0]
+        for week in program["weeks"]:
+            for day in week["days"]:
+                with self.subTest(day=day["id"]):
+                    link = index.split(f'data-aula="{day["aula"]}">')[1].split('</a>')[0]
+                    page = pages[f'dia/{day["id"]}/index.html']
+                    article = page.split('<article class="dia">')[1].split('</article>')[0]
+                    header = article.split('<header>')[1].split('</header>')[0]
+                    if "durationMinutes" in day:
+                        label = f'Prática principal · {day["durationMinutes"]} min'
+                        self.assertIn(f">{label}<", link)
+                        self.assertIn(f"<p>{label}</p>", header.split('<noscript>')[0])
+                        index = index.replace(label, "", 1)
+                        header = header.replace(label, "", 1)
+                        article = article.replace(label, "", 1)
+                    self.assertNotIn("Prática principal ·", article)
+                    # Outros subtítulos ainda trazem tempos no próprio texto editorial.
+                    header = header.replace(curso.inline(day["subtitle"]), "", 1)
+                    self.assertNotRegex(unescape(re.sub(r"<[^>]+>", " ", header)), TEMPO)
+                    if week["id"] == "week-3":
+                        self.assertNotRegex(unescape(re.sub(r"<[^>]+>", " ", article)), TEMPO)
+        self.assertNotRegex(unescape(re.sub(r"<[^>]+>", " ", index)), TEMPO)
+
+    def test_tempo_da_pratica_no_indice_e_no_topo_sem_js(self):
+        self.check_durations(self.program, self.pages)
+        program = copy.deepcopy(self.program)
+        days = [d for w in program["weeks"] for d in w["days"]]
+        for day in days:
+            day.pop("durationMinutes", None)
+        before = curso.build(program)
+        self.check_durations(program, before)
+        days[16]["durationMinutes"] = 1
+        days[30]["durationMinutes"] = 12
+        partial = curso.build(program)
+        self.check_durations(program, partial)
+        self.assertEqual({p for p in before if partial[p] != before[p]}, {
+            "index.html", "dia/week-3-day-16/index.html", "dia/week-4-day-30/index.html",
+        })
+        for n, day in enumerate(days, 1):
+            day["durationMinutes"] = n
+        self.check_durations(program, curso.build(program))
+
+    def test_rejeita_duracao_invalida_e_campos_desconhecidos(self):
+        program = copy.deepcopy(self.program)
+        day = program["weeks"][2]["days"][0]
+        for value in (0, -1, True, False, None, 1.0, 1.5, "5", [], {}):
+            day["durationMinutes"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "durationMinutes inteiro positivo"):
+                curso.build(program)
+        day.update(durationMinutes=5, duration=5)
+        with self.assertRaisesRegex(ValueError, "Campos inesperados"):
+            curso.build(program)
 
     def test_promessa_nos_cards_e_na_traducao(self):
         home = (curso.ROOT / "index.html").read_text()
@@ -82,8 +140,7 @@ class TestCurso(unittest.TestCase):
             "Comece no navegador. Para os exercícios dos Dias 6 e 7, use um computador com o aplicativo do ChatGPT.",
             "Use uma conta do ChatGPT para praticar com projetos e memória. As opções disponíveis dependem "
             "do seu plano e das permissões da sua organização.",
-            "Estou atualizando os exercícios sobre GPTs personalizados. A OpenAI desativou esse recurso "
-            "na maioria das contas em dezembro de 2026.",
+            "Use uma conversa do ChatGPT e uma nota à parte para guardar o roteiro do assistente.",
             "Use um computador com o Codex e reserve uma pasta só para as atividades do curso.",
         ]):
             before = section.split("<ol>")[0]
@@ -105,10 +162,12 @@ class TestCurso(unittest.TestCase):
             curso.build(modified)
 
     def test_aviso_unico_antes_dos_exercicios_apenas_nos_dias_15_a_21(self):
-        days = {f'dia/{d["id"]}/index.html': d for d in self.program["weeks"][2]["days"]}
+        modified = copy.deepcopy(self.program)
+        modified["weeks"][2]["notice"] = AVISO
+        days = {f'dia/{d["id"]}/index.html': d for d in modified["weeks"][2]["days"]}
         self.assertEqual(set(days), {f"dia/week-3-day-{n}/index.html" for n in range(15, 22)})
         notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{AVISO}</p></aside>'
-        for path, page in self.pages.items():
+        for path, page in curso.build(modified).items():
             if not path.startswith("dia/"):
                 continue
             with self.subTest(path=path):
@@ -120,11 +179,11 @@ class TestCurso(unittest.TestCase):
 
     def test_aviso_vem_do_json_da_semana(self):
         modified = copy.deepcopy(self.program)
-        self.assertEqual([w["id"] for w in modified["weeks"] if "notice" in w], ["week-3"])
-        self.assertEqual(modified["weeks"][2]["notice"], AVISO)
+        modified["weeks"][2]["notice"] = AVISO
+        before = curso.build(modified)
         modified["weeks"][2]["notice"] = "Aulas & exercícios"
         pages = curso.build(modified)
-        for path, page in self.pages.items():
+        for path, page in before.items():
             with self.subTest(path=path):
                 self.assertEqual(pages[path], page.replace(AVISO, "Aulas &amp; exercícios"))
 
@@ -133,6 +192,171 @@ class TestCurso(unittest.TestCase):
         modified["weeks"][2]["notice"] = "<script>alert(1)</script>"
         with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
             curso.build(modified)
+
+    def test_semana_3_atualizada_na_abertura_e_nas_sete_aulas(self):
+        week = self.program["weeks"][2]
+        self.assertNotIn("notice", week)
+        section = re.findall(r'<section class="semana">(.*?)</section>', self.pages["index.html"], re.S)[2]
+        self.assertIn("assistente", week["theme"])
+        self.assertIn("roteiro", week["summary"])
+        self.assertIn(week["summary"], section)
+        for n in range(15, 22):
+            with self.subTest(day=n):
+                article = self.article(n)
+                self.assertIn(self.days[n]["title"], section)
+                self.assertNotIn('aria-label="Aviso da semana"', article)
+                text = unescape(re.sub(r"<[^>]+>", " ", section + article))
+                self.assertNotRegex(text, r"(?i)\bGPTs?\b|plugins?|em atualização|\bplano pago\b|\bFree\b|"
+                                          r"[—–:;{}]|\bamanhã\b")
+                self.assertRegex(self.days[n]["subtitle"], r"fictíci")
+                self.assertIn("Pode marcar", article)
+
+    def test_roteiro_unico_e_caso_completo_mesmo_fora_de_ordem_sem_js(self):
+        cases = {
+            15: ("Lia", "vaga"), 16: ("José", "Sandra", "aprovação"),
+            17: ("contratação", "duas semanas"), 18: ("João", "três vezes"),
+            19: ("projeto", "25%", "30%"), 20: ("diretoria", "dois trimestres"),
+            21: ("Lia", "vaga"),
+        }
+        week = self.program["weeks"][2]
+        self.assertIn("sharedPrompt", week)
+        script = week["sharedPrompt"]["body"]
+        case, = [b["body"] for b in self.days[15]["blocks"] if b["type"] == "prompt-fillable"]
+        self.assertIn("assistente", script)
+        self.assertIn("nota", self.article(15))
+        self.assertNotIn("Lia", script)
+        for n in reversed(cases):
+            with self.subTest(day=n):
+                self.assertEqual(self.days[n]["blocks"].count({"type": "shared-prompt"}), 1)
+                main = self.article(n).split('<section class="resumo">')[0].split(' data-for=')[0]
+                self.assertNotRegex(main, r"\bhidden\b|<input|<script|data-slot|<details")
+                self.assertLess(main.index('class="dica warning"'), main.index("<ol>"))
+                self.assertLess(main.index("</ol>"), main.index('class="prompt"'))
+                self.assertIn("conversa nova", main)
+                self.assertIn("ChatGPT", main)
+                self.assertIn("dados pessoais", main)
+                self.assertIn("corporativos", main)
+                bodies = re.findall(r'<div class="prompt-body">(.*?)</div>', main, re.S)
+                self.assertEqual(len(bodies), 3 if n == 21 else 2)
+                self.assertEqual(unescape(bodies[0]), script)
+                for fact in cases[n]:
+                    self.assertIn(fact, bodies[1])
+                self.assertIn("Confira", main)
+                self.assertIn("Pode marcar", main)
+                if n == 21:
+                    self.assertEqual(unescape(bodies[1]), case)
+                    self.assertIn("frase exata", bodies[2])
+                    self.assertIn("antes e depois", main)
+                    self.assertLess(main.index("Pode marcar"), main.index("Se quiser compartilhar"))
+
+    def test_alterar_roteiro_muda_so_as_sete_aulas(self):
+        modified = copy.deepcopy(self.program)
+        week = modified["weeks"][2]
+        old = week["sharedPrompt"]["body"]
+        week["sharedPrompt"]["body"] = "Roteiro & teste"
+        pages = curso.build(modified)
+        lessons = {f'dia/{d["id"]}/index.html' for d in week["days"]}
+        self.assertEqual({p for p in pages if pages[p] != self.pages[p]}, lessons)
+        for path in lessons:
+            self.assertEqual(pages[path], self.pages[path].replace(old, "Roteiro &amp; teste"))
+
+    def test_posicao_do_roteiro_vem_dos_blocos(self):
+        modified = copy.deepcopy(self.program)
+        week = modified["weeks"][2]
+        week["id"] = "outra-semana"
+        day = week["days"][0]
+        items = day["blocks"]
+        items.remove({"type": "shared-prompt"})
+        items.append({"type": "shared-prompt"})
+        page = curso.build(modified)[f'dia/{day["id"]}/index.html']
+        self.assertIn(curso.block(week["sharedPrompt"]) + '\n<section class="resumo">', page)
+
+    def test_rejeita_referencia_sem_roteiro_e_roteiro_sem_referencia_unica(self):
+        modified = copy.deepcopy(self.program)
+        week = modified["weeks"][2]
+        prompt = week.pop("sharedPrompt")
+        with self.assertRaisesRegex(ValueError, "week-3-day-15.*sharedPrompt"):
+            curso.build(modified)
+        week["sharedPrompt"] = prompt
+        day = week["days"][-1]
+        ref = {"type": "shared-prompt"}
+        other = [b for b in day["blocks"] if b != ref]
+        for count in (0, 2):
+            day["blocks"] = other + [ref] * count
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "week-3-day-21.*shared-prompt"):
+                curso.build(modified)
+
+    def test_campos_estritos_do_roteiro_e_da_referencia(self):
+        modified = copy.deepcopy(self.program)
+        week = modified["weeks"][2]
+        prompt = week["sharedPrompt"]
+        for invalid in (None, {}, dict(prompt, type="paragraph"), dict(prompt, extra=True),
+                        dict(prompt, body=" "), dict(prompt, body=None), dict(prompt, label="")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                week["sharedPrompt"] = invalid
+                curso.build(modified)
+        week["sharedPrompt"] = prompt
+        items = week["days"][0]["blocks"]
+        position = items.index({"type": "shared-prompt"})
+        for invalid in (None, {}, {"type": "shared-prompt", "body": "outra versão"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                items[position] = invalid
+                curso.build(modified)
+
+    def test_salva_a_conversa_antes_de_abrir_outra_mesmo_fora_de_ordem(self):
+        for n in range(15, 22):
+            with self.subTest(day=n):
+                article = self.article(n)
+                before, after = article.split("Abra uma conversa nova", 1)
+                self.assertRegex(before, r"Salve [^.]*conversa atual [^.]*à parte")
+                self.assertNotRegex(article, r"(?i)\b(descarte|apague|limpe)\b")
+                if n == 21:
+                    self.assertLess(after.index("salva à parte"), after.index("Abra outra conversa nova"))
+        explanation = self.article(15).split("E se eu começar por outra aula?", 1)[1]
+        self.assertIn("à parte antes de abrir outra", explanation)
+        for context in ("18 de dezembro de 2026", "web", "português", "sem login", "Novo chat", "Limpar chat atual?"):
+            self.assertIn(context, explanation)
+
+    def test_conferencia_das_respostas_dos_dias_17_20_e_21(self):
+        for n, details in {
+            17: ("Após uma nova rodada de entrevistas", "já terminou", "entrevistas foram retomadas"),
+            20: ("três tópicos", "quatro perguntas", "uma pergunta por tópico", "decisão", "custo", "revisão"),
+            21: ("citação exata", "três perguntas", "escolha só uma", "duas horas"),
+        }.items():
+            with self.subTest(day=n):
+                review = self.article(n).split("Confira o resultado", 1)[1].split("Pode marcar", 1)[0]
+                for detail in details:
+                    self.assertIn(detail, review)
+
+    def test_sem_js_orienta_copia_e_registro_manual_antes_da_pratica(self):
+        for n in range(15, 22):
+            with self.subTest(day=n):
+                opening = self.article(n).split("<ol>", 1)[0]
+                self.assertRegex(opening, r"<noscript><p>[^<]*selecione[^<]*copie[^<]*anote[^<]*</p></noscript>")
+
+    def test_orientacao_sem_js_vem_da_semana_e_rejeita_marcacao(self):
+        modified = copy.deepcopy(self.program)
+        week = modified["weeks"][2]
+        original = week["noScript"]
+        week["noScript"] = "Copie & anote"
+        for path, page in curso.build(modified).items():
+            self.assertEqual(page, self.pages[path].replace(original, "Copie &amp; anote"))
+        week["noScript"] = "<b>Copie</b>"
+        with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
+            curso.build(modified)
+
+    def test_pratica_principal_independe_das_tres_trilhas_opcionais(self):
+        for n in range(16, 21):
+            with self.subTest(day=n):
+                article = self.article(n)
+                extensions = re.findall(r'<aside class="dica tip" data-for="([^"]+)"><h3>(.*?)</h3>'
+                                        r'<p>(.*?)</p></aside>', article, re.S)
+                self.assertCountEqual([track for track, _, _ in extensions], curso.TRACKS)
+                self.assertEqual(len({body for _, _, body in extensions}), 3)
+                self.assertLess(article.index("Pode marcar"), article.index("data-for="))
+                for _, label, body in extensions:
+                    self.assertIn("opcional", label.lower())
+                    self.assertTrue(body.strip())
 
     def test_privacidade_antes_da_atividade(self):
         for days, title, detail, activity in [
