@@ -10,6 +10,7 @@ import vm from 'node:vm';
 const CONTA_SRC = readFileSync(new URL('../../assets/conta.js', import.meta.url), 'utf8');
 const CONTA_HTML = readFileSync(new URL('../../conta/index.html', import.meta.url), 'utf8');
 const PERFIL_URL = 'https://insights.guifav.dev/conta/perfil';
+const VINCULOS_URL = 'https://insights.guifav.dev/conta/vinculos';
 const LGPD_URL = 'https://insights.guifav.dev/conta/lgpd-remocao';
 const SALVOS_URL = 'https://insights.guifav.dev/conta/salvos';
 const CURSO_URL = 'https://insights.guifav.dev/curso/progresso?curso=sutskever-30';
@@ -269,6 +270,11 @@ interface SetupOpts {
   radarXml?: string;
   downloads?: Record<string, string>;
   initialEmails?: { expert_insights?: boolean; radar?: boolean; bloqueado?: boolean; eiOptedOut?: boolean };
+  vinculos?: {
+    principal?: string;
+    login?: string;
+    adicionais?: Array<{ email: string; confirmado_em: string }>;
+  };
   session?: Storage;
   local?: Storage;
   cookie?: string;
@@ -418,9 +424,29 @@ function setupConta(opts: SetupOpts = {}) {
     'lgpd-modal': new El('div', { id: 'lgpd-modal' }, onFocus),
     'lgpd-modal-box': new El('div', { id: 'lgpd-modal-box', tabindex: '-1' }, onFocus),
     'lgpd-modal-email': new El('strong', { id: 'lgpd-modal-email' }, onFocus),
+    'lgpd-modal-listas': new El('span', { id: 'lgpd-modal-listas' }, onFocus),
     'lgpd-modal-status': new El('p', { id: 'lgpd-modal-status' }, onFocus),
     'lgpd-cancelar': new El('button', { id: 'lgpd-cancelar' }, onFocus),
     'lgpd-confirmar': new El('button', { id: 'lgpd-confirmar' }, onFocus),
+    'vinculos-bloco': new El('div', { id: 'vinculos-bloco' }, onFocus),
+    'vinculos-erro-load': new El('div', { id: 'vinculos-erro-load' }, onFocus),
+    'vinculos-erro-msg': new El('span', { id: 'vinculos-erro-msg' }, onFocus),
+    'vinculos-recarregar': new El('button', { id: 'vinculos-recarregar' }, onFocus),
+    'vinculos-carregando': new El('p', { id: 'vinculos-carregando' }, onFocus),
+    'vinculos-lista': new El('ul', { id: 'vinculos-lista' }, onFocus),
+    'vinculos-form': new El('form', { id: 'vinculos-form', 'data-clarity-mask': 'true' }, onFocus),
+    'vinculos-novo-email': new El('input', { id: 'vinculos-novo-email' }, onFocus),
+    'vinculos-adicionar': new El('button', { id: 'vinculos-adicionar' }, onFocus),
+    'vinculos-status': new El('p', { id: 'vinculos-status' }, onFocus),
+    'vinculos-limite': new El('p', { id: 'vinculos-limite' }, onFocus),
+    'vinculo-remover-modal': new El('div', { id: 'vinculo-remover-modal' }, onFocus),
+    'vinculo-remover-box': new El('div', { id: 'vinculo-remover-box', tabindex: '-1' }, onFocus),
+    'vinculo-remover-email': new El('strong', { id: 'vinculo-remover-email' }, onFocus),
+    'vinculo-remover-email-2': new El('strong', { id: 'vinculo-remover-email-2' }, onFocus),
+    'vinculo-remover-principal': new El('strong', { id: 'vinculo-remover-principal' }, onFocus),
+    'vinculo-remover-status': new El('p', { id: 'vinculo-remover-status' }, onFocus),
+    'vinculo-remover-cancelar': new El('button', { id: 'vinculo-remover-cancelar' }, onFocus),
+    'vinculo-remover-confirmar': new El('button', { id: 'vinculo-remover-confirmar' }, onFocus),
     'conta-toast': new El('div', { id: 'conta-toast' }, onFocus),
     'conta-toast-msg': new El('span', { id: 'conta-toast-msg' }, onFocus),
     'conta-toast-undo': new El('button', { id: 'conta-toast-undo' }, onFocus),
@@ -436,6 +462,8 @@ function setupConta(opts: SetupOpts = {}) {
   els['emails-intro'].appendChild(els['emails-email']);
   els['emails-perfil-erro'].appendChild(els['emails-perfil-recarregar']);
   els['salvos-vazio'].appendChild(new El('a', { class: 'conta-more', href: '/blog/' }, onFocus));
+  els['lgpd-modal-listas'].textContent = 'o email';
+  els['vinculos-adicionar'].textContent = 'Adicionar email';
   els['conta-toast'].appendChild(els['conta-toast-msg']);
   els['conta-toast'].appendChild(els['conta-toast-undo']);
 
@@ -452,6 +480,8 @@ function setupConta(opts: SetupOpts = {}) {
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
     'p-emails', 'emails-intro', 'emails-perfil-erro', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista', 'emails-foot',
     'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
+    'vinculos-erro-load', 'vinculos-lista', 'vinculos-form', 'vinculos-status', 'vinculos-limite',
+    'vinculo-remover-modal', 'vinculo-remover-status',
   ]) {
     els[id].hidden = true;
   }
@@ -485,6 +515,12 @@ function setupConta(opts: SetupOpts = {}) {
     ...(opts.profile ?? {}),
   };
 
+  const vinculosStateMock = {
+    principal: opts.vinculos?.principal ?? profileData.email,
+    login: opts.vinculos?.login ?? profileData.email,
+    adicionais: (opts.vinculos?.adicionais ?? []).map((x) => ({ ...x })),
+  };
+
   const state = {
     logged: opts.logged ?? false,
     uid: opts.uid ?? (opts.logged ? 'Uid1' : null),
@@ -510,6 +546,26 @@ function setupConta(opts: SetupOpts = {}) {
     const method = init?.method ?? 'GET';
     if (url === PERFIL_URL && method === 'GET') {
       return { ok: true, status: 200, json: async () => ({ ...profileData }) };
+    }
+    if (url === VINCULOS_URL && method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          principal: vinculosStateMock.principal,
+          login: vinculosStateMock.login,
+          adicionais: vinculosStateMock.adicionais.map((x) => ({ ...x })),
+        }),
+      };
+    }
+    if (url === VINCULOS_URL && method === 'POST') {
+      return { ok: true, status: 202, json: async () => ({ ok: true }) };
+    }
+    if (url === VINCULOS_URL && method === 'DELETE') {
+      const b = JSON.parse(init?.body ?? '{}') as { email?: string };
+      vinculosStateMock.adicionais = vinculosStateMock.adicionais.filter((x) => x.email !== b.email);
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }
     if (url === PERFIL_URL && method === 'PUT') {
       const b = JSON.parse(init?.body ?? '{}') as Record<string, string>;
@@ -854,9 +910,11 @@ test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar out
   const s = setupConta({ logged: true, uid: 'UidAna', token: 'tok-ana', hash: '#perfil' });
   await flush();
 
-  assert.equal(s.fetchCalls.length, 1);
-  assert.equal(s.fetchCalls[0].url, PERFIL_URL);
-  assert.equal(s.fetchCalls[0].init?.method, 'GET');
+  assert.equal(s.fetchCalls.length, 2);
+  assert.deepEqual(
+    s.fetchCalls.map((c) => `${c.init?.method}:${c.url}`).sort(),
+    [`GET:${PERFIL_URL}`, `GET:${VINCULOS_URL}`].sort(),
+  );
   assert.equal(s.fetchCalls[0].init?.headers?.Authorization, 'Bearer tok-ana');
 
   assert.equal(s.els['conta-carregando'].hidden, true);
@@ -884,9 +942,11 @@ test('aba #perfil: GET /conta/perfil preenche campos e saudação sem chamar out
   s.els['perfil-form'].dispatch('submit');
   await flush();
 
-  assert.equal(s.fetchCalls.length, 2);
-  assert.equal(s.fetchCalls[1].init?.method, 'PUT');
-  assert.equal(s.fetchCalls[1].init?.headers?.['Content-Type'], 'application/json');
+  assert.equal(s.fetchCalls.length, 3);
+  const putCall = s.fetchCalls[2];
+  assert.equal(putCall.url, PERFIL_URL);
+  assert.equal(putCall.init?.method, 'PUT');
+  assert.equal(putCall.init?.headers?.['Content-Type'], 'application/json');
   assert.equal(s.els['f-site'].value, 'novatech.com.br');
   assert.equal(s.els['conta-saudacao'].textContent, 'Olá, Beatriz');
   assert.equal(s.els['perfil-status'].textContent, 'Perfil salvo.');
@@ -1071,6 +1131,13 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
           json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
         };
       }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }),
+        };
+      }
       if (url === LGPD_URL && init?.method === 'POST') return lgpdResp;
       return { ok: false, status: 500, json: async () => ({}) };
     },
@@ -1080,9 +1147,13 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   s.els['lgpd-abrir'].focus();
   s.els['lgpd-abrir'].dispatch('click');
   assert.equal(s.els['lgpd-modal'].hidden, false);
+  assert.equal(s.els['lgpd-confirmar'].disabled, true, 'aguarda revalidação ao abrir');
   assert.equal(s.els['conta-page'].inert, true);
   assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), 'true');
   assert.equal(s.activeElement(), s.els['lgpd-cancelar']);
+
+  await flush();
+  assert.equal(s.els['lgpd-confirmar'].disabled, false);
 
   assert.equal(s.keydown('Tab', { shiftKey: true }), true);
   assert.equal(s.activeElement(), s.els['lgpd-confirmar']);
@@ -1096,6 +1167,7 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
   assert.equal(s.activeElement(), s.els['lgpd-abrir']);
 
   s.els['lgpd-abrir'].dispatch('click');
+  await flush();
   assert.equal(s.els['lgpd-modal'].hidden, false);
   s.els['lgpd-modal'].dispatch('click', { target: s.els['lgpd-modal'] });
   assert.equal(s.els['lgpd-modal'].hidden, true);
@@ -1106,6 +1178,7 @@ test('modal LGPD acessível (foco, Tab, Escape, backdrop) e tratamento de 200, 4
     json: async () => ({ ok: false, erro: 'Você já enviou um pedido de remoção nas últimas 24 horas.' }),
   };
   s.els['lgpd-abrir'].dispatch('click');
+  await flush();
   s.els['lgpd-confirmar'].dispatch('click');
   await flush();
   assert.equal(s.els['lgpd-modal'].hidden, false);
@@ -1151,6 +1224,13 @@ test('modal LGPD durante envio pendente: aria-busy, foco preso no modal em Tab/S
           json: async () => ({ email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
         };
       }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }),
+        };
+      }
       if (url === LGPD_URL && init?.method === 'POST') {
         return new Promise((r) => { resolvePost = r; });
       }
@@ -1161,6 +1241,7 @@ test('modal LGPD durante envio pendente: aria-busy, foco preso no modal em Tab/S
 
   s.els['lgpd-abrir'].focus();
   s.els['lgpd-abrir'].dispatch('click');
+  await flush();
   s.els['lgpd-confirmar'].dispatch('click');
   await flush();
 
@@ -1347,6 +1428,9 @@ test('aba Início: Radar rejeita link malicioso / traversal, mantém HTML como t
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === RADAR_RSS_URL) throw new Error('offline');
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
@@ -1414,6 +1498,9 @@ test('aba Cursos (#cursos): loading e erro 500 ocultam Começar; Tentar novament
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === CURSO_URL) {
         cursoCall += 1;
         if (cursoCall === 1) return new Promise<FetchResp>((r) => { resolveFirst = r; });
@@ -1460,6 +1547,9 @@ test('aba Materiais (#materiais): erro 500 em GET /conta/materiais mostra aviso 
     fetchFn: async (url, init) => {
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
       }
       if (url === MATERIAIS_URL) {
         matCalls += 1;
@@ -1579,6 +1669,9 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
       if (url === MATERIAL_URL && init?.method === 'POST') {
         return { ok: false, status: 429, json: async () => ({ ok: false, erro: 'Muitas requisições. Tente novamente em instantes.' }) };
@@ -1627,6 +1720,9 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
       if (url === MATERIAL_URL && init?.method === 'POST') throw new Error('offline');
       return { ok: false, status: 500 };
@@ -1650,6 +1746,9 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
     fetchFn: async (url, init) => {
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
       }
       if (url === MATERIAIS_URL) return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
       if (url === MATERIAL_URL && init?.method === 'POST') {
@@ -1741,6 +1840,11 @@ test('aba Materiais (corrida A -> B com mesmo material): .finally atrasado de A 
           }),
         };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        const em = isA ? 'a@x.com' : 'b@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
+      }
       if (url === MATERIAIS_URL && m === 'GET') {
         return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
       }
@@ -1822,6 +1926,10 @@ test('retry de loadProfile() não invalida loadCursoProgresso(), loadMateriais()
         if (perfilCall === 1) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
         return { ok: true, status: 200, json: async () => ({ email: 'a@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const em = auth === 'Bearer tok-B' ? 'b@x.com' : 'a@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
+      }
       if (url === CURSO_URL && m === 'GET') {
         if (auth === 'Bearer tok-B') {
           return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
@@ -1894,6 +2002,10 @@ test('retry de loadProfile() não invalida loadCursoProgresso(), loadMateriais()
       if (url === PERFIL_URL && m === 'GET') {
         const isA = auth === 'Bearer tok-A';
         return { ok: true, status: 200, json: async () => ({ email: isA ? 'a@x.com' : 'b@x.com', name: isA ? 'Ana' : 'Bruno', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const em = auth === 'Bearer tok-A' ? 'a@x.com' : 'b@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
       }
       if (url === CURSO_URL && m === 'GET') {
         if (auth === 'Bearer tok-A') return new Promise<FetchResp>((r) => { resolveSlowCursoA = r; });
@@ -2355,6 +2467,11 @@ test('aba Artigos salvos (corrida A -> B com mesmo slug): .finally atrasado de A
           }),
         };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        const em = isA ? 'a@x.com' : 'b@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
+      }
       if (url === CATALOGO_URL) {
         return { ok: true, status: 200, json: async () => ({ posts: SAMPLE_CATALOGO }) };
       }
@@ -2729,6 +2846,9 @@ test('aba Emails e Radar e Início: loading e erro ocultam switches (nunca exibe
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
@@ -2878,6 +2998,9 @@ test('aba Emails e Radar: falha 502 ou erro de rede no PUT invalida cache, ocult
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
@@ -2976,6 +3099,10 @@ test('aba Emails e Radar (isolamento de emailsReqSeq): retry em outra aba não c
         if (perfilCalls === 1) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha perfil.' }) };
         return { ok: true, status: 200, json: async () => ({ email: 'a@x.com', name: 'Ana', role: 'CTO', company: 'A', company_website: '', updated_at: null }) };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const em = auth === 'Bearer tok-B' ? 'b@x.com' : 'a@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
+      }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
       if (url === SALVOS_URL) return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
@@ -3052,6 +3179,10 @@ test('aba Emails e Radar (posse de mutação A -> B): .finally atrasado de PUT d
           json: async () => ({ email: isA ? 'a@x.com' : 'b@x.com', name: isA ? 'Ana' : 'Bruno', role: 'CTO', company: 'X', company_website: '', updated_at: null }),
         };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const em = auth === 'Bearer tok-A' ? 'a@x.com' : 'b@x.com';
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: em, login: em, adicionais: [] }) };
+      }
       if (url === EMAILS_URL && m === 'GET') {
         return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: false, bloqueado: false }) };
       }
@@ -3114,6 +3245,9 @@ test('aba Emails e Radar e Início (teclado/foco): restaura foco no switch após
       const m = init?.method ?? 'GET';
       if (url === PERFIL_URL) {
         return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: 'CTO', company: 'X', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
@@ -3483,6 +3617,9 @@ test('Item 5 (Materiais): falha 500 em GET /conta/perfil oculta introdução com
           }),
         };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }) };
+      }
       if (url === MATERIAIS_URL && m === 'GET') {
         return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-04T10:00:00.000Z' } }) };
       }
@@ -3565,6 +3702,9 @@ test('Item 5 (Emails): falha 500 em GET /conta/perfil oculta introdução e cont
           }),
         };
       }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }) };
+      }
       if (url === EMAILS_URL && m === 'GET') {
         return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) };
       }
@@ -3627,6 +3767,9 @@ test('Item 5 (Emails): falha 500 em GET /conta/perfil oculta introdução e cont
             updated_at: null,
           }),
         };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }) };
       }
       if (url === RADAR_RSS_URL) return { ok: true, status: 200, text: async () => SAMPLE_RADAR_XML };
       if (url === CURSO_URL || url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
@@ -3723,4 +3866,856 @@ test('uma falha no ChatGPT preserva Sutskever e a resposta atrasada não muda a 
   await flush();
   assert.equal(s.els['curso-chatgpt-cta'].textContent, 'Começar');
   assert.equal(s.els['curso-chatgpt-texto'].textContent, '');
+});
+
+test('PR 2B (#304): estrutura estática de vínculos em /conta/index.html com mascaramento e avisos', () => {
+  assert.ok(!CONTA_SRC.includes('innerHTML'), 'conta.js nunca deve usar innerHTML');
+  assert.ok(CONTA_HTML.includes('<label for="f-email">Email principal <span>(não editável)</span></label>'));
+  assert.ok(CONTA_HTML.includes('id="vinculos-bloco"'));
+  assert.ok(CONTA_HTML.includes('id="vinculos-form" data-clarity-mask="true"'));
+  assert.ok(CONTA_HTML.includes('id="vinculo-remover-modal" hidden role="dialog" aria-modal="true" aria-labelledby="vinculo-remover-titulo" data-clarity-mask="true"'));
+  assert.ok(CONTA_HTML.includes('Os dados unidos permanecem no email principal'));
+  assert.ok(CONTA_HTML.includes('abrirá uma conta nova e vazia.'));
+});
+
+test('PR 2B (#304): logado por adicional separa principal (perfil) de login (Materiais e Emails) e lista emails no LGPD', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAdic',
+    hash: '#perfil',
+    profile: { email: 'principal@x.com', name: 'Ana Mendes' },
+    vinculos: {
+      principal: 'principal@x.com',
+      login: 'adicional@y.com',
+      adicionais: [
+        { email: 'adicional@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' },
+        { email: 'terceiro@z.com', confirmado_em: '2026-12-11T10:00:00.000Z' },
+      ],
+    },
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'principal@x.com',
+            name: 'Ana Mendes',
+            role: 'CTO',
+            company: 'X',
+            company_website: 'x.com',
+            updated_at: '2026-12-10T03:00:00.000Z',
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'principal@x.com',
+            login: 'adicional@y.com',
+            adicionais: [
+              { email: 'adicional@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' },
+              { email: 'terceiro@z.com', confirmado_em: '2026-12-11T10:00:00.000Z' },
+            ],
+          }),
+        };
+      }
+      if (url === MATERIAIS_URL && m === 'GET') return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === MATERIAL_URL && m === 'POST') return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Perfil exibe principal; Materiais e Emails exibem login.
+  assert.equal(s.els['conta-email'].textContent, 'principal@x.com');
+  assert.equal(s.els['f-email'].value, 'principal@x.com');
+  assert.equal(s.els['materiais-email'].textContent, 'adicional@y.com');
+  assert.equal(s.els['emails-email'].textContent, 'adicional@y.com');
+
+  // LGPD com 3 emails: "a, b e c" + "esses emails".
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'principal@x.com, adicional@y.com e terceiro@z.com');
+  assert.equal(s.els['lgpd-modal-listas'].textContent, 'esses emails');
+
+  // Fallback de sendMaterial usa login (adicional@y.com), nunca principal.
+  s.location.hash = '#materiais';
+  s.emitWin('hashchange');
+  await flush();
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await flush();
+  assert.equal(
+    s.els['mat-status-planilha-custos-ia'].textContent,
+    'Enviamos o link para adicional@y.com. Ele vale por 7 dias.',
+  );
+
+  // Conta com 2 emails formata "a e b"; conta com 1 email formata "a" + "o email".
+  const s2 = setupConta({
+    logged: true,
+    uid: 'Uid2',
+    profile: { email: 'p@x.com' },
+    vinculos: {
+      principal: 'p@x.com',
+      login: 'p@x.com',
+      adicionais: [{ email: 'a@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+    },
+  });
+  await flush();
+  assert.equal(s2.els['lgpd-modal-email'].textContent, 'p@x.com e a@y.com');
+  assert.equal(s2.els['lgpd-modal-listas'].textContent, 'esses emails');
+
+  const s1 = setupConta({
+    logged: true,
+    uid: 'Uid1',
+    profile: { email: 'so@x.com' },
+    vinculos: { principal: 'so@x.com', login: 'so@x.com', adicionais: [] },
+  });
+  await flush();
+  assert.equal(s1.els['lgpd-modal-email'].textContent, 'so@x.com');
+  assert.equal(s1.els['lgpd-modal-listas'].textContent, 'o email');
+});
+
+test('PR 2B (#304): falha em GET /conta/vinculos nunca exibe principal em Materiais/Emails e permite recuperação', async () => {
+  let failVinculos = true;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidV',
+    hash: '#materiais',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: 'principal@x.com',
+            name: 'Ana',
+            role: '',
+            company: '',
+            company_website: '',
+            updated_at: null,
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        if (failVinculos) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha vínculos.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: 'principal@x.com', login: 'login@y.com', adicionais: [] }),
+        };
+      }
+      if (url === MATERIAIS_URL && m === 'GET') return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: true, radar: false, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Mesmo com perfil carregado, falha em /conta/vinculos mantém Materiais bloqueado (nunca mostra principal).
+  assert.equal(s.els['materiais-email'].textContent, '');
+  assert.equal(s.els['materiais-intro'].hidden, true);
+  assert.equal(s.els['materiais-perfil-erro'].hidden, false);
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, true);
+  assert.equal(s.fetchCalls.filter((c) => c.url === MATERIAIS_URL).length, 0);
+
+  // Mesmo bloqueio em #emails.
+  s.location.hash = '#emails';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(s.els['emails-email'].textContent, '');
+  assert.equal(s.els['emails-intro'].hidden, true);
+  assert.equal(s.els['emails-perfil-erro'].hidden, false);
+  assert.equal(s.els['sw-radar'].disabled, true);
+  assert.equal(s.fetchCalls.filter((c) => c.url === EMAILS_URL).length, 0);
+
+  // Tentar novamente recupera vínculos e libera as abas com login@y.com.
+  failVinculos = false;
+  s.els['emails-perfil-recarregar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['emails-perfil-erro'].hidden, true);
+  assert.equal(s.els['emails-intro'].hidden, false);
+  assert.equal(s.els['emails-email'].textContent, 'login@y.com');
+  assert.equal(s.els['materiais-email'].textContent, 'login@y.com');
+  assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, false);
+  assert.equal(s.els['sw-radar'].disabled, false);
+});
+
+test('PR 2B (#304): POST /conta/vinculos valida cliente, exibe 202 neutro, trata cada erro e respeita limite de 3', async () => {
+  let postMode: '202' | 'email_invalido' | 'ja_na_conta' | 'limite' | 'muitos_pedidos' | 'envio' | '401' | '429' | 'rede' = '202';
+  const s = setupConta({
+    logged: true,
+    uid: 'UidAdd',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }) };
+      }
+      if (url === VINCULOS_URL && m === 'POST') {
+        if (postMode === '202') return { ok: true, status: 202, json: async () => ({ ok: true }) };
+        if (postMode === '401') return { ok: false, status: 401, json: async () => ({ ok: false }) };
+        if (postMode === '429') return { ok: false, status: 429, json: async () => ({ ok: false }) };
+        if (postMode === 'rede') throw new TypeError('Failed to fetch');
+        const statusByCode: Record<string, number> = {
+          email_invalido: 400,
+          ja_na_conta: 409,
+          limite: 409,
+          muitos_pedidos: 429,
+          envio: 502,
+        };
+        return {
+          ok: false,
+          status: statusByCode[postMode] ?? 500,
+          json: async () => ({ ok: false, codigo: postMode }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Validação local rejeita email vazio/malformado sem chamar fetch.
+  s.els['vinculos-novo-email'].value = 'invalido';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  assert.equal(s.els['vinculos-status'].textContent, 'Informe um endereço de email válido.');
+  assert.equal(s.els['vinculos-status'].hidden, false);
+  assert.equal(s.fetchCalls.filter((c) => c.url === VINCULOS_URL && c.init?.method === 'POST').length, 0);
+
+  // 202 neutro e limpa o campo.
+  s.els['vinculos-novo-email'].value = 'outro@y.com';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  assert.equal(s.els['vinculos-novo-email'].value, '');
+  assert.equal(
+    s.els['vinculos-status'].textContent,
+    'Se o endereço puder ser unido, enviamos um link de confirmação para ele. O link é de uso único e vale por 1 hora.',
+  );
+
+  const cases: Array<[typeof postMode, RegExp]> = [
+    ['email_invalido', /válido/],
+    ['ja_na_conta', /já faz parte desta conta/],
+    ['limite', /limite de 3 emails adicionais/],
+    ['muitos_pedidos', /Muitos pedidos nas últimas 24 horas/],
+    ['envio', /enviar o email de confirmação agora/],
+    ['401', /sessão expirou/],
+    ['429', /Muitas requisições/],
+    ['rede', /Confira sua conexão/],
+  ];
+  for (const [mode, pat] of cases) {
+    postMode = mode;
+    s.els['vinculos-novo-email'].value = 'outro@y.com';
+    s.els['vinculos-form'].dispatch('submit');
+    await flush();
+    assert.match(s.els['vinculos-status'].textContent, pat);
+  }
+
+  // Com 3 adicionais, formulário some e aviso de limite aparece.
+  const sMax = setupConta({
+    logged: true,
+    uid: 'UidMax',
+    hash: '#perfil',
+    vinculos: {
+      principal: 'p@x.com',
+      login: 'p@x.com',
+      adicionais: [
+        { email: 'a1@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' },
+        { email: 'a2@y.com', confirmado_em: '2026-12-11T10:00:00.000Z' },
+        { email: 'a3@y.com', confirmado_em: '2026-12-12T10:00:00.000Z' },
+      ],
+    },
+  });
+  await flush();
+  assert.equal(sMax.els['vinculos-form'].hidden, true);
+  assert.equal(sMax.els['vinculos-limite'].hidden, false);
+  assert.equal(sMax.els['vinculos-lista'].children.length, 4);
+});
+
+test('PR 2B (#304): DELETE /conta/vinculos confirma no modal, cancela sem API e recarrega ao remover o próprio login', async () => {
+  let principalSrv = 'p@x.com';
+  let loginSrv = 'adic@y.com';
+  let adicionaisSrv = [
+    { email: 'adic@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' },
+    { email: 'outro@z.com', confirmado_em: '2026-12-11T10:00:00.000Z' },
+  ];
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidDel',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: principalSrv, name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: principalSrv, login: loginSrv, adicionais: adicionaisSrv.map((x) => ({ ...x })) }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        const b = JSON.parse(init?.body ?? '{}') as { email?: string };
+        adicionaisSrv = adicionaisSrv.filter((x) => x.email !== b.email);
+        if (b.email === loginSrv) {
+          principalSrv = loginSrv;
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      if (url === SALVOS_URL && m === 'GET') return { ok: true, status: 200, json: async () => ({ salvos: [] }) };
+      if (url === MATERIAIS_URL && m === 'GET') return { ok: true, status: 200, json: async () => ({ downloads: {} }) };
+      if (url === EMAILS_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ expert_insights: false, radar: false, bloqueado: false }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const removeBtns = () => s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo');
+  assert.equal(removeBtns().length, 2);
+
+  // Abrir modal para outro@z.com e cancelar sem chamar DELETE; foco volta ao botão da linha.
+  const btnOutro = removeBtns()[1];
+  btnOutro.focus();
+  btnOutro.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'outro@z.com');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, 'p@x.com');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, 'outro@z.com');
+  assert.equal(s.activeElement(), s.els['vinculo-remover-cancelar']);
+
+  s.els['vinculo-remover-cancelar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.activeElement(), btnOutro);
+  assert.equal(s.fetchCalls.filter((c) => c.url === VINCULOS_URL && c.init?.method === 'DELETE').length, 0);
+
+  // Confirmar remoção de outro@z.com -> chama DELETE, atualiza lista e move foco para o input (botão da linha sumiu).
+  btnOutro.dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  const dels = s.fetchCalls.filter((c) => c.url === VINCULOS_URL && c.init?.method === 'DELETE');
+  assert.equal(dels.length, 1);
+  assert.deepEqual(JSON.parse(dels[0].init?.body ?? '{}'), { email: 'outro@z.com' });
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email adicional removido.');
+  assert.equal(s.activeElement(), s.els['vinculos-novo-email']);
+  assert.equal(removeBtns().length, 1);
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'p@x.com e adic@y.com');
+
+  // Remover o próprio email de login (adic@y.com) -> recarrega perfil/vínculos e avisa sobre a conta vazia.
+  const perfilAntes = s.fetchCalls.filter((c) => c.url === PERFIL_URL && c.init?.method === 'GET').length;
+  removeBtns()[0].dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta vazia de adic@y.com.');
+  const perfilDepois = s.fetchCalls.filter((c) => c.url === PERFIL_URL && c.init?.method === 'GET').length;
+  assert.equal(perfilDepois, perfilAntes + 1);
+  assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['f-email'].value, 'adic@y.com');
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['lgpd-modal-listas'].textContent, 'o email');
+});
+
+test('PR 2B (#304): modal LGPD bloqueia confirmação se GET /conta/vinculos falhou ou ainda carrega, e libera ao recuperar', async () => {
+  let resolveVinculos: ((v: FetchResp) => void) | null = null;
+  let vinculosMode: 'pending' | '500' | 'ok' = 'pending';
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidLgpd',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ email: 'p@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        if (vinculosMode === 'pending') return new Promise((r) => { resolveVinculos = r; });
+        if (vinculosMode === '500') return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'p@x.com',
+            login: 'p@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+          }),
+        };
+      }
+      if (url === LGPD_URL && m === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Pedido recebido.' }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  // Enquanto vínculos carrega, abrir o modal não exibe lista incompleta nem libera confirmação.
+  assert.ok(resolveVinculos, 'GET /conta/vinculos pendente');
+  s.els['lgpd-abrir'].dispatch('click');
+  assert.equal(s.els['lgpd-modal'].hidden, false);
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.equal(s.els['lgpd-modal-email'].textContent, '');
+  assert.match(s.els['lgpd-modal-status'].textContent, /Carregando todos os emails/);
+
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === LGPD_URL).length, 0);
+
+  // Se essa tentativa falhar (500), modal mostra erro explícito e mantém confirmação bloqueada.
+  resolveVinculos!({ ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) });
+  await flush();
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.equal(s.els['lgpd-modal-email'].textContent, '');
+  assert.match(s.els['lgpd-modal-status'].textContent, /Não foi possível carregar todos os emails/);
+
+  // Fecha e abre novamente com rede recuperada: openModal() retenta GET /conta/vinculos, lista os 2 emails e libera envio.
+  s.els['lgpd-cancelar'].dispatch('click');
+  assert.equal(s.els['lgpd-modal'].hidden, true);
+  vinculosMode = 'ok';
+  s.els['lgpd-abrir'].dispatch('click');
+  await flush();
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'p@x.com e extra@y.com');
+  assert.equal(s.els['lgpd-modal-listas'].textContent, 'esses emails');
+  assert.equal(s.els['lgpd-confirmar'].disabled, false);
+  assert.equal(s.els['lgpd-modal-status'].hidden, true);
+
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.url === LGPD_URL).length, 1);
+});
+
+test('PR 2B (#304): acessibilidade do #vinculo-remover-modal (Tab/Shift+Tab/Escape/backdrop) e bloqueio durante DELETE pendente', async () => {
+  let resolveDelete: ((v: FetchResp) => void) | null = null;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidModal',
+    hash: '#perfil',
+    vinculos: {
+      principal: 'p@x.com',
+      login: 'p@x.com',
+      adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+    },
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ email: 'p@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }) };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'p@x.com',
+            login: 'p@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }],
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        return new Promise((r) => { resolveDelete = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.focus();
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['conta-page'].inert, true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-cancelar']);
+
+  // Tab e Shift+Tab prendem o foco entre Cancelar e Remover email.
+  assert.equal(s.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-confirmar']);
+  assert.equal(s.keydown('Tab', { shiftKey: false }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-cancelar']);
+
+  // Escape fecha e devolve o foco ao botão da linha.
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.activeElement(), remBtn);
+
+  // Clique no backdrop também fecha.
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  s.els['vinculo-remover-modal'].dispatch('click', { target: s.els['vinculo-remover-modal'] });
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+
+  // Durante DELETE pendente: aria-busy, botões desabilitados, Escape/Tab/backdrop bloqueados.
+  remBtn.dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.ok(resolveDelete, 'DELETE pendente');
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), 'true');
+  assert.equal(s.els['vinculo-remover-cancelar'].disabled, true);
+  assert.equal(s.els['vinculo-remover-confirmar'].disabled, true);
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  s.els['vinculo-remover-modal'].dispatch('click', { target: s.els['vinculo-remover-modal'] });
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.keydown('Tab', { shiftKey: false }), true);
+  assert.equal(s.activeElement(), s.els['vinculo-remover-box']);
+
+  resolveDelete!({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), null);
+  assert.equal(s.els['conta-page'].inert, false);
+});
+
+test('PR 2B (#304): remover o próprio login invalida sessionSeq, descarta PUT atrasado e limpa tela se novo GET falhar', async () => {
+  let resolveSlowPut: ((v: FetchResp) => void) | null = null;
+  let failReloadPerfil = false;
+  let principalSrv = 'p@x.com';
+  let loginSrv = 'adic@y.com';
+  let adicionaisSrv = [{ email: 'adic@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }];
+
+  const s = setupConta({
+    logged: true,
+    uid: 'UidSep',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (failReloadPerfil) return { ok: false, status: 500, json: async () => ({ ok: false, erro: 'Falha.' }) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: principalSrv, name: principalSrv === 'p@x.com' ? 'Conta Antiga' : '', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === PERFIL_URL && m === 'PUT') {
+        return new Promise((r) => { resolveSlowPut = r; });
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, principal: principalSrv, login: loginSrv, adicionais: adicionaisSrv.map((x) => ({ ...x })) }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        principalSrv = loginSrv;
+        adicionaisSrv = [];
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(s.els['f-nome'].value, 'Conta Antiga');
+
+  // Dispara PUT /conta/perfil lento antes de remover o próprio login.
+  s.els['f-nome'].value = 'Nome Que Nao Pode Vazar';
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.ok(resolveSlowPut, 'PUT lento em andamento');
+
+  // Remove o próprio login enquanto o novo GET /conta/perfil retorna 500 -> campos antigos precisam estar limpos.
+  failReloadPerfil = true;
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+
+  assert.equal(s.els['conta-email'].textContent, '');
+  assert.equal(s.els['f-email'].value, '');
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
+
+  // Resposta tardia do PUT antigo precisa ser descartada pelo sessionSeq incrementado.
+  resolveSlowPut!({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      email: 'p@x.com',
+      name: 'Nome Que Nao Pode Vazar',
+      role: 'CEO',
+      company: 'Antiga',
+      company_website: 'antiga.com',
+    }),
+  });
+  await flush();
+  assert.equal(s.els['f-nome'].value, '', 'PUT anterior não pode repovoar a conta recém-separada');
+  assert.equal(s.els['f-cargo'].value, '');
+  assert.equal(s.els['f-emp'].value, '');
+});
+
+test('LGPD revalida GET /conta/vinculos a cada abertura e bloqueia confirmação até atualizar lista', async () => {
+  let vinculosCalls = 0;
+  let resolveRevalid!: (v: FetchResp) => void;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidReval',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'ana@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        vinculosCalls += 1;
+        if (vinculosCalls === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, principal: 'ana@x.com', login: 'ana@x.com', adicionais: [] }),
+          };
+        }
+        return new Promise((r) => { resolveRevalid = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+  assert.equal(vinculosCalls, 1);
+
+  // Simula novo email unido em outra aba após o carregamento inicial.
+  s.els['lgpd-abrir'].dispatch('click');
+  await flush();
+  assert.equal(vinculosCalls, 2);
+  assert.equal(s.els['lgpd-modal'].hidden, false);
+  assert.equal(s.els['lgpd-confirmar'].disabled, true);
+  assert.match(s.els['lgpd-modal-status'].textContent, /Carregando todos os emails/);
+
+  resolveRevalid({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      principal: 'ana@x.com',
+      login: 'ana@x.com',
+      adicionais: [{ email: 'ana.trab@emp.com', confirmado_em: '2026-12-17T12:00:00Z' }],
+    }),
+  });
+  await flush();
+  assert.equal(s.els['lgpd-confirmar'].disabled, false);
+  assert.equal(s.els['lgpd-modal-email'].textContent, 'ana@x.com e ana.trab@emp.com');
+  assert.equal(s.els['lgpd-modal-listas'].textContent, 'esses emails');
+  assert.equal(s.els['lgpd-modal-status'].hidden, true);
+});
+
+test('troca direta de UID (A -> B) durante DELETE /conta/vinculos pendente fecha modal e limpa inert', async () => {
+  let resolveSlowDelete!: (v: FetchResp) => void;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      const auth = (init?.headers as Record<string, string>)?.Authorization ?? '';
+      if (url === PERFIL_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            email: isA ? 'a@x.com' : 'b@x.com',
+            name: isA ? 'Ana A' : 'Bruno B',
+            role: '',
+            company: '',
+            company_website: '',
+            updated_at: null,
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        const isA = auth === 'Bearer tok-A';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => (isA
+            ? { ok: true, principal: 'a@x.com', login: 'a@x.com', adicionais: [{ email: 'a2@x.com', confirmado_em: '2026-12-17T10:00:00Z' }] }
+            : { ok: true, principal: 'b@x.com', login: 'b@x.com', adicionais: [] }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        return new Promise((r) => { resolveSlowDelete = r; });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['conta-page'].inert, true);
+
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), 'true');
+  assert.equal(s.els['vinculo-remover-confirmar'].disabled, true);
+  assert.equal(s.els['vinculo-remover-cancelar'].disabled, true);
+
+  // Troca direta de UID A -> B enquanto DELETE de A ainda pende.
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), null);
+  assert.equal(s.els['vinculo-remover-confirmar'].disabled, false);
+  assert.equal(s.els['vinculo-remover-cancelar'].disabled, false);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.els['conta-page'].getAttribute('aria-hidden'), null);
+  assert.equal(s.els['conta-email'].textContent, 'b@x.com');
+
+  // Resposta tardia de A é ignorada e não corrompe B.
+  resolveSlowDelete({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'b@x.com');
+  assert.equal(s.els['conta-toast'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
+});
+
+test('abrir modal de remoção de vínculo e depois sair ou trocar de conta limpa emails do modal no DOM oculto', async () => {
+  const s = setupConta({
+    logged: true,
+    uid: 'UidA',
+    token: 'tok-A',
+    hash: '#perfil',
+    fetchFn: async (url) => {
+      if (url === PERFIL_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'a@x.com',
+            login: 'a@x.com',
+            adicionais: [{ email: 'extra-a@y.com', confirmado_em: '2026-12-17T10:00:00Z' }],
+          }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra-a@y.com');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, 'extra-a@y.com');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, 'a@x.com');
+
+  s.els['vinculo-remover-cancelar'].dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
+
+  // Reabre e faz logout via Sair enquanto o modal esteve populado.
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra-a@y.com');
+  s.els['conta-sair'].dispatch('click');
+  await flush();
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculo-remover-email'].textContent, '');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, '');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, '');
+});
+
+test('POST /conta/vinculos concluído com modal de remoção aberto não apaga emails nem alvo do modal', async () => {
+  let resolveAdd!: (v: FetchResp) => void;
+  let deleteEmail: string | null = null;
+  const s = setupConta({
+    logged: true,
+    uid: 'UidConc',
+    hash: '#perfil',
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: null }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            principal: 'a@x.com',
+            login: 'a@x.com',
+            adicionais: [{ email: 'extra@y.com', confirmado_em: '2026-12-17T10:00:00Z' }],
+          }),
+        };
+      }
+      if (url === VINCULOS_URL && m === 'POST') {
+        return new Promise((r) => { resolveAdd = r; });
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        deleteEmail = JSON.parse(String(init?.body ?? '{}')).email ?? null;
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  await flush();
+
+  s.els['vinculos-novo-email'].value = 'outro@z.com';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  assert.ok(resolveAdd, 'POST /conta/vinculos em andamento');
+
+  const remBtn = s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0];
+  remBtn.dispatch('click');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra@y.com');
+
+  resolveAdd({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  await flush();
+
+  assert.equal(s.els['vinculos-novo-email'].value, '');
+  assert.equal(s.els['vinculo-remover-modal'].hidden, false);
+  assert.equal(s.els['vinculo-remover-email'].textContent, 'extra@y.com');
+  assert.equal(s.els['vinculo-remover-email-2'].textContent, 'extra@y.com');
+  assert.equal(s.els['vinculo-remover-principal'].textContent, 'a@x.com');
+
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(deleteEmail, 'extra@y.com');
 });

@@ -1855,7 +1855,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 16 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5)
+        self.assertIn("Atualizada em 17 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 17/12: união de contas de emails diferentes (#304, PR 2B)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
@@ -6706,6 +6706,7 @@ MAIN_RULES = {
     "check_legal": lambda *a, **k: [],
     "check_account": lambda *a, **k: [],
     "check_linkedin_callback": lambda *a, **k: [],
+    "check_account_unir": lambda *a, **k: [],
     "check_priority_removed": lambda *a, **k: [],
     "check_auth": lambda *a, **k: [],
     "check_date_placeholder": lambda *a, **k: [],
@@ -7999,6 +8000,26 @@ class AccountPageTest(unittest.TestCase):
             self.assertIn(trecho, priv)
         self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
 
+    def test_privacy_policy_documents_account_unification(self):
+        priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("O email exibido no perfil é o email principal da conta e não é editável.", priv)
+        for trecho in (
+            "União de contas de emails diferentes.",
+            "até 3 emails adicionais",
+            "link de confirmação de uso único, válido por 1 hora, para <code>guifav.dev/conta/unir/</code>",
+            "página sem scripts de medição nem login automático; o token é enviado ao Cloudflare para validar e concluir o pedido, e o site carrega o login pelo Google Identity Platform apenas para autenticar sua conta",
+            "além do código do pedido em forma de hash, mantido por 1 hora de validade e por mais 24 horas após o vencimento antes de ser apagado na limpeza executada a cada novo pedido e na rotina diária de sincronização",
+            "A união só acontece quando você abre o link com a sessão ativa na conta que fez o pedido e clica em \"Unir contas\".",
+            "a relação entre o email adicional e o email principal com a data da confirmação",
+            "pedidos de materiais e preferências de listas de email continuam ligados ao email usado no login",
+            "nenhuma conta de login no Google ou no LinkedIn é apagada",
+            "A união não se desfaz; se você remover um email adicional em Perfil e dados, os dados já unidos ficam na conta principal e um novo login pelo endereço removido abre uma conta vazia.",
+            "Quando a conta tiver emails adicionais unidos, o pedido abrange todos os emails da conta.",
+            "dos vínculos entre emails da conta",
+        ):
+            self.assertIn(trecho, priv)
+        self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
+
 
 class LinkedinCallbackTest(unittest.TestCase):
     REPO = Path(__file__).resolve().parent.parent
@@ -8055,6 +8076,102 @@ class LinkedinCallbackTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.w(C.LINKEDIN_CALLBACK_PAGE, self.valid_html(extra=extra))
                 self.assertTrue(C.check_linkedin_callback(self.site), f"esperava falha para {label}")
+
+
+class AccountUnirTest(unittest.TestCase):
+    REPO = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def w(self, rel: str, text: str) -> None:
+        p = self.site / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def valid_html(self, *, robots: str = '<meta name="robots" content="noindex, nofollow"/>',
+                   referrer: str = '<meta name="referrer" content="no-referrer"/>',
+                   title: str = "Unir contas | Guilherme Favaron",
+                   css: str = "/assets/conta.css?v=202612171200",
+                   unir_js: str = "/assets/conta-unir.js?v=202612171200",
+                   unir_attrs: str = "",
+                   auth_js: str = "/assets/auth.js?v=202612162345",
+                   auth_attrs: str = "",
+                   swap_scripts: bool = False,
+                   extra: str = "") -> str:
+        ua = f" {unir_attrs}" if unir_attrs else ""
+        aa = f" {auth_attrs}" if auth_attrs else ""
+        unir_tag = f'<script{ua} src="{unir_js}"></script>' if unir_js else ""
+        auth_tag = f'<script{aa} src="{auth_js}"></script>' if auth_js else ""
+        scripts = f'{auth_tag}{unir_tag}' if swap_scripts else f'{unir_tag}{auth_tag}'
+        return (
+            '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+            f'<title>{title}</title>{robots}{referrer}'
+            f'<link rel="stylesheet" href="{css}">{extra}'
+            '</head><body><main id="unir-main"></main>'
+            f'{scripts}</body></html>'
+        )
+
+    def seed_valid(self, **kwargs):
+        self.w(C.ACCOUNT_UNIR_PAGE, self.valid_html(**kwargs))
+        self.w("assets/conta.css", "body{}")
+        self.w("assets/conta-unir.js", "(()=>{})();")
+        self.w("assets/auth.js", "(()=>{})();")
+        self.w("assets/track.js", "var AUTH_SRC='/assets/auth.js?v=202612162345';")
+
+    def test_valid_and_repo_unir_pass_checks(self):
+        self.assertIn(C.ACCOUNT_UNIR_PAGE, C.GA_EXEMPT_PAGES)
+        self.assertNotIn(C.ACCOUNT_UNIR_PAGE, C.NO_ONE_TAP_PAGES)
+
+        self.seed_valid()
+        self.assertEqual(C.check_account_unir(self.site), [])
+
+        repo_html = (self.REPO / C.ACCOUNT_UNIR_PAGE).read_text(encoding="utf-8")
+        self.w(C.ACCOUNT_UNIR_PAGE, repo_html)
+        self.w("assets/conta.css", (self.REPO / "assets" / "conta.css").read_text(encoding="utf-8"))
+        self.w("assets/conta-unir.js", (self.REPO / "assets" / "conta-unir.js").read_text(encoding="utf-8"))
+        self.w("assets/track.js", (self.REPO / "assets" / "track.js").read_text(encoding="utf-8"))
+        self.w("assets/auth.js", (self.REPO / "assets" / "auth.js").read_text(encoding="utf-8"))
+
+        self.assertEqual(C.check_account_unir(self.site), [])
+        self.assertEqual(C.check_titles_and_groups(C.ACCOUNT_UNIR_PAGE, repo_html), [])
+        self.assertEqual(C.check_ga_everywhere(C.ACCOUNT_UNIR_PAGE, repo_html), [])
+        self.assertEqual(C.check_consent(C.ACCOUNT_UNIR_PAGE, repo_html), [])
+        self.assertEqual(C.check_tracking(C.ACCOUNT_UNIR_PAGE, repo_html), [])
+        self.assertEqual(C.check_legal_footer(C.ACCOUNT_UNIR_PAGE, repo_html), [])
+        self.assertEqual(C.check_footer(self.site), [])
+        self.assertEqual(C.check_auth(self.site), [])
+
+    def test_rejects_missing_meta_order_version_or_measurement_scripts(self):
+        self.assertTrue(any("ausente" in p for p in C.check_account_unir(self.site)))
+
+        for label, kwargs in (
+            ("robots", {"robots": '<meta name="robots" content="noindex"/>'}),
+            ("referrer", {"referrer": ""}),
+            ("title", {"title": "Outra | Guilherme Favaron"}),
+            ("css sem v=", {"css": "/assets/conta.css"}),
+            ("unir_js sem v=", {"unir_js": "/assets/conta-unir.js"}),
+            ("auth_js v= diferente", {"auth_js": "/assets/auth.js?v=202612100000"}),
+            ("ordem invertida", {"swap_scripts": True}),
+            ("unir_js async", {"unir_attrs": "async"}),
+            ("unir_js defer", {"unir_attrs": "defer"}),
+            ("unir_js module", {"unir_attrs": 'type="module"'}),
+            ("auth_js async", {"auth_attrs": "async"}),
+            ("auth_js defer", {"auth_attrs": "defer"}),
+            ("auth_js module", {"auth_attrs": 'type="module"'}),
+            ("template com unir_js", {"unir_js": "", "extra": '<template><script src="/assets/conta-unir.js?v=202612171200"></script></template>'}),
+            ("unir_js duplicado depois de auth.js", {"extra": '<script src="/assets/conta-unir.js?v=202612171200"></script>'}),
+            ("GA4", {"extra": '<script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>'}),
+            ("Clarity", {"extra": '<script>window.c="https://www.clarity.ms/tag/"+i;</script>'}),
+            ("track.js", {"extra": '<script src="/assets/track.js?v=202612162345"></script>'}),
+            ("consent.js", {"extra": '<script src="/assets/consent.js?v=202612092100"></script>'}),
+            ("One Tap", {"extra": '<script src="https://accounts.google.com/gsi/client"></script>'}),
+        ):
+            with self.subTest(label=label):
+                self.seed_valid(**kwargs)
+                self.assertTrue(C.check_account_unir(self.site), f"esperava falha para {label}")
 
 
 if __name__ == "__main__":

@@ -364,6 +364,9 @@ class ValidateTest(unittest.TestCase):
         linkedin_ids = set(B.ids((ROOT / "conta" / "linkedin" / "index.html").read_text(encoding="utf-8")))
         self.assertIn("linkedin-status", linkedin_ids)
         self.assertEqual(linkedin_ids - B.IDS_RESERVADOS, set())
+        unir_ids = set(B.ids((ROOT / "conta" / "unir" / "index.html").read_text(encoding="utf-8")))
+        self.assertTrue({"unir-main", "unir-revisar", "unir-btn-confirmar", "unir-erro"} <= unir_ids)
+        self.assertEqual(unir_ids - B.IDS_RESERVADOS, set())
 
     def test_build_refuses_a_repeated_id(self):
         with tempfile.TemporaryDirectory() as t:

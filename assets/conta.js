@@ -3,13 +3,14 @@
 // salvos (GET|PUT|DELETE /conta/salvos + /blog/catalogo.json com busca, filtros, lido/não lido e Desfazer), acompanha
 // progresso no Sutskever 30 (GET /curso/progresso), lê a edição mais recente do AI Intelligence Radar (/radar/rss.xml via
 // DOMParser seguro), envia materiais por email (GET /conta/materiais e POST /conta/material) e gerencia preferências de
-// email (GET|PUT /conta/emails).
-// O email exibido na página vem exclusivamente do retorno autenticado de GET /conta/perfil (nunca de auth.js).
+// email (GET|PUT /conta/emails) e une contas de emails diferentes (GET|POST|DELETE /conta/vinculos).
+// O email principal exibido no perfil vem de GET /conta/perfil; o email de login usado em Materiais e Emails vem de GET /conta/vinculos (nunca de auth.js).
 (function () {
   var d = document;
   var w = window;
   var API_BASE = 'https://insights.guifav.dev';
   var PERFIL_URL = API_BASE + '/conta/perfil';
+  var VINCULOS_URL = API_BASE + '/conta/vinculos';
   var LGPD_URL = API_BASE + '/conta/lgpd-remocao';
   var SALVOS_URL = API_BASE + '/conta/salvos';
   var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=';
@@ -99,9 +100,29 @@
   var lgpdModal = d.getElementById('lgpd-modal');
   var lgpdModalBox = d.getElementById('lgpd-modal-box');
   var lgpdModalEmail = d.getElementById('lgpd-modal-email');
+  var lgpdModalListas = d.getElementById('lgpd-modal-listas');
   var lgpdModalStatus = d.getElementById('lgpd-modal-status');
   var lgpdCancelBtn = d.getElementById('lgpd-cancelar');
   var lgpdConfirmBtn = d.getElementById('lgpd-confirmar');
+  var vinculosBlocoEl = d.getElementById('vinculos-bloco');
+  var vinculosErrEl = d.getElementById('vinculos-erro-load');
+  var vinculosErrMsgEl = d.getElementById('vinculos-erro-msg');
+  var vinculosReloadBtn = d.getElementById('vinculos-recarregar');
+  var vinculosLoadingEl = d.getElementById('vinculos-carregando');
+  var vinculosListEl = d.getElementById('vinculos-lista');
+  var vinculosFormEl = d.getElementById('vinculos-form');
+  var vinculosInput = d.getElementById('vinculos-novo-email');
+  var vinculosAddBtn = d.getElementById('vinculos-adicionar');
+  var vinculosStatusEl = d.getElementById('vinculos-status');
+  var vinculosLimiteEl = d.getElementById('vinculos-limite');
+  var vinculoModal = d.getElementById('vinculo-remover-modal');
+  var vinculoModalBox = d.getElementById('vinculo-remover-box');
+  var vinculoModalEmail = d.getElementById('vinculo-remover-email');
+  var vinculoModalEmail2 = d.getElementById('vinculo-remover-email-2');
+  var vinculoModalPrincipal = d.getElementById('vinculo-remover-principal');
+  var vinculoModalStatus = d.getElementById('vinculo-remover-status');
+  var vinculoCancelBtn = d.getElementById('vinculo-remover-cancelar');
+  var vinculoConfirmBtn = d.getElementById('vinculo-remover-confirmar');
   var toastEl = d.getElementById('conta-toast');
   var toastMsgEl = d.getElementById('conta-toast-msg');
   var toastUndoBtn = d.getElementById('conta-toast-undo');
@@ -233,6 +254,18 @@
   var emailsDirty = false;
   var emailsErrorMsg = '';
   var emailsMutOp = null;
+
+  var VINCULO_MAX_ADICIONAIS = 3;
+  var vinculosReqSeq = 0;
+  var vinculosLoadedUid = null;
+  var vinculosLoading = false;
+  var vinculosState = 'idle'; // idle | loading | loaded | error
+  var vinculosData = null;
+  var vinculosErrorMsg = '';
+  var vinculosAdding = false;
+  var vinculosRemoving = false;
+  var vinculoRemoveTarget = '';
+  var vinculoLastFocus = null;
 
   function setHidden(el, hide) {
     if (el) el.hidden = Boolean(hide);
@@ -391,10 +424,10 @@
       loadCursos(loadedUid);
     } else if (chosen === 'materiais') {
       syncProfileDependentTabs();
-      if (profileLoaded && materiaisLoadedUid !== loadedUid && !materiaisLoading) loadMateriais(loadedUid);
+      if (isProfileTabsReady() && materiaisLoadedUid !== loadedUid && !materiaisLoading) loadMateriais(loadedUid);
     } else if (chosen === 'emails') {
       syncProfileDependentTabs();
-      if (profileLoaded && emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
+      if (isProfileTabsReady() && emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
     }
   }
 
@@ -842,7 +875,7 @@
       var st = d.getElementById('mat-status-' + id);
       if (btn) {
         btn.hidden = false;
-        btn.disabled = !profileLoaded;
+        btn.disabled = !isProfileTabsReady();
         btn.textContent = btn.getAttribute('data-label') || 'Receber link por email';
       }
       if (st) {
@@ -865,7 +898,7 @@
     if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
       materiaisLoading = false;
       materiaisState = 'error';
-      setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+      setHidden(materiaisErrEl, !isProfileTabsReady());
       return;
     }
 
@@ -873,7 +906,7 @@
       if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         materiaisState = 'error';
-        setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+        setHidden(materiaisErrEl, !isProfileTabsReady());
         return;
       }
       return w.fetch(MATERIAIS_URL, {
@@ -892,26 +925,26 @@
             return;
           }
           materiaisState = 'error';
-          setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+          setHidden(materiaisErrEl, !isProfileTabsReady());
         });
       });
     }).catch(function () {
       if (reqSeq !== materiaisReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       materiaisState = 'error';
-      setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+      setHidden(materiaisErrEl, !isProfileTabsReady());
     }).finally(function () {
       if (reqSeq === materiaisReqSeq && seq === sessionSeq) {
         materiaisLoading = false;
         if (materiaisState === 'loading') {
           materiaisState = 'error';
-          setHidden(materiaisErrEl, !(profileLoaded && currentProfile.email));
+          setHidden(materiaisErrEl, !isProfileTabsReady());
         }
       }
     });
   }
 
   function sendMaterial(materialId, btnEl) {
-    if (!profileLoaded || !materialId || !btnEl || materiaisBusy[materialId] || materiaisSent[materialId] || !gate || !gate.logged()) return;
+    if (!isProfileTabsReady() || !materialId || !btnEl || materiaisBusy[materialId] || materiaisSent[materialId] || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
     var seq = sessionSeq;
@@ -939,7 +972,7 @@
     Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        btnEl.disabled = !profileLoaded;
+        btnEl.disabled = !isProfileTabsReady();
         btnEl.textContent = defaultLabel;
         if (statusEl) {
           statusEl.setAttribute('class', 'conta-mat-status is-err');
@@ -966,9 +999,10 @@
         return parseJsonSafe(res).then(function (data) {
           if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
+            var loginAddr = (vinculosData && vinculosData.login) || '';
             var okMsg = (data && typeof data.mensagem === 'string' && data.mensagem)
               ? data.mensagem
-              : ('Enviamos o link para ' + (currentProfile.email || 'seu email') + '. Ele vale por 7 dias.');
+              : ('Enviamos o link para ' + (loginAddr || 'seu email') + '. Ele vale por 7 dias.');
             var active = d.activeElement;
             var shouldFocusStatus = active === btnEl || (hadFocus && (!active || active === d.body));
             if (statusEl) {
@@ -983,7 +1017,7 @@
             btnEl.hidden = true;
             return;
           }
-          btnEl.disabled = !profileLoaded;
+          btnEl.disabled = !isProfileTabsReady();
           btnEl.textContent = defaultLabel;
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
@@ -1002,7 +1036,7 @@
       });
     }).catch(function () {
       if (seq !== sessionSeq || uid !== loadedUid) return;
-      btnEl.disabled = !profileLoaded;
+      btnEl.disabled = !isProfileTabsReady();
       btnEl.textContent = defaultLabel;
       if (statusEl) {
         statusEl.setAttribute('class', 'conta-mat-status is-err');
@@ -1036,7 +1070,7 @@
     var isBusy = emailsState === 'loading' || Boolean(emailsMutOp);
     var radarOn = hasData && !isBlocked && Boolean(emailsData.radar);
     var eiOn = hasData && !isBlocked && Boolean(emailsData.expert_insights);
-    var emailsTabBlockedByProfile = !(profileLoaded && currentProfile.email);
+    var emailsTabBlockedByProfile = !isProfileTabsReady();
     var emailsPanelVisible = Boolean(emailsPanel && !emailsPanel.hidden);
 
     setHidden(emailsLoadingEl, emailsState !== 'loading' || (emailsTabBlockedByProfile && emailsPanelVisible));
@@ -1073,10 +1107,26 @@
     }
   }
 
-  function syncProfileDependentTabs() {
-    var ready = Boolean(profileLoaded && currentProfile.email);
-    var showErr = Boolean(profileError && !profileLoaded);
+  function isProfileTabsReady() {
+    return Boolean(
+      profileLoaded
+      && currentProfile.email
+      && vinculosState === 'loaded'
+      && vinculosData
+      && typeof vinculosData.login === 'string'
+      && vinculosData.login
+    );
+  }
 
+  function syncProfileDependentTabs() {
+    var ready = isProfileTabsReady();
+    var showErr = Boolean(
+      (profileError && !profileLoaded)
+      || (vinculosState === 'error' && !vinculosLoading)
+    );
+
+    if (materiaisEmailEl) materiaisEmailEl.textContent = ready ? vinculosData.login : '';
+    if (emailsEmailEl) emailsEmailEl.textContent = ready ? vinculosData.login : '';
     setHidden(materiaisIntroEl, !ready);
     setHidden(materiaisPerfilErrEl, !showErr);
     setHidden(materiaisErrEl, !ready || materiaisState !== 'error');
@@ -1203,7 +1253,7 @@
   }
 
   function toggleEmail(lista, triggerBtn) {
-    if ((triggerBtn === swRadarEl || triggerBtn === swEiEl) && !profileLoaded) return;
+    if ((triggerBtn === swRadarEl || triggerBtn === swEiEl) && !isProfileTabsReady()) return;
     if (emailsMutOp || emailsState !== 'loaded' || !emailsData || emailsData.bloqueado || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
@@ -1334,11 +1384,295 @@
     setHidden(inicioSalvosErrEl, true);
   }
 
+  function formatEmailListPt(emails) {
+    if (!emails || emails.length === 0) return '';
+    if (emails.length === 1) return emails[0];
+    if (emails.length === 2) return emails[0] + ' e ' + emails[1];
+    return emails.slice(0, -1).join(', ') + ' e ' + emails[emails.length - 1];
+  }
+
+  function syncLgpdModalEmails() {
+    var emails = [];
+    var seen = {};
+    var add = function (raw) {
+      if (typeof raw !== 'string') return;
+      var s = raw.trim();
+      if (!s || seen[s]) return;
+      seen[s] = true;
+      emails.push(s);
+    };
+    if (vinculosState === 'loaded' && vinculosData && vinculosData.principal) {
+      add(vinculosData.principal);
+      for (var i = 0; i < vinculosData.adicionais.length; i++) {
+        add(vinculosData.adicionais[i].email);
+      }
+    }
+    if (lgpdModalEmail) lgpdModalEmail.textContent = formatEmailListPt(emails);
+    if (lgpdModalListas) lgpdModalListas.textContent = emails.length > 1 ? 'esses emails' : 'o email';
+  }
+
+  function syncLgpdModalState() {
+    syncLgpdModalEmails();
+    var ready = Boolean(vinculosState === 'loaded' && vinculosData && vinculosData.principal);
+    if (lgpdConfirmBtn && !sendingLgpd) lgpdConfirmBtn.disabled = !ready;
+    if (!lgpdModal || lgpdModal.hidden || sendingLgpd) return;
+    if (ready) {
+      setModalStatus('');
+    } else if (vinculosLoading || vinculosState === 'loading') {
+      setModalStatus('Carregando todos os emails da conta...');
+    } else {
+      setModalStatus('Não foi possível carregar todos os emails da conta para confirmar a remoção. Feche este aviso, clique em Tentar novamente na seção Emails da conta e tente outra vez.');
+    }
+  }
+
+  function setVinculosFormStatus(msg, kind) {
+    if (!vinculosStatusEl) return;
+    vinculosStatusEl.textContent = msg || '';
+    vinculosStatusEl.setAttribute('class', 'conta-status' + (kind ? ' is-' + kind : ''));
+    vinculosStatusEl.hidden = !msg;
+  }
+
+  function setVinculoModalStatus(msg) {
+    if (!vinculoModalStatus) return;
+    vinculoModalStatus.textContent = msg || '';
+    vinculoModalStatus.hidden = !msg;
+  }
+
+  function clearVinculosState() {
+    vinculosReqSeq += 1;
+    vinculosLoadedUid = null;
+    vinculosLoading = false;
+    vinculosState = 'idle';
+    vinculosData = null;
+    vinculosErrorMsg = '';
+    vinculosAdding = false;
+    vinculosRemoving = false;
+    vinculoRemoveTarget = '';
+    vinculoLastFocus = null;
+    clearChildren(vinculosListEl);
+    if (materiaisEmailEl) materiaisEmailEl.textContent = '';
+    if (emailsEmailEl) emailsEmailEl.textContent = '';
+    if (vinculosErrMsgEl) vinculosErrMsgEl.textContent = '';
+    if (vinculoModalEmail) vinculoModalEmail.textContent = '';
+    if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
+    if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
+    if (vinculosInput) vinculosInput.value = '';
+    if (vinculosAddBtn) {
+      vinculosAddBtn.disabled = false;
+      vinculosAddBtn.textContent = 'Adicionar email';
+    }
+    setVinculosFormStatus('', '');
+    setVinculoModalStatus('');
+    setHidden(vinculosLoadingEl, true);
+    setHidden(vinculosErrEl, true);
+    setHidden(vinculosListEl, true);
+    setHidden(vinculosFormEl, true);
+    setHidden(vinculosLimiteEl, true);
+  }
+
+  function buildVinculoRow(email, metaParts, canRemove) {
+    var li = d.createElement('li');
+    li.setAttribute('class', 'conta-row');
+    li.setAttribute('data-vinculo-email', email);
+
+    var left = d.createElement('div');
+    var titleDiv = d.createElement('div');
+    titleDiv.setAttribute('class', 'conta-row-t');
+    titleDiv.textContent = email;
+    left.appendChild(titleDiv);
+
+    if (metaParts.length > 0) {
+      var metaDiv = d.createElement('div');
+      metaDiv.setAttribute('class', 'conta-row-m');
+      metaDiv.textContent = metaParts.join(' \u00B7 ');
+      left.appendChild(metaDiv);
+    }
+
+    li.appendChild(left);
+
+    if (canRemove) {
+      var act = d.createElement('div');
+      act.setAttribute('class', 'conta-row-act');
+      var remBtn = d.createElement('button');
+      remBtn.setAttribute('type', 'button');
+      remBtn.setAttribute('class', 'conta-lnk sub');
+      remBtn.setAttribute('data-action', 'remover-vinculo');
+      remBtn.textContent = 'Remover';
+      remBtn.disabled = vinculosRemoving;
+      remBtn.addEventListener('click', function () {
+        openVinculoModal(email, remBtn);
+      });
+      act.appendChild(remBtn);
+      li.appendChild(act);
+    }
+
+    return li;
+  }
+
+  function renderVinculos() {
+    if (!vinculosListEl) return;
+    setHidden(vinculosLoadingEl, vinculosState !== 'loading');
+    setHidden(vinculosErrEl, vinculosState !== 'error');
+    if (vinculosErrMsgEl && vinculosErrorMsg) vinculosErrMsgEl.textContent = vinculosErrorMsg;
+
+    if (vinculosState !== 'loaded' || !vinculosData) {
+      clearChildren(vinculosListEl);
+      setHidden(vinculosListEl, true);
+      setHidden(vinculosFormEl, true);
+      setHidden(vinculosLimiteEl, true);
+      return;
+    }
+
+    clearChildren(vinculosListEl);
+    var pMeta = ['Principal'];
+    if (vinculosData.login === vinculosData.principal) pMeta.push('sessão atual');
+    vinculosListEl.appendChild(buildVinculoRow(vinculosData.principal, pMeta, false));
+
+    for (var i = 0; i < vinculosData.adicionais.length; i++) {
+      var item = vinculosData.adicionais[i];
+      var aMeta = ['Adicional'];
+      if (item.email === vinculosData.login) aMeta.push('sessão atual');
+      var shortDate = formatShortDate(item.confirmado_em);
+      if (shortDate) aMeta.push('unido em ' + shortDate);
+      vinculosListEl.appendChild(buildVinculoRow(item.email, aMeta, true));
+    }
+
+    setHidden(vinculosListEl, false);
+    var atLimit = vinculosData.adicionais.length >= VINCULO_MAX_ADICIONAIS;
+    setHidden(vinculosFormEl, atLimit);
+    setHidden(vinculosLimiteEl, !atLimit);
+  }
+
+  function loadVinculos(uid) {
+    var reqSeq = ++vinculosReqSeq;
+    var seq = sessionSeq;
+    vinculosLoading = true;
+    vinculosState = 'loading';
+    vinculosErrorMsg = '';
+    vinculosData = null;
+    if (materiaisEmailEl) materiaisEmailEl.textContent = '';
+    if (emailsEmailEl) emailsEmailEl.textContent = '';
+    syncLgpdModalState();
+    renderVinculos();
+    syncProfileDependentTabs();
+
+    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
+      vinculosLoading = false;
+      vinculosState = 'error';
+      vinculosErrorMsg = 'Não foi possível carregar os emails da conta neste navegador.';
+      syncLgpdModalState();
+      renderVinculos();
+      syncProfileDependentTabs();
+      return;
+    }
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (reqSeq !== vinculosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        vinculosLoading = false;
+        vinculosState = 'error';
+        vinculosErrorMsg = 'Sua sessão expirou. Entre novamente.';
+        syncLgpdModalState();
+        renderVinculos();
+        syncProfileDependentTabs();
+        return;
+      }
+      return w.fetch(VINCULOS_URL, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token }
+      }).then(function (res) {
+        if (reqSeq !== vinculosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (reqSeq !== vinculosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          var valid = Boolean(
+            res
+            && res.ok
+            && data
+            && typeof data.principal === 'string'
+            && data.principal.trim()
+            && typeof data.login === 'string'
+            && data.login.trim()
+            && Array.isArray(data.adicionais)
+          );
+          if (!valid) {
+            vinculosLoadedUid = null;
+            vinculosData = null;
+            vinculosLoading = false;
+            vinculosState = 'error';
+            vinculosErrorMsg = (data && typeof data.erro === 'string' && data.erro)
+              ? data.erro
+              : (res && res.status === 401
+                ? 'Sua sessão expirou. Entre novamente.'
+                : 'Não foi possível carregar os emails da conta agora.');
+            syncLgpdModalState();
+            renderVinculos();
+            syncProfileDependentTabs();
+            return;
+          }
+          var adicionais = [];
+          for (var i = 0; i < data.adicionais.length; i++) {
+            var it = data.adicionais[i];
+            if (it && typeof it.email === 'string' && it.email.trim()) {
+              adicionais.push({
+                email: it.email.trim(),
+                confirmado_em: typeof it.confirmado_em === 'string' ? it.confirmado_em : ''
+              });
+            }
+          }
+          vinculosData = {
+            principal: data.principal.trim(),
+            login: data.login.trim(),
+            adicionais: adicionais
+          };
+          vinculosLoadedUid = uid;
+          vinculosLoading = false;
+          vinculosState = 'loaded';
+          vinculosErrorMsg = '';
+          syncLgpdModalState();
+          renderVinculos();
+          syncProfileDependentTabs();
+          if (profileLoaded && loggedEl && !loggedEl.hidden) {
+            var tab = currentHashTab();
+            if (tab === 'materiais' && isProfileTabsReady() && materiaisLoadedUid !== loadedUid && !materiaisLoading) {
+              loadMateriais(loadedUid);
+            } else if (tab === 'emails' && isProfileTabsReady() && emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) {
+              loadEmails(loadedUid);
+            }
+          }
+        });
+      });
+    }).catch(function () {
+      if (reqSeq !== vinculosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      vinculosLoadedUid = null;
+      vinculosData = null;
+      vinculosLoading = false;
+      vinculosState = 'error';
+      vinculosErrorMsg = 'Não foi possível carregar os emails da conta agora. Confira sua conexão e tente novamente.';
+      syncLgpdModalState();
+      renderVinculos();
+      syncProfileDependentTabs();
+    }).finally(function () {
+      if (reqSeq === vinculosReqSeq && seq === sessionSeq) {
+        vinculosLoading = false;
+        if (vinculosState === 'loading' && uid === loadedUid && gate && gate.logged()) {
+          vinculosLoadedUid = null;
+          vinculosData = null;
+          vinculosState = 'error';
+          vinculosErrorMsg = 'Não foi possível carregar os emails da conta agora.';
+          syncLgpdModalState();
+          renderVinculos();
+          syncProfileDependentTabs();
+        }
+      }
+    });
+  }
+
   function clearPersonalData() {
     currentProfile = { email: '', name: '', role: '', company: '', company_website: '' };
     if (greetingEl) greetingEl.textContent = 'Minha conta';
     if (emailEl) emailEl.textContent = '';
     if (lgpdModalEmail) lgpdModalEmail.textContent = '';
+    if (lgpdModalListas) lgpdModalListas.textContent = 'o email';
     if (nameInput) nameInput.value = '';
     if (roleInput) roleInput.value = '';
     if (companyInput) companyInput.value = '';
@@ -1348,6 +1682,7 @@
     setModalStatus('');
     setHidden(loadErrEl, true);
     setHidden(inicioPerfilNotaEl, true);
+    clearVinculosState();
     clearSalvosState();
     clearCursoState();
     clearMateriaisState();
@@ -1363,12 +1698,18 @@
     else pageEl.removeAttribute('aria-hidden');
   }
 
+  function activeModal() {
+    if (lgpdModal && !lgpdModal.hidden) return lgpdModal;
+    if (vinculoModal && !vinculoModal.hidden) return vinculoModal;
+    return null;
+  }
+
   function closeModal(restoreFocus) {
     if (sendingLgpd) return;
     if (lgpdModal && !lgpdModal.hidden) {
       lgpdModal.hidden = true;
       lgpdModal.removeAttribute('aria-busy');
-      setBackgroundInert(false);
+      if (!activeModal()) setBackgroundInert(false);
       setModalStatus('');
       if (restoreFocus !== false) {
         var target = lastFocus || lgpdOpenBtn;
@@ -1381,16 +1722,74 @@
   }
 
   function openModal() {
-    if (!lgpdModal || !gate || !gate.logged()) return;
+    if (!lgpdModal || !gate || !gate.logged() || activeModal()) return;
     lastFocus = d.activeElement || lgpdOpenBtn;
-    setModalStatus('');
     lgpdModal.removeAttribute('aria-busy');
-    if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
     if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
     lgpdModal.hidden = false;
     setBackgroundInert(true);
+    if (loadedUid) {
+      loadVinculos(loadedUid);
+    } else {
+      syncLgpdModalState();
+    }
     if (lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') lgpdCancelBtn.focus();
     else if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
+  }
+
+  function closeVinculoModal(restoreFocus) {
+    if (vinculosRemoving) return;
+    if (vinculoModal && !vinculoModal.hidden) {
+      vinculoModal.hidden = true;
+      vinculoModal.removeAttribute('aria-busy');
+      if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
+      if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
+      if (!activeModal()) setBackgroundInert(false);
+      setVinculoModalStatus('');
+      vinculoRemoveTarget = '';
+      if (vinculoModalEmail) vinculoModalEmail.textContent = '';
+      if (vinculoModalEmail2) vinculoModalEmail2.textContent = '';
+      if (vinculoModalPrincipal) vinculoModalPrincipal.textContent = '';
+      if (restoreFocus !== false) {
+        var target = vinculoLastFocus;
+        vinculoLastFocus = null;
+        var connected = Boolean(
+          target
+          && typeof target.focus === 'function'
+          && (typeof target.isConnected === 'boolean'
+            ? target.isConnected
+            : Boolean(vinculosListEl && typeof vinculosListEl.contains === 'function' && vinculosListEl.contains(target)))
+        );
+        if (connected) {
+          target.focus();
+        } else if (vinculosInput && vinculosFormEl && !vinculosFormEl.hidden && typeof vinculosInput.focus === 'function') {
+          vinculosInput.focus();
+        } else if (nameInput && typeof nameInput.focus === 'function') {
+          nameInput.focus();
+        }
+      } else {
+        vinculoLastFocus = null;
+      }
+    }
+  }
+
+  function openVinculoModal(email, triggerBtn) {
+    if (!vinculoModal || !gate || !gate.logged() || !email || vinculosRemoving || activeModal()) return;
+    vinculoRemoveTarget = email;
+    vinculoLastFocus = triggerBtn || d.activeElement || vinculosListEl;
+    if (vinculoModalEmail) vinculoModalEmail.textContent = email;
+    if (vinculoModalEmail2) vinculoModalEmail2.textContent = email;
+    if (vinculoModalPrincipal) {
+      vinculoModalPrincipal.textContent = (vinculosData && vinculosData.principal) || currentProfile.email || '';
+    }
+    setVinculoModalStatus('');
+    vinculoModal.removeAttribute('aria-busy');
+    if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
+    if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
+    vinculoModal.hidden = false;
+    setBackgroundInert(true);
+    if (vinculoCancelBtn && typeof vinculoCancelBtn.focus === 'function') vinculoCancelBtn.focus();
+    else if (vinculoModalBox && typeof vinculoModalBox.focus === 'function') vinculoModalBox.focus();
   }
 
   function showOutState() {
@@ -1402,7 +1801,9 @@
     profileError = false;
     saving = false;
     sendingLgpd = false;
+    vinculosRemoving = false;
     closeModal(false);
+    closeVinculoModal(false);
     clearPersonalData();
     if (saveBtn) saveBtn.disabled = true;
     if (enterBtn) enterBtn.disabled = false;
@@ -2134,9 +2535,7 @@
           };
           if (emailEl) emailEl.textContent = currentProfile.email;
           if (emailInput) emailInput.value = currentProfile.email;
-          if (lgpdModalEmail) lgpdModalEmail.textContent = currentProfile.email;
-          if (materiaisEmailEl) materiaisEmailEl.textContent = currentProfile.email;
-          if (emailsEmailEl) emailsEmailEl.textContent = currentProfile.email;
+          syncLgpdModalEmails();
           var prefillName = '';
           if (data.updated_at === null && !currentProfile.name && gate && typeof gate.displayName === 'function') {
             var dn = gate.displayName();
@@ -2204,10 +2603,175 @@
       profileError = false;
       saving = false;
       sendingLgpd = false;
+      vinculosRemoving = false;
       closeModal(false);
+      closeVinculoModal(false);
       clearPersonalData();
     }
-    loadProfile(uid);
+    if (!profileLoaded && !profileLoading) loadProfile(uid);
+    if (vinculosState !== 'loaded' && !vinculosLoading) loadVinculos(uid);
+  }
+
+  function vinculoErroMsg(data, status) {
+    if (data && typeof data.erro === 'string' && data.erro) return data.erro;
+    var code = data && typeof data.codigo === 'string' ? data.codigo : '';
+    if (code === 'email_invalido') return 'Informe um endereço de email válido.';
+    if (code === 'ja_na_conta') return 'Este email já faz parte desta conta.';
+    if (code === 'limite') return 'Você já atingiu o limite de 3 emails adicionais.';
+    if (code === 'muitos_pedidos') return 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.';
+    if (code === 'envio') return 'Não foi possível enviar o email de confirmação agora. Tente novamente em instantes.';
+    if (status === 401) return 'Sua sessão expirou. Entre novamente.';
+    if (status === 429) return 'Muitas requisições. Tente novamente em instantes.';
+    return 'Não foi possível enviar o pedido agora. Tente novamente em instantes.';
+  }
+
+  function onSubmitVinculo(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (vinculosAdding || vinculosState !== 'loaded' || !gate || !gate.logged()) return;
+    if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
+
+    var rawEmail = vinculosInput ? String(vinculosInput.value || '').trim().toLowerCase() : '';
+    if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)) {
+      setVinculosFormStatus('Informe um endereço de email válido.', 'err');
+      if (vinculosInput && typeof vinculosInput.focus === 'function') vinculosInput.focus();
+      return;
+    }
+
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    vinculosAdding = true;
+    if (vinculosAddBtn) {
+      vinculosAddBtn.disabled = true;
+      vinculosAddBtn.textContent = 'Enviando...';
+    }
+    setVinculosFormStatus('Enviando pedido...', '');
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        setVinculosFormStatus('Sua sessão expirou. Entre novamente.', 'err');
+        return;
+      }
+      return w.fetch(VINCULOS_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email: rawEmail })
+      }).then(function (res) {
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (res && res.ok) {
+            if (vinculosInput) vinculosInput.value = '';
+            setVinculosFormStatus(
+              'Se o endereço puder ser unido, enviamos um link de confirmação para ele. O link é de uso único e vale por 1 hora.',
+              'ok'
+            );
+            return;
+          }
+          setVinculosFormStatus(vinculoErroMsg(data, res ? res.status : 0), 'err');
+        });
+      });
+    }).catch(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      setVinculosFormStatus('Não foi possível enviar o pedido agora. Confira sua conexão e tente novamente.', 'err');
+    }).finally(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      vinculosAdding = false;
+      if (vinculosAddBtn) {
+        vinculosAddBtn.disabled = false;
+        vinculosAddBtn.textContent = 'Adicionar email';
+      }
+    });
+  }
+
+  function onConfirmVinculoRemover() {
+    if (vinculosRemoving || !vinculoRemoveTarget || !gate || !gate.logged()) return;
+    if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
+
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    var targetEmail = vinculoRemoveTarget;
+    vinculosRemoving = true;
+    if (vinculoModal) vinculoModal.setAttribute('aria-busy', 'true');
+    if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = true;
+    if (vinculoCancelBtn) vinculoCancelBtn.disabled = true;
+    if (vinculoModalBox && typeof vinculoModalBox.focus === 'function') vinculoModalBox.focus();
+    setVinculoModalStatus('');
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        setVinculoModalStatus('Sua sessão expirou. Entre novamente.');
+        return;
+      }
+      return w.fetch(VINCULOS_URL, {
+        method: 'DELETE',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email: targetEmail })
+      }).then(function (res) {
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (res && res.ok) {
+            var removedLogin = Boolean(vinculosData && targetEmail === vinculosData.login);
+            vinculosRemoving = false;
+            if (vinculoModal) vinculoModal.removeAttribute('aria-busy');
+            if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
+            if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
+            if (removedLogin) {
+              sessionSeq += 1;
+              profileReqSeq += 1;
+              profileLoaded = false;
+              profileLoading = false;
+              profileError = false;
+              saving = false;
+              sendingLgpd = false;
+              if (saveBtn) saveBtn.disabled = true;
+              clearPersonalData();
+              closeVinculoModal(true);
+              showToast('Email removido. Você está agora na conta vazia de ' + targetEmail + '.');
+              loadProfile(uid);
+              loadVinculos(uid);
+            } else {
+              if (vinculosData && Array.isArray(vinculosData.adicionais)) {
+                vinculosData.adicionais = vinculosData.adicionais.filter(function (it) {
+                  return it.email !== targetEmail;
+                });
+              }
+              syncLgpdModalState();
+              renderVinculos();
+              closeVinculoModal(true);
+              showToast('Email adicional removido.');
+            }
+            return;
+          }
+          var errMsg = (data && typeof data.erro === 'string' && data.erro)
+            ? data.erro
+            : (res && res.status === 401
+              ? 'Sua sessão expirou. Entre novamente.'
+              : 'Não foi possível remover o email agora. Tente novamente em instantes.');
+          setVinculoModalStatus(errMsg);
+        });
+      });
+    }).catch(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      setVinculoModalStatus('Não foi possível remover o email agora. Confira sua conexão e tente novamente.');
+    }).finally(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      vinculosRemoving = false;
+      if (vinculoModal) vinculoModal.removeAttribute('aria-busy');
+      if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
+      if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
+      if (vinculoModal && !vinculoModal.hidden && vinculoCancelBtn && typeof vinculoCancelBtn.focus === 'function') {
+        vinculoCancelBtn.focus();
+      }
+    });
   }
 
   function onSubmitProfile(e) {
@@ -2287,7 +2851,7 @@
   }
 
   function onConfirmLgpd() {
-    if (sendingLgpd || !gate || !gate.logged()) return;
+    if (sendingLgpd || vinculosState !== 'loaded' || !vinculosData || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
     var seq = sessionSeq;
@@ -2339,7 +2903,7 @@
       if (seq !== sessionSeq || uid !== loadedUid) return;
       sendingLgpd = false;
       if (lgpdModal) lgpdModal.removeAttribute('aria-busy');
-      if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = false;
+      if (lgpdConfirmBtn) lgpdConfirmBtn.disabled = !(vinculosState === 'loaded' && vinculosData);
       if (lgpdCancelBtn) lgpdCancelBtn.disabled = false;
       if (lgpdModal && !lgpdModal.hidden && lgpdCancelBtn && typeof lgpdCancelBtn.focus === 'function') {
         lgpdCancelBtn.focus();
@@ -2429,13 +2993,13 @@
       syncSession();
       return;
     }
-    if (profileLoading) return;
-    loadProfile(uid);
+    if (!profileLoaded && !profileLoading) loadProfile(uid);
+    if (vinculosState !== 'loaded' && !vinculosLoading) loadVinculos(uid);
   }
 
   if (materiaisReloadBtn) {
     materiaisReloadBtn.addEventListener('click', function () {
-      if (!gate || !gate.logged() || !profileLoaded) return;
+      if (!gate || !gate.logged() || !isProfileTabsReady()) return;
       var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
       if (uid !== loadedUid) {
         syncSession();
@@ -2474,7 +3038,7 @@
 
   if (emailsReloadBtn) {
     emailsReloadBtn.addEventListener('click', function () {
-      if (!gate || !gate.logged() || !profileLoaded) return;
+      if (!gate || !gate.logged() || !isProfileTabsReady()) return;
       var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
       if (uid !== loadedUid) {
         syncSession();
@@ -2546,6 +3110,18 @@
   }
 
   if (formEl) formEl.addEventListener('submit', onSubmitProfile);
+  if (vinculosFormEl) vinculosFormEl.addEventListener('submit', onSubmitVinculo);
+  if (vinculosReloadBtn) {
+    vinculosReloadBtn.addEventListener('click', function () {
+      if (!gate || !gate.logged()) return;
+      var uid = typeof gate.uid === 'function' ? gate.uid() : '__logged__';
+      if (uid !== loadedUid) {
+        syncSession();
+        return;
+      }
+      if (!vinculosLoading) loadVinculos(uid);
+    });
+  }
 
   if (signOutBtn) {
     signOutBtn.addEventListener('click', function () {
@@ -2574,26 +3150,41 @@
     });
   }
 
+  if (vinculoCancelBtn) vinculoCancelBtn.addEventListener('click', function () { closeVinculoModal(true); });
+  if (vinculoConfirmBtn) vinculoConfirmBtn.addEventListener('click', onConfirmVinculoRemover);
+
+  if (vinculoModal) {
+    vinculoModal.addEventListener('click', function (e) {
+      if (e && e.target === vinculoModal) closeVinculoModal(true);
+    });
+  }
+
   d.addEventListener('keydown', function (e) {
     if (!e) return;
-    if ((!lgpdModal || lgpdModal.hidden) && e.key === 'Escape' && toastEl && !toastEl.hidden && toastHasFocus()) {
+    var openDlg = activeModal();
+    if (!openDlg && e.key === 'Escape' && toastEl && !toastEl.hidden && toastHasFocus()) {
       if (typeof e.preventDefault === 'function') e.preventDefault();
       var expireCb = toastOnExpire;
       hideToast();
       if (typeof expireCb === 'function') expireCb();
       return;
     }
-    if (!lgpdModal || lgpdModal.hidden) return;
+    if (!openDlg) return;
+    var isVinculoDlg = openDlg === vinculoModal;
+    var cancelBtn = isVinculoDlg ? vinculoCancelBtn : lgpdCancelBtn;
+    var confirmBtn = isVinculoDlg ? vinculoConfirmBtn : lgpdConfirmBtn;
+    var boxEl = isVinculoDlg ? vinculoModalBox : lgpdModalBox;
     if (e.key === 'Escape') {
       if (typeof e.preventDefault === 'function') e.preventDefault();
-      closeModal(true);
+      if (isVinculoDlg) closeVinculoModal(true);
+      else closeModal(true);
     } else if (e.key === 'Tab') {
       var focusables = [];
-      if (lgpdCancelBtn && !lgpdCancelBtn.disabled) focusables.push(lgpdCancelBtn);
-      if (lgpdConfirmBtn && !lgpdConfirmBtn.disabled) focusables.push(lgpdConfirmBtn);
+      if (cancelBtn && !cancelBtn.disabled) focusables.push(cancelBtn);
+      if (confirmBtn && !confirmBtn.disabled) focusables.push(confirmBtn);
       if (focusables.length === 0) {
         if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
+        if (boxEl && typeof boxEl.focus === 'function') boxEl.focus();
         return;
       }
       if (focusables.length === 1) {
