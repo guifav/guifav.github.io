@@ -18,8 +18,8 @@ O que grava (só quando o valor muda):
   ou resposta humana em qualquer email da Pessoa) e `disparosEngajados` ("X de Y": disparos enviados em que a Pessoa
   abriu, clicou ou respondeu, sobre os disparos enviados em que ela estava).
 
-Respostas (`email_respondido`, origem `resposta`, gravadas pelo Email Worker do #253, que traz a migração 0021) entram
-com a campanha do envio respondido; antes da 0021 a origem não existe no D1 e a leitura não as encontra.
+Respostas do site (#253) entram com a campanha do envio respondido. Respostas do curso (#321) ficam no D1,
+fora dos disparos e do último engajamento da Pessoa.
 
 Disparo `ENVIADO` sem id de broadcast válido interrompe a rodada sem escrever (sem ele não há como ligar eventos).
 
@@ -205,7 +205,7 @@ def criar_campos(c: TS.Clients, meta: dict, counts: Counter) -> None:
 def ler_eventos(c: TS.Clients) -> list[dict]:
     rows = BS.d1(c,
         "SELECT id, context, email, signal, ref, occurred_at, recorded_at, link, campanha, ua_classe "
-        "FROM engagement_events WHERE source IN ('resend', 'resposta')"
+        "FROM engagement_events WHERE source = 'resend' OR (source = 'resposta' AND context = 'site')"
     )
     out = []
     for r in rows:

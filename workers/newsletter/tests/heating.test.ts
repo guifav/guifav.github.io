@@ -10,6 +10,8 @@ import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { forgetHmac, heatingOptoutHmac } from '../src/forget.ts';
 import { MAX_WEBHOOK_BODY, clickDestino, campanhaDe, mensagemDe, uaClasse } from '../src/resend-webhook.ts';
 import { guardaCurso, CHATGPT } from '../src/curso-estado.ts';
+import { MODELOS } from '../src/curso-email.ts';
+import { handleEmail } from '../src/resposta.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -1537,4 +1539,160 @@ test('Cenário 10 (#304): webhook spam no adicional descadastra o principal; bou
   assert.equal(spamRes.status, 200);
   assert.equal(s.rows('curso_inscricao')[0].status, 'unsubscribed');
   assert.equal(s.rows('curso_inscricao')[0].emails, 0);
+});
+
+const aluno = 'aluno@example.org';
+const compartilhado = 'cursos@guifav.dev';
+const instante = new Date(NOW).toISOString();
+const tagsCurso = { curso: CHATGPT, tipo: 'aula' };
+const envioCurso = {
+  from: 'Curso <Cursos@guifav.dev>', to: [aluno], tags: tagsCurso, email_id: 'em_curso', message_id: '<curso@ses>',
+};
+
+test('#321: antes da entrega, só a referência já comprovada vincula a resposta. Reentregas não duplicam eventos', async () => {
+  const s = setup();
+  const evento = (type: string, id: string) => webhookReq({
+    type, created_at: type === 'email.delivered' ? new Date(NOW - 60000).toISOString() : instante,
+    data: { ...envioCurso, click: { link: 'https://guifav.dev/cursos/?chave=privada' } },
+  }, { id });
+  let encaminhadas = 0;
+  const responder = () => handleEmail({
+    from: aluno, to: compartilhado, forward: async () => { encaminhadas++; },
+    headers: new Headers({ from: aluno, 'in-reply-to': envioCurso.message_id, 'message-id': '<r@teste>' }),
+  }, { ...s.env, CONTACT_FORWARD_TO: 'destino@example.org' }, () => NOW + 1);
+  assert.equal(await responder(), 'nao_responde_envio');
+  assert.equal(s.rows('engagement_events').length, 0);
+  assert.equal((await s.run(webhookReq({ type: 'email.opened', created_at: instante, data: envioCurso }, { sig: 'x' }))).status, 401);
+  assert.deepEqual(await (await s.run(evento('email.opened', 'abriu'))).json(), { ok: true, gravados: 1 });
+  assert.equal(await responder(), 'gravado');
+  for (const [tipo, id] of [['email.clicked', 'clicou'], ['email.delivered', 'chegou']]) {
+    for (const gravados of [1, 0]) assert.deepEqual(await (await s.run(evento(tipo, id))).json(), { ok: true, gravados });
+  }
+  assert.equal(await responder(), 'ja_gravado');
+  assert.equal(encaminhadas, 3);
+  const eventos = s.rows('engagement_events');
+  assert.deepEqual(eventos.map(e => e.signal), ['email_aberto', 'email_respondido', 'email_clicado', 'email_entregue']);
+  assert.ok(eventos.every(e => e.context === 'curso:' + CHATGPT && e.mensagem === envioCurso.message_id && e.email === aluno));
+  assert.equal(eventos[2].link, 'https://guifav.dev/cursos/');
+  assert.ok(eventos[3].occurred_at < eventos[0].occurred_at);
+});
+
+test('#321: modelos de curso e confirmação. Abertura e clique da confirmação não contam', async () => {
+  const s = setup();
+  for (const tipo of [...MODELOS, 'confirmacao']) {
+    const data = { ...envioCurso, email_id: tipo, tags: { curso: CHATGPT, tipo } };
+    assert.deepEqual(await (await s.run(webhookReq({ type: 'email.delivered', created_at: instante, data }, { id: tipo }))).json(),
+      { ok: true, gravados: 1 });
+  }
+  for (const type of ['email.opened', 'email.clicked']) {
+    const data = { ...envioCurso, tags: { curso: CHATGPT, tipo: 'confirmacao' }, click: { link: 'https://guifav.dev/' } };
+    assert.deepEqual(await (await s.run(webhookReq({ type, created_at: instante, data }))).json(), { ok: true, ignorado: 'confirmacao' });
+  }
+  assert.ok(s.rows('engagement_events').every(e => e.signal === 'email_entregue' && e.context === 'curso:' + CHATGPT));
+});
+
+test('#321: contrato ausente, inválido ou ambíguo no compartilhado dá só contagem, sem atribuição nem supressão', async () => {
+  const casos: [unknown, SetupOpts?, string?][] = [
+    [undefined], [null], [{}], [{ tipo: 'aula' }], [{ curso: CHATGPT }], [{ ...tagsCurso, tipo: ['aula'] }],
+    [{ ...tagsCurso, tipo: 'desconhecido' }], [{ ...tagsCurso, curso: 'outro' }], [{ ...tagsCurso, curso: ' ' + CHATGPT }],
+    [{ ...tagsCurso, curso: [CHATGPT] }], [{ ...tagsCurso, Curso: 'outro' }], [{ ...tagsCurso, tipo: 'privado@example.org' }],
+    [{ ...tagsCurso, outra: { tipo: 'confirmacao' } }],
+    [[{ name: 'curso', value: CHATGPT }, { name: 'tipo', value: 'aula' }]],
+    [tagsCurso, { heatingCursos: undefined }], [tagsCurso, { heatingCursos: 'outro' }],
+    [tagsCurso, { heatingSiteSenders: compartilhado }], [tagsCurso, { heatingSiteSenders: CHATGPT + '@guifav.dev' }],
+    [tagsCurso, { heatingCursos: CHATGPT + ',cursos' }],
+    [tagsCurso, {}, '"curso":"outro",'], [tagsCurso, {}, '"tipo":"confirmacao",'], [tagsCurso, {}, '"t\\u0069po":"confirmacao",'],
+  ];
+  for (const [i, [tags, opts, duplicada]] of casos.entries()) {
+    const s = setup(opts);
+    const raw = JSON.stringify({ type: 'email.complained', created_at: instante, data: { ...envioCurso, tags } });
+    const rawBody = duplicada ? raw.replace('"tags":{', '"tags":{' + duplicada) : raw;
+    const erros = await capturaErros(async () => {
+      const r = await s.run(webhookReq(null, { rawBody }));
+      assert.equal(r.status, 200);
+      assert.deepEqual(await r.json(), { ok: true, ignorado: 'tags_curso_invalidas' }, String(i));
+    });
+    assert.match(erros.join(' '), /1 evento.*tags/i);
+    assert.doesNotMatch(erros.join(' '), /@|privado|outro|chatgpt|em_curso/);
+    assert.equal(s.rows('engagement_events').length + s.rows('curso_confirmacao_cancelada').length, 0);
+  }
+});
+
+test('#321: tags não transferem remetente do site, legado ou desconhecido para o curso compartilhado', async () => {
+  const s = setup({ heatingCursos: CHATGPT + ',outro' });
+  const origens = [FROM_EXPERT, CHATGPT + '@guifav.dev', 'outro@guifav.dev', 'fora@example.org'];
+  await capturaErros(async () => {
+    for (const [i, from] of origens.entries()) {
+      const data = { ...envioCurso, from, tags: i === 1 ? undefined : tagsCurso };
+      await s.run(webhookReq({ type: 'email.delivered', created_at: instante, data }, { id: 'origem_' + i }));
+    }
+  });
+  assert.deepEqual(s.rows('engagement_events').map(e => e.context), ['site', 'curso:' + CHATGPT, 'curso:outro']);
+});
+
+test('#321: spam do adicional, bounce local e oposição. A reentrega não altera a versão da preferência', async () => {
+  for (const [type, bounce, adicional, esperado] of [
+    ['email.bounced', 'Transient', false, 'active'], ['email.bounced', 'Permanent', false, 'bounced'],
+    ['email.bounced', 'Permanent', true, 'active'], ['email.complained', '', true, 'unsubscribed'],
+  ] as const) {
+    const s = setup();
+    const principal = adicional ? 'principal@example.org' : aluno;
+    s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+      .run(CHATGPT, principal, instante);
+    if (adicional) s.db.prepare('INSERT INTO conta_email VALUES (?,?,?)').run(aluno, principal, instante);
+    s.db.prepare('INSERT INTO heating_optout VALUES (?,?)').run(await heatingOptoutHmac(aluno, FORGET_KEY), instante);
+    const data = { ...envioCurso, tags: { ...tagsCurso, tipo: 'confirmacao' }, bounce: { type: bounce } };
+    const req = () => webhookReq({ type, created_at: instante, data });
+    assert.equal((await s.run(req())).status, 200);
+    const antes = s.rows('curso_inscricao');
+    assert.deepEqual([antes[0].status, antes[0].emails], [esperado, Number(esperado === 'active')]);
+    s.avanca(1000);
+    assert.equal((await s.run(req())).status, 200);
+    assert.deepEqual(s.rows('curso_inscricao'), antes);
+    assert.equal(s.rows('engagement_events').length, 0);
+  }
+});
+
+test('#321: entrega tardia e spam não desfazem bounce permanente. Esquecimento barra o histórico', async () => {
+  const s = setup();
+  s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+    .run(CHATGPT, aluno, instante);
+  const enviar = (type: string, id: string) => s.run(webhookReq({ type, created_at: instante,
+    data: { ...envioCurso, bounce: { type: 'Permanent' } } }, { id }));
+  await enviar('email.bounced', 'bounce');
+  await enviar('email.complained', 'spam');
+  await enviar('email.delivered', 'entrega');
+  assert.equal(s.rows('curso_inscricao')[0].status, 'bounced');
+  assert.deepEqual(s.rows('engagement_events').map(e => e.signal), ['email_bounce', 'email_spam', 'email_entregue']);
+  s.db.prepare('INSERT INTO curso_esquecido VALUES (?,?,?)').run(...await guardaCurso(aluno, s.env), instante);
+  s.db.exec('DELETE FROM engagement_events; DELETE FROM curso_inscricao');
+  for (const tipo of ['opened', 'delivered', 'complained']) await enviar('email.' + tipo, tipo);
+  assert.equal(s.rows('engagement_events').length + s.rows('curso_confirmacao_cancelada').length, 0);
+});
+
+test('#321: reentrega de spam após nova opção não cancela de novo. Bounce permanente continua valendo', async () => {
+  const s = setup();
+  const depois = new Date(NOW + 500).toISOString();
+  s.db.prepare("INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em) VALUES (?,?,'active',1,'site',?)")
+    .run(CHATGPT, aluno, instante);
+  const spam = () => s.run(webhookReq({ type: 'email.complained', created_at: instante, data: envioCurso }));
+  await spam();
+  assert.equal(s.rows('curso_inscricao')[0].status, 'unsubscribed');
+  s.db.prepare("UPDATE curso_inscricao SET emails=1,status='active',opcao_em=?,opcao_versao=opcao_versao+1").run(depois);
+  s.avanca(1000);
+  assert.deepEqual(await (await spam()).json(), { ok: true, gravados: 0 });
+  assert.equal(s.rows('curso_inscricao')[0].status, 'active');
+  await s.run(webhookReq({ type: 'email.bounced', created_at: instante,
+    data: { ...envioCurso, bounce: { type: 'Permanent' } } }, { id: 'permanente' }));
+  assert.equal(s.rows('curso_inscricao')[0].status, 'bounced');
+});
+
+test('#321: falha de registro do curso pede nova entrega sem repassar detalhes do banco ao log', async () => {
+  const s = setup({ d1Falha: /INSERT INTO engagement_events/, d1Mensagem: 'detalhe privado em_curso' });
+  const erros = await capturaErros(async () => {
+    const r = await s.run(webhookReq({ type: 'email.delivered', created_at: instante, data: envioCurso }));
+    assert.equal(r.status, 500);
+  });
+  assert.equal(erros.length, 1);
+  assert.doesNotMatch(erros[0], /detalhe|privado|em_curso|@/);
 });

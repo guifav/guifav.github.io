@@ -515,6 +515,17 @@ class ReguaTest(unittest.TestCase):
             "occurred_at": ago(days=days, seconds=seconds),
         }
 
+    def test_resposta_do_curso_nao_muda_nota_faixa_ou_sinais_de_nenhum_contexto(self):
+        resposta = dict(self._ev("rp:1", "email_respondido", context=CTX_CURSO, ref=None), source="resposta")
+        site = dict(resposta, context="site", id="rp:2")
+        aula = self._ev("aula", "curso_aula", context=CTX_CURSO)
+        for ctx in ("site", CTX_CURSO):
+            self.assertIsNone(H.calcular_heating_contexto(ctx, [resposta], NOW))
+            antes = H.calcular_heating_contexto(ctx, [aula, site], NOW)
+            self.assertIsNotNone(antes)
+            self.assertEqual(H.calcular_heating_contexto(ctx, [aula, site, resposta], NOW), antes)
+        self.assertEqual(H.calcular_heating_contexto("site", [site, resposta], NOW)["score"], 30)
+
     def test_meia_vida_180_dias_e_futuro(self):
         # 12 * 0.5**(30/30) = 6.0; 12 * 0.5**(0/30) = 12.0
         r0 = H.calcular_heating_contexto("site", [self._ev("e1", "material_baixado", days=0)], NOW)
@@ -4262,6 +4273,8 @@ class UniaoHeatingTest(unittest.TestCase):
         f = Fake(people=[person("p1", P, extra=[A])], schema=True)
         f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)", (A, P, NOW_ISO))
         for em, uid in ((P, "UidP1"), (A, "UidA1")):
+            for ctx in ("site", CTX_CURSO):
+                f.add_event(f"rp:{uid}:{ctx}", em, "email_respondido", context=ctx, source="resposta", ref=None)
             f.db.execute("INSERT INTO site_identities (uid, email, linked_at) VALUES (?, ?, ?)", (uid, em, NOW_ISO))
             f.db.execute(
                 "INSERT INTO curso_inscricao (curso, email, status, emails, fonte, criada_em) VALUES (?, ?, 'active', 1, 'site', ?)",
@@ -4284,6 +4297,8 @@ class UniaoHeatingTest(unittest.TestCase):
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_inscricao").fetchone()[0], 0)
         self.assertEqual(f.db.execute("SELECT count(*) FROM curso_progresso").fetchone()[0], 0)
         self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+        self.assertEqual({tuple(r) for r in f.db.execute("SELECT context, email FROM engagement_events")},
+                         {("site", P), ("site", A)})
 
         # --optout por A grava heating_optout para P e A e retorna código 2 (fila GA4 sem credencial GCP) mantendo conta_email.
         rc_opt, out_opt, _ = self._cli(f, "--optout", "--apply", stdin=f"{A}\n")
@@ -4291,6 +4306,7 @@ class UniaoHeatingTest(unittest.TestCase):
         self.assertIn("emails_da_conta: 2", out_opt)
         self.assertEqual(f.db.execute("SELECT count(*) FROM heating_optout").fetchone()[0], 2)
         self.assertEqual(f.db.execute("SELECT count(*) FROM conta_email").fetchone()[0], 1)
+        self.assertEqual(f.db.execute("SELECT count(*) FROM engagement_events").fetchone()[0], 0)
 
     def test_cen11_heating_apos_uniao_nao_duplica_aula_e_apaga_inscricao_do_adicional(self):
         P, A = "p@curso.com", "a@curso.com"

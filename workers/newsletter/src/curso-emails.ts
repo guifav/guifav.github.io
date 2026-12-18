@@ -13,6 +13,7 @@ import { checkBloqueado } from './bloqueio.ts';
 import { resolverConta } from './conta-vinculos.ts';
 
 const VIGENTE = 'NOT EXISTS (SELECT 1 FROM curso_confirmacao_cancelada WHERE email_hmac=? AND cancelada_em>=?)';
+const PROXIMO_MS = "strftime('%Y-%m-%dT%H:%M:%fZ', opcao_em, '+0.001 seconds')";
 
 type Verificar = (token: string, ip: string, env: Env, deps: Deps) => Promise<boolean>;
 
@@ -68,11 +69,15 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
           o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...prova),
       // Separar primeira adesão de reativação, inclusive para quem saiu
       // no app antigo e ainda não tem histórico de envios no D1.
+      // Na reativação, opcao_em deve superar a saída mesmo com o relógio
+      // parado ou atrasado. Sem próximo ms representável, manter a saída.
       ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
-        db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?, opcao_versao=opcao_versao+1,
+        db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0,
+          opcao_em=max(?,coalesce(${PROXIMO_MS},'')), opcao_versao=opcao_versao+1,
           uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
             CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
         WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
+          AND (opcao_em IS NULL OR ${PROXIMO_MS}>opcao_em)
           AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
         .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
       linhaZero(env, alvo, guard),

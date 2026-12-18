@@ -2,6 +2,7 @@
 // Rodar em workers/newsletter/: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import worker, { handle, type Env } from '../src/index.ts';
 import { rodadaCurso } from '../src/curso-envio.ts';
@@ -596,6 +597,89 @@ test('Opção no curso com ID token, aula uma vez, pausa, reativação e origem'
   assert.equal(s.emails.length,2);
   await marcar(s,5);
   assert.deepEqual(rows(s.db,'curso_email_envio').map(e=>e.chave),['boas-vindas','aula:2','aula:5']);
+});
+
+async function cursoComWebhook() {
+  const s = setup();
+  const email = 'aluno@example.org';
+  const chave = Buffer.alloc(24, 1);
+  s.env.CURSO_EMAILS_ATIVO = '1';
+  s.env.HEATING_CURSOS = chat;
+  s.env.RESEND_HEATING_WEBHOOK_SECRET = 'whsec_' + chave.toString('base64');
+  const headers = { origin: s.env.SITE_ORIGIN, authorization: 'Bearer ' + await token({ email }) };
+  const optar = (emails: 0 | 1) => s.run(new Request(s.env.WORKER_URL + '/curso/emails', {
+    method: 'PUT', headers, body: 'emails=' + emails,
+  }));
+  const webhook = async (id: string, type: 'email.complained' | 'email.bounced', quando = NOW) => {
+    const data = {
+      email_id: 'em_curso', from: 'cursos@guifav.dev', to: [email], tags: { curso: chat, tipo: 'aula' },
+      bounce: type === 'email.bounced' ? { type: 'Permanent' } : undefined,
+    };
+    const body = JSON.stringify({ type, created_at: new Date(quando).toISOString(), data });
+    const sig = createHmac('sha256', chave).update(`${id}.${NOW_SEC}.${body}`).digest('base64');
+    const r = await s.run(new Request(s.env.WORKER_URL + '/resend/webhook', {
+      method: 'POST', body, headers: { 'svix-id': id, 'svix-timestamp': String(NOW_SEC), 'svix-signature': 'v1,' + sig },
+    }));
+    assert.equal(r.status, 200);
+  };
+  const opcao = () => {
+    const [i] = rows(s.db, 'curso_inscricao');
+    return [i.status, i.emails, i.opcao_versao, i.opcao_em];
+  };
+  return { ...s, email, optar, webhook, opcao };
+}
+
+for (const oposicao of [true, false]) {
+  test(`#321: reentrega de spam após reativação no mesmo milissegundo, ${oposicao ? 'com' : 'sem'} oposição ao heating`, async () => {
+    const s = await cursoComWebhook();
+    if (oposicao) s.db.prepare('INSERT INTO heating_optout VALUES (?,?)').run(await heatingOptoutHmac(s.email, FORGET_KEY), NOW_ISO);
+    assert.deepEqual(await (await s.optar(1)).json(), { created: true, emails: true });
+    assert.deepEqual(s.opcao(), ['active', 1, 0, NOW_ISO]);
+
+    // A primeira denúncia vence o empate com a adesão.
+    await s.webhook('spam', 'email.complained');
+    assert.deepEqual(s.opcao(), ['unsubscribed', 0, 1, NOW_ISO]);
+    assert.deepEqual(await (await s.optar(1)).json(), { created: false, emails: true });
+    const reativada = s.opcao();
+    assert.deepEqual(reativada.slice(0, 3), ['active', 1, 2]);
+    await s.webhook('spam', 'email.complained');
+    assert.deepEqual(s.opcao(), reativada);
+    assert.equal(reativada[3], new Date(NOW + 1).toISOString());
+    assert.equal(rows(s.db, 'engagement_events').length, oposicao ? 0 : 1);
+
+    // Mesmo anterior à nova opção, a devolução permanente continua bloqueando.
+    await s.webhook('bounce', 'email.bounced');
+    await s.webhook('bounce', 'email.bounced');
+    assert.deepEqual(s.opcao(), ['bounced', 0, 3, reativada[3]]);
+    assert.equal((await s.optar(1)).status, 409);
+    assert.equal(s.emails.length, 1);
+  });
+}
+
+test('#321: relógio local atrasado não recua a opção nem impede nova denúncia ou descadastro', async () => {
+  const s = await cursoComWebhook();
+  await s.optar(1);
+  await s.webhook('spam', 'email.complained', NOW + 999);
+  await s.optar(1);
+  const seguinte = new Date(NOW + 1000).toISOString();
+  assert.deepEqual(s.opcao(), ['active', 1, 2, seguinte]);
+  await s.webhook('segunda', 'email.complained', NOW + 1000);
+  assert.deepEqual(s.opcao(), ['unsubscribed', 0, 3, seguinte]);
+  await s.optar(1);
+  await s.optar(0);
+  assert.deepEqual(s.opcao(), ['unsubscribed', 0, 5, new Date(NOW + 1001).toISOString()]);
+});
+
+test('#321: reativação usa a hora atual se posterior e preserva a saída se não houver próximo ms representável', async () => {
+  const s = await cursoComWebhook();
+  s.db.prepare(`INSERT INTO curso_inscricao(curso,email,status,emails,fonte,criada_em,opcao_em)
+    VALUES (?,?,'unsubscribed',0,'site',?,?)`).run(chat, s.email, new Date(NOW - 2000).toISOString(), new Date(NOW - 500).toISOString());
+  assert.equal((await s.optar(1)).status, 200);
+  assert.deepEqual(s.opcao(), ['active', 1, 1, NOW_ISO]);
+  const limite = '9999-12-31T23:59:59.999Z';
+  await s.webhook('limite', 'email.complained', Date.parse(limite));
+  assert.equal((await s.optar(1)).status, 409);
+  assert.deepEqual(s.opcao(), ['unsubscribed', 0, 2, limite]);
 });
 
 test('Reativar uma inscrição importada não repete as boas-vindas nem troca o uid', async () => {

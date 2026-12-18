@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { d1 } from './d1.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
+import { CHATGPT, guardaCurso } from '../src/curso-estado.ts';
 import { entrypoint } from '../src/index.ts';
 import {
   handleEmail,
@@ -148,12 +149,12 @@ test('resposta automática ou de lista não conta (mas é encaminhada)', async (
   }
 });
 
-test('só conta resposta a um envio do site registrado pelo webhook', async () => {
+test('exige envio registrado pelo webhook e recusa curso destinado a outro remetente', async () => {
   const env = (db: ReturnType<typeof d1>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
   const casos: Array<[Record<string, string>, string]> = [
     [{ 'in-reply-to': '', references: '' }, 'nao_responde_envio'],                       // email novo para o contato
     [{ 'in-reply-to': '<desconhecido@x.com>', references: '<desconhecido@x.com>' }, 'nao_responde_envio'],
-    [{ 'in-reply-to': '<curso-1@ses>', references: '<curso-1@ses>' }, 'nao_responde_envio'], // envio de curso
+    [{ 'in-reply-to': '<curso-1@ses>', references: '<curso-1@ses>' }, 'nao_responde_envio'], // outro destinatário
     [{ 'in-reply-to': 'sem colchetes@x.com', references: '' }, 'nao_responde_envio'],
     [{ 'in-reply-to': '<so-em-resposta@x.com>', references: '' }, 'nao_responde_envio'],  // só numa linha de outra origem
   ];
@@ -200,11 +201,12 @@ test('remetente inválido não grava; oposição não grava; mesma resposta duas
   assert.equal(respostas(db3).length, 2);
 });
 
-test('vale o primeiro envio citado (In-Reply-To antes de References), mesmo sem campanha', async () => {
+test('site: In-Reply-To precede References mesmo sem campanha e com resposta de outro endereço', async () => {
   const db = banco();
   const { msg } = mensagem({ ...RESPOSTA, 'in-reply-to': ENVIO2, references: `${ENVIO} ${ENVIO2}` });
   assert.equal(await handleEmail(msg, { CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db }, () => AGORA), 'gravado');
-  assert.deepEqual([respostas(db)[0].mensagem, respostas(db)[0].campanha], [ENVIO2, null]);
+  const [r] = respostas(db);
+  assert.deepEqual([r.mensagem, r.campanha, r.email], [ENVIO2, null, 'leitor@corp.com']);
 });
 
 test('instante gravado é o da chegada, lido antes do encaminhamento', async () => {
@@ -291,6 +293,137 @@ test('registrarResposta isolado e entrada `email` do Worker ligada ao handleEmai
   await entrypoint().email(msg, env);
   assert.deepEqual(enviados, [DESTINO]);
   assert.equal(respostas(db2).length, 1);
+});
+
+const CURSO = '<curso-1@ses>';
+const ALUNO = 'aluno@corp.com';
+const respostaCurso = { ...RESPOSTA, from: 'Aluno <Aluno@Corp.com>', 'in-reply-to': CURSO, references: CURSO };
+const config = (db: ReturnType<typeof banco>) => ({ CONTACT_FORWARD_TO: DESTINO, FORGET_HMAC_KEY: FORGET_KEY, DB: db });
+
+for (const [colisao, email, ref, campanha] of [
+  ['destinatário', 'outro@corp.com', 'em-1', null],
+  ['ref', 'leitor@corp.com', 'em-2', null],
+  ['campanha', 'leitor@corp.com', 'em-1', '92aa9b2d-198c-423b-a15e-e59f3d0bb79e'],
+] as const) {
+  test(`#321: site encaminha sem gravar quando há colisão de ${colisao} no Message-ID escolhido`, async () => {
+    const db = banco();
+    // O conflito aparece logo antes do INSERT, depois de qualquer consulta prévia.
+    const prepare = db.prepare;
+    db.prepare = sql => {
+      if (/INSERT INTO engagement_events/.test(sql)) {
+        db.raw.prepare("UPDATE engagement_events SET email=?, ref=?, campanha=? WHERE id='rs:2'").run(email, ref, campanha);
+      }
+      return prepare(sql);
+    };
+    // Mesmo com outro envio válido em References, não há substituição do envio ambíguo.
+    for (const headers of [RESPOSTA, { ...RESPOSTA, references: ENVIO2 }, { ...RESPOSTA, 'in-reply-to': '' }]) {
+      const { msg, enviados } = mensagem(headers);
+      const resultado = await handleEmail(msg, config(db), () => AGORA);
+      assert.deepEqual(enviados, [DESTINO]);
+      assert.deepEqual([resultado, respostas(db).length], ['nao_responde_envio', 0]);
+    }
+  });
+}
+
+test('#321: ambas as rotas encaminham. O envio original identifica o curso, inclusive em contact e em References', async () => {
+  for (const to of ['contact@guifav.dev', 'cursos@guifav.dev']) {
+    const db = banco();
+    const { msg, enviados } = mensagem({ ...respostaCurso, 'in-reply-to': '', references: '<outra@teste> ' + CURSO });
+    await entrypoint().email({ ...msg, to }, config(db) as never);
+    assert.deepEqual(enviados, [DESTINO]);
+    const [r] = respostas(db);
+    assert.ok(r);
+    assert.deepEqual([r.context, r.email, r.mensagem, r.source, r.campanha, r.ref, r.link, r.ua_classe],
+      ['curso:' + CHATGPT, ALUNO, CURSO, 'resposta', null, null, null, null]);
+    assert.doesNotMatch(JSON.stringify(r), /assunto|resposta-1|bounce\+srs|gui@|outra@/);
+  }
+  const db = banco();
+  assert.equal(await handleEmail({ ...mensagem(RESPOSTA).msg, to: 'cursos@guifav.dev' }, config(db), () => AGORA), 'gravado');
+  assert.equal(respostas(db)[0].context, 'site');
+});
+
+test('#321: falha no encaminhamento não expõe destino, não consulta o banco nem registra', async () => {
+  const db = banco();
+  let consultas = 0;
+  const prepare = db.prepare;
+  db.prepare = sql => { consultas++; return prepare(sql); };
+  const { msg } = mensagem(respostaCurso);
+  await assert.rejects(handleEmail({ ...msg, to: 'cursos@guifav.dev',
+    forward: async destino => { throw new Error('erro privado ' + destino); },
+  }, config(db), () => AGORA), (e: Error) => !e.message.includes('privado') && !e.message.includes(DESTINO));
+  assert.equal(consultas, 0);
+  assert.equal(respostas(db).length, 0);
+});
+
+test('#321: sem vínculo único, remetente divergente ou automática, só encaminha', async () => {
+  for (const h of [
+    { 'in-reply-to': '', references: '' }, { from: 'outro@corp.com' }, { 'auto-submitted': 'auto-replied' },
+    { 'in-reply-to': CURSO, references: ENVIO }, { 'in-reply-to': ENVIO, references: CURSO },
+    { 'in-reply-to': '', references: CURSO + ' ' + ENVIO },
+    { 'in-reply-to': CURSO, references: Array.from({ length: 19 }, (_, i) => `<r${i}@teste>`).join(' ') + ' ' + ENVIO },
+  ]) {
+    const db = banco();
+    const { msg, enviados } = mensagem({ ...respostaCurso, ...h });
+    await handleEmail({ ...msg, to: 'cursos@guifav.dev' }, config(db), () => AGORA);
+    assert.deepEqual(enviados, [DESTINO]);
+    assert.equal(respostas(db).length, 0, JSON.stringify(h));
+  }
+});
+
+test('#321: linhas de um único envio são prova suficiente. Colisão de envio, contexto ou destinatário é ambígua', async () => {
+  for (const [contexto, email, ref, esperado] of [
+    ['curso:' + CHATGPT, ALUNO, 'em-3', 'gravado'], ['curso:' + CHATGPT, ALUNO, 'em-4', 'nao_responde_envio'],
+    ['curso:' + CHATGPT, 'outro@corp.com', 'em-3', 'nao_responde_envio'], ['site', ALUNO, 'em-3', 'nao_responde_envio'],
+    ['curso:outro', ALUNO, 'em-3', 'nao_responde_envio'],
+  ]) {
+    const db = banco();
+    db.raw.prepare(`INSERT INTO engagement_events (id,context,email,signal,source,ref,occurred_at,recorded_at,campanha,mensagem)
+      SELECT 'rs:5',?,?,'email_aberto','resend',?,occurred_at,recorded_at,?,mensagem FROM engagement_events WHERE id='rs:4'`)
+      .run(contexto, email, ref, CAMP);
+    assert.equal(await handleEmail(mensagem(respostaCurso).msg, config(db), () => AGORA), esperado);
+    if (esperado === 'gravado') assert.equal(respostas(db)[0].campanha, CAMP);
+    else assert.equal(respostas(db).length, 0);
+  }
+});
+
+test('#321: concorrência entre rotas grava só uma resposta, preservando o endereço adicional do envio', async () => {
+  const db = banco();
+  db.raw.prepare('INSERT INTO conta_email(email,principal,confirmado_em) VALUES (?,?,?)')
+    .run(ALUNO, 'principal@corp.com', new Date(AGORA).toISOString());
+  const { msg, enviados } = mensagem(respostaCurso);
+  const resultados = await Promise.all(['contact@guifav.dev', 'cursos@guifav.dev'].map(to =>
+    handleEmail({ ...msg, to }, config(db), () => AGORA)));
+  assert.deepEqual(resultados.sort(), ['gravado', 'ja_gravado']);
+  assert.deepEqual(enviados, [DESTINO, DESTINO]);
+  assert.deepEqual(respostas(db).map(r => r.email), [ALUNO]);
+});
+
+test('#321: oposição, esquecimento ou perda do vínculo antes do INSERT vencem a corrida', async () => {
+  for (const caso of ['oposicao', 'esquecido', 'apagado', 'conflito']) {
+    const db = banco();
+    const env = config(db);
+    const guard = await guardaCurso(ALUNO, env);
+    const hmac = await heatingOptoutHmac(ALUNO, FORGET_KEY);
+    const prepare = db.prepare;
+    let interceptou = false;
+    db.prepare = sql => {
+      if (/INSERT INTO engagement_events/.test(sql)) {
+        interceptou = true;
+        const agora = new Date(AGORA).toISOString();
+        if (caso === 'oposicao') db.raw.prepare('INSERT INTO heating_optout VALUES (?,?)').run(hmac, agora);
+        if (caso === 'esquecido') db.raw.prepare('INSERT INTO curso_esquecido VALUES (?,?,?)').run(...guard, agora);
+        if (caso === 'apagado') db.raw.exec("DELETE FROM engagement_events WHERE id='rs:4'");
+        if (caso === 'conflito') db.raw.prepare("UPDATE engagement_events SET mensagem=? WHERE id='rs:1'").run(CURSO);
+      }
+      return prepare(sql);
+    };
+    const { msg, enviados } = mensagem(respostaCurso);
+    const resultado = await handleEmail(msg, env, () => AGORA);
+    assert.ok(interceptou);
+    assert.notEqual(resultado, 'falha_registro');
+    assert.deepEqual(enviados, [DESTINO]);
+    assert.equal(respostas(db).length, 0, caso);
+  }
 });
 
 test('migração 0021 sobre linhas da 0020: todas as colunas e os índices preservados', () => {
