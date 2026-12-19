@@ -7,6 +7,7 @@ import math
 import unittest
 from html import unescape
 import re
+from unittest.mock import patch
 
 import build_chatgpt_dia_a_dia as curso
 
@@ -30,6 +31,186 @@ class TestCurso(unittest.TestCase):
         page = self.pages[f'dia/{self.days[n]["id"]}/index.html']
         return page.split('<article class="dia">')[1].split('</article>')[0]
 
+    def test_ordem_da_abertura_e_metodo_recolhido(self):
+        page = self.pages["index.html"]
+        opening, content = page.split('<div id="aulas">')
+        index, support = content.split('<aside class="apoio">')
+        self.assertIn('id="continuar"', opening)
+        self.assertIn('href="#aulas"', opening)
+        self.assertNotIn('class="mapa"', opening)
+        self.assertEqual(support.count("data-ponto="), 31)
+        self.assertEqual(index.count("data-aula="), 31)
+        self.assertNotIn("tabindex=", index)
+        for section, week in zip(index.split('<section class="semana">')[1:], self.program["weeks"]):
+            before, lessons = section.split("<ol>")
+            self.assertRegex(before, r"<details><summary>[^<]*tempo[^<]*</summary>")
+            folded = before.split("</summary>")[1].split("</details>")[0]
+            for field in ("summary", "requirements", "durationNote"):
+                self.assertIn(week[field], folded)
+            self.assertNotIn("<details", lessons)
+
+    def test_largura_e_ordem_no_css_do_curso(self):
+        css = (curso.ROOT / "assets/curso-texto.css").read_text()
+        self.assertNotRegex(css, r"(?:^|[;{])\s*order\s*:")
+        self.assertNotRegex(css, r"\.apoio\s*\{[^}]*(?:grid-row|grid-area):")
+        self.assertRegex(css, r"\.curso-texto \.capa\s*\{[^}]*grid-column: 1 / -1")
+        self.assertRegex(css, r"\[data-curso-texto\] \.container\.wide\s*\{[^}]*max-width:")
+        self.assertRegex(css, r"\.curso-texto \.dia\s*\{[^}]*max-width: 46rem")
+        self.assertRegex(css, r"@media \(max-width: 900px\)\s*\{\s*\.curso-texto \.leitura\s*\{"
+                              r"[^}]*grid-template-columns: minmax\(0,\s*1fr\);")
+        self.assertIn(":focus-visible", css)
+
+    def test_preparo_na_capa_no_indice_e_na_aula_sem_js(self):
+        page = self.pages["index.html"]
+        opening = page.split('<header class="capa">')[1].split("</header>")[0]
+        for term in ("celular", "ChatGPT", "Codex", "computador", "nota"):
+            self.assertIn(term, opening)
+        self.assertIn(self.program["orientation"], opening)
+        for n, day in enumerate(self.days):
+            with self.subTest(day=n):
+                link = page.split(f'data-aula="{n+1}">')[1].split("</a>")[0]
+                header = self.article(n).split("<header>")[1].split("<noscript>")[0].split("</header>")[0]
+                mode = self.program["practiceModes"][day["mode"]]
+                preparation = day["preparation"]
+                for part in (link, header):
+                    self.assertIn(mode, part)
+                    self.assertIn(preparation, part)
+                self.assertNotRegex(mode + preparation, r"[—–:;]")
+                self.assertIn("celular", mode + preparation)
+                for term in (["página"] if n == 0 else ["ChatGPT"] if n < 8 else
+                             ["ChatGPT", "nota"] if n < 22 else ["Codex", "computador", "pasta", "nota"]):
+                    self.assertIn(term, mode + preparation)
+        self.assertEqual(len({day["preparation"] for day in self.days}), 31)
+
+    def test_preparo_diferencia_recursos_opcionais_e_conversas(self):
+        for n, terms in {
+            0: ("opcional",), 3: ("web", "opcional"), 6: ("imagem", "opcional"),
+            7: ("arquivo", "opcional"), 8: ("projeto", "opcional"),
+            12: ("sem mudar",), 13: ("sem conectar",), 21: ("duas conversas novas",),
+            22: ("pasta vazia",), 23: ("planilha CSV",), 24: ("reuniões",),
+            25: ("notas", "cargo"), 26: ("relatos", "eventos"),
+        }.items():
+            with self.subTest(day=n):
+                for term in terms:
+                    self.assertIn(term, self.days[n]["preparation"])
+        for n in range(15, 21):
+            self.assertIn("conversa nova", self.program["practiceModes"][self.days[n]["mode"]])
+
+    def test_metadados_de_preparo_e_arquivos_validados(self):
+        self.assertIn("files", self.program)
+        self.assertIn("practiceModes", self.program)
+        for field, value in [("preparation", ""), ("preparation", "<b>Oi</b>"), ("mode", "inexistente")]:
+            program = copy.deepcopy(self.program)
+            program["weeks"][0]["days"][1][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                curso.build(program)
+        name = "comunicacoes-exemplo.md"
+        for change in ("ausente", "extra", "sem aula", "aula errada", "título", "uso"):
+            program = copy.deepcopy(self.program)
+            files = program["files"]
+            entry = files[name]
+            if change == "ausente":
+                del files[name]
+            elif change == "extra":
+                files["outro.md"] = entry
+            elif change == "sem aula":
+                entry["uses"].pop(self.days[11]["id"])
+            elif change == "aula errada":
+                entry["uses"][self.days[12]["id"]] = "Outro uso"
+            elif change == "título":
+                entry["label"] = "<b>teste</b>"
+            else:
+                entry["uses"][self.days[11]["id"]] = ""
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                curso.build(program)
+
+    def test_sandbox_preserva_medicao_rodape_e_noindex(self):
+        page = self.pages["sandbox/index.html"]
+        parts = curso.shared_parts((curso.ROOT / "cursos/index.html").read_text())
+        self.assertEqual(page.count(parts["analytics"]), 1)
+        self.assertEqual(page.count(parts["footer"]), 1)
+        self.assertIn('<meta name="robots" content="noindex">', page)
+        self.assertIn(curso.asset("curso-texto.css"), page)
+        self.assertIn('class="curso-texto sandbox"', page)
+        self.assertNotIn("/assets/curso-texto.js", page)
+        self.assertLess(page.index(parts["analytics"]), page.index("</head>"))
+        self.assertLess(page.index(parts["footer"]), page.index("/assets/site.js"))
+
+    def test_consentimento_so_nas_paginas_publicas_do_curso(self):
+        parts = curso.shared_parts((curso.ROOT / "cursos/index.html").read_text())
+        _, track, consent = re.findall(r'<script src="([^"]+)"></script>', parts["scripts"])
+        scripts = parts["scripts"].replace(track, curso.asset("track.js")).replace(consent, curso.asset("consent.js"))
+        def all_scripts(html):
+            return re.findall(r"<script\b.*?</script>", html, re.S)
+
+        for path, page in self.pages.items():
+            if not path.endswith(".html"):
+                continue
+            with self.subTest(path=path):
+                if path in ("confirmar/index.html", "unsubscribe/index.html"):
+                    self.assertNotRegex(page, r'consent\.js|data-consent-open|data-curso-texto')
+                    continue
+                self.assertIn(f'data-curso-texto="{curso.SLUG}"', page)
+                self.assertEqual(page.count(scripts), 1)
+                self.assertEqual(page.count("data-consent-open"), 1)
+                expected = all_scripts(parts["analytics"] + scripts)
+                if path != "sandbox/index.html":
+                    expected.append(f'<script src="{curso.asset("curso-texto.js")}"></script>')
+                self.assertEqual(all_scripts(page), expected)
+
+    def test_versao_do_consentimento_exige_um_unico_script_exato(self):
+        parts = curso.shared_parts((curso.ROOT / "cursos/index.html").read_text())
+        scripts = parts["scripts"]
+        consent = scripts.splitlines()[-1]
+        for invalid in (scripts.replace("consent.js", "consentXjs"), scripts + consent, scripts.replace(consent, "")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, r"consent\.js"):
+                with patch.object(curso, "shared_parts", return_value={**parts, "scripts": invalid}):
+                    curso.build(self.program)
+
+    def test_barra_ocupa_espaco_no_fluxo_da_pagina(self):
+        css = (curso.ROOT / "assets/curso-texto.css").read_text()
+        self.assertRegex(css, r'\[data-curso-texto\] \.consent\.consent-bar\s*\{[^}]*position: static')
+        self.assertNotRegex(css, r'\.consent[^{]*\{[^}]*position:\s*(?:fixed|sticky|absolute)')
+
+    def test_catalogo_de_downloads_e_aulas_nos_dois_sentidos(self):
+        page = self.pages["sandbox/index.html"]
+        self.assertEqual(page.count(" download>"), 7)
+        self.assertEqual(set(self.program["files"]), set(curso.SANDBOX))
+        items = re.findall(r'<article class="arquivo(?: guia)?">(.*?)</article>', page, re.S)
+        self.assertEqual(len(items), 7)
+        for name, meta in self.program["files"].items():
+            with self.subTest(file=name):
+                url = curso.BASE + "sandbox/" + name
+                card, = [item for item in items if f'href="{url}"' in item]
+                label = re.search(r'<a href="[^"]+" download>([^<]+)</a>', card)[1]
+                self.assertIn(meta["label"], label)
+                self.assertIn("CSV" if name.endswith(".csv") else "Markdown", label)
+                self.assertIn(name, card)
+                self.assertNotIn(curso.BASE, label)
+                if name == "README.md":
+                    self.assertIn(meta["description"], card)
+                    continue
+                refs = {d["id"]: d for n, d in enumerate(self.days) if f'href="{url}" download' in self.article(n)}
+                self.assertTrue(refs)
+                self.assertEqual(set(refs), set(meta["uses"]))
+                self.assertCountEqual(re.findall(r'<a href="([^"]+)">', card), [curso.path(d) for d in refs.values()])
+                for key, day in refs.items():
+                    self.assertIn(day["weekdayLabel"], card)
+                    self.assertIn(meta["uses"][key], card)
+                    self.assertIn(f'<a href="{url}" download>{label}</a>', self.article(day["aula"] - 1))
+
+    def test_orientacoes_dos_arquivos_conferem_com_as_praticas(self):
+        for name, days in {"comunicacoes-exemplo.md": (11, 13), "notas-1on1-ficticias.md": (10, 24, 25),
+                           "jd-ficticia-head-growth.md": (25,), "eventos-trimestre.md": (26,),
+                           "status-semanal-ficticio-trimestre.md": (26,)}.items():
+            body = self.pages["sandbox/" + name]
+            with self.subTest(file=name):
+                for n in days:
+                    self.assertIn(f"Dia {n}", body)
+                self.assertNotRegex(body, r"okrs-q3|3 versões de narrativa|O Codex deve recomendar|"
+                                          r"estava no nível|sinais de saída|quando o exercício pedir 3 exemplos")
+        self.assertNotIn("três maneiras de contar a história", self.pages["sandbox/README.md"])
+
     def test_dias_e_textos(self):
         landing = self.pages["index.html"]
         self.assertEqual(len(self.days), 31)
@@ -49,8 +230,10 @@ class TestCurso(unittest.TestCase):
             self.assertIn('rel="canonical" href="' + curso.SITE + curso.path(day) + '"', page)
             self.assertEqual(page.count("<details>"), len(day.get("explainers", [])))
             article = self.article(n - 1)
+            # Reconstrói o endereço da fonte a partir do destino do link descritivo.
+            source = re.sub(r'<a href="([^"]+)" download>[^<]+</a>', r'\1', article)
             text = unescape(re.sub(r"<[^>]*>", "", re.sub(
-                r'<input data-slot="(\w+)"[^>]*>', lambda m: "{{" + m[1] + "}}", article)))
+                r'<input data-slot="(\w+)"[^>]*>', lambda m: "{{" + m[1] + "}}", source)))
             self.verify_text(day, text, article)
             # Verifica a ordem e o texto inclusive de prompts, avisos e abas.
             rendered = article.split("</header>\n")[1].split('\n<section class="resumo">')[0]
@@ -58,7 +241,10 @@ class TestCurso(unittest.TestCase):
                 rendered = rendered.split("</aside>\n", 1)[1]
             week = weeks[day["id"]]
             expected = [week["sharedPrompt"] if b["type"] == "shared-prompt" else b for b in day["blocks"]]
-            self.assertEqual(rendered, "\n".join(curso.block(b) for b in expected), day["id"])
+            def download(name):
+                return curso.download_link(name, self.program["files"][name])
+
+            self.assertEqual(rendered, "\n".join(curso.block(b, download) for b in expected), day["id"])
 
     def check_durations(self, program, pages):
         index = pages["index.html"].split('<div id="aulas">')[1].split('</div>')[0]
@@ -805,11 +991,11 @@ class TestCurso(unittest.TestCase):
         for n in range(22, 31):
             with self.subTest(day=n):
                 article = self.article(n)
-                # Os endereços visíveis dos exercícios devem ser links completos.
+                # O endereço continua completo no destino. O texto identifica o arquivo.
                 for url, label in re.findall(r'<a href="([^"]+)" download>([^<]+)</a>', article):
-                    self.assertEqual(url, label)
+                    self.assertTrue(url.startswith(curso.BASE + "sandbox/"))
+                    self.assertNotIn("/", label)
                     self.assertIn(url.removeprefix(curso.BASE), self.pages)
-                    article = article.replace(f'<a href="{url}" download>{url}</a>', "")
                 text = unescape(re.sub(r"<[^>]*>", " ", article))
                 self.assertNotRegex(text, r"(?i)https?://|/sandbox/|[—–:;~]|\b(gpts?|ontem|amanhã|sexta|pra|pro|"
                                           r"qbr|review|script|demo|setup|deck|briefing|follow-up|bullets?)\b")
@@ -1091,7 +1277,7 @@ class TestCurso(unittest.TestCase):
                 self.assertIn(f'data-slot="{slot["key"]}" aria-label="{curso.plain(slot["label"])}" '
                               f'autocomplete="off" placeholder="{curso.plain(slot["default"])}"', article)
             for k, v in value.items():
-                if k not in {"id", "type", "os", "variant", "tracks", "slots"}:
+                if k not in {"id", "type", "os", "variant", "tracks", "slots", "mode"}:
                     self.verify_text(v, text, article)
         elif isinstance(value, list):
             for v in value:

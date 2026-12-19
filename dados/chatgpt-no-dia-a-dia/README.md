@@ -3,6 +3,10 @@
 Você pode ler as aulas e os arquivos sem enviar nada. Só use IA nos
 exercícios se sua organização permitir. Use apenas os exemplos fictícios do curso.
 
+Os arquivos Markdown (`.md`) abrem em um editor de texto. A planilha
+CSV (`.csv`) do Dia 23 é do terceiro trimestre. No Dia 26, use só os
+relatos e os eventos do primeiro trimestre.
+
 ## Semana 2
 
 | Aula | Arquivo | Como usar |
@@ -49,17 +53,19 @@ No Dia 25, você pode usar uma cópia das notas do Dia 24. Use só os trechos
 sobre a Lia na avaliação. No Dia 30, o pedido opcional usa `uma-pagina.md`
 para criar `uma-pagina-publica.md` na mesma pasta, sem enviar nem publicar nada.
 
-## Padrões plantados (não leia antes de fazer os exercícios)
+## Padrões para conferir depois da prática
 
 <details>
 <summary>O que conferir depois dos exercícios</summary>
 
-- Nas **notas de 1:1**, Lia volta a falar da sobrecarga. Quem fez as notas
+- Nas **notas de reuniões individuais**, Lia volta a falar da sobrecarga. Quem fez as notas
   prometeu consultar o Jurídico e deixou a resposta em aberto.
 - Na **planilha de OKRs**, o NPS ficou em 42 para uma meta de 55.
   A coluna `notas` liga o cancelamento de contratos à contratação de SDRs.
-- Nos **status semanais**, acompanhe o que mudou depois que a TransLogix
-  cancelou o contrato. Compare com os **eventos externos** para preparar
-  três maneiras de contar a história do trimestre no Dia 26.
+- No **cargo da Lia**, a responsabilidade de contratar aparece na lista de
+  expectativas. As notas de 14 de maio registram a aprovação da vaga.
+- Nos **relatos semanais**, procure o cancelamento na Semana 8 e o comunicado
+  na Semana 9. Confira as datas nos **eventos do trimestre** antes de propor
+  uma decisão sobre descontos à diretoria.
 
 </details>

@@ -45,12 +45,16 @@ def plain(s):
     return esc(s)
 
 
-def inline(s, *, links=True):
+def download_link(name, file):
+    fmt = {".md": "Markdown", ".csv": "CSV"}[Path(name).suffix]
+    return f'<a href="{BASE}sandbox/{esc(name)}" download>{plain(file["label"])} ({fmt})</a>'
+
+
+def inline(s, *, links=True, download=None):
     def link(m):
         name = m[1].rstrip(".")
-        check(name in SANDBOX, "Arquivo desconhecido")
-        url = BASE + "sandbox/" + name
-        return f'<a href="{url}" download>{url}</a>' + m[1][len(name):]
+        check(name in SANDBOX and download is not None, "Arquivo desconhecido ou fora da prática")
+        return download(name) + m[1][len(name):]
 
     parts = s.split("**")
     check(len(parts) % 2 == 1, "Negrito sem fechamento")
@@ -107,17 +111,17 @@ def diagnostic(b):
             f'<p id="resultado" role="status"></p><p>{inline(b["actions"])}</p></form></section>')
 
 
-def block(b):
+def block(b, download=None):
     kind = b["type"]
     if kind == "paragraph":
         fields(b, "type content")
-        return f'<p>{inline(b["content"])}</p>'
+        return f'<p>{inline(b["content"], download=download)}</p>'
     if kind == "subheading":
         fields(b, "type text")
         return f'<h2>{inline(b["text"])}</h2>'
     if kind == "numbered":
         fields(b, "type steps")
-        return "<ol>" + "".join(f"<li>{inline(s)}</li>" for s in b["steps"]) + "</ol>"
+        return "<ol>" + "".join(f"<li>{inline(s, download=download)}</li>" for s in b["steps"]) + "</ol>"
     if kind == "prompt-fillable":
         return prompt(b)
     if kind == "diagnostic":
@@ -144,7 +148,7 @@ def block(b):
         panels = []
         for p in b["panels"]:
             fields(p, "label blocks")
-            panels.append(f'<section><h3>{inline(p["label"])}</h3>{blocks(p["blocks"])}</section>')
+            panels.append(f'<section><h3>{inline(p["label"])}</h3>{blocks(p["blocks"], download)}</section>')
         return '<div class="comparar">' + "".join(panels) + "</div>"
     if kind == "os-tabs":
         fields(b, "type tabs")
@@ -155,13 +159,13 @@ def block(b):
             label = OS[os]
             buttons.append(f'<button type="button" id="tab-{os}" role="tab" aria-controls="os-{os}">{label}</button>')
             panels.append(f'<section role="tabpanel" tabindex="0" aria-labelledby="tab-{os}" id="os-{os}">'
-                          f'<h3>{label}</h3>{blocks(tab["blocks"])}</section>')
+                          f'<h3>{label}</h3>{blocks(tab["blocks"], download)}</section>')
         return f'<div role="tablist" aria-label="Sistema operacional" hidden>{"".join(buttons)}</div>{"".join(panels)}'
     raise ValueError(f"Bloco desconhecido {kind}")
 
 
-def blocks(items):
-    return "\n".join(block(b) for b in items)
+def blocks(items, download=None):
+    return "\n".join(block(b, download) for b in items)
 
 
 def path(day):
@@ -172,7 +176,12 @@ def practice_time(day, *, in_index=False):
     if "durationMinutes" not in day:
         return ""
     label = f'Prática principal · {day["durationMinutes"]} min no teste em voz alta'
-    return f"<br>{label}" if in_index else f"<p>{label}</p>"
+    return f'<span class="tempo">{label}</span>' if in_index else f"<p>{label}</p>"
+
+
+def preparation(program, day):
+    mode = plain(program["practiceModes"][day["mode"]])
+    return f'<span class="preparo"><strong>{mode}.</strong> {plain(day["preparation"])}</span>'
 
 
 def index(program):
@@ -185,12 +194,15 @@ def index(program):
             note = plain(w["durationNote"])
             if any("durationMinutes" in d for d in w["days"]):
                 timing = f"<p>{note}</p>"
+        summary = "O que preparar" + (" e como medimos o tempo" if timing else "")
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
-                        f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}{practice_time(d, in_index=True)}</b>'
+                        f'<span>{plain(d["weekdayLabel"])}</span><span><b>{plain(d["title"])}</b>'
+                        f'{practice_time(d, in_index=True)}{preparation(program, d)}</span>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
         weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
-                     f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p>'
-                     f'<p class="dica">{plain(w["requirements"])}</p>{timing}<ol>{links}</ol></section>')
+                     f'<h2>{plain(w["theme"])}</h2><details><summary>{summary}</summary>'
+                     f'<p>{inline(w["summary"])}</p><p>{plain(w["requirements"])}</p>{timing}</details>'
+                     f'<ol>{links}</ol></section>')
     return '<div id="aulas">' + "\n".join(weeks) + '</div>'
 
 
@@ -209,7 +221,14 @@ def optin():
 </section>"""
 
 
-def lesson_blocks(day, week):
+def lesson_blocks(day, week, files):
+    pending = {name for name, file in files.items() if day["id"] in file.get("uses", {})}
+
+    def download(name):
+        check(name in pending, f'{day["id"]} tem download repetido ou sem uso declarado para {name}')
+        pending.remove(name)
+        return download_link(name, files[name])
+
     items = []
     references = 0
     for position, b in enumerate(day["blocks"], 1):
@@ -223,10 +242,12 @@ def lesson_blocks(day, week):
         items.append(b)
     if "sharedPrompt" in week:
         check(references == 1, f'{day["id"]} precisa de exatamente um bloco shared-prompt')
-    return blocks(items)
+    html = blocks(items, download)
+    check(not pending, f'{day["id"]} sem link para {sorted(pending)}')
+    return html
 
 
-def lesson(day, days, week):
+def lesson(program, day, days, week):
     n = day["aula"]
     manual = ""
     if "noScript" in week:
@@ -244,8 +265,9 @@ def lesson(day, days, week):
     return f"""<article class="dia">
 <a href="{BASE}#aulas">Todas as aulas</a>
 <header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
-<h1>{plain(day["title"])}</h1>{practice_time(day)}<p>{inline(day["subtitle"])}</p>{manual}</header>
-{notice}{lesson_blocks(day, week)}
+<h1>{plain(day["title"])}</h1>{practice_time(day)}<p>{inline(day["subtitle"])}</p>
+{preparation(program, day)}{manual}</header>
+{notice}{lesson_blocks(day, week, program["files"])}
 <section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
 {''.join(notes)}
 <div class="concluir"><button type="button" data-marcar="{n}" aria-pressed="false" disabled>Marcar como concluída</button></div>
@@ -259,9 +281,14 @@ def landing(program, days):
 <h1>{NAME}</h1><p>{plain(program['tagline'])}</p>
 <a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
 <a href="#aulas">Ver as 31 aulas</a></div>
-<div class="mapa" aria-hidden="true">{''.join(f'<i data-ponto="{i}">{i-1:02}</i>' for i in range(1,32))}<i>Fim</i></div>
+<p class="orientacao">{plain(program["orientation"])}</p>
 </header>
 {index(program)}"""
+
+
+def progress_map(days):
+    cells = "".join(f'<i data-ponto="{d["aula"]}">{d["aula"]-1:02}</i>' for d in days)
+    return f'<div class="mapa" aria-hidden="true">{cells}<i>Fim</i></div>'
 
 
 def render(parts, program, days, day=None, week=None):
@@ -269,12 +296,12 @@ def render(parts, program, days, day=None, week=None):
     desc = description(day["subtitle"] if day else program["tagline"])
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
-    body = lesson(day, days, week) if day else landing(program, days)
+    body = lesson(program, day, days, week) if day else landing(program, days)
     manual = ""
     if week and week["id"] == "week-1":
         manual = '<noscript><style>[data-copy], .concluir, .progresso, #emails { display: none }</style></noscript>'
     return f"""<!DOCTYPE html>
-<html lang="pt-BR" data-curso-texto>
+<html lang="pt-BR" data-curso-texto="{SLUG}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -303,7 +330,7 @@ def render(parts, program, days, day=None, week=None):
           <section class="progresso">
             <h2>Seu progresso</h2>
             <p id="contagem">31 aulas abertas</p>
-            <progress value="0" max="31" aria-labelledby="contagem"></progress>
+            <progress value="0" max="31" aria-labelledby="contagem"></progress>{'' if day else progress_map(days)}
             <p id="estado" role="status">Sem login, o progresso fica neste navegador.</p>
             <button type="button" id="entrar" hidden>Entrar</button>
             <button type="button" id="tentar" hidden>Tentar de novo</button>
@@ -354,11 +381,60 @@ def private_page(parts, action):
 """
 
 
+def sandbox_page(parts, files, days):
+    check(isinstance(files, dict) and len(files) == 7 and "README.md" in files and files.keys() == SANDBOX.keys(),
+          "Catálogo de arquivos divergente")
+    lessons = {d["id"]: d for d in days}
+    cards = []
+    for name, file in files.items():
+        if name == "README.md":
+            fields(file, "label description")
+            kind = "arquivo guia"
+            usage = f'<p>{plain(file["description"])}</p>'
+        else:
+            fields(file, "label uses")
+            kind = "arquivo"
+            uses = file["uses"]
+            check(isinstance(uses, dict) and uses and uses.keys() <= lessons.keys(), f'Uso inválido de {name}')
+            links = "".join(f'<li><a href="{path(d)}">{plain(d["weekdayLabel"])} · {plain(uses[key])}</a></li>'
+                            for key, d in lessons.items() if key in uses)
+            usage = f'<ul>{links}</ul>'
+        cards.append(f'<article class="{kind}"><header><h2>{download_link(name, file)}</h2>'
+                     f'<code>{esc(name)}</code></header>{usage}</article>')
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR" data-curso-texto="{SLUG}"><head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arquivos para praticar | {NAME} | Guilherme Favaron</title>
+{parts["css"]}
+<link rel="stylesheet" href="{asset('curso-texto.css')}">
+{parts["analytics"]}
+{parts["icons"]}</head>
+<body><div class="container wide">
+{parts["nav"]}
+<main class="curso-texto sandbox">
+<div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="{BASE}">{NAME}</a></div>
+<h1>Arquivos para praticar</h1>
+<p>Use só os exemplos fictícios do curso. Na Semana 2, os pedidos já incluem os trechos.
+Na Semana 4, se for usar o Codex no computador, baixe só os arquivos indicados na aula.
+No celular, faça a conferência em uma nota com os trechos da aula, sem baixar nem enviar nada.</p>
+<p>Escolha o título para baixar o arquivo ou o dia para abrir a aula. Mantenha os nomes dos arquivos.</p>
+<div class="arquivos">{''.join(cards)}</div>
+<a href="{BASE}">Voltar ao curso</a></main>
+{parts["footer"]}</div>
+{parts["scripts"]}
+</body></html>
+"""
+
+
 def build(program=None):
     if program is None:
         program = json.loads(DATA.with_suffix(".json").read_text())
-    fields(program, "version productName tagline weeks")
+    fields(program, "version productName tagline orientation practiceModes files weeks")
     check(program["productName"] == NAME and len(program["weeks"]) == 4, "Curso inesperado")
+    modes = program["practiceModes"]
+    check(isinstance(modes, dict), "Modos de prática inválidos")
     days = []
     for i, w in enumerate(program["weeks"], 1):
         if "sharedPrompt" in w:
@@ -368,40 +444,30 @@ def build(program=None):
             check(isinstance(shared["body"], str) and shared["body"].strip(), "Texto vazio em sharedPrompt")
         for d in w["days"]:
             optional = "".join(f" {key}" for key in ("explainers", "durationMinutes") if key in d)
-            fields(d, "id weekdayLabel title subtitle blocks takeaway aula" + optional)
+            fields(d, "id weekdayLabel title subtitle blocks takeaway aula mode preparation" + optional)
+            check(isinstance(d["mode"], str) and d["mode"] in modes, f'{d["id"]} sem modo de prática válido')
             if "durationMinutes" in d:
                 minutes = d["durationMinutes"]
                 check(type(minutes) is int and minutes > 0, f'{d["id"]} exige durationMinutes inteiro positivo')
             check(d["aula"] == len(days)+1 and d["id"] == f"week-{i}-day-{len(days)}", "Endereço inválido")
             days.append(d)
     check(len(days) == 31 and sum(len(d.get("explainers", [])) for d in days) == 61, "Conteúdo incompleto")
+    check({d["mode"] for d in days} == modes.keys(), "Modo de prática sem aula")
     parts = shared_parts((ROOT / "cursos/index.html").read_text())
-    # O script em cache de outras páginas bloqueia o login no caminho do
-    # app antigo. As novas aulas precisam da versão que reconhece seu HTML.
-    parts["scripts"] = re.sub(r"/assets/track\.js\?v=\d{12}", asset("track.js"), parts["scripts"])
-    pages = {"index.html": render(parts, program, days)}
+    # Só este curso precisa das versões por conteúdo para o login e a barra de cookies.
+    for name in ("track.js", "consent.js"):
+        parts["scripts"], count = re.subn(
+            rf'<script src="/assets/{re.escape(name)}\?v=\d{{12}}"></script>',
+            f'<script src="{asset(name)}"></script>', parts["scripts"])
+        check(count == 1, f"Esperado um único script de {name} no bloco compartilhado")
+    pages = {"index.html": render(parts, program, days),
+             "sandbox/index.html": sandbox_page(parts, program["files"], days)}
     for w in program["weeks"]:
         for d in w["days"]:
             pages[f'dia/{d["id"]}/index.html'] = render(parts, program, days, d, w)
     for action in ("unsubscribe", "confirmar"):
         pages[action + "/index.html"] = private_page(parts, action)
     pages.update({"sandbox/" + name: text for name, text in SANDBOX.items()})
-    links = "".join(f'<li><a download href="{BASE}sandbox/{name}">{name}</a></li>' for name in sorted(SANDBOX))
-    pages["sandbox/index.html"] = f"""<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="robots" content="noindex">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arquivos para praticar | {NAME} | Guilherme Favaron</title>{parts["css"]}
-{parts["analytics"]}
-{parts["icons"]}</head>
-<body><div class="container">
-{parts["nav"]}
-<main><h1>Arquivos para praticar</h1>
-<p>Os dados são fictícios. Use os arquivos no lugar de informações do seu trabalho.</p>
-<ul>{links}</ul><a href="{BASE}">Voltar ao curso</a></main>
-{parts["footer"]}</div>
-{parts["scripts"]}
-</body></html>
-"""
     return pages
 
 

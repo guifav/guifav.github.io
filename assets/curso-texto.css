@@ -1,3 +1,27 @@
+[data-curso-texto] .container.wide { max-width: 71rem; }
+/* A barra rola com a página e reserva sua própria altura, inclusive com zoom. */
+[data-curso-texto] .consent.consent-bar {
+  position: static;
+  background: var(--bg-card);
+  border-block: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+[data-curso-texto] .consent.consent-bar .consent-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  max-width: 71rem;
+  padding: 10px clamp(12px, 3vw, 24px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  line-height: 1.4;
+}
+[data-curso-texto] .consent.consent-bar p { flex: 1 1 19rem; margin: 0; }
+[data-curso-texto] .consent .consent-btns { margin-inline-start: auto; }
+[data-curso-texto] .consent button { min-height: 44px; padding: 6px 12px; }
+[data-curso-texto] .consent :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 .curso-texto {
   --cor: #92371d;
   --papel: #fff1e7;
@@ -56,9 +80,11 @@
 .curso-texto h4 { font-size: 1.06rem; }
 .curso-texto p { margin: 0 0 1em; line-height: inherit; white-space: pre-line; }
 .curso-texto .rotulo { font-size: .78rem; color: var(--cor); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-.curso-texto .trilha-topo { font-size: .91rem; margin-bottom: 25px; color: var(--text-secondary); }
+.curso-texto .trilha-topo { font-size: .91rem; margin-bottom: 16px; color: var(--text-secondary); }
 .curso-texto .leitura { display: grid; grid-template-columns: minmax(0,1fr) 290px; gap: clamp(26px,4vw,64px); }
 .curso-texto .leitura > * { min-width: 0; }
+.curso-texto .abertura { row-gap: 0; }
+.curso-texto .abertura .apoio { margin-top: 32px; }
 .curso-texto .apoio { font-size: .92rem; align-self: start; }
 .curso-texto .apoio section { padding: 20px 0; border-block-start: 1px solid var(--border); }
 .curso-texto .apoio h2 { font-size: 1.25rem; margin-top: 0; }
@@ -66,19 +92,22 @@
 .curso-texto .apoio progress { display: block; width: 100%; height: 9px; margin-bottom: 16px; accent-color: var(--cor); }
 .curso-texto [role=status]:not(:empty) { display: block; margin: 10px 0; font-size: .94rem; }
 .curso-texto .capa {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 30%;
+  gap: var(--espaco);
+  align-items: center;
   background: var(--papel);
   border-radius: 10px;
   border-top: 4px solid var(--borda);
   padding: var(--espaco);
-  display: grid;
-  grid-template-columns: minmax(0,1fr) minmax(110px,30%);
-  align-items: center;
-  gap: 16px;
 }
-.curso-texto .capa h1 { font-size: clamp(2.35rem, 5vw, 4.25rem); line-height: 1.02; margin-bottom: .36em; }
-.curso-texto .capa p { font-size: 1.12rem; }
-.curso-texto .capa a { display: inline-block; font-size: .94rem; margin: 6px 8px 0 0; }
-.curso-texto .mapa { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; }
+.curso-texto .capa h1 { font-size: clamp(2rem, 4vw, 3.35rem); line-height: 1.08; margin: 6px 0 12px; }
+.curso-texto .capa p { max-width: 65ch; line-height: 1.5; margin-bottom: 10px; }
+.curso-texto .capa .orientacao { margin: 0; border-inline-start: 2px solid var(--borda); padding-inline-start: var(--espaco); }
+.curso-texto .capa a { display: inline-block; font-size: .94rem; margin-right: 12px; }
+.curso-texto .capa a:last-of-type { margin-right: 0; padding-block: 10px; }
+.curso-texto .mapa { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 4px; margin: 0 0 16px; }
 .curso-texto .mapa i {
   display: grid;
   place-content: center;
@@ -89,25 +118,33 @@
   min-height: 25px;
 }
 .curso-texto .mapa i.completo,.curso-texto .mapa i:last-child { background: var(--cor); color: var(--bg); }
-.curso-texto .semana { padding-top: 42px; }
-.curso-texto .semana h2 { margin-top: .25em; }
-.curso-texto .semana ol { padding: 0; margin: 22px 0 0; list-style: none; }
+.curso-texto .semana { padding: 32px 0 0; border: 0; }
+.curso-texto .semana h2 { margin: .2em 0 0; }
+.curso-texto .semana details { padding: 0; border: 0; }
+.curso-texto .semana summary { padding-block: 10px; color: var(--cor); }
+.curso-texto .semana details p { max-width: 68ch; margin: 0 0 14px; }
+.curso-texto .semana ol { padding: 0; margin: 0; list-style: none; }
 .curso-texto .semana li { border-top: 1px solid var(--border); }
-.curso-texto .semana a {
+.curso-texto .semana a:not(.acao) {
   display: grid;
-  grid-template-columns: 4em 1fr auto;
+  grid-template-columns: 3.5em minmax(0,1fr) auto;
   gap: 12px;
   padding: 14px 6px;
   text-decoration: none;
   align-items: baseline;
-  font-size: .95rem;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 .curso-texto .semana a:hover { background: var(--papel); }
-.curso-texto .semana b { color: var(--text); font-weight: 600; }
+.curso-texto .semana b { color: var(--text); font-size: 1.08rem; font-weight: 650; text-decoration: underline; }
+.curso-texto .tempo { display: block; margin-top: 4px; font-size: .9rem; }
+.curso-texto .preparo { display: block; margin-top: 6px; color: var(--text-secondary); font-size: .95rem; }
+.curso-texto .preparo strong { color: var(--text); font-weight: 550; }
 .curso-texto .feito { font-size: .83rem; }
 .curso-texto .dia { max-width: 46rem; font-size: 1.07rem; line-height: 1.72; }
 .curso-texto .dia header { margin: 24px 0; border-bottom: 1px solid var(--border); }
 .curso-texto .dia header p { font-size: 1.18rem; color: var(--text-secondary); }
+.curso-texto .dia .preparo { font-size: 1rem; line-height: 1.55; margin-bottom: 1.2em; }
 .curso-texto .dia ol { padding-inline-start: 24px; }
 .curso-texto .dia li { margin: .75em 0; white-space: pre-line; }
 .curso-texto .dia li::marker { font-weight: 700; color: var(--cor); }
@@ -134,23 +171,44 @@
 .curso-texto .concluir { margin: 32px 0; }
 .curso-texto .paginacao { border-block-start: 1px solid var(--border); display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 20px 0; }
 .curso-texto .paginacao a:last-child { margin-left: auto; }
+.curso-texto.sandbox > p { max-width: 68ch; white-space: normal; }
+.curso-texto .arquivos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 24px 0; }
+.curso-texto .arquivo { background: var(--bg-card); padding: var(--espaco); border: 1px solid var(--border); border-radius: 8px; }
+.curso-texto .guia {
+  grid-column: 1 / -1;
+  background: var(--papel);
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr));
+  gap: 12px;
+  align-items: center;
+}
+.curso-texto .arquivo h2 { font-size: 1.25rem; line-height: 1.4; margin: 0 0 6px; }
+.curso-texto .arquivo code { display: block; color: var(--text-secondary); font-size: .9rem; margin-bottom: 12px; }
+.curso-texto .guia code { margin-bottom: 0; }
+.curso-texto .arquivo p { margin-bottom: 0; }
+.curso-texto .arquivo ul { list-style: none; }
+.curso-texto .arquivo li { border-top: 1px solid var(--border); }
+.curso-texto .arquivo li a { display: block; padding-block: 10px; }
 @media (max-width: 900px) {
-  .curso-texto .leitura { grid-template-columns: minmax(0,1fr); }
+  .curso-texto .leitura { grid-template-columns: minmax(0,1fr); max-width: 46rem; margin-inline: auto; }
+  .curso-texto .capa { display: block; }
+  .curso-texto .capa .orientacao { border: 0; padding: 0; margin-top: 8px; }
   .curso-texto .apoio { max-width: 34rem; }
+  .curso-texto .abertura .apoio { margin-top: 20px; }
+  .curso-texto .semana { padding-top: 20px; }
+}
+@media (max-width: 700px) {
+  .curso-texto .arquivos { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 540px) {
-  .curso-texto .capa { display: block; }
-  .curso-texto .mapa { margin-top: 24px; grid-template-columns: repeat(8,1fr); }
-  .curso-texto .semana a { grid-template-columns: 3.4em 1fr; gap: 6px; }
+  .curso-texto { padding-top: 12px; }
+  .curso-texto .trilha-topo { margin-bottom: 10px; }
+  .curso-texto .capa { padding: 14px; }
+  .curso-texto .capa a { font-size: .9rem; margin-right: 8px; }
+  .curso-texto .capa .acao { padding-inline: 12px; }
+  .curso-texto .semana a:not(.acao) { grid-template-columns: 3.2em minmax(0,1fr); gap: 6px; padding-inline: 0; }
   .curso-texto .feito { grid-column: 2; }
   .curso-texto .paginacao { flex-wrap: wrap; }
-}
-
-.curso-texto .abertura .apoio { grid-area: 1 / 2 / span 2; }
-.curso-texto .abertura { row-gap: 0; }
-@media (max-width: 900px) {
-  .curso-texto .abertura .apoio { grid-area: auto; margin-top: 20px; }
-  .curso-texto .abertura #aulas { order: 2; }
 }
 @media (max-width: 380px) {
   .curso-texto .mapa i { font-size: .7rem; }
