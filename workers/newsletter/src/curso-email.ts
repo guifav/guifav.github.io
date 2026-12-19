@@ -7,11 +7,8 @@ export const CURSO_URL = 'https://guifav.dev/cursos/chatgpt-no-dia-a-dia/';
 const urlDia = (id: string) => CURSO_URL + 'dia/' + id + '/';
 const total = CURSOS_PROGRESSO[CHATGPT];
 
-// O subtítulo já descreve a atividade em boa parte das aulas. Nos dias
-// em que ele antecipa duração ou encerramento, aproveitar a síntese do
-// catálogo ou apontar para um passo específico do próprio exercício.
+// Nos últimos dias da Semana 4, a dica destaca um passo do exercício.
 const dicas: Record<string, string> = {
-  'week-2-day-9': 'Para escrever o Sobre Mim, responda no papel da personagem que coordena uma equipe fictícia de produto. Invente um prazo para reduzir a espera dos clientes.',
   'week-4-day-26': 'Compare as três propostas de apresentação com os relatos das doze semanas e os eventos do trimestre fictício. Qual delas explica melhor o que aconteceu?',
   'week-4-day-27': 'Para ensaiar a demonstração, escolha uma meta da planilha fictícia do curso e mostre onde ela aparece na síntese.',
   'week-4-day-28': 'Escolha uma tarefa do curso e compare os tempos que você anotou. Inclua o tempo de preparação e de revisão na conta.',
@@ -22,7 +19,7 @@ export const AULAS = programa.weeks.flatMap(w => w.days.map(d => ({
   aula: d.aula, id: d.id, titulo: d.title, dia: d.weekdayLabel, url: urlDia(d.id),
   ...('durationMinutes' in d && typeof d.durationMinutes === 'number' ? { durationMinutes: d.durationMinutes } : {}),
   aviso: w.id === 'week-3' && 'notice' in w && !!w.notice,
-  orientacao: dicas[d.id] ?? (d.id === 'week-2-day-14' ? d.takeaway : d.subtitle),
+  orientacao: dicas[d.id] ?? d.subtitle,
 }))).sort((a, b) => a.aula - b.aula);
 
 export const MODELOS = ['boas-vindas', 'aula', 'nudge', 'urgency', 'fomo', 'self-investment', 'farewell', 'conclusao'] as const;
