@@ -199,7 +199,8 @@
     if (label.test(o.fonte || '')) params.origin_source = o.fonte;
     try { window.gtag?.('event', 'course_signup', params); } catch (_) {}
   }
-  if (location.hash === '#confirmado') {
+  let hasMailResult = location.hash === '#confirmado';
+  if (hasMailResult) {
     one('.emails [role=status]').textContent = 'Email confirmado. Você vai receber as aulas por email.';
     try {
       if (sessionStorage.getItem(signupKey) === 'email') {
@@ -233,6 +234,7 @@
   let owner = null;
   let repeat = null;
   let loginAttempt = 0;
+  let unreadOwner = null;
   const reserving = new Map();
 
   function lessons(map) {
@@ -289,14 +291,28 @@
     const hash = await within(crypto.subtle.digest('SHA-256',new TextEncoder().encode(slug + '/' + id)));
     return Array.from(new Uint8Array(hash),b => b.toString(16).padStart(2,'0')).join('');
   }
-  // Reservar o lote para a primeira conta antes do GET. Na troca de sessão
-  // só essa conta pode retomar as aulas que ficaram sem confirmação.
-  async function claim(session, initial) {
-    // Até gravar a reserva, inclusive se o navegador recusar a escrita,
-    // uma segunda conta nesta página não pode tomar o lote da primeira.
-    for (const aula of initial) {
-      if (!reserving.has(aula)) reserving.set(aula,owner);
+  function readForSync() {
+    let stored;
+    try { stored = snapshot(); } catch (error) {
+      if (!owner) throw error;
+      // Até conseguir ler o lote, guardar a primeira conta só nesta página.
+      unreadOwner ??= owner;
+      return;
     }
+    // A primeira leitura pode ocorrer após sair da conta. Reservar só as
+    // aulas já presentes, antes de incluir novas marcações anônimas.
+    const id = unreadOwner ?? owner;
+    unreadOwner = null;
+    if (id) {
+      for (const aula of stored.local) {
+        if (!reserving.has(aula)) reserving.set(aula,id);
+      }
+    }
+    return stored;
+  }
+  // Gravar a reserva antes do GET. Se a escrita falhar, a reserva em
+  // memória continua impedindo que outra conta assuma as mesmas aulas.
+  async function claim(session) {
     const owners = new Set([owner,...reserving.values()]);
     const keys = new Map(await Promise.all([...owners].map(async id => [id,await accountKey(id)])));
     if (!current(session)) throw new Error();
@@ -322,6 +338,11 @@
     persist(local,queues);
   }
 
+  // Uma falha de leitura local permite tentar de novo e seguir usando a conta.
+  function retryAction() {
+    return repeat || (owner && done && unreadOwner ? sync : null);
+  }
+
   function paint() {
     const loaded = done !== null;
     const blocked = busy || !!repeat;
@@ -341,6 +362,7 @@
       next.textContent = !loaded ? 'Escolher aula' : first === -1 ? 'Rever as aulas'
         : done.size ? 'Continuar no Dia ' + first : 'Começar pelo Dia 0';
     }
+    retry.hidden = !retryAction();
     if (mark) {
       const completed = done?.has(Number(mark.dataset.marcar));
       if (loaded) mark.setAttribute('aria-pressed',String(completed));
@@ -348,9 +370,8 @@
       mark.textContent = !loaded ? count.textContent : completed ? 'Desmarcar aula' : 'Marcar como concluída';
       mark.disabled = blocked;
       mark.setAttribute('aria-busy',String(busy));
-      retryLesson.hidden = !repeat;
+      retryLesson.hidden = retry.hidden;
     }
-    retry.hidden = !repeat;
     entrar.hidden = !!owner || (!hosted && !gate());
     const offer = loaded && !repeat && !emails && done.size < ids.length;
     invite.hidden = !offer;
@@ -391,6 +412,7 @@
       loginAttempt++;
       entrar.disabled = false;
       loginStatus.textContent = '';
+      hasMailResult = false;
       message.textContent = '';
       mail.reset();
     }
@@ -398,13 +420,15 @@
     emails = false;
     repeat = null;
     busy = true;
-    report('', 'Carregando progresso…');
-    paint();
-    let batch, account, stored, reservationFailed = false;
+    // A leitura anônima é síncrona. Pintar o estado intermediário ocultaria
+    // o formulário e invalidaria um envio ainda elegível.
+    if (owner) {
+      report('', 'Carregando progresso…');
+      paint();
+    }
+    let batch, account, reservationFailed = false;
     try {
-      try { stored = snapshot(); } catch (error) {
-        if (!owner) throw error;
-      }
+      const stored = readForSync();
       if (!owner) {
         done = anonymous(stored);
         report('Sem login, o progresso fica neste navegador.' +
@@ -412,7 +436,7 @@
         return;
       }
       if (stored && (stored.local.size || Object.keys(stored.queues).length)) {
-        try { ({account,batch} = await claim(session,stored.local)); }
+        try { ({account,batch} = await claim(session)); }
         catch (_) { reservationFailed = true; }
         if (!current(session)) return;
       }
@@ -423,6 +447,10 @@
       const remote = new Set(data.aulas);
       done = new Set([...remote, ...(batch || [])]);
       emails = data.emails;
+      if (!stored) {
+        report('Carreguei sua conta. Não consegui ler as aulas salvas neste navegador. Tente de novo.');
+        return;
+      }
       if (reservationFailed) {
         repeat = sync;
         report('Carreguei sua conta. Para sincronizar as aulas deste navegador, permita salvar dados e tente de novo.');
@@ -446,8 +474,7 @@
           acknowledge(account,aula);
         }
       }
-      report(stored ? 'Progresso salvo na sua conta.'
-        : 'Carreguei sua conta. Não consegui ler as aulas salvas neste navegador.',
+      report('Progresso salvo na sua conta.',
         batch?.size ? 'Aulas sincronizadas com sua conta.' : '');
     } catch (_) {
       if (!current(session)) return;
@@ -500,12 +527,13 @@
   for (const button of [retry, retryLesson]) {
     if (!button) continue;
     button.onclick = async () => {
-      if (busy || !repeat || owner !== uid()) return;
+      const action = retryAction();
+      if (busy || !action || owner !== uid()) return;
       const focused = document.activeElement === button;
-      const work = repeat();
+      const work = action();
       const session = generation;
       await work;
-      if (focused && current(session)) focusAfter(button,repeat ? button : button === retry ? count : mark);
+      if (focused && current(session)) focusAfter(button,retryAction() ? button : button === retry ? count : mark);
     };
   }
 
@@ -527,6 +555,7 @@
   function authChanged() {
     if (!generation || owner !== uid()) return sync();
   }
+  const gateTimeout = 'Não consegui carregar o login. Tente de novo ou recarregue a página.';
   let activeGate;
   async function hydrate() {
     const auth = gate();
@@ -535,8 +564,9 @@
     try {
       // ready() pode aguardar o IndexedDB, o SDK e a primeira sessão.
       if (auth.ready) await within(auth.ready(),25000);
+      if (loginStatus.textContent === gateTimeout) loginStatus.textContent = '';
     } catch (_) {
-      if (!uid()) loginStatus.textContent = 'Não consegui verificar seu login. Tente de novo.';
+      if (!uid() && !entrar.disabled) loginStatus.textContent = 'Não consegui verificar seu login. Tente de novo.';
     }
     return authChanged();
   }
@@ -654,7 +684,7 @@
     function failed() {
       if (attempt !== verification) return;
       clearChallenge();
-      if (!submit.disabled) message.textContent = verificationError;
+      if (!submit.disabled && !hasMailResult) message.textContent = verificationError;
       return true;
     }
     function render() {
@@ -694,6 +724,7 @@
     if (mail.hidden || submit.disabled) return;
     const body = form(new FormData(mail));
     if (!body.get('cf-turnstile-response')) {
+      hasMailResult = false;
       message.textContent = waiting;
       // O token pode ter expirado entre a verificação e o envio.
       if (widget !== undefined && !timer) clearChallenge();
@@ -713,6 +744,8 @@
       if (session === formSession) message.textContent = 'Não consegui enviar o pedido. Tente de novo.';
     } finally {
       if (session === formSession) {
+        // A renovação automática pode falhar mesmo depois de reset() retornar.
+        hasMailResult = true;
         submit.disabled = false;
         if (widget !== undefined) {
           try { window.turnstile.reset(widget); } catch (_) { clearChallenge(); }
@@ -730,7 +763,7 @@
   else if (!hosted) sync();
   else waitFor(gate,10000).then(hydrate,() => {
     if (generation || activeGate) return;
-    loginStatus.textContent = 'Não consegui carregar o login. Tente de novo ou recarregue a página.';
+    if (!entrar.disabled) loginStatus.textContent = gateTimeout;
     sync();
   });
 })();

@@ -436,6 +436,43 @@ test('#321 timeout do gate, cancelamento e falha no login permitem nova tentativ
   assert.deepEqual(local.calls,[]);
 });
 
+test('#321 o gate tardio sem usuário limpa o aviso de timeout e respeita um login em andamento',async()=>{
+  for (const signingIn of [false,true]) {
+    const ready=deferred<boolean>(), login=deferred<boolean>();
+    const s=lesson({late:true,ready:()=>ready.promise});
+    const status=s.el('#estado-login');
+    await s.advance(11000);
+    assert.match(status.textContent,/não consegui carregar o login/i);
+    s.gate.require=()=>login.promise;
+    const hydration=s.publish();
+    const attempt=signingIn ? s.el('#entrar').onclick() : undefined;
+    if (signingIn) assert.match(status.textContent,/conclua o login/i);
+    else assert.match(status.textContent,/não consegui carregar o login/i);
+    const expected=signingIn ? status.textContent : '';
+    ready.resolve(false);
+    await hydration;
+    assert.equal(status.textContent,expected);
+    assert.equal(s.el('[data-marcar]').disabled,false);
+    assert.deepEqual(s.calls,[]);
+    login.resolve(false);
+    await attempt;
+  }
+});
+
+test('#321 o timeout inicial e a chegada do gate preservam o login iniciado durante a espera',async()=>{
+  const s=lesson({late:true});
+  const status=s.el('#estado-login');
+  await s.advance(9000);
+  const attempt=s.el('#entrar').onclick();
+  assert.match(status.textContent,/carregando o login/i);
+  await s.advance(1100);
+  await s.publish();
+  assert.match(status.textContent,/carregando o login/i);
+  await s.advance(100);
+  await attempt;
+  assert.match(status.textContent,/login não foi concluído/i);
+});
+
 test('#321 carregar de novo após falha ou timeout do GET não publica a resposta antiga',async()=>{
   const first=deferred<Response>();
   let attempt=0;
@@ -533,6 +570,57 @@ test('#321 falha de leitura local não apaga aulas e permite carregar da conta',
   assert.deepEqual(s.calls,['Bearer A/GET/NaN']);
   assert.equal(s.el('[data-marcar]').disabled,false);
   assert.ok(browser.values.has(key));
+});
+
+test('#321 a leitura bloqueada permite usar a conta e tentar a sincronização após o GET',async()=>{
+  const raw=JSON.stringify({[days[1]]:true});
+  const browser:Browser={values:new Map([[key,raw]]),blocked:'read'};
+  const s=lesson({},browser);
+  s.lessons.add(3);
+  await s.change('A');
+  assert.equal(s.el('progress').value,1);
+  assert.equal(s.el('#tentar').hidden,false);
+  assert.equal(s.el('#tentar-aula').hidden,false);
+  assert.match(s.el('#estado-aula').textContent,/navegador/i);
+  assert.equal(s.el('#preferencia').disabled,false);
+  await s.el('[data-marcar]').onclick();
+  assert.equal(s.el('progress').value,2);
+  assert.equal(s.el('#tentar-aula').hidden,false);
+  assert.equal(browser.values.get(key),raw);
+  browser.blocked=undefined;
+  await s.el('#tentar-aula').onclick();
+  assert.deepEqual(s.calls,['Bearer A/GET/NaN','Bearer A/POST/1','Bearer A/GET/NaN','Bearer A/POST/2']);
+  assert.equal(s.el('progress').value,3);
+  assert.equal(s.el('#tentar').hidden,true);
+  assert.equal(browser.values.has(key),false);
+});
+
+test('#321 a primeira conta conserva o lote ilegível quando a leitura volta antes da entrada de B',async()=>{
+  for (const logout of [false,true]) {
+    const raw=JSON.stringify({version:2,scope:'anonymous',progress:{[days[1]]:true}});
+    const browser:Browser={values:new Map([[key,raw]]),blocked:'read'};
+    const s=lesson({},browser);
+    await s.change('conta-A');
+    assert.equal(browser.values.get(key),raw);
+    browser.blocked=undefined;
+    if (logout) {
+      await s.change(null);
+      await s.el('[data-marcar]').onclick();
+    }
+    await s.change('conta-B');
+    assert.deepEqual(s.calls.filter(c=>c.startsWith('Bearer conta-B')),
+      logout ? ['Bearer conta-B/GET/NaN','Bearer conta-B/POST/1'] : ['Bearer conta-B/GET/NaN']);
+    assert.equal(s.el('progress').value,logout?1:0);
+    const saved=browser.values.get(key)!;
+    assert.doesNotMatch(saved,/conta-[AB]/);
+    const {progress,pending}=JSON.parse(saved);
+    assert.deepEqual(progress,{});
+    assert.deepEqual(Object.values(pending),[{[days[1]]:true}]);
+    assert.match(Object.keys(pending)[0],/^[a-f0-9]{64}$/);
+    await s.change('conta-A');
+    assert.deepEqual(s.calls.slice(-2),['Bearer conta-A/GET/NaN','Bearer conta-A/POST/2']);
+    assert.equal(browser.values.has(key),false);
+  }
 });
 
 test('#321 lote mostra avanço, mantém cada pendência e retoma na recarga sem reenviar aula confirmada',async()=>{
@@ -652,6 +740,9 @@ test('#321 Turnstile não apaga a confirmação nem a mensagem de envio ao renov
   s.window.turnstile={render(_:any,settings:any){callbacks=settings;return 'widget';},
     reset(){callbacks.callback();},remove(){}};
   s.intersect(true);
+  callbacks['error-callback']();
+  assert.match(s.el('.emails [role=status]').textContent,/email confirmado/i);
+  s.el('#email-curso').onfocusin();
   callbacks.callback();
   assert.match(s.el('.emails [role=status]').textContent,/email confirmado/i);
   await s.el('#email-curso').onsubmit({preventDefault(){}});
@@ -659,6 +750,60 @@ test('#321 Turnstile não apaga a confirmação nem a mensagem de envio ao renov
   assert.equal(s.calls.length,1);
   assert.equal(s.forms[0].get('cf-turnstile-response'),'test');
 });
+
+for (const [code,event,delay] of [
+  [202,'error-callback',0], [202,'error-callback',1], [503,'timeout-callback',1],
+] as const) {
+  test(`#321 POST ${code} mantém o resultado após ${event} ${delay?'tardio':'síncrono'} do reset`,async()=>{
+    let responseCode=code;
+    const options:Options={token:true,request:method=>{
+      if (method==='POST') return Promise.resolve(new Response(null,{status:responseCode}));
+    }};
+    const s=lesson(options);
+    const form=s.el('#email-curso');
+    const submit=()=>form.onsubmit({preventDefault(){}});
+    const status=s.el('.emails [role=status]');
+    let callbacks:any;
+    s.window.turnstile={
+      render(_:any,settings:any){callbacks=settings;return 'widget';},
+      reset(){
+        options.token=false;
+        if (delay) s.window.setTimeout(callbacks[event],delay);
+        else callbacks[event]();
+      },
+      remove(){},
+    };
+    s.intersect(true);
+    callbacks.callback();
+    await submit();
+    assert.match(status.textContent,code===202?/48 horas/:/não consegui enviar o pedido/i);
+    const result=status.textContent;
+    await s.advance(delay);
+    assert.equal(status.textContent,result);
+    assert.equal(s.el('button').disabled,false);
+
+    await submit();
+    assert.match(status.textContent,/aguarde/i);
+    callbacks['error-callback']();
+    assert.match(status.textContent,/não consegui carregar a verificação/i);
+    await submit();
+    callbacks.callback();
+    assert.match(status.textContent,/verificação concluída/i);
+    assert.equal(s.calls.length,1);
+    options.token=true;
+    responseCode=202;
+    await submit();
+    assert.equal(s.calls.length,2);
+    assert.match(status.textContent,/48 horas/);
+    await s.change('A');
+    await s.advance(delay);
+    assert.equal(status.textContent,'');
+    await s.change(null);
+    s.intersect(true);
+    callbacks['error-callback']();
+    assert.match(status.textContent,/não consegui carregar a verificação/i);
+  });
+}
 
 test('#321 falha no widget ou desafio que não termina permite nova tentativa sem novo script',async()=>{
   const s=lesson();
@@ -680,6 +825,61 @@ test('#321 falha no widget ou desafio que não termina permite nova tentativa se
   assert.doesNotMatch(status.textContent,/aguarde|não consegui/i);
   assert.equal(s.scripts.length,0);
   assert.equal(s.calls.length,0);
+});
+
+for (const event of ['storage','pageshow']) {
+  test(`#321 ${event} preserva o pedido anônimo em andamento e o resultado sem duplicar o envio`,async()=>{
+    const wait=deferred<Response>();
+    const browser:Browser={values:new Map()};
+    const s=lesson({token:true,request:m=>m==='POST'?wait.promise:undefined},browser);
+    const refresh=()=>event==='storage' ? s.storage(key) : s.restore();
+    const form=s.el('#email-curso'), status=s.el('.emails [role=status]');
+    const submit=()=>form.onsubmit({preventDefault(){}});
+    let removed=0;
+    s.window.turnstile={render:()=> 'widget',remove(){removed++;},reset(){}};
+    s.intersect(true);
+    const pending=submit();
+    browser.values.set(key,JSON.stringify({[days[0]]:true}));
+    await refresh();
+    assert.equal(s.el('progress').value,1);
+    assert.equal(form.hidden,false);
+    assert.equal(s.el('button').disabled,true);
+    assert.match(status.textContent,/enviando/i);
+    assert.equal(removed,0);
+    const duplicate=submit();
+    assert.equal(s.calls.length,1);
+    wait.resolve(new Response(null,{status:202}));
+    await Promise.all([pending,duplicate]);
+    assert.match(status.textContent,/48 horas/);
+    assert.equal(s.el('button').disabled,false);
+    await refresh();
+    assert.match(status.textContent,/48 horas/);
+    assert.equal(removed,0);
+    browser.values.delete(key);
+    await s.change('A');
+    assert.equal(status.textContent,'');
+    assert.equal(form.hidden,true);
+    assert.equal(removed,1);
+    assert.equal(s.calls.length,2);
+  });
+}
+
+test('#321 concluir o curso em outra aba invalida o pedido anônimo pendente',async()=>{
+  const wait=deferred<Response>();
+  const browser:Browser={values:new Map()};
+  const s=lesson({token:true,request:()=>wait.promise},browser);
+  const form=s.el('#email-curso');
+  const pending=form.onsubmit({preventDefault(){}});
+  browser.values.set(key,JSON.stringify(Object.fromEntries(days.map(day=>[day,true]))));
+  await s.storage(key);
+  assert.equal(form.hidden,true);
+  browser.values.delete(key);
+  await s.storage(key);
+  assert.equal(form.hidden,false);
+  wait.resolve(new Response(null,{status:202}));
+  await pending;
+  assert.equal(s.el('.emails [role=status]').textContent,'');
+  assert.equal(s.el('button').disabled,false);
 });
 
 test('#321 evento de sessão durante o envio anônimo não deixa resposta para a conta seguinte',async()=>{
