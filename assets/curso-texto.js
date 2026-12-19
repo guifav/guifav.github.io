@@ -339,13 +339,19 @@
   }
 
   // Uma falha de leitura local permite tentar de novo e seguir usando a conta.
+  function unreadQueue() {
+    return !!(owner && done && unreadOwner);
+  }
   function retryAction() {
-    return repeat || (owner && done && unreadOwner ? sync : null);
+    return repeat || (unreadQueue() ? sync : null);
+  }
+  function markBlocked(completed) {
+    // A fila ainda pode conter a mesma aula e marcá-la de novo após o DELETE.
+    return busy || !!repeat || !done || (completed && unreadQueue());
   }
 
   function paint() {
     const loaded = done !== null;
-    const blocked = busy || !!repeat;
     count.textContent = loaded ? done.size + ' de ' + ids.length + ' aulas concluídas'
       : busy ? 'Carregando progresso…' : 'Progresso indisponível';
     if (loaded) bar.value = done.size;
@@ -368,7 +374,7 @@
       if (loaded) mark.setAttribute('aria-pressed',String(completed));
       else mark.removeAttribute('aria-pressed');
       mark.textContent = !loaded ? count.textContent : completed ? 'Desmarcar aula' : 'Marcar como concluída';
-      mark.disabled = blocked;
+      mark.disabled = markBlocked(completed);
       mark.setAttribute('aria-busy',String(busy));
       retryLesson.hidden = retry.hidden;
     }
@@ -384,6 +390,15 @@
   function report(text, detail = text) {
     status.textContent = text;
     if (feedback) feedback.textContent = detail;
+  }
+
+  function reportProgress(text) {
+    if (unreadQueue()) {
+      text += ' Não consegui ler as aulas salvas neste navegador.';
+      text += mark && done.has(Number(mark.dataset.marcar))
+        ? ' Antes de desmarcar, use “Tentar de novo” para sincronizar.' : ' Tente de novo.';
+    }
+    report(text);
   }
 
   // Ao desabilitar um botão, o navegador pode devolver o foco ao body.
@@ -448,7 +463,7 @@
       done = new Set([...remote, ...(batch || [])]);
       emails = data.emails;
       if (!stored) {
-        report('Carreguei sua conta. Não consegui ler as aulas salvas neste navegador. Tente de novo.');
+        reportProgress('Carreguei sua conta.');
         return;
       }
       if (reservationFailed) {
@@ -502,7 +517,7 @@
         if (!current(session)) return;
         if (remove) done.delete(aula); else done.add(aula);
       } else done = toggleLocal(aula,remove);
-      report((remove ? 'Aula desmarcada' : 'Aula salva') + (owner ? ' na sua conta.' : ' neste navegador.'));
+      reportProgress((remove ? 'Aula desmarcada' : 'Aula salva') + (owner ? ' na sua conta.' : ' neste navegador.'));
     } catch (_) {
       if (!current(session)) return;
       repeat = () => save(aula,remove);
@@ -517,12 +532,13 @@
   }
 
   if (mark) mark.onclick = async () => {
-    if (busy || repeat || !done || owner !== uid()) return;
     const aula = Number(mark.dataset.marcar);
+    const remove = done?.has(aula);
+    if (markBlocked(remove) || owner !== uid()) return;
     const focused = document.activeElement === mark;
     const session = generation;
-    await save(aula,done.has(aula));
-    if (focused && current(session)) focusAfter(mark,repeat ? retryLesson : mark);
+    await save(aula,remove);
+    if (focused && current(session)) focusAfter(mark,retryAction() ? retryLesson : mark);
   };
   for (const button of [retry, retryLesson]) {
     if (!button) continue;

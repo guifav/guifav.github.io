@@ -572,6 +572,96 @@ test('#321 falha de leitura local não apaga aulas e permite carregar da conta',
   assert.ok(browser.values.has(key));
 });
 
+function checkBlockedRemoval(s:ReturnType<typeof lesson>) {
+  const mark=s.el('[data-marcar]'), detail=s.el('#estado-aula').textContent;
+  assert.equal(mark.textContent,'Desmarcar aula');
+  assert.equal(mark['aria-pressed'],'true');
+  assert.equal(mark.disabled,true);
+  assert.match(detail,/ler.*navegador/i);
+  assert.match(detail,/desmarcar/i);
+  assert.match(detail,/sincronizar/i);
+  assert.match(detail,/tentar de novo/i);
+  assert.equal(s.el('#tentar-aula').hidden,false);
+  assert.equal(s.el('#tentar').hidden,false);
+}
+
+for (const legacy of [true,false]) {
+  test('#321 a fila ilegível não desfaz a desmarcação, formato '+(legacy?'antigo':'v2'),async()=>{
+    const progress={[days[0]]:true};
+    const browser:Browser={values:new Map([[key,JSON.stringify(legacy?progress:{version:2,scope:'anonymous',progress})]])};
+    if (!legacy) {
+      // Deixar uma pendência da conta A no formato atual antes de bloquear a leitura.
+      const seed=lesson({request:m=>m==='POST'?Promise.resolve(new Response(null,{status:503})):undefined},browser);
+      await seed.change('A');
+      assert.deepEqual(Object.values(JSON.parse(browser.values.get(key)!).pending),[progress]);
+    }
+    browser.blocked='read';
+    const s=lesson({},browser);
+    s.lessons.add(1);
+    if (!legacy) await s.change('B');
+    await s.change('A');
+    const mark=s.el('[data-marcar]'), retry=s.el('#tentar-aula');
+    const before=s.calls.length;
+    await mark.onclick();
+    browser.blocked=undefined;
+    await retry.onclick();
+    assert.deepEqual(s.calls.slice(before),['Bearer A/GET/NaN']);
+    assert.equal(browser.values.has(key),false);
+    assert.equal(retry.hidden,true);
+    assert.equal(mark.disabled,false);
+    assert.doesNotMatch(s.el('#estado-aula').textContent,/desmarcar/i);
+    await mark.onclick();
+    await s.change(null);
+    await s.change('A');
+    assert.deepEqual(s.calls.slice(before),['Bearer A/GET/NaN','Bearer A/DELETE/1','Bearer A/GET/NaN']);
+    assert.equal(mark['aria-pressed'],'false');
+    assert.equal(s.el('progress').value,0);
+    assert.equal(s.lessons.has(1),false);
+  });
+}
+
+test('#321 a desmarcação aguarda a leitura mesmo ao tentar de novo e alterar os emails',async()=>{
+  const browser:Browser={values:new Map([[key,JSON.stringify({[days[0]]:true})]]),blocked:'read'};
+  const wait=deferred<Response>();
+  const s=lesson({request:m=>m==='PUT'?wait.promise:undefined},browser);
+  s.lessons.add(1);
+  await s.change('A');
+  checkBlockedRemoval(s);
+  await s.el('#tentar').onclick();
+  checkBlockedRemoval(s);
+  const opt=s.el('#preferencia');
+  assert.equal(opt.disabled,false);
+  const saving=opt.onclick();
+  await flush();
+  checkBlockedRemoval(s);
+  await s.el('[data-marcar]').onclick();
+  wait.resolve(Response.json({emails:true}));
+  await saving;
+  assert.match(opt.textContent,/parar/i);
+  checkBlockedRemoval(s);
+  assert.match(s.el('#contagem').textContent,/^1 de 31/);
+  assert.deepEqual(s.calls,['Bearer A/GET/NaN','Bearer A/GET/NaN','Bearer A/PUT/0']);
+});
+
+test('#321 a nova tentativa salva a marcação que falhou e volta a oferecer a sincronização',async()=>{
+  const browser:Browser={values:new Map([[key,JSON.stringify({[days[3]]:true})]]),blocked:'read'};
+  const s=lesson({},browser);
+  const mark=s.el('[data-marcar]');
+  mark.dataset.marcar='4';
+  await s.change('A');
+  await mark.onclick();
+  assert.match(s.el('#estado-aula').textContent,/não consegui marcar/i);
+  assert.equal(s.el('progress').value,0);
+  await s.retry();
+  checkBlockedRemoval(s);
+  await s.el('#preferencia').onclick();
+  checkBlockedRemoval(s);
+  assert.match(s.el('#estado-aula').textContent,/aula salva/i);
+  assert.equal(s.el('progress').value,1);
+  await mark.onclick();
+  assert.deepEqual(s.calls,['Bearer A/GET/NaN','Bearer A/POST/4','Bearer A/POST/4','Bearer A/PUT/0']);
+});
+
 test('#321 a leitura bloqueada permite usar a conta e tentar a sincronização após o GET',async()=>{
   const raw=JSON.stringify({[days[1]]:true});
   const browser:Browser={values:new Map([[key,raw]]),blocked:'read'};
@@ -583,15 +673,22 @@ test('#321 a leitura bloqueada permite usar a conta e tentar a sincronização a
   assert.equal(s.el('#tentar-aula').hidden,false);
   assert.match(s.el('#estado-aula').textContent,/navegador/i);
   assert.equal(s.el('#preferencia').disabled,false);
-  await s.el('[data-marcar]').onclick();
+  const mark=s.el('[data-marcar]');
+  mark.focus();
+  await mark.onclick();
   assert.equal(s.el('progress').value,2);
-  assert.equal(s.el('#tentar-aula').hidden,false);
+  checkBlockedRemoval(s);
+  assert.match(s.el('#estado-aula').textContent,/aula salva/i);
+  assert.equal(s.focus(),s.el('#tentar-aula'));
+  await mark.onclick();
   assert.equal(browser.values.get(key),raw);
   browser.blocked=undefined;
   await s.el('#tentar-aula').onclick();
   assert.deepEqual(s.calls,['Bearer A/GET/NaN','Bearer A/POST/1','Bearer A/GET/NaN','Bearer A/POST/2']);
   assert.equal(s.el('progress').value,3);
   assert.equal(s.el('#tentar').hidden,true);
+  assert.equal(mark.disabled,false);
+  assert.equal(s.focus(),mark);
   assert.equal(browser.values.has(key),false);
 });
 
