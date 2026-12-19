@@ -5046,6 +5046,43 @@ class CoursesTest(unittest.TestCase):
                 got = C.check_courses_footer("portfolio/index.html", doc(body))
                 self.assertTrue(any(needle in p for p in got), got)
 
+    COURSE_TRAIL = ('<nav class="trilha-topo" aria-label="Caminho da página">'
+                    '<a href="/cursos/">Cursos</a><span aria-hidden="true">/</span>'
+                    '<span aria-current="page">Curso</span></nav>')
+
+    def test_course_breadcrumb_in_main(self):
+        for trail in (self.COURSE_TRAIL, self.COURSE_TRAIL.replace("trilha-topo", "extra trilha-topo")):
+            with self.subTest(trail=trail):
+                body = self.NAV + f'<main class="curso-texto">{trail}</main>' + self.FOOT_COURSES
+                self.assertEqual(C.check_courses_footer("index.html", body), [])
+
+    def test_course_breadcrumb_keeps_other_navs_strict(self):
+        trail = self.COURSE_TRAIL
+        menu = '<nav aria-label="Principal"><a href="https://guifav.dev/cursos/">Cursos</a></nav>'
+        for name, body in (
+            ("fora do main", trail + "<main></main>"),
+            ("só classe", '<main>' + trail.replace(' aria-label="Caminho da página"', '') + '</main>'),
+            ("só rótulo", '<main>' + trail.replace(' class="trilha-topo"', '') + '</main>'),
+            ("outra classe", '<main>' + trail.replace('trilha-topo', 'trilha-topo-extra') + '</main>'),
+            ("rótulo do menu", '<main>' + trail.replace('Caminho da página', 'Principal') + '</main>'),
+            ("menu antes", menu + f"<main>{trail}</main>"),
+            ("outro nav no main", f'<main>{trail}<nav><a href="/cursos/">Cursos</a></nav></main>'),
+            ("menu aninhado", '<main>' + trail.replace('</nav>', menu + '</nav>') + '</main>'),
+        ):
+            with self.subTest(case=name):
+                problems = C.check_courses_footer("index.html", body + self.FOOT_COURSES)
+                self.assertTrue(any("menu principal" in p for p in problems), problems)
+
+    def test_course_breadcrumb_does_not_replace_footer_link(self):
+        body = f"<main>{self.COURSE_TRAIL}</main>"
+        self.assertEqual(C.check_courses_footer("index.html", body + "<footer></footer>"),
+                         ["index.html: rodapé precisa do link /cursos/ uma vez, tem 0"])
+
+    def test_course_breadcrumb_does_not_exempt_materials(self):
+        trail = self.COURSE_TRAIL.replace("/cursos/", "/materiais/").replace("Cursos", "Materiais")
+        problems = C.check_materials_footer("index.html", f"<main>{trail}</main>" + MaterialsIndexTest.FOOT)
+        self.assertTrue(any("menu principal" in p for p in problems), problems)
+
     def test_curso_sem_node(self):
         # Garante a validação dos links do curso mesmo em ambientes sem Node (mock do resolvedor WHATWG).
         from urllib.parse import urljoin, urlsplit

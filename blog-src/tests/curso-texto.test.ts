@@ -17,6 +17,8 @@ type Options = {
   late?: boolean; local?: boolean; ready?: () => Promise<boolean>;
   request?: (method:string, body:URLSearchParams, auth:string) => Promise<Response> | undefined;
   noObserver?: boolean; confirmed?: boolean; token?: boolean; landing?: boolean; prompt?: boolean;
+  clipboard?: {writeText:(text:string)=>Promise<void>};
+  field?: {value:string; placeholder:string; label:string};
 };
 
 function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic = false, options:Options = {}) {
@@ -40,9 +42,19 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
   const elements = new Map<string,any>();
   const manual = {hidden:false};
   let copy:any;
+  const input = options.field && {
+    ...options.field, dataset:{slot:'jobTitle'}, hidden:true, previousElementSibling:{remove(){}},
+    getAttribute:(key:string)=>key==='aria-label'?options.field!.label:null,
+  };
   const prompt = {
     parentElement: {querySelector:()=>copyStatus},
-    cloneNode:()=>({textContent:'Texto do exercício',querySelectorAll:()=>[]}),
+    cloneNode:()=>{
+      let value='';
+      return {
+        get textContent(){return input?'Sou '+value+'. [Mantenha a ordem.]':'Texto do exercício';},
+        querySelectorAll:()=>input?[{...input,replaceWith:(text:string)=>{value=text;}}]:[],
+      };
+    },
     after:(button:any)=>{copy=button;},
   };
   const copyStatus={textContent:''};
@@ -95,7 +107,7 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
       return elements.get(sel);
     },
     querySelectorAll: (sel:string) => sel==='[data-for]' ? tips : sel==='[data-manual]' ? [manual]
-      : sel==='.prompt-body' && options.prompt ? [prompt] : [],
+      : sel==='[data-slot]' && input ? [input] : sel==='.prompt-body' && options.prompt ? [prompt] : [],
   };
   let user: string|null = options.user ?? null;
   let fail = true;
@@ -133,13 +145,14 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     return result;
   }
   vm.runInNewContext(src,{window,document,location,localStorage,crypto:{subtle:{digest}},TextEncoder,URLSearchParams,fetch,
+    navigator:{clipboard:options.clipboard},
     setTimeout,clearTimeout,AbortController,IntersectionObserver:window.IntersectionObserver,
     FormData:class extends URLSearchParams {
       constructor(){ super(); if(options.token) this.set('cf-turnstile-response','test'); }
     }});
   return {
     localStorage, calls, forms, lessons, signups:()=>signups, el:document.querySelector,
-    gate, window, scripts, advance, manual, copy, copyStatus, observed:()=>observed, focus:()=>document.activeElement,
+    gate, window, scripts, advance, manual, copy, copyStatus, input, observed:()=>observed, focus:()=>document.activeElement,
     intersect:(isIntersecting:boolean)=>intersect([{target:document.querySelector('#email-curso'),isIntersecting}]),
     publish:(notify=true)=>{window.guifavAuthGate=gate;if(notify) return events.get('guifav-auth-gate')!();},
     user:(id:string|null)=>{user=id;},
@@ -164,6 +177,40 @@ function deferred<T>() {
 function lesson(options:Options={},browser:Browser={values:new Map()}) {
   return site(false,200,browser,false,options);
 }
+
+function checkAction(mark:any,completed:boolean) {
+  assert.equal(mark.textContent,completed?'Desmarcar aula':'Marcar como concluída');
+  assert.equal('aria-pressed' in mark,false);
+  assert.equal('data-concluida' in mark,completed);
+}
+
+test('#321 tema indica em português a próxima ação só no curso em pt-BR',()=>{
+  const script=readFileSync(new URL('../../assets/site.js',import.meta.url),'utf8');
+  const courseScript=readFileSync(new URL('../../assets/curso-texto-tema.js',import.meta.url),'utf8');
+  for(const [course,lang] of [['chatgpt-no-dia-a-dia','pt-BR'],['','pt-BR'],['chatgpt-no-dia-a-dia','en']]){
+    const pt=course && lang==='pt-BR';
+    const clicks:Function[]=[];
+    const button:any={
+      setAttribute(k:string,v:string){this[k]=v;},
+      addEventListener(k:string,fn:Function){if(k==='click') clicks.push(fn);},
+      click(){clicks.forEach(fn=>fn());},
+    };
+    const document={
+      documentElement:{lang,dataset:{cursoTexto:course}},
+      body:{setAttribute(k:string,v:string){this[k]=v;},getAttribute(k:string){return this[k];}},
+      getElementById:(id:string)=>id==='theme-toggle'?button:null,
+      querySelectorAll:()=>[],
+    };
+    const context=vm.createContext({document,window:{}});
+    vm.runInContext(script,context);
+    vm.runInContext(courseScript,context);
+    assert.equal(button['aria-label'],pt?'Usar tema escuro':'Switch to dark theme');
+    button.click();
+    assert.equal(button['aria-label'],pt?'Usar tema claro':'Switch to light theme');
+    button.click();
+    assert.equal(button['aria-label'],pt?'Usar tema escuro':'Switch to dark theme');
+  }
+});
 
 function diaZero(browser: Browser = {values:new Map()}) {
   const s = site(false,200,browser,true);
@@ -394,7 +441,7 @@ test('#321 aguarda a sessão e o GET sem zero, convite ou marcação provisória
   await flush();
   assert.match(count.textContent,/^2 de 31/);
   assert.equal(mark.disabled,false);
-  assert.equal(mark['aria-pressed'],'true');
+  checkAction(mark,true);
   assert.equal(s.el('.concluir').hidden,false);
   await s.change('A');
   assert.equal(s.calls.length,1);
@@ -537,7 +584,7 @@ test('#321 erro ao marcar ou desmarcar mantém a contagem e repete a mesma açã
     await retry.onclick();
     assert.equal(retry.hidden,true);
     assert.equal(s.focus(),mark);
-    assert.equal(mark['aria-pressed'],String(!remove));
+    checkAction(mark,!remove);
     assert.match(state.textContent,remove?/desmarcada/i:/salva/i);
     const call='Bearer A/'+(remove?'DELETE':'POST')+'/1';
     assert.deepEqual(s.calls,['Bearer A/GET/NaN',call,call]);
@@ -592,8 +639,7 @@ test('#321 falha de leitura local não apaga aulas e permite carregar da conta',
 
 function checkBlockedRemoval(s:ReturnType<typeof lesson>) {
   const mark=s.el('[data-marcar]'), detail=s.el('#estado-aula').textContent;
-  assert.equal(mark.textContent,'Desmarcar aula');
-  assert.equal(mark['aria-pressed'],'true');
+  checkAction(mark,true);
   assert.equal(mark.disabled,true);
   assert.match(detail,/ler.*navegador/i);
   assert.match(detail,/desmarcar/i);
@@ -632,7 +678,7 @@ for (const legacy of [true,false]) {
     await s.change(null);
     await s.change('A');
     assert.deepEqual(s.calls.slice(before),['Bearer A/GET/NaN','Bearer A/DELETE/1','Bearer A/GET/NaN']);
-    assert.equal(mark['aria-pressed'],'false');
+    checkAction(mark,false);
     assert.equal(s.el('progress').value,0);
     assert.equal(s.lessons.has(1),false);
   });
@@ -1191,7 +1237,7 @@ test('#321 o painel 31/31 acompanha a última marcação e a desmarcação na au
     }
     assert.equal(tab.el('#continuar').href,undefined);
     assert.equal(mark.disabled,false);
-    assert.equal(mark['aria-pressed'],String(complete));
+    checkAction(mark,complete);
   }
   const account=lesson({landing:true});
   days.forEach((_,i)=>account.lessons.add(i+1));
@@ -1217,12 +1263,81 @@ test('#321 a abertura espera ready, recupera o login e só aponta a próxima aul
   assert.equal(s.el('#estado-login').textContent,'');
 });
 
+test('#321 botão de progresso distingue carregamento, falha, marcação e desmarcação',async()=>{
+  const ready=deferred<boolean>();
+  const browser:Browser={values:new Map(),blocked:'read'};
+  const s=lesson({ready:()=>ready.promise},browser);
+  const mark=s.el('[data-marcar]');
+  assert.equal(mark.textContent,'Carregando progresso…');
+  assert.equal(mark.disabled,true);
+  assert.equal(mark['aria-busy'],'true');
+  ready.resolve(true);
+  await flush();
+  assert.equal(mark.textContent,'Progresso indisponível');
+  assert.equal(mark.disabled,true);
+  assert.equal(mark['aria-busy'],'false');
+  assert.equal('aria-pressed' in mark,false);
+  browser.blocked=undefined;
+  await s.el('#tentar-aula').onclick();
+  for(const complete of [false,true,false,true]){
+    assert.equal(mark.disabled,false);
+    checkAction(mark,complete);
+    await mark.onclick();
+    assert.match(s.el('#estado-aula').textContent,complete?/Aula desmarcada/:/Aula salva/);
+  }
+});
+
+test('#321 salvar a mesma trilha anuncia de novo e respeita a seleção seguinte',async()=>{
+  const s=diaZero();
+  s.choose('comercial');
+  s.save();
+  assert.match(s.status(),/Trilha salva/);
+  s.save();
+  assert.equal(s.status(),'');
+  await s.advance(150);
+  assert.match(s.status(),/Trilha salva/);
+  s.save();
+  s.choose('produto-ops');
+  await s.advance(150);
+  assert.match(s.status(),/Salvar minha trilha/);
+});
+
+test('#321 copiar duas vezes repete a confirmação sem inserir avisos no texto',async()=>{
+  const copies:string[]=[];
+  const s=lesson({prompt:true,clipboard:{async writeText(text){copies.push(text);}}});
+  await s.copy.onclick();
+  assert.equal(s.copyStatus.textContent,'Prompt copiado.');
+  await s.copy.onclick();
+  assert.equal(s.copyStatus.textContent,'');
+  await s.advance(150);
+  assert.equal(s.copyStatus.textContent,'Prompt copiado.');
+  assert.deepEqual(copies,['Texto do exercício','Texto do exercício']);
+});
+
+test('#321 copiar aponta só o campo vazio e conserva as instruções literais',async()=>{
+  const copies:string[]=[];
+  const s=lesson({prompt:true,field:{value:'',placeholder:'[seu cargo]',label:'Cargo'},
+                  clipboard:{async writeText(text){copies.push(text);}}});
+  assert.equal(s.input!.hidden,false);
+  await s.copy.onclick();
+  assert.match(s.copyStatus.textContent,/copiado.*preencha.*cargo/i);
+  assert.doesNotMatch(s.copyStatus.textContent,/ordem/);
+  s.input!.value=' Analista ';
+  await s.copy.onclick();
+  assert.equal(s.copyStatus.textContent,'Prompt copiado.');
+  assert.deepEqual(copies,['Sou [seu cargo]. [Mantenha a ordem.]','Sou Analista. [Mantenha a ordem.]']);
+});
+
 test('#321 o botão de copiar só aparece conectado e orienta a seleção se faltar acesso à área de transferência',async()=>{
   const s=lesson({prompt:true});
   assert.equal(s.manual.hidden,true);
   assert.equal(s.copy.type,'button');
   assert.equal(s.copy.textContent,'Copiar prompt');
   await s.copy.onclick();
+  assert.match(s.copyStatus.textContent,/selecione.*copie/i);
+  await s.copy.onclick();
+  assert.equal(s.copyStatus.textContent,'');
+  await s.advance(150);
   assert.match(s.copyStatus.textContent,/selecione.*copie/i);
 });
 

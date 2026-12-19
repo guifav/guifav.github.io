@@ -1,4 +1,31 @@
 [data-curso-texto] .container.wide { max-width: 71rem; }
+[data-curso-texto] body { --border: #837b76; }
+[data-curso-texto] body[data-theme="dark"] { --border: #847c77; }
+[data-curso-texto] :is(a,button,input,select,summary) {
+  min-width: 44px;
+  min-height: 44px;
+  scroll-margin-block: 10px;
+}
+[data-curso-texto] :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+[data-curso-texto] :where(.nav-name,.nav-links > a,.nav-btn,.ft a,.consent a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+[data-curso-texto] .container > nav { padding-block: 12px; row-gap: 8px; }
+[data-curso-texto] .nav-links { row-gap: 8px; }
+[data-curso-texto] .nav-links .nav-cta { border: 1px solid var(--text); }
+[data-curso-texto] .nav-links a:not(.nav-cta):hover,
+[data-curso-texto] :is(.nav-name,.ft a):hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+[data-curso-texto] .guifav-auth { margin-inline-start: auto; }
+[data-curso-texto] .ft li { margin-bottom: 0; }
+[data-curso-texto] .ft-legal a { margin-inline: 4px; }
 /* A barra rola com a página e reserva sua própria altura, inclusive com zoom. */
 [data-curso-texto] .consent.consent-bar {
   position: static;
@@ -21,11 +48,11 @@
 [data-curso-texto] .consent.consent-bar p { flex: 1 1 19rem; margin: 0; }
 [data-curso-texto] .consent .consent-btns { margin-inline-start: auto; }
 [data-curso-texto] .consent button { min-height: 44px; padding: 6px 12px; }
-[data-curso-texto] .consent :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+[data-curso-texto] .consent-no:hover { background: var(--bg); border-color: var(--text); }
 .curso-texto {
   --cor: #92371d;
   --papel: #fff1e7;
-  --borda: #c77556;
+  --borda: #af5f41;
   --espaco: clamp(18px, 3vw, 34px);
   color: var(--text);
   line-height: 1.65;
@@ -39,7 +66,7 @@
   --borda: #ba785e;
 }
 .curso-texto [hidden] { display: none !important; }
-.curso-texto :is(a,button,summary,select,input,[tabindex]):focus-visible { outline: 3px solid var(--cor); outline-offset: 4px; }
+.curso-texto :is(a,button,summary,select,input,[tabindex]):focus-visible { outline: 3px solid var(--cor); outline-offset: 3px; }
 .curso-texto :is(button,.acao) {
   appearance: none;
   display: inline-block;
@@ -62,7 +89,6 @@
 .curso-texto input,.curso-texto select {
   font: inherit;
   font-size: 1rem;
-  min-width: 0;
   max-width: 100%;
   padding: 9px 11px;
   color: var(--text);
@@ -72,7 +98,10 @@
 }
 .curso-texto input::placeholder { color: var(--text-secondary); opacity: 1; }
 .curso-texto label { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; margin: 18px 0; font-weight: 550; }
+.curso-texto a { display: inline-block; max-width: 100%; }
 .curso-texto a:not(.acao) { color: var(--cor); text-decoration: underline; text-underline-offset: .2em; }
+.curso-texto :is(.apoio,.dia,.arquivo h2,#curso-concluido) a,
+.curso-texto .aula #continuar, .curso-texto.sandbox > a { padding-block: 9px; }
 .curso-texto :is(h1,h2,h3,h4) { letter-spacing: -.03em; line-height: 1.16; margin: 1.6em 0 .55em; color: var(--text); }
 .curso-texto h1 { margin-top: 12px; font-size: clamp(2.15rem, 4.2vw, 3.55rem); letter-spacing: -.053em; }
 .curso-texto h2 { font-size: clamp(1.42rem, 2.5vw, 1.9rem); }
@@ -80,7 +109,17 @@
 .curso-texto h4 { font-size: 1.06rem; }
 .curso-texto p { margin: 0 0 1em; line-height: inherit; white-space: pre-line; }
 .curso-texto .rotulo { font-size: .78rem; color: var(--cor); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-.curso-texto .trilha-topo { font-size: .91rem; margin-bottom: 16px; color: var(--text-secondary); }
+.curso-texto .trilha-topo {
+  justify-content: start;
+  gap: 0 8px;
+  padding: 0;
+  border: 0;
+  font-size: .91rem;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+}
+.curso-texto .trilha-topo a { display: inline-flex; align-items: center; }
+.curso-texto .trilha-topo [aria-current] { color: var(--text); font-weight: 600; }
 .curso-texto .leitura { display: grid; grid-template-columns: minmax(0,1fr) 290px; gap: clamp(26px,4vw,64px); }
 .curso-texto .leitura > * { min-width: 0; }
 .curso-texto .abertura { row-gap: 0; }
@@ -106,7 +145,8 @@
 .curso-texto .capa p { max-width: 65ch; line-height: 1.5; margin-bottom: 10px; }
 .curso-texto .capa .orientacao { margin: 0; border-inline-start: 2px solid var(--borda); padding-inline-start: var(--espaco); }
 .curso-texto .capa a { display: inline-block; font-size: .94rem; margin-right: 12px; }
-.curso-texto .capa a:last-of-type { margin-right: 0; padding-block: 10px; }
+.curso-texto .capa a:not(.acao) { padding-block: 10px; }
+.curso-texto .capa a:last-of-type { margin-right: 0; }
 .curso-texto #retomar { display: block; width: fit-content; margin-bottom: 8px; }
 .curso-texto #curso-concluido { margin-block: 20px; padding: 16px; border: 1px solid var(--borda); border-radius: 8px; }
 .curso-texto #curso-concluido h2 { margin-top: 0; font-size: 1.3rem; }
@@ -163,15 +203,30 @@
 .curso-texto :is(.dica,.resumo) { border: none; border-left: 4px solid var(--borda); background: var(--papel); }
 .curso-texto .warning { border-left-color: var(--cor); }
 .curso-texto :is(.prompt,.dica,.rubrica,.resumo,.trilha) > :first-child { margin-top: 0; }
+.curso-texto :is(.prompt,.dica,.rubrica) > h2 { font-size: 1.17rem; }
 .curso-texto :is(.dica,.resumo) > :last-child { margin-bottom: 0; }
 .curso-texto .prompt-body { white-space: pre-wrap; font-size: 1rem; line-height: 1.75; margin: 1em 0; }
-.curso-texto .prompt-body input { padding: 3px 6px; border-color: var(--cor); box-sizing: border-box; }
+.curso-texto .prompt-body input { padding: 7px 6px; border-color: var(--cor); box-sizing: border-box; }
+.curso-texto .prompt-body :is(mark,input:placeholder-shown) {
+  background: var(--papel);
+  color: var(--cor);
+  border-bottom: 2px dashed var(--cor);
+}
+.curso-texto .prompt-body input::placeholder { color: var(--cor); }
+.curso-texto .prompt [role=status]:not(:empty) {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 6px 0;
+  color: var(--cor);
+  font-weight: 600;
+}
+.curso-texto [data-copy] { margin-inline-end: 12px; vertical-align: middle; }
 .curso-texto [role=tab][aria-selected=false] { background: var(--bg-card); color: var(--text); }
 .curso-texto [role=tablist] { display: flex; gap: 8px; }
 .curso-texto .rubrica h4 { padding-top: 16px; border-top: 1px solid var(--border); }
 .curso-texto .rubrica b { color: var(--cor); margin-right: 8px; }
 .curso-texto details { padding: 16px 0; border-bottom: 1px solid var(--border); }
-.curso-texto summary { font-weight: 620; cursor: pointer; }
+.curso-texto summary { padding-block: 8px; font-weight: 620; cursor: pointer; }
 .curso-texto details p { margin-top: 12px; }
 .curso-texto .indice { padding: 0; }
 .curso-texto .indice summary { padding-block: 12px; color: var(--cor); }
@@ -183,6 +238,14 @@
 .curso-texto .indice [aria-current] { background: var(--papel); border-inline-start: 4px solid var(--cor); font-weight: 650; }
 .curso-texto .aula #continuar:not([href]) { color: var(--text-secondary); text-decoration: none; }
 .curso-texto .concluir { margin: 32px 0; }
+.curso-texto [data-marcar][data-concluida] { background: var(--bg-card); color: var(--text); border-color: var(--text-secondary); }
+.curso-texto [data-marcar][data-concluida]:enabled:hover { background: var(--papel); color: var(--cor); border-color: var(--cor); }
+.curso-texto [data-marcar]:disabled {
+  opacity: 1;
+  background: var(--tag-bg);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
 .curso-texto [data-manual] { border-inline-start: 3px solid var(--borda); padding-inline-start: 1em; }
 .curso-texto .concluir [role=status]:not(:empty) { font-size: 1rem; }
 .curso-texto :is(.concluir,.progresso) button:disabled { cursor: default; }
@@ -230,8 +293,9 @@
   .curso-texto .arquivos { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 540px) {
-  .curso-texto { padding-top: 12px; }
-  .curso-texto .trilha-topo { margin-bottom: 10px; }
+  [data-curso-texto] .container > nav { padding-block: 6px; }
+  .curso-texto { padding-top: 4px; }
+  .curso-texto .trilha-topo { margin-bottom: 6px; }
   .curso-texto .capa { padding: 14px; }
   .curso-texto .capa a { font-size: .9rem; margin-right: 8px; }
   .curso-texto .capa .acao { padding-inline: 12px; }

@@ -3606,13 +3606,13 @@ def check_llms_txt(site: Path, posts: Path) -> list[str]:
 
 
 class _CoursesLinks(HTMLParser):
-    """Links <a> visíveis no <nav> principal (fora do <footer>), no <main> e no <footer>: (href, tokens de rel)."""
+    """Agrupa links visíveis por navegação, migalha do curso, conteúdo principal e rodapé."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[tuple[str, str | None, bool]] = []  # (tag, bloco, inerte)
         self.footers = 0
-        self.found: dict[str, list[tuple[str, list[str]]]] = {"nav": [], "main": [], "footer": []}
+        self.found: dict[str, list[tuple[str, list[str]]]] = {"nav": [], "breadcrumb": [], "main": [], "footer": []}
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
@@ -3637,6 +3637,10 @@ class _CoursesLinks(HTMLParser):
             block = ("footer" if tag == "footer" else
                      "main" if tag == "main" else
                      "nav" if tag == "nav" and not in_footer else None)
+            if (block == "nav" and "trilha-topo" in a.get("class", "").split()
+                    and a.get("aria-label") == "Caminho da página"
+                    and any(b == "main" for _, b, _ in self.stack)):
+                block = "breadcrumb"
             self.stack.append((tag, block if not inert else None,
                                tag in ("template", "noscript") or "hidden" in a))
 
@@ -3647,7 +3651,7 @@ class _CoursesLinks(HTMLParser):
                 return
 
 
-def _hub_footer(rel: str, html: str, url: str, own_page: str) -> list[str]:
+def _hub_footer(rel: str, html: str, url: str, own_page: str, *, allow_course_breadcrumb: bool = False) -> list[str]:
     """Link `url` uma vez (sem nofollow) no rodapé de toda página, fora a própria página do hub e os mockups, e nunca
     no menu principal."""
     if rel.startswith(TITLE_EXEMPT_PREFIXES):
@@ -3656,7 +3660,8 @@ def _hub_footer(rel: str, html: str, url: str, own_page: str) -> list[str]:
     p.feed(html)
     p.close()
     problems: list[str] = []
-    if any(h in (url, SITE_ORIGIN + url) for h, _ in p.found["nav"]):
+    navs = ("nav",) if allow_course_breadcrumb else ("nav", "breadcrumb")
+    if any(h in (url, SITE_ORIGIN + url) for block in navs for h, _ in p.found[block]):
         problems.append(f"{rel}: {url} não entra no menu principal")
     if rel == own_page:
         return problems
@@ -3672,7 +3677,7 @@ def _hub_footer(rel: str, html: str, url: str, own_page: str) -> list[str]:
 
 def check_courses_footer(rel: str, html: str) -> list[str]:
     """#166: /cursos/ entra em todos os rodapés (fora /cursos/ e mockups) e não entra no menu principal."""
-    return _hub_footer(rel, html, COURSES_URL, COURSES_PAGE)
+    return _hub_footer(rel, html, COURSES_URL, COURSES_PAGE, allow_course_breadcrumb=True)
 
 
 def check_materials_footer(rel: str, html: str) -> list[str]:

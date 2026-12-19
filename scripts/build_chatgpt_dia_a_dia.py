@@ -72,7 +72,7 @@ def inline(s, *, links=True, download=None):
     return "".join(result)
 
 
-def prompt(b):
+def prompt(b, level=2):
     fields(b, "type label body" + (" slots" if "slots" in b else ""))
     slots = {}
     for slot in b.get("slots", []):
@@ -84,12 +84,15 @@ def prompt(b):
     check(set(parts[1::2]) == set(slots), "Campos do prompt divergentes")
     for i in range(1, len(parts), 2):
         slot = slots[parts[i]]
-        parts[i] = (f'<input data-slot="{slot["key"]}" aria-label="{plain(slot["label"])}" autocomplete="off" '
-                    f'placeholder="{plain(slot["default"])}" size="{min(24,len(slot["default"])+2)}">')
+        # Só um campo declarado vira input. O texto entre colchetes continua literal.
+        default = plain(slot["default"])
+        parts[i] = (f'<mark>{default}</mark>'
+                    f'<input data-slot="{slot["key"]}" aria-label="{plain(slot["label"])}" autocomplete="off" '
+                    f'placeholder="{default}" size="{min(24,len(slot["default"])+2)}" hidden>')
     text = "".join(x if i % 2 else inline(x, links=False) for i, x in enumerate(parts))
-    return (f'<section class="prompt" data-clarity-mask="true"><h3>{plain(b["label"])}</h3>'
+    return (f'<section class="prompt" data-clarity-mask="true"><h{level}>{plain(b["label"])}</h{level}>'
             f'<div class="prompt-body">{text}</div>'
-            '<span role="status"></span></section>')
+            '<span role="status" aria-atomic="true"></span></section>')
 
 
 def manual_help(text):
@@ -98,7 +101,7 @@ def manual_help(text):
     return f'<noscript><p>{message}</p></noscript><p data-manual>{message}</p>'
 
 
-def diagnostic(b):
+def diagnostic(b, level=2):
     fields(b, "type tracks instructions actions noScript")
     tasks, options = [], []
     check(isinstance(b["tracks"], list) and len(b["tracks"]) == len(TRACKS), "Trilhas incompletas")
@@ -109,29 +112,29 @@ def diagnostic(b):
         tasks.append(f'<p><strong>{name}</strong> · {plain(track["task"])}</p>')
         options.append(f'<option value="{esc(track["id"])}">{name}</option>')
     check({t["id"] for t in b["tracks"]} == TRACKS, "Trilha repetida")
-    return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2>{"".join(tasks)}'
+    return (f'<section class="trilha" data-clarity-mask="true"><h{level}>Sua trilha</h{level}>{"".join(tasks)}'
             f'{manual_help(b["noScript"])}'
             f'<form id="diagnostico" autocomplete="off" hidden><p>{inline(b["instructions"])}</p>'
             '<label>Trilha<select name="track" required><option value="">Escolha uma trilha</option>'
             f'{"".join(options)}</select></label><button type="submit">Salvar minha trilha</button>'
-            f'<p id="resultado" role="status"></p><p>{inline(b["actions"])}</p></form></section>')
+            f'<p id="resultado" role="status" aria-atomic="true"></p><p>{inline(b["actions"])}</p></form></section>')
 
 
-def block(b, download=None):
+def block(b, download=None, *, level=2):
     kind = b["type"]
     if kind == "paragraph":
         fields(b, "type content")
         return f'<p>{inline(b["content"], download=download)}</p>'
     if kind == "subheading":
         fields(b, "type text")
-        return f'<h2>{inline(b["text"])}</h2>'
+        return f'<h{level}>{inline(b["text"])}</h{level}>'
     if kind == "numbered":
         fields(b, "type steps")
         return "<ol>" + "".join(f"<li>{inline(s, download=download)}</li>" for s in b["steps"]) + "</ol>"
     if kind == "prompt-fillable":
-        return prompt(b)
+        return prompt(b, level)
     if kind == "diagnostic":
-        return diagnostic(b)
+        return diagnostic(b, level)
     if kind in {"callout", "track-callout"}:
         attr = ""
         fields(b, "type variant title body" + (" tracks" if kind == "track-callout" else ""))
@@ -139,22 +142,23 @@ def block(b, download=None):
             check(set(b["tracks"]) <= TRACKS, "Trilha desconhecida")
             attr = f' data-for="{" ".join(b["tracks"])}"'
         check(b["variant"] in ("warning", "info", "tip"), "Destaque desconhecido")
-        return (f'<aside class="dica {b["variant"]}"{attr}><h3>{inline(b["title"])}</h3>'
+        return (f'<aside class="dica {b["variant"]}"{attr}><h{level}>{inline(b["title"])}</h{level}>'
                 f'<p>{inline(b["body"])}</p></aside>')
     if kind == "rubric":
         fields(b, "type title criteria")
         items = []
         for c in b["criteria"]:
             fields(c, "criterion good bad")
-            items.append(f'<section><h4>{inline(c["criterion"])}</h4><p><b>Bom</b> {inline(c["good"])}</p>'
+            items.append(f'<section><h{level+1}>{inline(c["criterion"])}</h{level+1}><p><b>Bom</b> {inline(c["good"])}</p>'
                          f'<p><b>Ruim</b> {inline(c["bad"])}</p></section>')
-        return f'<section class="rubrica"><h3>{inline(b["title"])}</h3>{"".join(items)}</section>'
+        return f'<section class="rubrica"><h{level}>{inline(b["title"])}</h{level}>{"".join(items)}</section>'
     if kind == "comparison":
         fields(b, "type panels")
         panels = []
         for p in b["panels"]:
             fields(p, "label blocks")
-            panels.append(f'<section><h3>{inline(p["label"])}</h3>{blocks(p["blocks"], download)}</section>')
+            panels.append(f'<section><h{level}>{inline(p["label"])}</h{level}>'
+                          f'{blocks(p["blocks"], download, level=level+1)}</section>')
         return '<div class="comparar">' + "".join(panels) + "</div>"
     if kind == "os-tabs":
         fields(b, "type tabs")
@@ -165,13 +169,21 @@ def block(b, download=None):
             label = OS[os]
             buttons.append(f'<button type="button" id="tab-{os}" role="tab" aria-controls="os-{os}">{label}</button>')
             panels.append(f'<section role="tabpanel" tabindex="0" aria-labelledby="tab-{os}" id="os-{os}">'
-                          f'<h3>{label}</h3>{blocks(tab["blocks"], download)}</section>')
+                          f'<h{level}>{label}</h{level}>{blocks(tab["blocks"], download, level=level+1)}</section>')
         return f'<div role="tablist" aria-label="Sistema operacional" hidden>{"".join(buttons)}</div>{"".join(panels)}'
     raise ValueError(f"Bloco desconhecido {kind}")
 
 
-def blocks(items, download=None):
-    return "\n".join(block(b, download) for b in items)
+def blocks(items, download=None, *, level=2):
+    rendered = []
+    child_level = level
+    for b in items:
+        if b["type"] == "subheading":
+            rendered.append(block(b, download, level=level))
+            child_level = level + 1
+        else:
+            rendered.append(block(b, download, level=child_level))
+    return "\n".join(rendered)
 
 
 def path(day):
@@ -316,7 +328,7 @@ def lesson(program, day, days, week):
 {''.join(notes)}
 <div class="concluir" hidden>
 <button type="button" data-marcar="{n}" aria-describedby="estado-aula" disabled>Carregando progresso…</button>
-<p id="estado-aula" role="status"></p>
+<p id="estado-aula" role="status" aria-atomic="true"></p>
 <button type="button" id="tentar-aula" aria-describedby="estado-aula" hidden>Tentar de novo</button>
 </div>
 </article>
@@ -345,12 +357,23 @@ def progress_map(days):
     return f'<div class="mapa" aria-hidden="true">{cells}<i>Fim</i></div>'
 
 
+def breadcrumbs(current=None):
+    links = ['<a href="/cursos/">Cursos</a>']
+    if current:
+        links.append(f'<a href="{BASE}">{NAME}</a>')
+    links.append(f'<span aria-current="page">{plain(current or NAME)}</span>')
+    trail = '<span aria-hidden="true">/</span>'.join(links)
+    return f'<nav class="trilha-topo" aria-label="Caminho da página">{trail}</nav>'
+
+
 def render(parts, program, days, day=None, week=None):
     title = (day["title"] + " | " if day else "") + NAME + " | Guilherme Favaron"
     desc = description(day["subtitle"] if day else program["tagline"])
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
     body = lesson(program, day, days, week) if day else landing(program, days)
+    # Na aula, só a região junto ao botão anuncia a atualização.
+    live = '' if day else ' role="status" aria-atomic="true"'
     manual = ""
     if week and week["id"] == "week-1":
         manual = '<noscript><style>[data-copy], .concluir, .progresso, #emails { display: none }</style></noscript>'
@@ -379,7 +402,7 @@ def render(parts, program, days, day=None, week=None):
   <div class="container wide">
 {parts['nav']}
     <main class="curso-texto" data-dias="{ids}">
-      <div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="{BASE}">{NAME}</a></div>
+      {breadcrumbs(day["weekdayLabel"] if day else None)}
       <div class="leitura{'' if day else ' abertura'}">
         {body}
         <aside class="apoio">
@@ -387,7 +410,7 @@ def render(parts, program, days, day=None, week=None):
             <h2>Seu progresso</h2>
             <p id="contagem" tabindex="-1">Carregando progresso…</p>
             <progress max="31" aria-labelledby="contagem"></progress>{'' if day else progress_map(days)}
-            <p id="estado" role="status"></p>
+            <p id="estado"{live}></p>
             <button type="button" id="tentar" aria-describedby="estado" hidden>Tentar de novo</button>
             <button type="button" id="entrar" aria-describedby="estado-login" hidden>Entrar com Google ou LinkedIn</button>
             <p id="estado-login" role="status"></p>
@@ -472,7 +495,7 @@ def sandbox_page(parts, files, days):
 <body><div class="container wide">
 {parts["nav"]}
 <main class="curso-texto sandbox">
-<div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="{BASE}">{NAME}</a></div>
+{breadcrumbs("Arquivos para praticar")}
 <h1>Arquivos para praticar</h1>
 <p>Use só os exemplos fictícios do curso. Na Semana 2, os pedidos já incluem os trechos.
 Na Semana 4, se for usar o Codex no computador, baixe só os arquivos indicados na aula.
@@ -518,6 +541,7 @@ def build(program=None):
             rf'<script src="/assets/{re.escape(name)}\?v=\d{{12}}"></script>',
             f'<script src="{asset(name)}"></script>', parts["scripts"])
         check(count == 1, f"Esperado um único script de {name} no bloco compartilhado")
+    parts["scripts"] += f'\n  <script src="{asset("curso-texto-tema.js")}"></script>'
     pages = {"index.html": render(parts, program, days),
              "sandbox/index.html": sandbox_page(parts, program["files"], days)}
     for w in program["weeks"]:
