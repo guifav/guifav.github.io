@@ -120,6 +120,7 @@
   var boxBusySigningIn = false;
   var boxCheckingEmailVerified = false;
   var boxPrevFocus = null;
+  var boxFromCourseHeader = false;
   var pendingLinkedinCred = null;
   var linkedinAttemptSeq = 0;
   var linkedinChannel = null;
@@ -659,10 +660,13 @@
     boxOwnsLogin = false;
     boxBusySigningIn = false;
     loginBoxOpen = false;
+    // Ao ocultar a janela, o navegador pode devolver o foco ao body.
+    var active = boxFromCourseHeader ? d.activeElement : null;
     if (boxOverlayEl) boxOverlayEl.hidden = true;
+    active = active || d.activeElement;
     var prev = boxPrevFocus;
     boxPrevFocus = null;
-    if (prev && typeof prev.focus === 'function' && (!d.activeElement || (boxOverlayEl && typeof boxOverlayEl.contains === 'function' && boxOverlayEl.contains(d.activeElement)))) {
+    if (prev && typeof prev.focus === 'function' && (!active || (boxOverlayEl && typeof boxOverlayEl.contains === 'function' && boxOverlayEl.contains(active)))) {
       try { prev.focus(); } catch (e) { /* ignora */ }
     }
     var resolve = loginBoxResolve;
@@ -939,29 +943,44 @@
   }
 
   function loadFirebaseForBox() {
-    if (authInstance && fbAuth) {
+    var courseRetry = boxFromCourseHeader && !boxRetryBtn.hidden;
+    var retryFocused = courseRetry && d.activeElement === boxRetryBtn;
+    if (retryFocused) boxCancelBtn.focus();
+    if (boxRetryBtn) boxRetryBtn.hidden = true;
+
+    function showProviders() {
+      setBoxStatus('', false);
       if (boxRetryBtn) boxRetryBtn.hidden = true;
       updateBoxDisabled();
+      if (boxFromCourseHeader && d.activeElement !== boxCancelBtn) return;
+      if (boxGoogleBtn && typeof boxGoogleBtn.focus === 'function') boxGoogleBtn.focus();
+    }
+
+    if (authInstance && fbAuth) {
+      // O SDK pode ter terminado de carregar depois do prazo da tentativa anterior.
+      if (courseRetry) showProviders();
+      else updateBoxDisabled();
       return;
     }
-    if (boxRetryBtn) boxRetryBtn.hidden = true;
     setBoxStatus('Carregando opções de login...', false);
     updateBoxDisabled();
+    // Cada abertura tem seu próprio resolve. Ignore a resposta se a pessoa fechou e reabriu a janela.
+    var courseRequest = boxFromCourseHeader ? loginBoxResolve : null;
     withDeadline(loadFirebase(), GATE_SDK_MS, false).then(function (ok) {
-      if (!loginBoxOpen) return;
+      if (!loginBoxOpen || (courseRequest && courseRequest !== loginBoxResolve)) return;
       if (validTenantUser(currentUser) && !boxOwnsLogin) {
         closeLoginBox(true);
         return;
       }
       if (ok && authInstance && fbAuth) {
-        setBoxStatus('', false);
-        if (boxRetryBtn) boxRetryBtn.hidden = true;
-        updateBoxDisabled();
-        if (boxGoogleBtn && typeof boxGoogleBtn.focus === 'function') boxGoogleBtn.focus();
+        showProviders();
       } else {
-        setBoxStatus('Não foi possível carregar o login. Tente novamente.', true);
+        setBoxStatus(courseRetry
+          ? 'Não foi possível carregar o login. Recarregue a página e tente entrar de novo.'
+          : 'Não foi possível carregar o login. Tente novamente.', true);
         if (boxRetryBtn) boxRetryBtn.hidden = false;
         updateBoxDisabled();
+        if (retryFocused && d.activeElement === boxCancelBtn) boxRetryBtn.focus();
       }
     });
   }
@@ -1049,7 +1068,7 @@
     });
   }
 
-  function openLoginBox() {
+  function openLoginBox(origin) {
     if (validTenantUser(currentUser)) return Promise.resolve(true);
     if (loginBoxPromise) return loginBoxPromise;
     loginBoxPromise = new Promise(function (resolve) {
@@ -1061,7 +1080,8 @@
         resolve(false);
         return;
       }
-      boxPrevFocus = d.activeElement || null;
+      boxFromCourseHeader = loginOnDemand && origin === triggerBtn;
+      boxPrevFocus = boxFromCourseHeader ? triggerBtn : d.activeElement || null;
       pendingLinkedinCred = null;
       boxOwnsLogin = false;
       boxBusySigningIn = false;
@@ -1289,7 +1309,7 @@
       triggerBtn = el('button', { type: 'button', 'class': 'nav-btn guifav-auth-btn' }, rootEl);
       triggerBtn.addEventListener('click', function () {
         if (!currentUser) {
-          if (isLinkedinEnabled()) openLoginBox();
+          if (isLinkedinEnabled()) openLoginBox(triggerBtn);
           else signInPopup();
           return;
         }
@@ -1593,10 +1613,18 @@
     return firebasePromise;
   }
 
+  function shouldCheckSession() {
+    var consent = readConsent();
+    if (consent === null) return false;
+    // Com a recusa, o UID é apagado sem o SDK. A marca de login ainda exige confirmar a sessão.
+    return !loginOnDemand || loginMarkedInBrowser() || (consent === 'granted' && hasRawHeatingUid());
+  }
+
   if (typeof w.addEventListener === 'function') {
     w.addEventListener('guifav-consent', function (e) {
       var detail = e && e.detail;
-      if (!loginOnDemand) loadFirebase();
+      // Fora do curso, a resposta ao banner basta mesmo se o navegador impedir a gravação.
+      if (!loginOnDemand || shouldCheckSession()) loadFirebase();
       if (detail === 'granted') {
         // "Sim" com sessão confirmada nesta página, sem a marca ainda legível pelo consent.js (armazenamento bloqueado):
         // nega aqui também. O consent.js já nega com a marca ou o vínculo; a identificação, quando acontece agora, nega tudo.
@@ -1638,7 +1666,7 @@
         }
         return;
       }
-      if (!loginOnDemand && readConsent() !== null) loadFirebase();
+      if (shouldCheckSession()) loadFirebase();
       if (k === UID_KEY) {
         if (!authResolved) {
           // Antes de o Firebase responder: outra aba que renova o mesmo uid não muda nada; uid apagado, vencido ou
@@ -1691,9 +1719,7 @@
   if (headSentUid) scheduleUidExpiry();
   renderWidget();
 
-  // Uma marca de login ou de identificação pendente exige confirmar a sessão
-  // mesmo no curso para limpar os sinais de quem já saiu.
-  if (readConsent() !== null && (!loginOnDemand || loginMarkedInBrowser() || hasRawHeatingUid())) {
+  if (shouldCheckSession()) {
     loadFirebase();
   } else {
     sessionProbe = hasSavedFirebaseSession().then(function (has) {
