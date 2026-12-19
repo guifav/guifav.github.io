@@ -170,22 +170,37 @@ test('#321 o diário orienta o uso da aula real com dados fictícios, sem exerc�
   assert.equal(orientacoes.size, 31);
 });
 
-function conferirTemposMedidos(semana: number, primeiroDia: number, minutos: number[]) {
+function conferirTemposMedidos(semana: number, primeiroDia: number, minutos: number[], aposEdicao?: typeof cursoEmail) {
   const destinos = programa.weeks[semana - 1].days;
   const tipos = MODELOS.filter(tipo => tipo !== 'conclusao');
   assert.equal(destinos.length, minutos.length);
   assert.equal(tipos.length, 7);
-  const marcada = 22; // Dia 21, com duração diferente de todos os destinos testados.
+  const outraSemana = semana === 3 ? 1 : 22;
   for (const [n, destino] of destinos.entries()) {
     assert.equal(destino.id, `week-${semana}-day-${primeiroDia + n}`);
     const tempoMedido = 'Prática principal · ' + minutos[n] + ' min no teste em voz alta';
     for (const tipo of tipos) {
-      const ref = referenciaAula(tipo, marcada, destino.aula);
+      const aula = semana === 4 ? (tipo === 'aula' ? destino.aula - 1 : destino.aula) : outraSemana;
+      const feitas = semana === 4 ? destino.aula - 1 : 1;
+      const ref = referenciaAula(tipo, aula, destino.aula);
       assert.equal(ref.id, destino.id);
       assert.equal(ref.dados.durationMinutes, minutos[n], tipo + ' · ' + destino.id);
-      const m = cursoEmail(tipo, marcada, 1, sair, destino.aula, ref);
+      const m = cursoEmail(tipo, aula, feitas, sair, destino.aula, ref);
+      if (tipo === 'aula') {
+        const anterior = dias[aula - 1];
+        assert.deepEqual(ref.dados.concluida, { dia: anterior.weekdayLabel, titulo: anterior.title });
+        assert.equal(m.subject, 'Aula concluída · ' + anterior.weekdayLabel + ' · ' + anterior.title);
+      }
+      equivalentes(m);
+      conferirTempo(m, destino);
       for (const parte of [m.html, m.text]) {
         assert.equal(parte.split(tempoMedido).length, 2, tipo + ' · ' + destino.id);
+        assert.ok(parte.includes(CURSO_URL + 'dia/' + destino.id + '/'));
+      }
+      if (aposEdicao) {
+        const reserva = JSON.parse(JSON.stringify(ref));
+        assert.deepEqual(aposEdicao(tipo, aula, feitas, sair, destino.aula, reserva), m);
+        assert.notEqual(aposEdicao(tipo, aula, feitas, sair, destino.aula).text, m.text);
       }
     }
   }
@@ -199,16 +214,15 @@ test('#321 os sete modelos capturam o tempo de cada destino da Semana 2 e o exib
   conferirTemposMedidos(2, 8, [3, 4, 5, 5, 5, 5, 5]);
 });
 
-test('#321 os destinos da Semana 4 continuam sem duração na referência, no HTML e no texto', () => {
-  for (const destino of programa.weeks[3].days) {
-    for (const tipo of MODELOS) {
-      if (tipo === 'conclusao') continue;
-      const ref = referenciaAula(tipo, 22, destino.aula);
-      assert.ok(!('durationMinutes' in ref.dados));
-      const m = cursoEmail(tipo, 22, 1, sair, destino.aula, ref);
-      assert.doesNotMatch(equivalentes(m), tempo);
-    }
-  }
+test('#321 os sete modelos capturam o tempo de cada destino da Semana 3 e o exibem em HTML e texto', () => {
+  conferirTemposMedidos(3, 15, [6, 5, 6, 5, 5, 6, 8]);
+});
+
+test('#321 os sete modelos preservam os tempos dos nove destinos da Semana 4 ao reusar a reserva', async () => {
+  const semanas = structuredClone(programa.weeks);
+  for (const d of semanas[3].days) Object.assign(d, { durationMinutes: 100 + d.aula });
+  const editado = await cursoComFixture(semanas, 'tempos-semana-4');
+  conferirTemposMedidos(4, 22, [6, 6, 6, 6, 7, 5, 6, 5, 6], editado.cursoEmail);
 });
 
 test('#321 boas-vindas e diário usam o caso de cada aula da Semana 1', () => {
@@ -227,9 +241,9 @@ test('#321 boas-vindas e diário usam o caso de cada aula da Semana 1', () => {
   }
 });
 
-for (const semana of programa.weeks.slice(1, 3)) {
-  test('#321 os sete emails da ' + semana.weekLabel + ' usam o subtítulo da aula como única orientação', () => {
-    assert.equal(semana.days.length, 7);
+for (const semana of programa.weeks.slice(1)) {
+  test('#321 os emails da ' + semana.weekLabel + ' usam o subtítulo da aula como única orientação', () => {
+    assert.equal(semana.days.length, semana.id === 'week-4' ? 9 : 7);
     for (const d of semana.days) {
       assert.match(d.subtitle, /fictíci/i);
       for (const tipo of ['boas-vindas', 'nudge'] as const) {
@@ -246,6 +260,22 @@ for (const semana of programa.weeks.slice(1, 3)) {
     }
   });
 }
+
+test('#321 cada dica da Semana 4 acompanha uma edição no catálogo, sem alterar envios já reservados', async () => {
+  const semanas = structuredClone(programa.weeks);
+  for (const d of semanas[3].days) d.subtitle = 'Confira o caso fictício do ' + d.weekdayLabel + '.';
+  const curso = await cursoComFixture(semanas, 'semana-4');
+  for (const d of semanas[3].days) {
+    for (const tipo of ['boas-vindas', 'nudge'] as const) {
+      const ref = referenciaAula(tipo, d.aula, d.aula);
+      const anterior = cursoEmail(tipo, d.aula, null, sair, d.aula, ref);
+      assert.deepEqual(curso.cursoEmail(tipo, d.aula, null, sair, d.aula, ref), anterior);
+      const nova = curso.cursoEmail(tipo, d.aula, null, sair);
+      assert.ok(equivalentes(nova).includes(d.subtitle), d.id);
+      assert.ok(!equivalentes(anterior).includes(d.subtitle));
+    }
+  }
+});
 
 test('#321 as referências salvas dos Dias 9 e 14 mantêm as orientações anteriores', () => {
   const anteriores = [
@@ -318,6 +348,8 @@ test('#321 confirmação explica o pedido e o prazo, sem aula ou exemplo extra',
 test('#321 conclusão oferece compartilhamento voluntário só da URL pública e Expert Insights', () => {
   const m = cursoEmail('conclusao', 31, 31, sair);
   const texto = equivalentes(m);
+  conferirTempo(m);
+  assert.doesNotMatch(m.text, /\/dia\/|Abrir a aula/);
   assert.match(texto, /31 aulas/);
   assert.match(texto, /se quiser|se preferir/i);
   assert.match(texto, /Expert Insights/);
