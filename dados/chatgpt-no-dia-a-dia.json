@@ -558,73 +558,64 @@
     {
       "id": "week-2",
       "weekLabel": "Semana 2",
-      "theme": "Onboarding do seu chefe de gabinete",
-      "summary": "Monte três documentos para uma equipe fictícia. Você vai usar o Sobre Mim, o Sobre Meu Time e o Como Eu Comunico para preparar reuniões e escrever emails.",
-      "requirements": "Use uma conta do ChatGPT para praticar com projetos e memória. As opções disponíveis dependem do seu plano e das permissões da sua organização.",
+      "theme": "Como dar contexto ao ChatGPT",
+      "summary": "Organize três textos sobre uma equipe fictícia. Confira o que a memória e as conexões podem trazer para uma conversa. Depois, revise uma mensagem para a Lia.",
+      "requirements": "Use uma conversa de texto no ChatGPT e uma nota. Se a sua organização proibir o uso de IA ou se você tiver dúvida, pratique só na nota, sem enviar nada.",
+      "durationNote": "No teste, uma voz sintética leu a aula até o critério de conclusão, as respostas e a versão revisada. O tempo inclui a espera pelo ChatGPT, a releitura dos pedidos e a conferência em voz alta. Reserve tempo extra para pensar, digitar, organizar seus textos e fazer as atividades opcionais. No teste do Dia 10, a leitura e a releitura do pedido, a espera e a leitura da resposta levaram 72 segundos para Lia e 79 segundos para Pedro. Esses tempos já entram nos 5 minutos da aula. Se acrescentar personagens, reserve tempo para ler as notas e conferir cada ficha.",
+      "noScript": "Sem JavaScript, selecione e copie o texto pelo navegador. Ao terminar, anote a conclusão da aula. O site não salva o progresso nesse modo.",
       "days": [
         {
           "id": "week-2-day-8",
           "weekdayLabel": "Dia 8",
-          "title": "Crie seu Project",
-          "subtitle": "Se a sua conta tiver projetos, crie um só para os exemplos do curso. Você vai organizar nele os textos e as conversas da semana.",
+          "durationMinutes": 3,
+          "title": "Organize os exemplos do curso",
+          "subtitle": "Monte um índice para os três textos de uma equipe fictícia. Guarde o índice em um projeto do ChatGPT ou em uma nota de texto.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "Um projeto reúne conversas, instruções e arquivos. Para praticar, mantenha os documentos de trabalho fora dele."
+              "content": "Antes de preparar uma reunião, eu quero saber onde encontrar o último combinado. Um índice com uma linha por assunto já resolve."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de organizar os exemplos",
+              "body": "Use só os exemplos fictícios. Se a sua organização exigir uma conta corporativa, use apenas a autorizada. Em caso de proibição ou dúvida, faça o índice na nota, sem enviar nada."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra chatgpt.com no navegador (ou o app desktop instalado no Dia 6).",
-                "Se tiver acesso a projetos, crie um para o curso. Se a opção não aparecer, use uma conversa com os exemplos fictícios.",
-                "Use o nome ChatGPT no dia a dia. Deixe os arquivos para os próximos exercícios."
+                "Se puder usar IA, abra https://chatgpt.com/ no navegador. Em dezembro de 2026, a barra lateral do ChatGPT em português mostrava “Projetos”.",
+                "Se puder criar um projeto, dê a ele o nome “ChatGPT no dia a dia” e abra uma conversa nele. Se essa opção faltar, use uma conversa comum e uma nota de texto com o mesmo nome.",
+                "Envie o pedido na conversa. Se fizer o exercício só na nota, escreva as três linhas ali."
               ]
             },
             {
-              "type": "callout",
-              "variant": "info",
-              "title": "Por que Project e não chat avulso?",
-              "body": "Com os exemplos juntos, fica mais fácil retomar o que você escreveu e conferir qual contexto entrou na resposta."
-            },
-            {
-              "type": "paragraph",
-              "content": "Abra uma conversa no projeto ou use a conversa que separou para o curso. Confira o cargo e a empresa fictícios antes de copiar o pedido."
-            },
-            {
               "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "slots": [
-                {
-                  "key": "jobTitle",
-                  "label": "cargo fictício",
-                  "default": "gerente de produto"
-                },
-                {
-                  "key": "workplace",
-                  "label": "empresa fictícia",
-                  "default": "uma empresa de tecnologia"
-                }
-              ],
-              "body": "Neste exercício fictício, sou {{jobTitle}} em {{workplace}}. Vou preparar exemplos sobre uma equipe e o jeito dela de se comunicar. Que informações ajudam a escrever um status semanal? Responda em duas frases."
+              "label": "Monte o índice",
+              "body": "Monte um índice de três linhas para uma equipe fictícia. Em cada linha, junte um título ao assunto correspondente. Use cada título uma vez.\n\nTítulos\nSobre mim\nSobre meu time\nComo eu comunico\n\nAssuntos\nO tom das mensagens\nA prioridade de quem coordena a equipe\nOs combinados com Lia e Pedro"
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Guarde as sugestões que você consegue testar com os personagens e os documentos do curso."
+              "content": "Veja se “Sobre mim” indica a prioridade, “Sobre meu time” reúne os combinados e “Como eu comunico” descreve o tom. Corrija as trocas e guarde o índice no projeto ou na nota."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: documento 'Sobre Você'."
+              "content": "**Pode marcar a aula como concluída** quando tiver guardado o índice com os três títulos ligados aos assuntos certos."
             }
           ],
-          "takeaway": "Separe as conversas e os exemplos do curso para poder consultá-los ao longo da semana.",
+          "takeaway": "Use os mesmos títulos ao acrescentar os textos dos Dias 9, 10 e 11.",
           "explainers": [
             {
-              "title": "E se eu não tiver Project no meu plano?",
-              "body": "Use a mesma conversa para os exercícios e inclua nela só os trechos fictícios de que precisar."
+              "title": "E se eu começar pelo celular?",
+              "body": "Uma nota de texto basta. Deixe uma linha em branco depois de cada título para acrescentar os exemplos."
             },
             {
-              "title": "Devo criar um Project por área (Pessoas, Produto, Estratégia)?",
-              "body": "Comece com um. Quando ficar bagunçado (mais de ~30 conversas, contextos misturados), divide. Premature splitting é overhead sem retorno."
+              "title": "Preciso abrir a pasta do Dia 7?",
+              "body": "A pasta era opcional. Você pode fazer a semana inteira com a mesma nota, sem criar arquivos."
             }
           ],
           "aula": 9
@@ -632,69 +623,58 @@
         {
           "id": "week-2-day-9",
           "weekdayLabel": "Dia 9",
-          "title": "Sobre você",
-          "subtitle": "Hoje você escreve o documento 'Sobre Mim' — o briefing que a IA vai usar pra calibrar tudo. Sem ele, ela chuta o tom, o público, o nível de detalhe. Com ele, ela calibra. ~10 min.",
+          "durationMinutes": 4,
+          "title": "Escreva “Sobre mim”",
+          "subtitle": "Escreva três frases na voz de uma coordenadora fictícia. Apresente a função, a prioridade e a forma como ela prefere receber notícias.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "O 'Sobre Mim' não é currículo. É o que um(a) chefe de gabinete novo(a) precisaria saber pra começar a te ajudar de verdade na primeira semana de trabalho com você."
+              "content": "Quando leio “sou responsável pela equipe”, ainda preciso perguntar o que merece atenção. A Bia já sabe o que quer acompanhar neste trimestre."
             },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de usar exemplos da sua equipe",
-              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
-            },
-            {
-              "type": "paragraph",
-              "content": "Vamos escrever a primeira versão do Sobre Mim com o ChatGPT. Imagine que você coordena uma equipe de produto que precisa reduzir o tempo de espera dos clientes."
+              "body": "Use só o caso fictício. Mesmo com um apelido, o cargo e a data da reunião podem identificar alguém. Se a sua organização proibir o uso de IA ou você tiver dúvida, pratique na nota, sem enviar nada."
             },
             {
               "type": "numbered",
               "steps": [
-                "Abra o projeto ou a conversa de prática do Dia 8.",
-                "Numa conversa nova dentro dele, cole o prompt abaixo."
+                "Leia os três fatos sobre a Bia. Se preferir praticar na nota, escreva uma frase para cada um.",
+                "Abra https://chatgpt.com/ e envie o pedido na conversa do projeto ou em uma conversa comum."
               ]
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "body": "Vamos montar o documento Sobre Mim para uma personagem fictícia que coordena uma equipe de produto. Faça de 6 a 8 perguntas sobre o papel dela, o time, as prioridades do trimestre e o jeito de se comunicar. Use só o cenário do exercício."
+              "label": "Apresente a Bia",
+              "body": "Escreva o texto “Sobre mim” na voz de Bia, uma personagem fictícia. Use a primeira pessoa e uma frase para cada fato abaixo.\n\nBia coordena as equipes de operações e de crescimento.\nNeste trimestre, quer reduzir a espera dos clientes.\nNas mensagens da equipe, prefere ler primeiro o que ficou combinado.\n\nUse só esses fatos. Deixe de fora números e datas que não aparecem aqui."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Responda no papel da personagem. Invente os detalhes que faltarem, como o tamanho da equipe e o prazo pra reduzir a espera."
+              "content": "Eu começaria com “Coordeno as equipes de operações e de crescimento”. A segunda frase deve trazer a intenção de reduzir a espera. A terceira deve mostrar o que a Bia quer ler primeiro. Corte qualquer meta numérica inventada."
             },
             {
               "type": "paragraph",
-              "content": "Quando terminar de responder, peça pra ele compor:"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Follow-up",
-              "body": "Agora componha o documento 'Sobre Mim' a partir das minhas respostas. Use marcadores ou seções claras. Mantenha sintético — máximo 1 página de leitura."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Leia o que ele compôs. Edite onde achar que ele simplificou demais ou colocou nuance errada.",
-                "Dentro da pasta de prática, crie a subpasta contexto e salve o exemplo como contexto/sobre-mim.md. Use só essa versão nas próximas aulas."
-              ]
+              "content": "Guarde a versão revisada em “Sobre mim” no projeto ou na nota do Dia 8. Se começou aqui, crie uma nota chamada “ChatGPT no dia a dia”."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: Sobre Seu Time."
+              "content": "**Pode marcar a aula como concluída** quando tiver guardado as três frases na voz da Bia, sem inventar uma meta numérica."
             }
           ],
-          "takeaway": "Sem 'Sobre Mim', a IA chuta. Com 'Sobre Mim', ela calibra.",
+          "takeaway": "Uma preferência concreta, como abrir a mensagem com o combinado, ajuda na hora de revisar o texto.",
           "explainers": [
             {
-              "title": "Por que pedir as perguntas dele primeiro?",
-              "body": "Ele sabe o que está faltando. Você nem sempre sabe qual contexto importa mais. Deixar ele dirigir o questionário produz um documento melhor mais rápido."
+              "title": "Qual nome uso se quiser guardar em arquivo?",
+              "body": "Use sobre-mim.md para a versão fictícia. No Dia 22, você vai encontrar esse nome na lista de arquivos."
             },
             {
-              "title": "Posso só copiar meu LinkedIn?",
-              "body": "Pra praticar, mantenha o perfil fictício. Acrescente uma prioridade do trimestre e uma frase que mostre como a personagem prefere receber notícias."
+              "title": "E se a resposta disser que a meta já foi atingida?",
+              "body": "Troque “reduzi a espera” por “quero reduzir a espera”. O caso informa a intenção da Bia. O resultado ainda está em aberto."
             }
           ],
           "aula": 10
@@ -702,47 +682,52 @@
         {
           "id": "week-2-day-10",
           "weekdayLabel": "Dia 10",
-          "title": "Sobre seu time",
-          "subtitle": "Hoje você vai preparar um documento sobre uma equipe fictícia. Ele vai servir de base para reuniões individuais, status e feedback.",
+          "durationMinutes": 5,
+          "title": "Escreva “Sobre meu time”",
+          "subtitle": "Prepare uma ficha para Lia e outra para Pedro. Use as notas fictícias para separar o que ficou combinado do que ainda precisa de resposta.",
           "blocks": [
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de usar exemplos da sua equipe",
-              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
+              "body": "Use só o caso fictício. Mesmo com um apelido, o cargo e a data da reunião podem identificar alguém. Se a sua organização proibir o uso de IA ou você tiver dúvida, pratique na nota, sem enviar nada."
             },
             {
               "type": "paragraph",
-              "content": "No Sobre Meu Time, reserve um trecho pra cada personagem. Inclua função, um ponto forte, um desafio e uma observação que ajude a preparar a próxima conversa."
-            },
-            {
-              "type": "paragraph",
-              "content": "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md e use os trechos de Lia e Pedro, dois personagens da equipe fictícia."
+              "content": "“Sobre meu time” vai reunir duas fichas. Os pedidos já incluem os fatos de /cursos/chatgpt-no-dia-a-dia/sandbox/notas-1on1-ficticias.md. Você pode praticar sem baixar o arquivo."
             },
             {
               "type": "numbered",
               "steps": [
-                "No Project, abra uma conversa nova.",
-                "Cole o prompt abaixo."
+                "Abra https://chatgpt.com/ e envie um pedido por vez na mesma conversa. Você também pode escrever as fichas na nota.",
+                "Confira a ficha da Lia antes de começar a do Pedro. O tempo extra varia por pessoa. Depende de quantas notas você precisa ler e do que precisa corrigir na resposta."
               ]
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "body": "Vou passar trechos das notas fictícias sobre Lia e Pedro. Para cada personagem, organize a função, os pontos fortes, os desafios e os fatos que ajudam a preparar uma reunião individual. Indique o que as notas deixam em aberto."
-            },
-            {
-              "type": "paragraph",
-              "content": "Cole os trechos de Lia e Pedro, um de cada vez. Depois peça o documento final."
+              "label": "1. Lia",
+              "body": "Faça uma ficha da Lia em três linhas. Use só estas notas fictícias de 14 de maio. Indique a função, o combinado e uma pergunta para saber se ela conseguiu cumpri-lo.\n\nLia lidera a equipe de crescimento. A diretoria aprovou uma vaga que continua aberta. Até a contratação, combinamos que Lia reservaria duas horas por dia para criar campanhas."
             },
             {
               "type": "prompt-fillable",
-              "label": "Follow-up",
-              "body": "Agora componha o documento 'Sobre Meu Time' final. Mantenha sintético, fácil de consultar, com cabeçalho de cada pessoa. Liste pontos a observar pra eu acompanhar evolução."
+              "label": "2. Pedro",
+              "body": "Faça uma ficha do Pedro em três linhas. Use só estas notas fictícias. Indique a função, o combinado e uma pergunta para saber se a revisão aconteceu.\n\nPedro lidera a equipe de sucesso do cliente. Em 6 de maio, propôs mudar a cobrança para evitar surpresas no reajuste. Em 13 de maio, o rascunho estava pronto. Fiquei de revisar a proposta antes de enviar ao diretor financeiro."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Edite o documento se quiser — adicione ou ajuste o que ele simplificou demais. Salve em gabinete-ia/contexto/sobre-time.md."
+              "content": "Na ficha da Lia, a vaga segue aberta. Ela conseguiu reservar as duas horas? Na do Pedro, o rascunho está pronto. Quem escreveu as notas já fez a revisão? As duas perguntas continuam em aberto."
+            },
+            {
+              "type": "paragraph",
+              "content": "Corrija qualquer resposta inventada. Guarde as duas fichas em “Sobre meu time” no projeto ou na nota."
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver guardado as duas fichas com uma pergunta em cada uma, sobre as duas horas da Lia e a revisão da proposta do Pedro."
             },
             {
               "type": "track-callout",
@@ -751,23 +736,19 @@
                 "comercial"
               ],
               "variant": "tip",
-              "title": "Adaptação pra sua trilha",
-              "body": "Se você trabalha com clientes ou fornecedores, invente duas empresas e um projeto em comum. Use o mesmo formato para criar sobre-stakeholders.md com esses personagens."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: como você comunica."
+              "title": "Adaptação opcional para a sua trilha",
+              "body": "Na trilha Comercial, imagine que a loja fictícia Sol ficou de confirmar um pedido. Em Produto e operações, a fábrica fictícia Lua ficou de conferir o estoque para esse pedido. Na ficha da sua trilha, que pergunta ajuda a saber se a entrega pode seguir?"
             }
           ],
-          "takeaway": "Um fato específico do exemplo ajuda a preparar uma pergunta melhor para a reunião.",
+          "takeaway": "Guarde um combinado por pessoa e deixe a pergunta em aberto até ter uma resposta.",
           "explainers": [
             {
-              "title": "E se meu time muda muito (terceiros, freelas)?",
-              "body": "Simule uma mudança no time do exercício. Troque um personagem e veja quais trechos do documento precisam de revisão."
+              "title": "Onde reúno as duas fichas?",
+              "body": "Deixe uma abaixo da outra na nota. Se preferir um arquivo, use sobre-time.md."
             },
             {
-              "title": "Devo incluir meus pares (não-subordinados)?",
-              "body": "Se quiser ensaiar uma conversa entre pares, crie dois personagens e uma tarefa que dependa dos dois."
+              "title": "E se eu acrescentar outra pessoa fictícia?",
+              "body": "Reserve tempo extra para ler as notas dessa pessoa, preparar a ficha e conferir cada frase. Uma decisão que mudou ao longo de várias reuniões pode exigir mais leitura."
             }
           ],
           "aula": 11
@@ -775,71 +756,58 @@
         {
           "id": "week-2-day-11",
           "weekdayLabel": "Dia 11",
-          "title": "Como você comunica",
-          "subtitle": "Hoje você monta o Como Eu Comunico a partir de cinco textos fictícios. Repare no que você manteria e no que mudaria em cada um.",
+          "durationMinutes": 5,
+          "title": "Escreva “Como eu comunico”",
+          "subtitle": "Compare cinco trechos fictícios. Escolha como abrir uma mensagem e como pedir a opinião da equipe sem atribuir culpa.",
           "blocks": [
-            {
-              "type": "paragraph",
-              "content": "Esse documento responde uma pergunta: quando a IA escreve algo no seu nome (status, email, comunicado), o que faz parecer 'você' e o que entrega imediato como ChatGPT genérico?"
-            },
-            {
-              "type": "paragraph",
-              "content": "Compare os três exemplos bons com os dois que precisam de revisão."
-            },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de analisar arquivos",
-              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+              "body": "Use só os textos fictícios de exemplo do curso. Se a sua organização proibir o uso de IA ou você tiver dúvida, compare os trechos na nota, sem enviar nada."
+            },
+            {
+              "type": "paragraph",
+              "content": "“Qualquer dúvida, fico à disposição.” Quando leio isso, posso dar a conversa por encerrada. Se quero saber como foi o trabalho, prefiro fazer uma pergunta."
             },
             {
               "type": "numbered",
               "steps": [
-                "Baixe /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md.",
-                "Leia os cinco textos e escolha uma frase de cada um que ajude a explicar sua avaliação.",
-                "Abra a conversa de prática e cole o pedido abaixo."
+                "Os cinco trechos de /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md já estão no pedido. No primeiro, NPS é o índice de recomendação dos clientes.",
+                "Abra https://chatgpt.com/ e envie o pedido inteiro em uma conversa. Se preferir, escreva as regras e a pergunta na nota."
               ]
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "body": "Vou colar cinco exemplos fictícios de comunicação. Três deles mostram o que quero manter e dois mostram o que prefiro evitar. Espere os cinco para montar o documento Como Eu Comunico."
+              "label": "Escolha o tom da Bia",
+              "body": "Escreva “Como eu comunico” para Bia, uma coordenadora fictícia. Ela quer um tom direto e respeitoso.\n\nEla manteria estes três trechos.\n1. “Outubro fechou com NPS subindo de 42 para 51”\n2. “se a sua leitura for diferente da minha, é o momento de me dizer.”\n3. “Quem fez a alteração seguiu um caminho que nós deixamos aberto.”\n\nEla mudaria estes dois.\n4. “Qualquer dúvida, fico à disposição.”\n5. “Time, gostaria de compartilhar uma reflexão sobre o trimestre.”\n\nUse só os cinco trechos. Escreva uma regra para abrir a mensagem e outra para pedir uma opinião sem culpar alguém. Para cada regra, indique os números dos trechos que você usou. Reescreva o trecho 4 como uma pergunta sobre o trimestre."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Cole um exemplo do arquivo por mensagem, com o título de cada texto."
+              "content": "A abertura troca a introdução vaga do trecho 5 por um fato, como no 1? A pergunta dá espaço para discordar, como no 2, e evita culpar alguém, como no 3? No lugar do trecho 4, eu perguntaria “O que você viu de diferente neste trimestre?”"
             },
             {
               "type": "paragraph",
-              "content": "Quando terminar, peça:"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Follow-up",
-              "body": "A partir desses exemplos, articule os princípios do meu estilo de comunicação. Seja específico — comprimento de frase, distribuição de detalhe, equilíbrio entre dado e contexto, abertura/fechamento. Liste o que evitar também. Componha o documento final."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Leia o que ele extraiu. Confronte com sua intuição: bate?",
-                "Edite onde discordar. Esses princípios vão orientar muita coisa, então vale a edição.",
-                "Salve em gabinete-ia/contexto/como-comunico.md."
-              ]
+              "content": "Revise as duas regras e a pergunta. Guarde o texto em “Como eu comunico” no projeto ou na nota."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: Memory — o que entra, o que não."
+              "content": "**Pode marcar a aula como concluída** quando tiver uma regra para abrir com um fato e outra para ouvir a equipe, com uma pergunta de exemplo."
             }
           ],
-          "takeaway": "Estilo é exemplos, não adjetivos. Mostre o que você acha bom e a IA extrai o padrão.",
+          "takeaway": "Leia a pergunta em voz alta. Dá para responder com uma opinião diferente da sua?",
           "explainers": [
             {
-              "title": "E se meus exemplos forem em contextos muito diferentes?",
-              "body": "Tudo bem, mas peça pra ele articular o que muda por contexto (ex: tom mais formal pra diretoria, mais direto pro time). Você acaba com várias dimensões de estilo."
+              "title": "Como guardo o texto em arquivo?",
+              "body": "Se quiser separar os textos em arquivos, use como-comunico.md para as regras e a pergunta."
             },
             {
-              "title": "Posso usar exemplos públicos de outros (livros, posts)?",
-              "body": "Para comparar os estilos, os cinco exemplos do curso já bastam. Se quiser testar outra versão, reescreva um dos comunicados fictícios."
+              "title": "Preciso começar toda mensagem com um número?",
+              "body": "Um combinado também serve. Para a Lia, eu começaria lembrando as duas horas que ela combinou reservar para criar campanhas."
             }
           ],
           "aula": 12
@@ -847,119 +815,70 @@
         {
           "id": "week-2-day-12",
           "weekdayLabel": "Dia 12",
-          "title": "Memory — o que entra, o que não",
-          "subtitle": "Hoje você vai escolher o que faz sentido guardar na memória do ChatGPT e escrever uma página com critérios para o uso de IA.",
+          "durationMinutes": 5,
+          "title": "Memória e privacidade por plano",
+          "subtitle": "Decida o que uma coordenadora pode incluir em um pedido fictício. Confira como as regras da empresa se aplicam mesmo com o treinamento desligado.",
           "blocks": [
-            {
-              "type": "paragraph",
-              "content": "O ChatGPT pode usar informações de uma conversa em outra. As opções de memória dependem da sua conta e das permissões da organização."
-            },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de usar a memória",
-              "body": "Uma informação salva pode aparecer em outras conversas. Deixe de fora nomes, dados da equipe, documentos internos e detalhes de clientes. Vale o mesmo cuidado com projetos e arquivos."
+              "body": "Uma informação salva pode aparecer em outras conversas. Use apenas o caso fictício. Se a sua organização proibir o uso de IA ou você tiver dúvida, faça a análise na nota, sem enviar nada."
             },
             {
               "type": "paragraph",
-              "content": "Você pode fazer o exercício sem ativar a memória."
-            },
-            {
-              "type": "numbered",
-              "steps": [
-                "Se a memória estiver disponível, confira suas opções e veja se há algo guardado que você quer rever.",
-                "Escolha uma preferência simples, como receber respostas curtas em português.",
-                "Se preferir manter a memória desligada, anote a preferência em papel e siga para a segunda parte."
-              ]
+              "content": "Em dezembro de 2026, quem usava uma conta pessoal podia conferir e mudar o uso das conversas para treinamento. Na web em português, o caminho era Menu do perfil → Configurações → Controles de dados → Melhorar o modelo para todo mundo. Mesmo com a opção desligada, você pode manter o histórico."
             },
             {
               "type": "paragraph",
-              "content": "Use o pedido abaixo só se quiser guardar essa preferência. Deixe os campos em branco para usar o cargo e a empresa fictícios do exemplo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole numa conversa avulsa",
-              "slots": [
-                {
-                  "key": "jobTitle",
-                  "label": "cargo fictício",
-                  "default": "gerente de produto"
-                },
-                {
-                  "key": "workplace",
-                  "label": "empresa fictícia",
-                  "default": "uma empresa de tecnologia"
-                }
-              ],
-              "body": "Neste exercício, sou {{jobTitle}} em {{workplace}}. São dados fictícios. Quero guardar só uma preferência de escrita. Prefiro respostas curtas em português brasileiro."
-            },
-            {
-              "type": "paragraph",
-              "content": "Confira o que ficou salvo nas opções de memória, se você tiver acesso a elas. A resposta na conversa, sozinha, não confirma o que foi guardado."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "O que deixar de fora",
-              "body": "Guarde os exemplos do curso na pasta de prática. Se uma tarefa exigir dados de trabalho, consulte as regras da sua organização antes de decidir se pode usar IA."
+              "content": "Nos planos Business, Enterprise e Edu, a OpenAI não usa o conteúdo do espaço de trabalho para treinar os modelos por padrão. A organização pode restringir o uso de IA."
             },
             {
               "type": "subheading",
-              "text": "Sua política de IA em uma página"
+              "text": "O que pode passar de uma conversa para outra?"
             },
             {
               "type": "paragraph",
-              "content": "Agora escreva uma política para a empresa fictícia do exercício. Comece decidindo que informações ficam de fora e a quem recorrer em caso de dúvida."
+              "content": "Em dezembro de 2026, na versão em português para a web, o caminho era Menu do perfil → Configurações → Personalização → Memória do ChatGPT. A tela mostrava “memórias salvas” e “Gerenciar”. A memória também pode personalizar consultas a provedores de pesquisa."
             },
             {
               "type": "paragraph",
-              "content": "Use estas quatro perguntas para orientar a decisão."
+              "content": "Apagar uma conversa não garante que uma memória salva seja excluída. Os controles podem variar conforme o plano e as regras da organização. Na conta pessoal, confira o estado da opção de treinamento sem presumir como ela veio configurada."
             },
             {
               "type": "numbered",
               "steps": [
-                "Esse dado identifica pessoa? (LGPD — nome, email, CPF, performance individual)",
-                "Tem cláusula contratual de confidencialidade? (NDA, contrato de cliente, política interna)",
-                "O que alguém poderia descobrir ao juntar esses detalhes com outras informações?",
-                "Sua empresa já publicou política de uso de IA? Você leu?"
+                "Veja se a preferência da Bia cabe no próprio pedido. Faça o exercício sem pedir ao ChatGPT que guarde informações na memória e sem mudar configurações.",
+                "Abra https://chatgpt.com/ e envie só o pedido abaixo. Você também pode escrever a decisão na nota."
               ]
             },
             {
-              "type": "callout",
-              "variant": "tip",
-              "title": "Um apelido ainda pode identificar alguém",
-              "body": "A função da pessoa, a data e o assunto da reunião podem revelar de quem você está falando. Invente a situação inteira para o exercício."
-            },
-            {
               "type": "prompt-fillable",
-              "label": "Cole numa conversa avulsa pra gerar sua política",
-              "slots": [
-                {
-                  "key": "workplace",
-                  "label": "empresa fictícia",
-                  "default": "uma empresa de tecnologia"
-                }
-              ],
-              "body": "Quero escrever uma página sobre o uso de IA em uma empresa fictícia, {{workplace}}. Faça cinco perguntas sobre quais informações deixar de fora, como verificar as ferramentas permitidas e a quem recorrer em caso de dúvida. Use só exemplos inventados. Depois das minhas respostas, organize os critérios em uma página."
+              "label": "Decida o que pode entrar no pedido",
+              "body": "Resolva este caso fictício em três linhas, só com as regras abaixo.\n\nA empresa permite usar IA apenas na conta corporativa e só com exemplos inventados. Bia quer respostas curtas em português. Ela pensa em incluir uma avaliação interna de uma colega e usar a conta pessoal com o treinamento desligado.\n\nQue conta a regra permite? Que preferência pode entrar na própria mensagem? Que documento deve ficar de fora?"
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Salve o exemplo como política-ia.md na pasta de prática. Mantenha documentos internos da sua empresa fora da pasta."
+              "content": "A regra permite só a conta corporativa. “Responda em português, em frases curtas” cabe no pedido. A avaliação fica de fora, mesmo com o treinamento desligado."
             },
             {
               "type": "paragraph",
-              "content": "Amanhã você vai conferir o que um aplicativo pede para acessar."
+              "content": "**Pode marcar a aula como concluída** quando tiver identificado a conta permitida, a preferência que cabe na mensagem e o documento que fica de fora."
             }
           ],
-          "takeaway": "Antes de guardar uma informação, pense em quais outras conversas ela poderia aparecer.",
+          "takeaway": "Confira separadamente o que a organização permite, o uso para treinamento e a memória que pode influenciar outra resposta.",
           "explainers": [
             {
-              "title": "Memory funciona dentro do Project também?",
-              "body": "Confira as opções da conta e do projeto antes de contar com a memória. Nos exercícios, use só os documentos fictícios preparados nesta semana."
+              "title": "O que acontece no Chat temporário?",
+              "body": "Em dezembro de 2026, a tela “Chat temporário” informava que a conversa fica fora do histórico e pode usar memória, plugins e instruções personalizadas. Uma cópia pode ficar guardada por até 30 dias por segurança. Um item criado fora da conversa, como um rascunho de plugin, pode continuar salvo."
             },
             {
-              "title": "Posso desativar e recuperar depois?",
-              "body": "Se quiser mudar o uso da memória, confira também o que já ficou salvo. Trate a decisão de guardar informações novas e a revisão das anteriores como duas tarefas separadas."
+              "title": "Como uso uma preferência só para este texto?",
+              "body": "Inclua a frase “Responda em português, em frases curtas” no pedido. Para repetir a orientação, você pode copiar a frase da sua nota."
             }
           ],
           "aula": 13
@@ -967,58 +886,58 @@
         {
           "id": "week-2-day-13",
           "weekdayLabel": "Dia 13",
-          "title": "Conecte Drive ou Gmail",
-          "subtitle": "Hoje você vai conferir os pedidos de acesso ao Drive ou ao Gmail. Dá pra praticar com um arquivo do curso sem conectar nenhuma conta.",
+          "durationMinutes": 5,
+          "title": "Confira as permissões de acesso",
+          "subtitle": "Resuma um comunicado fictício sem conectar nenhuma conta. Veja se a tarefa exige ler arquivos do Google Drive ou mensagens do Gmail.",
           "blocks": [
-            {
-              "type": "paragraph",
-              "content": "Um aplicativo conectado pode acessar dados da conta conforme as permissões concedidas. Confira se sua organização permite a conexão antes de considerar o uso no trabalho."
-            },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de conectar uma conta",
-              "body": "Confira quais dados o aplicativo pede para acessar. Mencionar uma pasta ou um marcador na conversa não limita as permissões da conexão. Para praticar, você pode usar um arquivo de exemplo do curso sem conectar sua conta de trabalho."
+              "body": "Pedir só uma pasta ou um marcador não limita as permissões da conexão. Use apenas o exemplo fictício. Se a sua organização proibir o uso de IA ou você tiver dúvida, faça o resumo na nota, sem enviar nada."
             },
             {
               "type": "paragraph",
-              "content": "Vamos testar um resumo com o primeiro comunicado de /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md."
+              "content": "Em dezembro de 2026, na versão do ChatGPT em português para a web, “Plugins” na barra lateral abria um diretório com “Procurar plugins”. Encontrar Google Drive ou Gmail ali não garante acesso aos dados nem autorização da sua organização."
             },
             {
               "type": "numbered",
               "steps": [
-                "Para praticar sem conectar uma conta, copie o primeiro texto do arquivo e cole junto com o pedido abaixo.",
-                "Se quiser examinar uma conexão disponível, use uma conta de teste só com exemplos fictícios. Leia quais dados o aplicativo pede para consultar ou alterar.",
-                "Se o acesso for amplo demais ou se você ficar em dúvida, pare sem autorizar e use o texto copiado."
+                "Compare as permissões do exemplo com a tarefa. O pedido já traz uma versão do primeiro comunicado de /cursos/chatgpt-no-dia-a-dia/sandbox/comunicacoes-exemplo.md.",
+                "Abra https://chatgpt.com/ e envie só o texto abaixo, sem autorizar nenhuma conexão. Se preferir, escreva o resumo na nota."
               ]
             },
             {
-              "type": "paragraph",
-              "content": "Se já tiver uma conexão autorizada com a conta de teste, use uma cópia do mesmo comunicado fictício. Confira qual texto entrou na conversa antes de pedir o resumo."
-            },
-            {
               "type": "prompt-fillable",
-              "label": "Cole numa conversa nova",
-              "body": "Resuma o primeiro comunicado fictício do exercício em cinco pontos. Qual decisão foi tomada e qual foi o motivo? Se o texto estiver faltando, peça que eu cole o exemplo."
+              "label": "Confira o acesso para resumir o informe",
+              "body": "Use apenas o comunicado fictício abaixo. Resuma em três linhas o resultado, o risco e a decisão. Não consulte arquivos, contas ou serviços.\n\nEm outubro, o índice de recomendação dos clientes subiu de 42 para 51. O tempo médio de atendimento caiu de oito para cinco minutos. Se as contratações continuarem nesse ritmo, podemos terminar o trimestre com quatro vagas abertas. Decidi transferir vagas já aprovadas de marketing para vendas internas por 60 dias.\n\nUm aplicativo pede permissão para ler todo o Google Drive e enviar mensagens pelo Gmail. Em uma frase, explique quais permissões são necessárias para fazer esse resumo."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Compare o resumo com o comunicado. Um resumo correto mostra que o texto foi lido. Para saber o que mais o aplicativo pode acessar, confira as permissões da conexão."
+              "content": "O índice subiu de 42 para 51. As quatro vagas abertas são um risco. A transferência de vagas de marketing para vendas internas por 60 dias é uma decisão. Corrija o que faltar."
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: auditoria do contexto que construímos a semana toda."
+              "content": "O texto já está no pedido. Você pode recusar as duas permissões."
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver conferido os três pontos e explicado por que o resumo dispensa acesso ao Drive e ao Gmail."
             }
           ],
-          "takeaway": "O pedido na conversa orienta a tarefa. As permissões da conexão definem o acesso.",
+          "takeaway": "Para avaliar um conector, pergunte o que ele precisa ler ou alterar para cumprir a tarefa.",
           "explainers": [
             {
-              "title": "E se eu não tiver Drive ou Gmail no trabalho?",
-              "body": "Faça o exercício com o texto de exemplo. Você pode comparar o resumo com o original sem usar nenhum aplicativo conectado."
+              "title": "Como avalio um aplicativo ou conector?",
+              "body": "Compare o que ele pede para ler, alterar ou enviar com o que a tarefa exige. Se o acesso for maior do que o necessário ou houver dúvida, pare sem autorizar."
             },
             {
-              "title": "Quanto a IA enxerga uma vez conectado?",
-              "body": "Confira as permissões concedidas ao aplicativo. Pedir uma busca em uma pasta do Drive ou em um marcador do Gmail não restringe o acesso da conexão."
+              "title": "Um resumo correto confirma o limite da conexão?",
+              "body": "O resumo mostra os fatos que entraram na resposta. Para saber o que mais o aplicativo pode acessar, confira as permissões da conexão e as regras da organização."
             }
           ],
           "aula": 14
@@ -1026,141 +945,62 @@
         {
           "id": "week-2-day-14",
           "weekdayLabel": "Dia 14",
-          "title": "Auditoria de contexto",
-          "subtitle": "Você passou a semana montando contexto. Hoje você verifica se funcionou — 3 testes pra ver se a IA já cheira a 'você', mais 1 teste pra calibrar sua intuição de quando duvidar dela. ~15 min.",
+          "durationMinutes": 5,
+          "title": "Revise uma mensagem para a Lia",
+          "subtitle": "Revise um rascunho fictício para a Lia. Confira o combinado das duas horas e transforme uma conclusão sem prova em uma pergunta.",
           "blocks": [
-            {
-              "type": "paragraph",
-              "content": "Vamos rodar 4 testes. Os três primeiros checam se o contexto chegou; o último calibra sua intuição de quando duvidar da IA."
-            },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de usar exemplos da sua equipe",
-              "body": "Use pessoas e situações fictícias. Mesmo com um apelido, alguém pode ser reconhecido pelo cargo, pela data de uma reunião ou pelo que aconteceu nela."
-            },
-            {
-              "type": "subheading",
-              "text": "Teste 1 — preparação de 1:1"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole no Project (não em chat avulso)",
-              "body": "Prepare uma reunião individual com a Lia da equipe fictícia do Dia 10. Use só os exemplos Sobre Mim, Sobre Meu Time e Como Eu Comunico. Sugira três tópicos, perguntas pra abrir a conversa e um compromisso pra acompanhar."
+              "body": "Use só o caso fictício. Mesmo com um apelido, o cargo e a data da reunião podem identificar alguém. Se a sua organização proibir o uso de IA ou você tiver dúvida, pratique na nota, sem enviar nada."
             },
             {
               "type": "paragraph",
-              "content": "Confira a função da Lia e compare cada tópico com as notas do exercício. Se a resposta ficar genérica, veja se o trecho sobre ela entrou na conversa."
-            },
-            {
-              "type": "subheading",
-              "text": "Teste 2 — status pra diretoria"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "body": "Escreva um rascunho do meu status semanal pra diretoria. Use o estilo do meu documento 'Como Eu Comunico'. Conteúdo hipotético: time entregou 1 lançamento maior, 2 OKRs em risco, 1 contratação fechada."
-            },
-            {
-              "type": "paragraph",
-              "content": "Resultado bom: parece coisa sua. Comprimento de frase, equilíbrio entre dado e contexto, abertura/fechamento. Resultado ruim: corporativês de IA — 'estamos com um Q3 desafiador mas energizante' — significa que os exemplos não foram absorvidos."
-            },
-            {
-              "type": "rubric",
-              "title": "Status \"soa como você\" — bom vs ruim",
-              "criteria": [
-                {
-                  "criterion": "Vocabulário",
-                  "good": "Palavras que você usa em conversa real (\"travado\", \"a gente fechou\")",
-                  "bad": "\"sinergia\", \"alinhamento\", \"energizante\""
-                },
-                {
-                  "criterion": "Decisão nomeada",
-                  "good": "\"Movi 1 headcount de marketing pra inside sales por 60 dias\"",
-                  "bad": "\"Próximos passos a definir\""
-                },
-                {
-                  "criterion": "Ritmo de frase",
-                  "good": "Frase curta. Frase longa quando precisa. Voz ativa.",
-                  "bad": "Tudo em paralelismo, voz passiva"
-                },
-                {
-                  "criterion": "Abertura",
-                  "good": "Vai direto no que importa (\"NPS subiu de 42 pra 51\")",
-                  "bad": "\"Estou escrevendo pra atualizar vocês sobre...\""
-                }
-              ]
-            },
-            {
-              "type": "subheading",
-              "text": "Teste 3 — feedback honesto"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole no Project",
-              "body": "Revise os três documentos fictícios deste exercício. Que informação sobre os personagens ajudaria a preparar a reunião? Deixe de fora dados de outras conversas ou contas."
-            },
-            {
-              "type": "paragraph",
-              "content": "Escolha uma sugestão e complete o exemplo com um detalhe inventado."
-            },
-            {
-              "type": "subheading",
-              "text": "Teste 4 — Calibração com seu próprio output"
-            },
-            {
-              "type": "paragraph",
-              "content": "Agora confira o texto do primeiro ou do segundo teste. Antes de copiar a resposta, veja se ficaram só os fatos e personagens fictícios do exercício."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole no Project com o output anterior",
-              "body": "Aqui está um output que você gerou pra mim antes neste Project:\n\n[cole o output do Teste 1 ou 2]\n\nQuero auditar você. Identifique nesse texto três tipos de erro: (a) genericidade — frases que cabem em qualquer empresa; (b) invenção — algo que você assumiu sem ter no contexto; (c) lacuna — algo importante que você ignorou e que eu provavelmente sabia. Cite frase específica + problema + sugestão concreta. Seja específico — não escreva 'pode melhorar'."
-            },
-            {
-              "type": "paragraph",
-              "content": "Leia a auto-auditoria. Anote 2-3 padrões de erro que aparecem mais de uma vez — eles são sua intuição de calibração. Onde confiar nessa IA, onde duvidar. Você vai aplicar isso quase todo dia da Semana 3 e 4."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "Auditoria é mão dupla",
-              "body": "Se ela inventar problemas que não existem (também acontece), você acabou de calibrar o lado oposto: onde a IA é hipersensível e onde subestima. Os dois lados informam quando duvidar."
-            },
-            {
-              "type": "subheading",
-              "text": "Sexta de 5 min"
-            },
-            {
-              "type": "paragraph",
-              "content": "Mais uma vez, 5 minutos pra olhar pra trás. Anote no mesmo lugar da semana passada (gabinete-ia/registro-semana-2.md ou onde fizer sentido)."
+              "content": "Quando uma mensagem diz “que bom que deu certo”, eu volto às notas. Onde a pessoa contou que conseguiu cumprir o combinado?"
             },
             {
               "type": "numbered",
               "steps": [
-                "Você abriu o Project sem o programa pedindo essa semana?",
-                "Qual doc de contexto (Sobre Mim, Sobre Time, Como Comunico) precisa de revisão hoje?",
-                "Se a Marina (próxima pessoa contratada do seu time) usasse este Project amanhã, o que estaria faltando pra ela?"
+                "Leia os três trechos e procure no rascunho uma afirmação que contradiz as notas.",
+                "Copie o pedido. Abra https://chatgpt.com/ e envie tudo em uma conversa. Se preferir, revise o rascunho na nota."
               ]
             },
             {
+              "type": "prompt-fillable",
+              "label": "Revise o rascunho da Bia",
+              "body": "Revise o rascunho da Bia usando só estes três trechos fictícios.\n\nSobre mim\nCoordeno as equipes de operações e de crescimento. Nas mensagens, prefiro ler primeiro o que ficou combinado.\n\nSobre meu time\nA vaga segue aberta. Lia combinou reservar duas horas por dia para criar campanhas até a contratação.\n\nComo eu comunico\nUso um tom direto e respeitoso. Abro com um fato e faço uma pergunta sem atribuir culpa.\n\nMeu rascunho\nLia, que bom que a contratação resolveu a sobrecarga e você já consegue criar as campanhas todo dia!\n\nAponte o que contradiz as notas e o que falta confirmar. Depois escreva a mensagem em duas frases. Lembre o combinado e faça uma pergunta aberta."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
               "type": "paragraph",
-              "content": "A última pergunta força você a olhar o Project com olhos de outro. Geralmente revela 1-2 lacunas que você não viu de dentro."
+              "content": "A vaga está aberta. As notas não dizem se a sobrecarga diminuiu ou se a Lia conseguiu usar as duas horas. Retire essas conclusões. Leia a pergunta e veja se a Lia pode contar o que aconteceu sem ter de se justificar."
+            },
+            {
+              "type": "paragraph",
+              "content": "Eu escreveria “Lia, combinamos reservar duas horas por dia para criar as campanhas. Como foi tentar usar esse tempo?”"
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver duas frases, uma com o combinado das duas horas e outra com uma pergunta que deixe a Lia contar o que aconteceu."
             },
             {
               "type": "paragraph",
               "content": "No Dia 15, você vai guardar um roteiro para o seu assistente e testá-lo com as notas fictícias da reunião com a Lia."
             }
           ],
-          "takeaway": "Compare o que apareceu na pauta com o que as notas da Lia dizem.",
+          "takeaway": "Confira cada afirmação com as notas. Se faltar o resultado, pergunte à pessoa.",
           "explainers": [
             {
-              "title": "Quanto tempo isso vai durar?",
-              "body": "Quando mudar um exemplo, confira se a versão usada na conversa é a que você acabou de revisar."
+              "title": "E se a mensagem perguntar “Por que você não conseguiu?”",
+              "body": "A pergunta já dá o resultado por certo. Experimente “Como foi reservar as duas horas?” e veja se a Lia pode responder tanto que conseguiu quanto que precisou mudar os planos."
             },
             {
-              "title": "Vale ter dois Projects?",
-              "body": "Comece com um. Quando ficar bagunçado (mais de 30 conversas, contextos misturados), divide. Premature splitting é overhead."
+              "title": "O que posso reaproveitar na Semana 3?",
+              "body": "Guarde a orientação de usar só os fatos do caso e apontar o que falta. No roteiro do assistente, essas instruções servem para outras conversas."
             }
           ],
           "aula": 15

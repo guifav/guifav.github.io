@@ -7,11 +7,14 @@ exercícios se sua organização permitir. Use apenas os exemplos fictícios do 
 
 | Aula | Arquivo | Como usar |
 |---|---|---|
-| Dia 10 | [`notas-1on1-ficticias.md`](notas-1on1-ficticias.md) | Use os trechos de Lia e Pedro para escrever Sobre Meu Time. |
-| Dia 11 | [`comunicacoes-exemplo.md`](comunicacoes-exemplo.md) | Compare os cinco textos para escrever Como Eu Comunico. |
-| Dia 13 | [`comunicacoes-exemplo.md`](comunicacoes-exemplo.md) | Copie o primeiro comunicado para pedir um resumo sem conectar uma conta. |
+| Dia 10 | [`notas-1on1-ficticias.md`](notas-1on1-ficticias.md) | Use as notas de Lia e Pedro para escrever “Sobre meu time”. |
+| Dia 11 | [`comunicacoes-exemplo.md`](comunicacoes-exemplo.md) | Compare cinco trechos para escrever “Como eu comunico”. |
+| Dia 13 | [`comunicacoes-exemplo.md`](comunicacoes-exemplo.md) | Resuma o primeiro comunicado sem conectar nenhuma conta. |
 
-Salve os textos que você criar nos Dias 10 e 11 em `contexto/` na pasta de prática do Dia 7.
+Os pedidos já incluem os exemplos. Você pode praticar sem baixar os arquivos.
+A pasta do Dia 7 é opcional. Guarde os textos dos Dias 9, 10 e 11 no projeto ou
+na nota do Dia 8. Se preferir arquivos, use `sobre-mim.md`, `sobre-time.md` e
+`como-comunico.md`, nessa ordem.
 
 ## Semana 4
 
