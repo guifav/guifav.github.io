@@ -2,6 +2,60 @@
   "version": "1",
   "productName": "ChatGPT no dia a dia",
   "tagline": "São 31 aulas gratuitas em texto. Você pode começar sem cadastro e entrar depois para salvar seu progresso em outros aparelhos.",
+  "orientation": "Você pode escolher a trilha sem IA. Do Dia 1 ao 21, dá para usar o ChatGPT pelo celular. Depois, use o Codex no computador ou confira os exemplos em uma nota.",
+  "practiceModes": {
+    "page": "Só a página da aula, no celular ou no computador",
+    "text": "ChatGPT em texto no celular ou no computador",
+    "note": "ChatGPT ou só uma nota. Pode ser no celular",
+    "script": "Uma conversa nova no ChatGPT e uma nota à parte. Pode ser no celular",
+    "comparison": "ChatGPT e uma nota à parte. Pode ser no celular",
+    "local": "Codex local no computador e uma pasta de prática"
+  },
+  "files": {
+    "README.md": {
+      "label": "Guia dos arquivos e das pastas",
+      "description": "Guia de consulta para as Semanas 2 e 4. Veja onde salvar os arquivos e o que conferir depois da prática."
+    },
+    "notas-1on1-ficticias.md": {
+      "label": "Notas de reuniões individuais",
+      "uses": {
+        "week-2-day-10": "Escrever as fichas da Lia e do Pedro",
+        "week-4-day-24": "Conferir quais promessas à Lia tiveram resposta",
+        "week-4-day-25": "Localizar as datas e os fatos sobre a contratação"
+      }
+    },
+    "comunicacoes-exemplo.md": {
+      "label": "Cinco exemplos de comunicação",
+      "uses": {
+        "week-2-day-11": "Comparar os trechos para descrever o tom da escrita",
+        "week-2-day-13": "Resumir o primeiro comunicado sem conectar uma conta"
+      }
+    },
+    "okrs-q3-time-ficticio.csv": {
+      "label": "Planilha de metas do terceiro trimestre",
+      "uses": {
+        "week-4-day-23": "Contar os registros e conferir o percentual da meta"
+      }
+    },
+    "jd-ficticia-head-growth.md": {
+      "label": "Descrição do cargo da Lia",
+      "uses": {
+        "week-4-day-25": "Comparar a responsabilidade de contratar com as notas das reuniões"
+      }
+    },
+    "status-semanal-ficticio-trimestre.md": {
+      "label": "Relatos das 12 semanas do primeiro trimestre",
+      "uses": {
+        "week-4-day-26": "Localizar a recusa do desconto, o cancelamento e o comunicado"
+      }
+    },
+    "eventos-trimestre.md": {
+      "label": "Eventos do primeiro trimestre",
+      "uses": {
+        "week-4-day-26": "Conferir as datas e comparar o cancelamento com a renovação de outro cliente"
+      }
+    }
+  },
   "weeks": [
     {
       "id": "week-1",
@@ -67,7 +121,9 @@
             }
           ],
           "takeaway": "A trilha fica só neste navegador. Se você trocar de aparelho, volte ao Dia 0 e escolha a trilha de novo.",
-          "aula": 1
+          "aula": 1,
+          "mode": "page",
+          "preparation": "O pedido de ajuda para escolher a trilha é opcional."
         },
         {
           "id": "week-1-day-1",
@@ -128,7 +184,9 @@
               "body": "Pense no que a pessoa precisa fazer depois de ler. Para a diretoria, eu incluiria a decisão e o prazo. Para a equipe de testes, perguntaria quais lojas ainda faltam."
             }
           ],
-          "aula": 2
+          "aula": 2,
+          "mode": "text",
+          "preparation": "Os dois pedidos vão na mesma conversa."
         },
         {
           "id": "week-1-day-2",
@@ -189,7 +247,9 @@
               "body": "Veja qual informação da segunda mensagem confirma que dá para fazer a troca. Neste caso, é a hora livre na quinta antes do prazo."
             }
           ],
-          "aula": 3
+          "aula": 3,
+          "mode": "text",
+          "preparation": "A agenda entra na conversa do primeiro pedido."
         },
         {
           "id": "week-1-day-3",
@@ -263,7 +323,9 @@
               "body": "Procure o título no site de quem publicou. Se não localizar o trecho, deixe a afirmação como pendente."
             }
           ],
-          "aula": 4
+          "aula": 4,
+          "mode": "text",
+          "preparation": "As duas fontes estão na aula. A pesquisa na web é opcional."
         },
         {
           "id": "week-1-day-4",
@@ -321,7 +383,9 @@
               "body": "Use a sugestão para preparar uma pergunta. Quem revisou o relatório pode explicar as etapas daquele dia."
             }
           ],
-          "aula": 5
+          "aula": 5,
+          "mode": "text",
+          "preparation": "O pedido já traz os horários para conferir o atraso."
         },
         {
           "id": "week-1-day-5",
@@ -377,7 +441,9 @@
               "body": "Diga o que aproveitar de cada um. Eu pediria o tamanho do primeiro e a forma de apresentar o prazo do segundo."
             }
           ],
-          "aula": 6
+          "aula": 6,
+          "mode": "text",
+          "preparation": "Os dois exemplos e os dados de vendas estão no pedido."
         },
         {
           "id": "week-1-day-6",
@@ -463,7 +529,9 @@
               "body": "Pergunte à organização se é possível juntar os lugares das duas reservas. A mensagem da tela deixa essa questão em aberto."
             }
           ],
-          "aula": 7
+          "aula": 7,
+          "mode": "text",
+          "preparation": "O aviso da tela está no pedido. A imagem é opcional."
         },
         {
           "id": "week-1-day-7",
@@ -551,7 +619,9 @@
               "body": "Assim você consegue conferir o que entrou na pasta durante o exercício e deixar de fora os seus documentos."
             }
           ],
-          "aula": 8
+          "aula": 8,
+          "mode": "text",
+          "preparation": "Compare as três linhas na conversa. Editar o arquivo no computador é opcional."
         }
       ]
     },
@@ -618,7 +688,9 @@
               "body": "A pasta era opcional. Você pode fazer a semana inteira com a mesma nota, sem criar arquivos."
             }
           ],
-          "aula": 9
+          "aula": 9,
+          "mode": "note",
+          "preparation": "Guarde o índice na nota. Criar um projeto é opcional."
         },
         {
           "id": "week-2-day-9",
@@ -677,7 +749,9 @@
               "body": "Troque “reduzi a espera” por “quero reduzir a espera”. O caso informa a intenção da Bia. O resultado ainda está em aberto."
             }
           ],
-          "aula": 10
+          "aula": 10,
+          "mode": "note",
+          "preparation": "Use os três fatos da aula. Você pode começar uma nota aqui."
         },
         {
           "id": "week-2-day-10",
@@ -751,7 +825,9 @@
               "body": "Reserve tempo extra para ler as notas dessa pessoa, preparar a ficha e conferir cada frase. Uma decisão que mudou ao longo de várias reuniões pode exigir mais leitura."
             }
           ],
-          "aula": 11
+          "aula": 11,
+          "mode": "note",
+          "preparation": "Faça uma ficha por vez. Os dois pedidos já trazem os fatos das reuniões."
         },
         {
           "id": "week-2-day-11",
@@ -810,7 +886,9 @@
               "body": "Um combinado também serve. Para a Lia, eu começaria lembrando as duas horas que ela combinou reservar para criar campanhas."
             }
           ],
-          "aula": 12
+          "aula": 12,
+          "mode": "note",
+          "preparation": "Os cinco trechos estão no pedido. Você pode comparar todos na nota."
         },
         {
           "id": "week-2-day-12",
@@ -881,7 +959,9 @@
               "body": "Inclua a frase “Responda em português, em frases curtas” no pedido. Para repetir a orientação, você pode copiar a frase da sua nota."
             }
           ],
-          "aula": 13
+          "aula": 13,
+          "mode": "note",
+          "preparation": "Use as regras do caso sem mudar a memória da conta."
         },
         {
           "id": "week-2-day-13",
@@ -940,7 +1020,9 @@
               "body": "O resumo mostra os fatos que entraram na resposta. Para saber o que mais o aplicativo pode acessar, confira as permissões da conexão e as regras da organização."
             }
           ],
-          "aula": 14
+          "aula": 14,
+          "mode": "note",
+          "preparation": "O comunicado está no pedido. Faça o resumo sem conectar contas."
         },
         {
           "id": "week-2-day-14",
@@ -1003,7 +1085,9 @@
               "body": "Guarde a orientação de usar só os fatos do caso e apontar o que falta. No roteiro do assistente, essas instruções servem para outras conversas."
             }
           ],
-          "aula": 15
+          "aula": 15,
+          "mode": "note",
+          "preparation": "O rascunho e os três trechos para a revisão estão na aula."
         }
       ]
     },
@@ -1094,7 +1178,9 @@
               "body": "O roteiro está em todas as aulas desta semana. Salve a conversa atual numa nota à parte antes de abrir outra. Depois, cole o roteiro e o caso da aula na mesma mensagem. No teste de 18 de dezembro de 2026 com o ChatGPT na web em português e sem login, a opção “Novo chat” abriu a tela “Limpar chat atual?” com o aviso de que a conversa seria perdida."
             }
           ],
-          "aula": 16
+          "aula": 16,
+          "mode": "script",
+          "preparation": "O roteiro e o caso da Lia estão na aula. Guarde o roteiro na nota."
         },
         {
           "id": "week-3-day-16",
@@ -1187,7 +1273,9 @@
               "body": "Retire o número. O caso informa que os cancelamentos aumentaram. Para calcular a variação, faltam os valores dos dois períodos."
             }
           ],
-          "aula": 17
+          "aula": 17,
+          "mode": "script",
+          "preparation": "O roteiro e o relato da semana vão na mesma mensagem."
         },
         {
           "id": "week-3-day-17",
@@ -1282,7 +1370,9 @@
               "body": "A frase soa como um compromisso. Eu manteria “estimo” para indicar quanto tempo ainda espero levar."
             }
           ],
-          "aula": 18
+          "aula": 18,
+          "mode": "script",
+          "preparation": "Anote o corte que faria no email antes de pedir a revisão."
         },
         {
           "id": "week-3-day-18",
@@ -1376,7 +1466,9 @@
               "body": "Tente localizar a cena nas notas. “Você sempre interrompe” precisaria de outros exemplos. “Na quarta, você me interrompeu três vezes” cabe no que foi relatado."
             }
           ],
-          "aula": 19
+          "aula": 19,
+          "mode": "script",
+          "preparation": "O roteiro e a cena da reunião estão nos dois quadros da aula."
         },
         {
           "id": "week-3-day-19",
@@ -1471,7 +1563,9 @@
               "body": "Procure o que ela pressupõe. “Aceite e delegue” depende de alguém com tempo disponível. O caso diz que a equipe já está no limite."
             }
           ],
-          "aula": 20
+          "aula": 20,
+          "mode": "script",
+          "preparation": "O roteiro e a proposta vão juntos. Anote o que falta saber para decidir."
         },
         {
           "id": "week-3-day-20",
@@ -1566,7 +1660,9 @@
               "body": "Anote qual informação faltou. Por exemplo, “Falta saber quais entregas dependem do Catálogo”. Só registre um responsável pela resposta se alguém tiver assumido a tarefa."
             }
           ],
-          "aula": 21
+          "aula": 21,
+          "mode": "script",
+          "preparation": "Use o roteiro e o caso dos dois projetos que estão na aula."
         },
         {
           "id": "week-3-day-21",
@@ -1712,7 +1808,9 @@
               "body": "Escreva uma linha ao lado do roteiro escolhido. Um exemplo é “Mantive a citação porque consegui localizar o combinado da Lia”. Deixe esse comentário fora do texto que vai copiar para o ChatGPT."
             }
           ],
-          "aula": 22
+          "aula": 22,
+          "mode": "comparison",
+          "preparation": "São duas conversas novas. Guarde a primeira pauta antes de abrir a segunda conversa."
         }
       ]
     },
@@ -1812,7 +1910,9 @@
               "body": "É a extensão de um arquivo de texto. Você pode abrir cada arquivo em um editor de texto e conferir o que foi escrito."
             }
           ],
-          "aula": 23
+          "aula": 23,
+          "mode": "local",
+          "preparation": "Comece com uma pasta vazia. No celular, organize os três textos em uma nota."
         },
         {
           "id": "week-4-day-23",
@@ -1882,7 +1982,9 @@
               "body": "Use só a planilha fictícia. Mesmo sem a coluna de nomes, as outras colunas podem identificar pessoas ou clientes."
             }
           ],
-          "aula": 24
+          "aula": 24,
+          "mode": "local",
+          "preparation": "Use a planilha CSV. No celular, conte as cores do quadro em uma nota."
         },
         {
           "id": "week-4-day-24",
@@ -1962,7 +2064,9 @@
               "body": "O registro de 14 de maio traz o combinado das duas horas para criação. Falta saber como isso funcionou para a Lia."
             }
           ],
-          "aula": 25
+          "aula": 25,
+          "mode": "local",
+          "preparation": "Use o arquivo de reuniões. No celular, registre as promessas e as respostas em uma nota."
         },
         {
           "id": "week-4-day-25",
@@ -2046,7 +2150,9 @@
               "body": "Volte às notas datadas. Uma mensagem de um recrutador, por exemplo, deixa em aberto o que a Lia pretende fazer."
             }
           ],
-          "aula": 26
+          "aula": 26,
+          "mode": "local",
+          "preparation": "Separe as notas de reuniões e a descrição do cargo. No celular, compare os trechos em uma nota."
         },
         {
           "id": "week-4-day-26",
@@ -2116,7 +2222,9 @@
               "body": "Leia cada abertura seguida da pergunta. Eu ficaria com a que ajuda a comparar as renovações sem prometer o que teria acontecido com outro desconto."
             }
           ],
-          "aula": 27
+          "aula": 27,
+          "mode": "local",
+          "preparation": "Use os relatos semanais e os eventos do trimestre. No celular, teste as três aberturas em uma nota."
         },
         {
           "id": "week-4-day-27",
@@ -2213,7 +2321,9 @@
               "body": "Use uma meta da planilha fictícia do Dia 23. Mostre o valor do indicador, a meta e a coluna de progresso. Confira antes o que vai aparecer na tela."
             }
           ],
-          "aula": 28
+          "aula": 28,
+          "mode": "local",
+          "preparation": "O pedido já traz os trechos das reuniões. No celular, prepare a demonstração em uma nota."
         },
         {
           "id": "week-4-day-28",
@@ -2280,7 +2390,9 @@
               "body": "Esse resultado vale só para os números fictícios do pedido. Se você quiser testar outra vez, use a mesma tarefa do curso e meça cada etapa."
             }
           ],
-          "aula": 29
+          "aula": 29,
+          "mode": "local",
+          "preparation": "Os tempos estão no pedido. No celular, faça as duas contas em uma nota."
         },
         {
           "id": "week-4-day-29",
@@ -2355,7 +2467,9 @@
               "body": "Como no Dia 21, mude uma instrução e compare as respostas ao mesmo caso. Guarde a versão que ficar mais fácil de conferir."
             }
           ],
-          "aula": 30
+          "aula": 30,
+          "mode": "local",
+          "preparation": "O combinado está no pedido. No celular, escreva o roteiro em uma nota."
         },
         {
           "id": "week-4-day-30",
@@ -2453,7 +2567,9 @@
               "body": "Eu guardaria a pergunta e a frase que usei para conferi-la. Quando mudar o caso, confira de novo se uma sustenta a outra."
             }
           ],
-          "aula": 31
+          "aula": 31,
+          "mode": "local",
+          "preparation": "O caso está no pedido. No celular, reúna os quatro itens em uma nota."
         }
       ]
     }

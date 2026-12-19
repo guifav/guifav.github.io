@@ -1,10 +1,11 @@
-# Comunicações de exemplo — sandbox fictício
+# Cinco exemplos de comunicação
 
 **Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
-Use pro Dia 11 (Como Eu Comunico) quando o exercício pedir 3 exemplos
-bons + 2 ruins de comunicação. Os bons aqui têm 3 estilos diferentes pra
-você não copiar um único — escolha o que mais se aproxima do seu jeito ou
-adapte.
+
+No Dia 11, compare um trecho de cada texto para escrever “Como eu comunico”.
+No Dia 13, use a versão do primeiro comunicado que está no pedido para
+resumir o resultado, o risco e a decisão. Os dois exercícios já trazem os
+trechos de que você precisa.
 
 ---
 

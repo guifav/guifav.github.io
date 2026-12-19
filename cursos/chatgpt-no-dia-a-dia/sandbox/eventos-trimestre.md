@@ -1,9 +1,9 @@
-# Eventos externos do trimestre — sandbox fictício (Q1 2026)
+# Eventos do primeiro trimestre de 2026
 
 **Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
-Use pro Dia 26 (QBR) como contexto externo que influenciou
-o trimestre. Conecta com [status-semanal-ficticio-trimestre.md](status-semanal-ficticio-trimestre.md)
-e [okrs-q3-time-ficticio.csv](okrs-q3-time-ficticio.csv).
+
+No Dia 26, compare as datas abaixo com os [relatos das 12 semanas](status-semanal-ficticio-trimestre.md).
+Use só esses dois arquivos para preparar a reunião da diretoria.
 
 ---
 
@@ -71,27 +71,3 @@ e [okrs-q3-time-ficticio.csv](okrs-q3-time-ficticio.csv).
 - **Felipe (Designer sênior)** abriu conversa sobre próximo nível de
   carreira (sênior → principal). Não tinha resposta pronta — fica como
   débito de Q2.
-
----
-
-## Como usar isto no QBR
-
-O exercício do Dia 26 pede 3 versões de narrativa do trimestre. Aqui
-estão 3 ganchos possíveis que cobrem o material acima:
-
-1. **Narrativa de defesa:** "Lançamos Hub, perdemos TransLogix por
-   timing de auditoria, e construímos o motor que segura o próximo
-   trimestre." — honesta, posiciona time como resiliente.
-
-2. **Narrativa de ataque:** "Hub no ar, Tier 2 respondendo, mas perdemos
-   um Tier 1 e o squad de growth ainda está abaixo. Q2 é sobre fechar
-   essa lacuna." — mais crítica, posiciona pra pedir recursos.
-
-3. **Narrativa de aprendizado:** "Q1 ensinou que o playbook de
-   retenção depende de SDR antes do incidente, não depois. Hub provou
-   timing; TransLogix expôs gap; Q2 endereça." — mais analítica, foca
-   em melhoria de processo.
-
-O Codex deve recomendar a (1) por ser mais sustentável em ambiente de
-diretoria; mas se o aluno responder "preciso de mais recursos", ele
-deveria recomendar (2).

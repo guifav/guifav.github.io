@@ -1,8 +1,9 @@
-# Status semanais — sandbox fictício (Q1 2026)
+# Relatos semanais do primeiro trimestre de 2026
 
 **Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
-Use pro Dia 26 (briefing de QBR) — 12 semanas de status que contam uma
-narrativa de trimestre completa (começou bem, riscou no meio, recuperou).
+
+No Dia 26, localize nas 12 semanas a decisão sobre o desconto, o cancelamento
+e o comunicado interno. Confira as datas nos [eventos do trimestre](eventos-trimestre.md).
 
 ---
 

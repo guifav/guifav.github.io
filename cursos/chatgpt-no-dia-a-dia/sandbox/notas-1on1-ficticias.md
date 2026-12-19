@@ -1,12 +1,12 @@
-# Notas de 1:1 — sandbox fictício
+# Notas de reuniões individuais
 
 **Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
-Pessoas, eventos e métricas são inventados. Há padrões plantados pro
-exercício do Dia 24 detectar — não leia o "Padrões plantados" no
-[README do sandbox](README.md) antes de fazer o exercício.
 
-Time fictício de 6 pessoas reportando direto pra você (gerência de
-Operações + Growth). Notas curtas, 4 semanas de cobertura.
+No Dia 10, os pedidos já trazem os fatos para escrever as fichas da Lia e
+do Pedro. No Dia 24, consulte as quatro reuniões da Lia para conferir as
+promessas. No Dia 25, compare os registros da Lia de 9 de abril e 14 de maio
+com a descrição do cargo dela. Deixe a conferência do [guia dos arquivos](README.md)
+para depois da prática.
 
 ---
 

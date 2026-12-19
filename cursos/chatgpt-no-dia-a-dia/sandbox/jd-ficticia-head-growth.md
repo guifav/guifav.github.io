@@ -1,8 +1,9 @@
-# Job Description — Head de Growth (sandbox fictício)
+# Descrição do cargo da Lia
 
 **Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
-Use pro Dia 25 (performance review) como referência de
-expectativa da função. Esta JD é da fictícia "Lia" das notas de 1:1.
+
+No Dia 25, procure a responsabilidade de contratar. Compare o que o cargo
+exige com as notas das reuniões da Lia de 9 de abril e 14 de maio.
 
 ---
 
@@ -72,17 +73,12 @@ desenvolvido e promovido ao menos 1 IC pra M2 + ter liderado ao menos
 em 2 trimestres consecutivos sem causa externa identificada; sinais
 fortes de fricção com pares (Produto, CS) que dependam dela.
 
----
+## Comentários sobre o caso fictício
 
-**Notas pra quem vai usar isto no Dia 25:**
+Lia contou que recebeu uma mensagem de um recrutador pelo LinkedIn.
 
-A função descrita aqui dá pra calibrar:
-- "estava no nível?" (cumpriu KPIs? sustentou time?)
-- "passou do nível?" (entregou cross-area? desenvolveu IC?)
-- "abaixo do nível?" (falhou KPIs sem causa externa? perdeu time?)
+Uma hipótese é que Lia esteja pensando em mudar de emprego. A mensagem
+por si só não revela o que ela pretende fazer.
 
-A Lia das notas de 1:1 cumpriu MQL acima da meta, mas não fechou squad
-de SDR (4 reprovações em referência — causa parcialmente externa) e
-está dando sinais de saída (mensagem de recrutador no LinkedIn).
-
-Material rico pra rascunhar um review com nuance.
+Deixe esse relato fora do exercício do Dia 25. Compare a responsabilidade
+de contratar apenas com os registros de 9 de abril e 14 de maio.
