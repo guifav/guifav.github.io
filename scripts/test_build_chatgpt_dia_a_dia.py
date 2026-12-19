@@ -9,6 +9,8 @@ from html import unescape
 import re
 from unittest.mock import patch
 
+import html5lib
+
 import build_chatgpt_dia_a_dia as curso
 
 
@@ -30,6 +32,59 @@ class TestCurso(unittest.TestCase):
     def article(self, n):
         page = self.pages[f'dia/{self.days[n]["id"]}/index.html']
         return page.split('<article class="dia">')[1].split('</article>')[0]
+
+    def test_controles_dependem_do_cliente_inclusive_se_ele_nao_chegar(self):
+        for path, page in self.pages.items():
+            if not path.endswith("index.html") or path.startswith("sandbox/"):
+                continue
+            for scripting in (True, False):
+                with self.subTest(path=path, scripting=scripting):
+                    doc = html5lib.parse(page, namespaceHTMLElements=False, scripting=scripting)
+                    main = doc.find(".//main")
+                    def visible(node):
+                        if "hidden" in node.attrib or node.tag in ("template", "noscript"):
+                            return
+                        yield node
+                        for child in node:
+                            yield from visible(child)
+
+                    nodes = list(visible(main))
+                    self.assertFalse([n.tag for n in nodes if n.tag in ("button", "select", "input", "progress")])
+                    self.assertTrue(any(n.tag == "a" and n.get("href") for n in nodes))
+                    manual = " ".join(n.text or "" for n in nodes if "data-manual" in n.attrib)
+                    if "data-opcao" in main.attrib:
+                        self.assertIn("JavaScript", manual)
+                        self.assertIn("email", manual)
+                        continue
+                    self.assertIn("anote", manual)
+                    self.assertNotIn("value", main.find(".//progress").attrib)
+                    self.assertIn("Carregando", main.find(".//*[@id='contagem']").text)
+                    login = main.find(".//*[@id='entrar']").text
+                    for provider in ("Google", "LinkedIn"):
+                        self.assertIn(provider, login)
+                    self.assertIn("hidden", main.find(".//*[@id='convite']").attrib)
+                    self.assertIn(main.find(".//a[@href='/privacidade/#cursos']"), nodes)
+                    if path == "index.html":
+                        self.assertEqual(sum("data-aula" in n.attrib for n in nodes), 31)
+                        continue
+                    self.assertIn("selecione", manual)
+                    self.assertIn("copie", manual)
+                    if path == "dia/week-1-day-0/index.html":
+                        self.assertIn("trilha", manual)
+                    self.assertIn(main.find(".//nav[@class='paginacao']/a"), nodes)
+                    for prompt in main.findall(".//div[@class='prompt-body']"):
+                        self.assertIn(prompt, nodes)
+                    for panel in main.findall(".//*[@role='tabpanel']"):
+                        self.assertIn(panel, nodes)
+
+    def test_estado_e_nova_tentativa_ao_lado_do_botao(self):
+        for day in self.days:
+            doc = html5lib.parse(self.pages[f'dia/{day["id"]}/index.html'], namespaceHTMLElements=False)
+            box = doc.find(".//div[@class='concluir']")
+            state = box.find("./p[@role='status']")
+            self.assertIsNotNone(state)
+            self.assertEqual(box.find("./button[@data-marcar]").get("aria-describedby"), state.get("id"))
+            self.assertIn("hidden", box.find("./button[@id='tentar-aula']").attrib)
 
     def test_ordem_da_abertura_e_metodo_recolhido(self):
         page = self.pages["index.html"]

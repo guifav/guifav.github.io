@@ -88,8 +88,14 @@ def prompt(b):
                     f'placeholder="{plain(slot["default"])}" size="{min(24,len(slot["default"])+2)}">')
     text = "".join(x if i % 2 else inline(x, links=False) for i, x in enumerate(parts))
     return (f'<section class="prompt" data-clarity-mask="true"><h3>{plain(b["label"])}</h3>'
-            f'<div class="prompt-body">{text}</div><button type="button" data-copy>Copiar prompt</button>'
+            f'<div class="prompt-body">{text}</div>'
             '<span role="status"></span></section>')
+
+
+def manual_help(text):
+    # O navegador com JS habilitado ignora noscript mesmo quando o cliente falha.
+    message = plain(text)
+    return f'<noscript><p>{message}</p></noscript><p data-manual>{message}</p>'
 
 
 def diagnostic(b):
@@ -104,7 +110,7 @@ def diagnostic(b):
         options.append(f'<option value="{esc(track["id"])}">{name}</option>')
     check({t["id"] for t in b["tracks"]} == TRACKS, "Trilha repetida")
     return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2>{"".join(tasks)}'
-            f'<noscript><p>{plain(b["noScript"])}</p></noscript>'
+            f'{manual_help(b["noScript"])}'
             f'<form id="diagnostico" autocomplete="off" hidden><p>{inline(b["instructions"])}</p>'
             '<label>Trilha<select name="track" required><option value="">Escolha uma trilha</option>'
             f'{"".join(options)}</select></label><button type="submit">Salvar minha trilha</button>'
@@ -208,16 +214,18 @@ def index(program):
 
 def optin():
     key, = re.findall(r'data-sitekey="([A-Za-z0-9_-]+)"', (ROOT / "index.html").read_text())
-    return f"""<section class="emails" id="emails" data-clarity-mask="true">
+    return f"""<section class="emails" id="emails" aria-label="Emails do curso" data-clarity-mask="true">
+<div id="convite" hidden>
 <h2>Uma aula por email</h2>
 <p>Receba as aulas e os lembretes do curso. Você pode parar quando quiser, aqui ou pelo link em cada email.</p>
+</div>
 <form id="email-curso" hidden>
 <label>Seu email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
 <div data-turnstile="{key}"></div>
 <button>Receber as aulas por email</button>
 </form>
 <button type="button" id="preferencia" hidden>Receber as aulas por email</button>
-<p role="status"></p><a href="/privacidade/#cursos">Como uso seus dados</a>
+<p role="status" tabindex="-1"></p><a href="/privacidade/#cursos">Como uso seus dados</a>
 </section>"""
 
 
@@ -249,9 +257,8 @@ def lesson_blocks(day, week, files):
 
 def lesson(program, day, days, week):
     n = day["aula"]
-    manual = ""
-    if "noScript" in week:
-        manual = f'<noscript><p>{plain(week["noScript"])}</p></noscript>'
+    manual = manual_help(week.get("noScript", "Sem JavaScript, selecione e copie o texto pelo navegador. "
+                                  "Ao terminar, anote a conclusão da aula na sua nota."))
     notice = ""
     if "notice" in week:
         notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{plain(week["notice"])}</p></aside>\n'
@@ -270,7 +277,11 @@ def lesson(program, day, days, week):
 {notice}{lesson_blocks(day, week, program["files"])}
 <section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
 {''.join(notes)}
-<div class="concluir"><button type="button" data-marcar="{n}" aria-pressed="false" disabled>Marcar como concluída</button></div>
+<div class="concluir" hidden>
+<button type="button" data-marcar="{n}" aria-describedby="estado-aula" disabled>Carregando progresso…</button>
+<p id="estado-aula" role="status"></p>
+<button type="button" id="tentar-aula" aria-describedby="estado-aula" hidden>Tentar de novo</button>
+</div>
 <nav class="paginacao" aria-label="Aulas">{prev}{nxt}</nav>
 </article>"""
 
@@ -282,6 +293,7 @@ def landing(program, days):
 <a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
 <a href="#aulas">Ver as 31 aulas</a></div>
 <p class="orientacao">{plain(program["orientation"])}</p>
+<p data-manual>Você pode abrir qualquer aula pelos links abaixo. Sem JavaScript, anote onde parou para continuar depois.</p>
 </header>
 {index(program)}"""
 
@@ -300,6 +312,8 @@ def render(parts, program, days, day=None, week=None):
     manual = ""
     if week and week["id"] == "week-1":
         manual = '<noscript><style>[data-copy], .concluir, .progresso, #emails { display: none }</style></noscript>'
+    if day:
+        manual += '<noscript><style>[data-manual] { display: none }</style></noscript>'
     return f"""<!DOCTYPE html>
 <html lang="pt-BR" data-curso-texto="{SLUG}">
 <head>
@@ -327,13 +341,14 @@ def render(parts, program, days, day=None, week=None):
       <div class="leitura{'' if day else ' abertura'}">
         {body}
         <aside class="apoio">
-          <section class="progresso">
+          <section class="progresso" hidden>
             <h2>Seu progresso</h2>
-            <p id="contagem">31 aulas abertas</p>
-            <progress value="0" max="31" aria-labelledby="contagem"></progress>{'' if day else progress_map(days)}
-            <p id="estado" role="status">Sem login, o progresso fica neste navegador.</p>
-            <button type="button" id="entrar" hidden>Entrar</button>
-            <button type="button" id="tentar" hidden>Tentar de novo</button>
+            <p id="contagem" tabindex="-1">Carregando progresso…</p>
+            <progress max="31" aria-labelledby="contagem"></progress>{'' if day else progress_map(days)}
+            <p id="estado" role="status"></p>
+            <button type="button" id="tentar" aria-describedby="estado" hidden>Tentar de novo</button>
+            <button type="button" id="entrar" aria-describedby="estado-login" hidden>Entrar com Google ou LinkedIn</button>
+            <p id="estado-login" role="status"></p>
           </section>
           {optin()}
           <a href="{BASE}sandbox/">Arquivos para praticar</a>
@@ -370,7 +385,8 @@ def private_page(parts, action):
 <p class="rotulo">{NAME}</p>
 <h1>{title}</h1>
 <p>{message}</p>
-<button type="button" disabled>{title}</button>
+<p data-manual>Para continuar, ative o JavaScript e abra de novo o link do email.</p>
+<button type="button" hidden>{title}</button>
 <p role="status"></p>
 <a href="{BASE}">Voltar ao curso</a>
 </main>
