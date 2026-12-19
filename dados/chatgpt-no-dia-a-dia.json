@@ -1307,6 +1307,7 @@
       "theme": "Um assistente para as tarefas que se repetem",
       "summary": "Prepare a conversa com a Lia e guarde o roteiro. Use as mesmas instruções para resumir a semana, revisar um email, conversar com a equipe e comparar opções. Depois, mude uma instrução e teste de novo.",
       "requirements": "Use uma conversa do ChatGPT e uma nota à parte para guardar o roteiro do assistente.",
+      "durationNote": "No teste, uma voz sintética leu a aula até o critério de conclusão, a resposta e a versão revisada. Incluímos a espera pelo ChatGPT, a releitura do caso e a conferência em voz alta. No Dia 21, foram duas conversas. Reserve tempo extra para pensar, digitar, usar o navegador e fazer as atividades opcionais.",
       "sharedPrompt": {
         "type": "prompt-fillable",
         "label": "Roteiro do assistente",
@@ -1317,6 +1318,7 @@
         {
           "id": "week-3-day-15",
           "weekdayLabel": "Dia 15",
+          "durationMinutes": 6,
           "title": "Monte e teste seu assistente",
           "subtitle": "Guarde as instruções do assistente e teste o roteiro com as notas fictícias da Lia. Que pergunta você levaria para a reunião?",
           "blocks": [
@@ -1333,6 +1335,10 @@
             {
               "type": "paragraph",
               "content": "Seu assistente é um roteiro que você guarda numa nota fora do ChatGPT. Você escreve as instruções uma vez e troca o caso a cada uso. Ao colar os dois juntos, você pode começar uma conversa do zero, sem depender da memória do ChatGPT."
+            },
+            {
+              "type": "paragraph",
+              "content": "O roteiro basta para todas as práticas da semana. No Dia 21, mostro um teste opcional com um plugin."
             },
             {
               "type": "numbered",
@@ -1387,6 +1393,7 @@
         {
           "id": "week-3-day-16",
           "weekdayLabel": "Dia 16",
+          "durationMinutes": 5,
           "title": "Resuma a semana para a diretoria",
           "subtitle": "Resuma para a diretoria a semana fictícia de José e Sandra. Confira o que foi entregue e o que ainda depende de aprovação.",
           "blocks": [
@@ -1480,6 +1487,7 @@
         {
           "id": "week-3-day-17",
           "weekdayLabel": "Dia 17",
+          "durationMinutes": 6,
           "title": "Revise o email sobre o atraso",
           "subtitle": "Marque a frase que você mudaria no email fictício sobre a contratação. Compare sua escolha com a do assistente e reescreva a abertura.",
           "blocks": [
@@ -1575,6 +1583,7 @@
         {
           "id": "week-3-day-18",
           "weekdayLabel": "Dia 18",
+          "durationMinutes": 5,
           "title": "Fale com João sobre interrupções",
           "subtitle": "Na reunião fictícia de planejamento, João interrompeu a apresentação. Escreva o que ele fez, como isso afetou você e o que quer perguntar a ele.",
           "blocks": [
@@ -1668,6 +1677,7 @@
         {
           "id": "week-3-day-19",
           "weekdayLabel": "Dia 19",
+          "durationMinutes": 6,
           "title": "Aceitar ou recusar o projeto?",
           "subtitle": "Na decisão fictícia sobre liderar um projeto, compare o custo de aceitar com o de recusar. Anote o que você precisa saber antes de responder.",
           "blocks": [
@@ -1762,6 +1772,7 @@
         {
           "id": "week-3-day-20",
           "weekdayLabel": "Dia 20",
+          "durationMinutes": 6,
           "title": "Prepare a pauta da diretoria",
           "subtitle": "Prepare a pauta da reunião fictícia com a diretoria. Que pergunta ajuda a decidir se vale pausar um projeto para dar espaço a outro?",
           "blocks": [
@@ -1856,6 +1867,7 @@
         {
           "id": "week-3-day-21",
           "weekdayLabel": "Dia 21",
+          "durationMinutes": 8,
           "title": "Teste uma mudança no roteiro",
           "subtitle": "Use o caso fictício da Lia para comparar duas pautas. Mude uma instrução e confira se ficou mais fácil identificar de onde veio a pergunta.",
           "blocks": [
@@ -1927,6 +1939,48 @@
             {
               "type": "paragraph",
               "content": "**Pode marcar a aula como concluída** quando tiver as duas pautas e uma nota sobre o que mudou ou ficou igual. Guarde o roteiro que funcionou melhor. Em caso de empate, eu ficaria com o mais curto."
+            },
+            {
+              "type": "subheading",
+              "text": "Teste opcional com um plugin"
+            },
+            {
+              "type": "paragraph",
+              "content": "Se não quiser salvar um rascunho, fique com o roteiro. Faça o mesmo se a opção não aparecer ou se o ChatGPT pedir pagamento, instalação ou permissões."
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Use só dados fictícios",
+              "body": "No teste de 18 de dezembro de 2026 no Brasil, usamos o ChatGPT na web em português, com login no plano Gratuito. Mesmo no Chat temporário, o rascunho privado ficou salvo na lista de plugins. A tela avisava que o chat podia usar memória, plugins e instruções personalizadas e que, por segurança, uma cópia da conversa podia ficar guardada por até 30 dias."
+            },
+            {
+              "type": "paragraph",
+              "content": "Vamos testar uma única tarefa do seu assistente. Com as mesmas notas, que pauta o plugin prepara para a reunião com a Lia?"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Na barra lateral, abra “Plugins”. Clique em “Adicionar” e depois em “Criar plugin”.",
+                "Na conversa com o Plugin Creator, mantenha o pedido já preenchido. Se o campo vier vazio, digite “me ajude a criar um plugin”. Ainda não envie.",
+                "Deixe um espaço no fim do pedido, cole o texto do quadro abaixo e envie tudo junto."
+              ]
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Acrescente ao pedido",
+              "body": "privado de teste chamado Pauta de treino. Use somente as instruções abaixo, sem personalização ou memória. Crie apenas o rascunho, sem instalar, publicar, acessar serviços externos ou conectar aplicativos. Uma única habilidade de texto deve preparar a pauta de uma reunião fictícia a partir das notas que eu colar. Faça uma pergunta aberta ligada a um combinado e sugira uma ação de apoio. Cite a frase exata das notas que sustenta a pergunta. Quando faltar informação, avise. Use português brasileiro."
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Na resposta, abra o link “Pauta de treino”. Na página do plugin, clique em “Testar no chat”.",
+                "Mantenha “Pauta de treino” selecionado. Substitua só o texto inicial pelo conteúdo do quadro “O caso da Lia” desta aula e envie."
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": "Compare com a pauta que você guardou em “Depois”. A pergunta deixa a Lia contar como foi reservar as duas horas? O apoio faz sentido com a vaga aberta? Confira se a pauta cita o combinado palavra por palavra."
             },
             {
               "type": "subheading",

@@ -1131,7 +1131,7 @@ test('#321 retry preserva a duração da primeira pendência após mudança e re
     assert.doesNotMatch(primeira.body.subject, /\d+\s*min/i);
     for (const parte of [primeira.body.text, primeira.body.html]) {
       assert.ok(parte.includes(pendente.url));
-      assert.match(parte, /Próxima aula pendente · Dia 1\b.*?Prática principal · 7 min.*?Abrir a aula do Dia 1\b/s);
+      assert.match(parte, /Próxima aula pendente · Dia 1\b.*?Prática principal · 7 min no teste em voz alta.*?Abrir a aula do Dia 1\b/s);
       assert.doesNotMatch(parte, /15 min/);
     }
     AULAS[1].durationMinutes = 11;
@@ -1378,6 +1378,7 @@ for (const tipo of ['aula','nudge'] as const) {
         orientacao: 'Compare a pauta sugerida para a reunião com as notas fictícias da Lia. Que pergunta faz sentido à luz do que ela contou?',
       };
       Object.assign(dias[0], anterior);
+      delete dias[0].durationMinutes;
       s.responder(falha);
       await capturaErros(async () => {
         if (tipo === 'aula') await s.aula(24);
@@ -1386,6 +1387,7 @@ for (const tipo of ['aula','nudge'] as const) {
       const [primeira] = s.mensagens;
       for (const parte of [primeira.body.text, primeira.body.html]) {
         assert.ok(parte.includes(anterior.titulo) && parte.includes('GPTs personalizados'));
+        assert.doesNotMatch(parte, /Prática principal|\d+\s*min(?:utos?)?\b/i);
         if (tipo === 'nudge') assert.ok(parte.includes(anterior.orientacao));
       }
       if (tipo === 'aula') assert.ok(primeira.body.subject.includes(dias[1].titulo));

@@ -64,7 +64,7 @@ function conferirTempo(m: ReturnType<typeof cursoEmail>, destino?: Dia) {
   const linhas = m.text.split('\n\n');
   assert.doesNotMatch(m.subject, tempo);
   assert.deepEqual(linhas.filter(p => tempo.test(p)),
-    minutos === undefined ? [] : ['Prática principal · ' + minutos + ' min']);
+    minutos === undefined ? [] : ['Prática principal · ' + minutos + ' min no teste em voz alta']);
   return linhas.slice(2, -7).filter(p => !tempo.test(p));
 }
 

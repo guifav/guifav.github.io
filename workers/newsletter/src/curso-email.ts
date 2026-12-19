@@ -144,7 +144,7 @@ export function cursoEmail(modelo: Modelo, aula: number, feitas: number | null, 
   const { id, dados } = referencia ?? referenciaAula(modelo, aula, proxima);
   const nome = identificar(dados);
   const abrir = (assunto: string, ...corpo: string[]) => {
-    if (dados.durationMinutes !== undefined) corpo.push(`Prática principal · ${dados.durationMinutes} min`);
+    if (dados.durationMinutes !== undefined) corpo.push(`Prática principal · ${dados.durationMinutes} min no teste em voz alta`);
     if (dados.aviso) corpo.push('As aulas da Semana 3 estão em atualização. Se você não encontrar os GPTs personalizados, pule a configuração e use as instruções como roteiro em uma conversa comum, com dados fictícios.');
     return montar(assunto, [...corpo, ...progresso(feitas)],
       [{ texto: `Abrir a aula do ${dados.dia}`, url: urlDia(id) }], sair);

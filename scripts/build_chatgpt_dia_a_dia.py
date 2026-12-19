@@ -167,21 +167,26 @@ def path(day):
 def practice_time(day, *, in_index=False):
     if "durationMinutes" not in day:
         return ""
-    label = f'Prática principal · {day["durationMinutes"]} min'
+    label = f'Prática principal · {day["durationMinutes"]} min no teste em voz alta'
     return f"<br>{label}" if in_index else f"<p>{label}</p>"
 
 
 def index(program):
     weeks = []
     for w in program["weeks"]:
-        optional = "".join(f" {key}" for key in ("notice", "noScript", "sharedPrompt") if key in w)
+        optional = "".join(f" {key}" for key in ("notice", "noScript", "sharedPrompt", "durationNote") if key in w)
         fields(w, "id weekLabel theme summary requirements days" + optional)
+        timing = ""
+        if "durationNote" in w:
+            note = plain(w["durationNote"])
+            if any("durationMinutes" in d for d in w["days"]):
+                timing = f"<p>{note}</p>"
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
                         f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}{practice_time(d, in_index=True)}</b>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
         weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
                      f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p>'
-                     f'<p class="dica">{plain(w["requirements"])}</p><ol>{links}</ol></section>')
+                     f'<p class="dica">{plain(w["requirements"])}</p>{timing}<ol>{links}</ol></section>')
     return '<div id="aulas">' + "\n".join(weeks) + '</div>'
 
 

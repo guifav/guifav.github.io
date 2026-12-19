@@ -11,6 +11,10 @@ import build_chatgpt_dia_a_dia as curso
 
 AVISO = "Aviso de teste antes das atividades."
 TEMPO = r"(?i)Prática principal · |(?:\b|\d)min(?:utos?)?\b"
+LEMBRETE_PLUGIN = ("O roteiro basta para todas as práticas da semana. "
+                   "No Dia 21, mostro um teste opcional com um plugin.")
+TESTE_PLUGIN = "<h2>Teste opcional com um plugin</h2>"
+COMPARTILHAR = "<h2>Se quiser compartilhar</h2>"
 
 
 class TestCurso(unittest.TestCase):
@@ -64,7 +68,7 @@ class TestCurso(unittest.TestCase):
                     article = page.split('<article class="dia">')[1].split('</article>')[0]
                     header = article.split('<header>')[1].split('</header>')[0]
                     if "durationMinutes" in day:
-                        label = f'Prática principal · {day["durationMinutes"]} min'
+                        label = f'Prática principal · {day["durationMinutes"]} min no teste em voz alta'
                         self.assertIn(f">{label}<", link)
                         self.assertIn(f"<p>{label}</p>", header.split('<noscript>')[0])
                         index = index.replace(label, "", 1)
@@ -96,6 +100,36 @@ class TestCurso(unittest.TestCase):
         for n, day in enumerate(days, 1):
             day["durationMinutes"] = n
         self.check_durations(program, curso.build(program))
+
+    def test_metodo_do_teste_antes_das_sete_aulas_da_semana_3(self):
+        program = copy.deepcopy(self.program)
+        week = program["weeks"][2]
+        for w in program["weeks"]:
+            for day in w["days"]:
+                day.pop("durationMinutes", None)
+        before = curso.build(program)
+        self.assertNotIn("voz sintética", before["index.html"])
+        for n, day in enumerate(week["days"], 41):
+            day["durationMinutes"] = n
+        pages = curso.build(program)
+        index = pages["index.html"]
+        sections = re.findall(r'<section class="semana">(.*?)</section>', index, re.S)
+        method = sections[2].split("<ol>")[0]
+        self.assertEqual(index.count("voz sintética"), 1)
+        self.assertIn(f'<p>{week["durationNote"]}</p>', method)
+        for detail in ("voz sintética", "aula", "resposta", "releitura do caso", "conferência", "versão revisada",
+                       "espera pelo ChatGPT", "duas conversas", "Dia 21", "pensar", "digitar", "navegador", "opcionais"):
+            self.assertIn(detail, week["durationNote"])
+        self.check_durations(program, pages)
+        self.assertEqual({p for p in before if pages[p] != before[p]},
+                         {"index.html"} | {f'dia/{d["id"]}/index.html' for d in week["days"]})
+        for day in week["days"]:
+            path = f'dia/{day["id"]}/index.html'
+            label = f'<p>Prática principal · {day["durationMinutes"]} min no teste em voz alta</p>'
+            self.assertEqual(pages[path].replace(label, "", 1), before[path])
+        week["durationNote"] = "<b>Tempo</b>"
+        with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
+            curso.build(program)
 
     def test_rejeita_duracao_invalida_e_campos_desconhecidos(self):
         program = copy.deepcopy(self.program)
@@ -206,10 +240,63 @@ class TestCurso(unittest.TestCase):
                 self.assertIn(self.days[n]["title"], section)
                 self.assertNotIn('aria-label="Aviso da semana"', article)
                 text = unescape(re.sub(r"<[^>]+>", " ", section + article))
-                self.assertNotRegex(text, r"(?i)\bGPTs?\b|plugins?|em atualização|\bplano pago\b|\bFree\b|"
+                self.assertNotRegex(text, r"(?i)\bGPTs?\b|em atualização|\bplano pago\b|\bFree\b|"
+                                          r"\bconfigur\w*|\bobrigatóri[oa]s?\b|\b(ative|instale|conecte)\b|"
                                           r"[—–:;{}]|\bamanhã\b")
+                if n == 15:
+                    article = article.replace(f"<p>{LEMBRETE_PLUGIN}</p>", "", 1)
+                elif n == 21:
+                    main, _, sharing = self.partes_dia_21()
+                    article = main + sharing
+                self.assertNotRegex(section + article, r"(?i)plugins?|Pauta de treino|Testar no chat")
                 self.assertRegex(self.days[n]["subtitle"], r"fictíci")
                 self.assertIn("Pode marcar", article)
+
+    def test_dia_15_apresenta_o_roteiro_e_a_opcao_antes_da_pratica(self):
+        opening = self.article(15).split("<ol>", 1)[0]
+        self.assertIn(f"<p>{LEMBRETE_PLUGIN}</p>", opening)
+
+    def partes_dia_21(self):
+        article = self.article(21)
+        self.assertEqual(article.count(TESTE_PLUGIN), 1)
+        main, rest = article.split(TESTE_PLUGIN)
+        self.assertEqual(rest.count(COMPARTILHAR), 1)
+        optional, sharing = rest.split(COMPARTILHAR)
+        self.assertIn("18 de dezembro de 2026", optional)
+        return main, optional, sharing
+
+    def test_dia_21_plugin_opcional_depois_da_conclusao_sem_js(self):
+        main, optional, sharing = self.partes_dia_21()
+        self.assertIn("Pode marcar a aula como concluída", main)
+        self.assertIn("Antes de apresentar o resultado", sharing)
+        self.assertNotRegex(optional, r"\bhidden\b|<input|<script|data-slot|data-for|<details")
+        self.assertNotRegex(optional, r"(?i)Pode marcar|compartilh|exclua|apague")
+        self.assertIn("uma única tarefa do seu assistente", optional)
+        self.assertEqual(optional.count('class="prompt"'), 1)
+        setup, prompt = optional.split('<section class="prompt"')
+        prompt, comparison = prompt.split("</section>")
+        warning, steps = setup.split("<ol>")
+        for detail in ("fique com o roteiro", "não quiser salvar", "opção não aparecer",
+                       "pagamento", "instalação", "permissões", "Brasil", "web em português", "login no plano Gratuito"):
+            self.assertIn(detail, warning)
+        notice = warning.split('<aside class="dica warning">')[1].split("</aside>")[0]
+        for detail in ("dados fictícios", "rascunho privado ficou salvo", "lista de plugins", "Chat temporário"):
+            self.assertIn(detail, notice)
+        self.assertNotIn("Criar plugin", warning)
+        self.assertRegex(steps, r"barra lateral.*“Plugins”.*“Adicionar”.*“Criar plugin”.*Plugin Creator")
+        self.assertRegex(steps, r"preenchido.*vazio.*“me ajude a criar um plugin”.*um espaço.*cole.*envie")
+        self.assertEqual(re.findall(r'<div class="prompt-body">(.*?)</div>', prompt, re.S), [
+            "privado de teste chamado Pauta de treino. Use somente as instruções abaixo, sem personalização "
+            "ou memória. Crie apenas o rascunho, sem instalar, publicar, acessar serviços externos ou conectar "
+            "aplicativos. Uma única habilidade de texto deve preparar a pauta de uma reunião fictícia a partir "
+            "das notas que eu colar. Faça uma pergunta aberta ligada a um combinado e sugira uma ação de apoio. "
+            "Cite a frase exata das notas que sustenta a pergunta. Quando faltar informação, avise. "
+            "Use português brasileiro."
+        ])
+        self.assertRegex(comparison, r"link “Pauta de treino”.*“Testar no chat”.*selecionado.*"
+                                     r"só o texto inicial.*“O caso da Lia” desta aula")
+        for detail in ("Compare", "“Depois”", "duas horas", "apoio", "palavra por palavra"):
+            self.assertIn(detail, comparison)
 
     def test_roteiro_unico_e_caso_completo_mesmo_fora_de_ordem_sem_js(self):
         cases = {
@@ -228,8 +315,11 @@ class TestCurso(unittest.TestCase):
         for n in reversed(cases):
             with self.subTest(day=n):
                 self.assertEqual(self.days[n]["blocks"].count({"type": "shared-prompt"}), 1)
-                main = self.article(n).split('<section class="resumo">')[0].split(' data-for=')[0]
-                self.assertNotRegex(main, r"\bhidden\b|<input|<script|data-slot|<details")
+                if n == 21:
+                    main, _, _ = self.partes_dia_21()
+                else:
+                    main = self.article(n).split('<section class="resumo">')[0].split(' data-for=')[0]
+                self.assertNotRegex(main, r"\bhidden\b|<input|<script|data-slot|data-for|<details")
                 self.assertLess(main.index('class="dica warning"'), main.index("<ol>"))
                 self.assertLess(main.index("</ol>"), main.index('class="prompt"'))
                 self.assertIn("conversa nova", main)
@@ -241,13 +331,12 @@ class TestCurso(unittest.TestCase):
                 self.assertEqual(unescape(bodies[0]), script)
                 for fact in cases[n]:
                     self.assertIn(fact, bodies[1])
-                self.assertIn("Confira", main)
-                self.assertIn("Pode marcar", main)
+                self.assertLess(main.rindex('class="prompt-body"'), main.index("Confira o resultado"))
+                self.assertLess(main.index("Confira o resultado"), main.index("Pode marcar"))
                 if n == 21:
                     self.assertEqual(unescape(bodies[1]), case)
                     self.assertIn("frase exata", bodies[2])
                     self.assertIn("antes e depois", main)
-                    self.assertLess(main.index("Pode marcar"), main.index("Se quiser compartilhar"))
 
     def test_alterar_roteiro_muda_so_as_sete_aulas(self):
         modified = copy.deepcopy(self.program)
