@@ -22,8 +22,7 @@ NAME = "ChatGPT no dia a dia"
 OS = {"mac": "Mac", "windows": "Windows"}
 SLOTS = {"jobTitle", "workplace"}
 SANDBOX = {f.name: f.read_text() for f in DATA.iterdir() if f.suffix in {".md", ".csv"}}
-DIAG = json.loads((DATA / "diagnostico.json").read_text())
-TRACKS = {t["id"] for t in DIAG["tracks"]}
+TRACKS = {"people-heavy", "produto-ops", "comercial"}
 
 
 def asset(name):
@@ -46,7 +45,7 @@ def plain(s):
     return esc(s)
 
 
-def inline(s):
+def inline(s, *, links=True):
     def link(m):
         name = m[1].rstrip(".")
         check(name in SANDBOX, "Arquivo desconhecido")
@@ -60,7 +59,11 @@ def inline(s):
         if i % 2:
             check(part.strip(), "Negrito vazio")
         text = plain(part) if part.strip() else part
-        text = re.sub(BASE + r"sandbox/([a-zA-Z0-9_.-]+)", link, text)
+        if links:
+            text = re.sub(BASE + r"sandbox/([a-zA-Z0-9_.-]+)", link, text)
+            # Só o endereço completo e isolado, depois de validar e escapar a prosa.
+            text = re.sub(r"(?<!\S)https://chatgpt\.com/(?=[.,!?]?(?:\s|$))",
+                          '<a href="https://chatgpt.com/">https://chatgpt.com/</a>', text)
         result.append(f"<strong>{text}</strong>" if i % 2 else text)
     return "".join(result)
 
@@ -79,27 +82,29 @@ def prompt(b):
         slot = slots[parts[i]]
         parts[i] = (f'<input data-slot="{slot["key"]}" aria-label="{plain(slot["label"])}" autocomplete="off" '
                     f'placeholder="{plain(slot["default"])}" size="{min(24,len(slot["default"])+2)}">')
-    text = "".join(x if i % 2 else inline(x) for i, x in enumerate(parts))
+    text = "".join(x if i % 2 else inline(x, links=False) for i, x in enumerate(parts))
     return (f'<section class="prompt" data-clarity-mask="true"><h3>{plain(b["label"])}</h3>'
             f'<div class="prompt-body">{text}</div><button type="button" data-copy>Copiar prompt</button>'
             '<span role="status"></span></section>')
 
 
-def diagnostic():
-    questions = []
-    for q in DIAG["questions"]:
-        answers = "".join(f'<option value="{esc(k)}">{esc(v)}</option>' for k, v in q["options"].items())
-        questions.append(f'<label>{esc(q["label"])}<select name="{q["id"]}" required>'
-                         f'<option value="">Escolha uma opção</option>{answers}</select></label>')
-    tracks = "".join(f'<section data-result="{t["id"]}" hidden><h3>{esc(t["name"])}</h3>'
-                     f'<p>{esc(t["tagline"])}</p></section>' for t in DIAG["tracks"])
-    hints = "".join(f'<p data-hint="{k}" hidden>{esc(v)}</p>' for k, v in DIAG["hints"].items())
-    return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2><form id="diagnostico" hidden>'
-            f'{"".join(questions)}<button>Descobrir minha trilha</button></form>'
-            f'<div id="resultado" tabindex="-1" hidden>{tracks}<p>{esc(DIAG["safetyNotice"])}</p>{hints}'
-            '<button type="button" data-redo>Refazer diagnóstico</button></div>'
-            '<p>A trilha e a data ficam só neste navegador.</p>'
-            '<label>Quando você quer começar? <input type="date" id="compromisso"></label></section>')
+def diagnostic(b):
+    fields(b, "type tracks instructions actions noScript")
+    tasks, options = [], []
+    check(isinstance(b["tracks"], list) and len(b["tracks"]) == len(TRACKS), "Trilhas incompletas")
+    for track in b["tracks"]:
+        fields(track, "id name task")
+        check(isinstance(track["id"], str) and track["id"] in TRACKS, "Trilha desconhecida")
+        name = plain(track["name"])
+        tasks.append(f'<p><strong>{name}</strong> · {plain(track["task"])}</p>')
+        options.append(f'<option value="{esc(track["id"])}">{name}</option>')
+    check({t["id"] for t in b["tracks"]} == TRACKS, "Trilha repetida")
+    return (f'<section class="trilha" data-clarity-mask="true"><h2>Sua trilha</h2>{"".join(tasks)}'
+            f'<noscript><p>{plain(b["noScript"])}</p></noscript>'
+            f'<form id="diagnostico" autocomplete="off" hidden><p>{inline(b["instructions"])}</p>'
+            '<label>Trilha<select name="track" required><option value="">Escolha uma trilha</option>'
+            f'{"".join(options)}</select></label><button type="submit">Salvar minha trilha</button>'
+            f'<p id="resultado" role="status"></p><p>{inline(b["actions"])}</p></form></section>')
 
 
 def block(b):
@@ -116,8 +121,7 @@ def block(b):
     if kind == "prompt-fillable":
         return prompt(b)
     if kind == "diagnostic":
-        fields(b, "type")
-        return diagnostic()
+        return diagnostic(b)
     if kind in {"callout", "track-callout"}:
         attr = ""
         fields(b, "type variant title body" + (" tracks" if kind == "track-callout" else ""))
@@ -266,6 +270,9 @@ def render(parts, program, days, day=None, week=None):
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
     body = lesson(day, days, week) if day else landing(program, days)
+    manual = ""
+    if week and week["id"] == "week-1":
+        manual = '<noscript><style>[data-copy], .concluir, .progresso, #emails { display: none }</style></noscript>'
     return f"""<!DOCTYPE html>
 <html lang="pt-BR" data-curso-texto>
 <head>
@@ -281,7 +288,7 @@ def render(parts, program, days, day=None, week=None):
   <meta property="og:locale" content="pt_BR">
   <link rel="canonical" href="{url}">
   {parts['css']}
-  <link rel="stylesheet" href="{asset('curso-texto.css')}">
+  <link rel="stylesheet" href="{asset('curso-texto.css')}">{manual}
 {parts['analytics']}
 {parts['icons']}
 </head>

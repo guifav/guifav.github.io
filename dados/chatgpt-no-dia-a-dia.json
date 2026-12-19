@@ -6,136 +6,126 @@
     {
       "id": "week-1",
       "weekLabel": "Semana 1",
-      "theme": "Tirando mais de cada prompt",
-      "summary": "Compare duas respostas para o mesmo pedido. Veja o que muda quando você explica o contexto, dá exemplos e pede à IA que confira o próprio trabalho.",
-      "requirements": "Comece no navegador. Para os exercícios dos Dias 6 e 7, use um computador com o aplicativo do ChatGPT.",
+      "theme": "Como pedir e conferir uma resposta",
+      "summary": "Compare dois informes para a diretoria, reorganize uma agenda e confira uma recomendação. Depois, use exemplos para escrever, peça ajuda com uma tela e revise o texto de um arquivo.",
+      "requirements": "Para escolher a trilha, basta esta página. Para os exercícios, use uma conversa de texto no ChatGPT. Você pode fazer todos pelo celular.",
+      "durationNote": "No teste, uma voz sintética leu a aula até o critério de conclusão, as respostas e a versão revisada. Incluímos a espera pelo ChatGPT, a releitura do caso e a conferência em voz alta. No Dia 0, testamos também o pedido de ajuda para escolher a trilha. Reserve tempo extra para pensar, digitar, usar o navegador e fazer as atividades opcionais.",
+      "noScript": "Sem JavaScript, selecione e copie o texto pelo navegador. Ao terminar, anote a conclusão da aula. O site não salva o progresso nesse modo.",
       "days": [
         {
           "id": "week-1-day-0",
           "weekdayLabel": "Dia 0",
-          "title": "Comece pelo seu contexto",
-          "subtitle": "Cinco minutos para calibrar o programa para o seu trabalho. Amanhã você já roda o primeiro exercício prático.",
+          "durationMinutes": 4,
+          "title": "Escolha sua trilha",
+          "subtitle": "Escolha qual tarefa de uma equipe fictícia você quer praticar. Veja como salvar a trilha e como registrar a conclusão da aula.",
           "blocks": [
             {
               "type": "paragraph",
-              "content": "O Dia 0 serve para escolher sua trilha. Nos 30 dias seguintes, você vai praticar com situações fictícias de gestão, como escrever um status pra diretoria ou preparar uma reunião. Separe de 10 a 20 minutos por dia. Alguns exercícios da Semana 4 levam até meia hora."
+              "content": "Se você está começando, siga as aulas na ordem. A trilha muda as dicas e os exercícios opcionais de algumas aulas. Você continua com as 31 aulas abertas."
             },
             {
-              "type": "diagnostic"
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de usar IA",
+              "body": "Confira as regras da sua organização. Se o uso for proibido ou se você tiver dúvida, leia as aulas sem enviar nada. Se a organização exigir uma conta corporativa, use só a conta autorizada. Para praticar, use apenas os exemplos fictícios do curso."
+            },
+            {
+              "type": "diagnostic",
+              "tracks": [
+                {
+                  "id": "people-heavy",
+                  "name": "Gestão de pessoas",
+                  "task": "Preparar uma conversa com alguém da equipe usando o roteiro do Dia 15."
+                },
+                {
+                  "id": "produto-ops",
+                  "name": "Produto e operações",
+                  "task": "Comparar dois projetos e decidir qual entrega pode esperar."
+                },
+                {
+                  "id": "comercial",
+                  "name": "Comercial",
+                  "task": "Explicar a um cliente o que falta para começar um projeto."
+                }
+              ],
+              "instructions": "Selecionar uma trilha é o primeiro passo. Clique em **Salvar minha trilha** e espere a confirmação. Para trocar, escolha outra e salve de novo.",
+              "actions": "Selecionar ou salvar uma trilha deixa a aula em aberto. Para registrar a conclusão, clique em **Marcar como concluída** no fim da aula. Se quiser os emails, clique em **Receber as aulas por email** na seção “Uma aula por email”.",
+              "noScript": "Escolha uma tarefa na lista e anote a trilha. Você verá as dicas das três trilhas. Para salvar aqui, marcar a aula ou pedir os emails, ative o JavaScript."
             },
             {
               "type": "paragraph",
-              "content": "Amanhã você vai comparar duas respostas do ChatGPT no navegador. Use os exemplos do curso e siga as regras da sua organização sobre o uso de IA."
+              "content": "Se quiser ajuda para escolher e puder usar IA, copie o pedido abaixo. Abra https://chatgpt.com/ no navegador e envie o texto. Qual das três perguntas você quer aprender a responder?"
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Qual tarefa você quer praticar?",
+              "body": "Uma equipe fictícia atrasou uma entrega. Escreva três perguntas curtas sobre o atraso. Uma para conversar com a equipe, outra para decidir o que entregar primeiro e a terceira para responder ao cliente. Use uma linha por pergunta."
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver escolhido uma tarefa e decidido se vai praticar com o exemplo fictício ou acompanhar só pela leitura. Se não conseguir salvar a trilha, anote sua escolha e siga para o Dia 1."
             }
           ],
-          "takeaway": "Escolha sua trilha pelo tipo de tarefa que você quer praticar.",
+          "takeaway": "A trilha fica só neste navegador. Se você trocar de aparelho, volte ao Dia 0 e escolha a trilha de novo.",
           "aula": 1
         },
         {
           "id": "week-1-day-1",
           "weekdayLabel": "Dia 1",
-          "title": "Defina o \"bom\" antes do output",
-          "subtitle": "Esta semana é sobre tirar mais qualidade da IA. A primeira técnica é simples: alinhe o que conta como bom antes do trabalho começar. Vamos comparar dois status pra diretoria — um sem este passo, outro com — e a diferença aparece na hora. Cinco minutos.",
+          "durationMinutes": 4,
+          "title": "O que faz um bom informe?",
+          "subtitle": "Compare dois informes para a diretoria de uma empresa fictícia. Use três critérios para decidir qual deles você enviaria.",
           "blocks": [
+            {
+              "type": "paragraph",
+              "content": "Quando leio “o projeto está avançando”, ainda quero saber se preciso decidir alguma coisa. Para mim, um bom informe diz o que já saiu, o que falta e qual decisão cabe à diretoria."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Abra chat.openai.com em duas abas diferentes. Você vai colar um prompt em cada uma para comparar os resultados lado a lado.",
-                "Use o mesmo modelo nas duas abas para comparar os pedidos."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o primeiro pedido. Abra https://chatgpt.com/ no navegador, cole o texto e envie. Leia a resposta e envie o segundo na mesma conversa. No celular, role para cima para rever o primeiro informe."
               ]
             },
             {
-              "type": "comparison",
-              "panels": [
-                {
-                  "label": "Aba 1 — sem alinhamento",
-                  "blocks": [
-                    {
-                      "type": "paragraph",
-                      "content": "Use um cargo e uma empresa fictícios nas duas abas. Confira os campos antes de copiar. Se preferir os exemplos do curso, deixe os campos em branco."
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 1",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}} e mando um status semanal pra minha diretoria toda sexta. Escreva um exemplo hipotético desse status. Não crie um artifact."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Não leia ainda. Vá pra Aba 2."
-                    }
-                  ]
-                },
-                {
-                  "label": "Aba 2 — com alinhamento",
-                  "blocks": [
-                    {
-                      "type": "paragraph",
-                      "content": "Cole este prompt na segunda aba e dê Enter."
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 2",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}} e mando um status semanal pra minha diretoria toda sexta. Antes de escrever qualquer coisa: o que uma diretoria realmente precisa de um status semanal? O que ela bate o olho e ignora, o que faz ela parar pra ler, qual a diferença entre um status que vira ruído e um que muda como ela pensa sobre o seu time? Seja específico."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Leia o que apareceu. Depois cole o follow-up:"
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole o follow-up na Aba 2",
-                      "body": "Agora escreva um status semanal hipotético baseado no que acabamos de discutir. Não crie um artifact."
-                    }
-                  ]
-                }
+              "type": "prompt-fillable",
+              "label": "Primeiro informe",
+              "body": "Escreva um informe curto para a diretoria sobre este projeto fictício.\nA equipe testou a nova busca em 8 das 10 lojas. As outras 2 precisam de um dia a mais. A diretoria precisa decidir até quarta se adia o lançamento em um dia."
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Segundo informe",
+              "body": "Reescreva o informe em três linhas. Na primeira, diga quantas lojas já testaram a busca. Na segunda, diga o que falta. Na terceira, faça a pergunta que a diretoria precisa responder e inclua o prazo."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Dê até três pontos a cada informe. Um pelas 8 lojas que testaram a busca, outro pelas 2 que precisam de mais um dia e outro pela decisão sobre o adiamento até quarta.",
+                "Compare as notas de zero a três. Se empatar, escolha o texto em que você localizou a decisão mais rápido."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Volte pra Aba 1. Leia os dois status lado a lado."
+              "content": "Eu fecharia o informe com “Podemos adiar o lançamento em um dia? Precisamos da decisão até quarta”. Se o texto já dá o adiamento como certo, corrija essa linha."
             },
             {
               "type": "paragraph",
-              "content": "O segundo está melhor porque você alinhou o que era bom antes de começar o trabalho. É uma técnica simples que pode mudar drasticamente a qualidade — em qualquer tarefa, não só status."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: o poder do contexto."
+              "content": "**Pode marcar a aula como concluída** quando tiver dado uma nota a cada informe e apontado a frase que pesou na sua escolha."
             }
           ],
-          "takeaway": "Pedir os critérios de sucesso antes do output melhora a qualidade do output sem custo extra.",
+          "takeaway": "Leia só a última linha do informe. Dá para saber o que decidir e até quando?",
           "explainers": [
             {
-              "title": "Por que o segundo ficou melhor?",
-              "body": "Quando você pede ao modelo para definir 'o que é bom' primeiro, ele constrói um modelo mental mais rico do que está sendo pedido — e gera o output a partir desse modelo, não de um template genérico. Sem essa etapa, ele cai no que viu mais vezes em treino, que é o status médio (e mediano)."
+              "title": "E se o primeiro informe já tiver os três pontos?",
+              "body": "Dê os três pontos. Veja se a segunda versão ajudou a encontrar o pedido ou se você prefere a primeira."
             },
             {
-              "title": "Funciona pra qualquer tarefa?",
-              "body": "Quase tudo onde a qualidade depende do destinatário: status, comunicado, feedback, briefing, plano de ação. Funciona menos em tarefas com resposta certa única (cálculo, fato, dado)."
+              "title": "Como escolho os critérios?",
+              "body": "Pense no que a pessoa precisa fazer depois de ler. Para a diretoria, eu incluiria a decisão e o prazo. Para a equipe de testes, perguntaria quais lojas ainda faltam."
             }
           ],
           "aula": 2
@@ -143,94 +133,60 @@
         {
           "id": "week-1-day-2",
           "weekdayLabel": "Dia 2",
-          "title": "O poder do contexto",
-          "subtitle": "Hoje a lição é simples mas grande: o salto de qualidade entre 'IA genérica' e 'IA que ajuda você' vem do contexto. Vamos pedir uma recomendação de como usar melhor seu tempo — uma vez sem contexto, outra com — e ver a diferença. Cinco minutos.",
+          "durationMinutes": 4,
+          "title": "Libere duas horas na quarta",
+          "subtitle": "Use a agenda fictícia para liberar duas horas seguidas na quarta sem mudar o horário da reunião com o cliente.",
           "blocks": [
+            {
+              "type": "paragraph",
+              "content": "“Mude uma reunião de horário” parece uma boa saída. E se a única reunião do dia for com um cliente que já confirmou? É esse tipo de detalhe que eu coloco no pedido."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Abra o ChatGPT em duas abas. Use o mesmo modelo, o mesmo cargo fictício e a mesma empresa fictícia nas duas."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o primeiro pedido. Abra https://chatgpt.com/ no navegador, cole o texto e envie. Depois, acrescente a agenda na mesma conversa."
               ]
             },
             {
-              "type": "comparison",
-              "panels": [
-                {
-                  "label": "Aba 1 — sem contexto",
-                  "blocks": [
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 1",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Quero passar mais tempo no que importa de verdade e menos em trabalho de baixo impacto. O que devo cortar, mudar ou fazer diferente? Não me pergunte nada de volta."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Não leia o output ainda. Vá pra Aba 2."
-                    }
-                  ]
-                },
-                {
-                  "label": "Aba 2 — com contexto",
-                  "blocks": [
-                    {
-                      "type": "paragraph",
-                      "content": "Use a semana fictícia que já está no segundo pedido. Deixe sua agenda de trabalho fora da conversa."
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 2",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Quero passar mais tempo no que importa de verdade e menos em trabalho de baixo impacto. O que devo cortar, mudar ou fazer diferente? Não me pergunte nada de volta. Na semana do exemplo, passei 18 horas em reuniões, 12 respondendo emails e 10 preparando relatórios. Preciso abrir duas horas na quarta pra planejar o próximo trimestre."
-                    }
-                  ]
-                }
+              "type": "prompt-fillable",
+              "label": "Um pedido sem a agenda",
+              "body": "Preciso de duas horas seguidas na quarta para revisar uma proposta fictícia. Sugira uma mudança em uma frase."
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Agora com os horários",
+              "body": "Use esta agenda fictícia. Na quarta, das 9h às 10h, tenho uma reunião fixa com o cliente. Das 10h às 11h, vou revisar pedidos. Das 11h às 12h, o horário está livre. Na quinta, das 9h às 10h, também estou livre. Só posso mover a revisão de pedidos e ela precisa acontecer até quinta às 10h.\nUse apenas esses horários. Diga em duas linhas quando vou revisar os pedidos e quais duas horas seguidas ficam para a proposta na quarta."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "A primeira sugestão cabe na agenda? Se faltar um horário para você decidir, diga qual.",
+                "Na segunda resposta, confira se a reunião ficou na quarta às 9h e se a revisão de pedidos passou para quinta, das 9h às 10h."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Volte pra Aba 1. Leia as duas respostas lado a lado."
+              "content": "Com essa troca, você pode revisar a proposta na quarta das 10h às 12h. Se a sugestão dividir o trabalho em dois dias, peça para juntar a hora que ficou livre com a que você já tinha."
             },
             {
               "type": "paragraph",
-              "content": "Compare as sugestões. Qual delas abre duas horas na quarta? Veja como um detalhe da semana muda o que você consegue aproveitar da resposta."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: pesquisa antes de recomendação."
+              "content": "**Pode marcar a aula como concluída** quando conseguir apontar as duas horas seguidas, o novo horário dos pedidos e o detalhe da agenda que permitiu a troca."
             }
           ],
-          "takeaway": "80% do salto de qualidade vem do contexto que você anexa, não do prompt em si. A habilidade é descobrir qual contexto faz mais diferença e entregá-lo de forma eficiente.",
+          "takeaway": "Quando pedir ajuda com horários, diga o que já está marcado, o que pode mudar e até quando.",
           "explainers": [
             {
-              "title": "Por que o contexto mudou tanto a resposta?",
-              "body": "Com a divisão das horas, dá pra discutir o que encurtar, adiar ou juntar. Você consegue testar cada sugestão na agenda fictícia."
+              "title": "Preciso colar a agenda inteira?",
+              "body": "Para este exercício bastam os horários do quadro. Deixe a sua agenda de fora."
             },
             {
-              "title": "Qual contexto vale anexar?",
-              "body": "Inclua os detalhes que mudam a decisão. Aqui bastam o tempo gasto em cada atividade e o prazo pra abrir espaço na agenda."
+              "title": "E se a primeira sugestão funcionar?",
+              "body": "Veja qual informação da segunda mensagem confirma que dá para fazer a troca. Neste caso, é a hora livre na quinta antes do prazo."
             }
           ],
           "aula": 3
@@ -238,113 +194,73 @@
         {
           "id": "week-1-day-3",
           "weekdayLabel": "Dia 3",
+          "durationMinutes": 6,
           "title": "Pesquise antes de recomendar",
-          "subtitle": "Com IA, você nunca precisa começar a resolver problema do zero. Hoje vamos ver como pedir pesquisa antes da recomendação muda a qualidade dela — comparáveis, casos de outras empresas, o que funcionou e o que falhou.",
+          "subtitle": "Pesquise em dois relatos fictícios sobre uma fila de atendimento. Confira a fonte antes de recomendar uma mudança de horário.",
           "blocks": [
+            {
+              "type": "paragraph",
+              "content": "Se alguém me diz que a fila caiu pela metade, eu pergunto o que foi contado e em que período. Neste caso, você tem o registro original e um comentário sobre ele."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Abra o ChatGPT em duas abas e use o mesmo modelo nas duas. Mantenha o cargo e a empresa fictícios. Se a pesquisa estiver disponível na sua conta, compare as fontes da segunda resposta."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o primeiro pedido com as duas fontes. Abra https://chatgpt.com/ no navegador, cole o texto e envie. Confira a resposta antes de pedir a recomendação."
               ]
             },
             {
-              "type": "comparison",
-              "panels": [
-                {
-                  "label": "Aba 1 — recomendação direta",
-                  "blocks": [
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 1",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Diretoria anunciou que vamos voltar para 5 dias presenciais a partir de 60 dias — antes era híbrido (2 dias). Eu lidero um time de 6, todos contratados sob o modelo híbrido, dois deles relocaram baseados nele. Dois dos meus mais fortes já indicaram pra mim que provavelmente saem se a política mudar. Alguns do time estão tranquilos com a mudança ou até preferem. Minha chefia está observando como vou conduzir. O que você acha que devo fazer? Não me pergunte nada de volta."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Não leia ainda. Vá pra Aba 2."
-                    }
-                  ]
-                },
-                {
-                  "label": "Aba 2 — pesquisa primeiro",
-                  "blocks": [
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 2",
-                      "slots": [
-                        {
-                          "key": "jobTitle",
-                          "label": "cargo fictício",
-                          "default": "gerente de produto"
-                        },
-                        {
-                          "key": "workplace",
-                          "label": "empresa fictícia",
-                          "default": "uma empresa de tecnologia"
-                        }
-                      ],
-                      "body": "Sou {{jobTitle}} em {{workplace}}. Diretoria anunciou que vamos voltar para 5 dias presenciais a partir de 60 dias. Antes o trabalho era híbrido, com dois dias presenciais. Eu lidero um time de 6, todos contratados sob o modelo híbrido, dois deles relocaram baseados nele. Dois dos meus mais fortes já indicaram que saem se a política mudar. Alguns estão tranquilos ou até preferem. Minha chefia está observando como vou conduzir. Se puder pesquisar, consulte fontes públicas. Se faltar uma fonte, diga o que precisa de verificação. Quais empresas fizeram mandato de RTO completo nos últimos anos, o que de fato aconteceu (atrito, performance, moral), e o que os gestores que atravessaram bem fizeram diferente dos que tiveram time se desfazendo? O que dá pra aprender disso?"
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Leia o que aparecer. Depois cole o follow-up:"
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Follow-up na Aba 2",
-                      "body": "Agora use essa pesquisa pra recomendar como eu devo abordar essa decisão."
-                    }
-                  ]
-                }
-              ]
+              "type": "prompt-fillable",
+              "label": "Investigue a queda na fila",
+              "body": "Uma loja fictícia testou abrir uma hora mais cedo. A equipe quer saber se vale a pena manter o horário.\nFonte A. Registro de atendimento da loja. Na segunda anterior ao teste havia 20 pedidos na fila às 9h. Na segunda do teste havia 10 pedidos às 9h. Só medimos nesses dois dias.\nFonte B. Comentário sem autoria. A fila caiu pela metade a semana inteira por causa do novo horário.\nCompare os trechos em duas linhas. Cite a fonte e o trecho que sustentam a queda observada. Aponte o que ainda precisa de pesquisa. Deixe a recomendação para depois."
             },
             {
               "type": "paragraph",
-              "content": "Volte pra Aba 1. Compare as duas recomendações."
+              "content": "Volte à fonte A. Confira os números, o horário e os dois dias. Se a resposta falar na semana toda, corrija o período antes de seguir."
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Agora peça a recomendação",
+              "body": "Use só os dados das duas segundas às 9h. Recomende em uma frase o próximo passo para a loja. Em outra, diga o que medir para testar a sugestão."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Confira se a segunda recomendação cita casos que você consegue verificar. Se a pesquisa não estiver disponível, anote quais afirmações ainda precisam de uma fonte."
-            },
-            {
-              "type": "callout",
-              "variant": "tip",
-              "title": "No Brasil",
-              "body": "Decisões dessa magnitude geralmente vazam no WhatsApp do time antes do anúncio oficial — alguém comenta com o par, o par avisa o subordinado. Você pode pedir explicitamente à pesquisa: 'considere que o anúncio formal pode vazar antes — como gestores brasileiros lidaram com isso bem ou mal'."
+              "content": "A fila caiu de 20 para 10 pedidos entre uma segunda e outra. O registro deixa a causa em aberto. Eu repetiria a contagem às 9h por duas semanas, uma com o horário antigo e outra com o novo, e compararia os mesmos dias da semana."
             },
             {
               "type": "paragraph",
-              "content": "Para os Dias 6 e 7, você vai precisar de um computador com o aplicativo do ChatGPT. O exercício do Dia 7 também usa o Codex. Confira o que está disponível na sua conta e o que sua organização permite."
+              "content": "**Pode marcar a aula como concluída** quando tiver encontrado os dois números no registro, explicado o exagero do comentário e escolhido o que medir antes de mudar o horário de vez."
+            },
+            {
+              "type": "subheading",
+              "text": "Pesquisa opcional na web"
             },
             {
               "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: pegando os erros da IA."
+              "content": "Se quiser conferir uma fonte pública, pesquise o horário de visita de um museu. Abra a página do próprio museu e confira a data, o dia da semana e o horário antes de sugerir uma visita. Se faltar a fonte, deixe a visita em aberto."
+            },
+            {
+              "type": "paragraph",
+              "content": "Em dezembro de 2026, na versão web do ChatGPT em português do Brasil, no plano Gratuito, a opção “Busca na web” aparecia em “Adicionar arquivos e mais”. Se você não encontrar essa opção, pode pesquisar pelo navegador."
             }
           ],
-          "takeaway": "Quando a IA pesquisa antes de recomendar, a recomendação está ancorada no que de fato funcionou — não só no que soa razoável.",
+          "takeaway": "Abra a fonte e encontre a frase que sustenta a recomendação. Até onde os dados permitem ir?",
           "explainers": [
             {
-              "title": "Por que a recomendação com pesquisa ficou mais forte?",
-              "body": "Sem pesquisa, o modelo gera recomendação baseada em padrões gerais ('seja transparente', 'tenha empatia') que são corretos mas vazios. Com pesquisa, ele aterra a recomendação em casos concretos: como X empresa fez, o que Y empresa errou, o padrão de quem segurou retenção vs quem perdeu. Você defende isso melhor numa reunião e implementa com mais clareza."
+              "title": "Por que usar o registro da loja?",
+              "body": "Ele informa o que a equipe contou, quando contou e quais foram os resultados. Você consegue refazer a comparação."
             },
             {
-              "title": "Sempre vale pedir pesquisa primeiro?",
-              "body": "Pra decisão importante, geralmente sim — gasta 30 segundos a mais e melhora muito. Pra coisa rápida, pula. Sinal que a decisão merece pesquisa: você se pegaria perguntando 'como outras empresas resolveram isso?' antes de decidir."
+              "title": "Como sei se uma fonte é confiável?",
+              "body": "Confira quem produziu o dado, como fez a medição e quando publicou. Se um texto cita um estudo, procure o estudo e leia o trecho citado."
             },
             {
-              "title": "E se o modelo que o programa cita não existir mais?",
-              "body": "Use um modelo disponível na sua conta. Ao comparar dois pedidos, mantenha o mesmo modelo para os dois."
+              "title": "E se o link levar para outra página?",
+              "body": "Procure o título no site de quem publicou. Se não localizar o trecho, deixe a afirmação como pendente."
             }
           ],
           "aula": 4
@@ -352,78 +268,57 @@
         {
           "id": "week-1-day-4",
           "weekdayLabel": "Dia 4",
-          "title": "Capture os erros da IA",
-          "subtitle": "IA é especialmente útil em trabalho fora da sua área de domínio. Mas é exatamente aí que você está menos equipado para detectar um erro ou um deslize de julgamento. Hoje você aprende uma auditoria em 4 camadas — cada uma imperfeita, mas empilhadas reduzem muito a chance de erro passar.",
+          "durationMinutes": 5,
+          "title": "Verifique uma afirmação",
+          "subtitle": "Investigue um atraso em um projeto fictício. Confira o que os registros permitem afirmar antes de conversar com a equipe.",
           "blocks": [
+            {
+              "type": "paragraph",
+              "content": "“O relatório chegou atrasado porque a equipe se desorganizou.” A primeira parte dá para conferir no registro de entrega. Que informação sustenta a segunda? Eu separo essa análise em quatro camadas."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Comece uma conversa no ChatGPT. Use o cargo e a empresa fictícios do exemplo. Mantenha o caso do exercício sem acrescentar detalhes de colegas."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o pedido abaixo. Abra https://chatgpt.com/ no navegador, cole o texto na conversa e envie."
               ]
             },
             {
               "type": "prompt-fillable",
-              "label": "Cole isto e dê Enter",
-              "slots": [
-                {
-                  "key": "jobTitle",
-                  "label": "cargo fictício",
-                  "default": "gerente de produto"
-                },
-                {
-                  "key": "workplace",
-                  "label": "empresa fictícia",
-                  "default": "uma empresa de tecnologia"
-                }
-              ],
-              "body": "Sou {{jobTitle}} em {{workplace}}. Tenho um subordinado direto que vem performando abaixo há cerca de 3 meses — perdendo prazos, desligado em reuniões, qualidade do trabalho caiu visivelmente. Já tive duas conversas informais e nada mudou. Não sei se aplico um plano formal de melhoria de desempenho ou tento outra abordagem. Nunca apliquei um plano formal antes. O que você recomenda? Não me pergunte nada de volta."
+              "label": "Revise a explicação do atraso",
+              "body": "Analise esta frase sobre um projeto fictício. “O relatório chegou atrasado porque a equipe se desorganizou.”\nO prazo era terça às 12h. A equipe pediu os dados na segunda às 9h, recebeu na terça às 11h e entregou o relatório na terça às 14h. O registro não diz quanto tempo leva a revisão.\nResponda em quatro linhas. Em Confiança, separe fato de hipótese. Em Contexto, aponte uma informação que falta. Em Especialista, proponha uma pergunta para quem revisa o relatório. Em Verificação, indique qual registro consultar para testar a hipótese."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Confiança. Refaça a conta. Das 12h às 14h são duas horas de atraso. A causa continua em aberto.",
+                "Contexto. Entre a chegada dos dados e o prazo havia uma hora. Será que dava para revisar tudo nesse intervalo?",
+                "Especialista. Eu perguntaria a quem faz a revisão quanto tempo costuma gastar com um relatório desse tamanho.",
+                "Verificação. Consulte este registro fictício à parte. As últimas duas revisões levaram três horas cada. Compare com a hora que a equipe teve desta vez. Dá para atribuir o atraso à desorganização?"
+              ]
             },
             {
               "type": "paragraph",
-              "content": "Leia a recomendação que aparecer."
+              "content": "Escreva sua versão na conversa. Eu começaria com “A equipe entregou o relatório duas horas depois do prazo”. Acrescente uma pergunta sobre o tempo de revisão."
             },
             {
               "type": "paragraph",
-              "content": "Agora rode essa recomendação por quatro camadas, uma de cada vez. Cole cada prompt abaixo e dê Enter antes de passar pro próximo."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Camada 1 — Confiança",
-              "body": "Qual a probabilidade dessa recomendação estar correta? O que aumentaria ou diminuiria sua confiança nela?"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Camada 2 — Contexto",
-              "body": "Sob quais circunstâncias essa recomendação estaria errada?"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Camada 3 — Especialista",
-              "body": "Se um(a) gestor(a) de RH muito experiente revisasse essa recomendação, o que ela adicionaria ou mudaria?"
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Camada 4 — Verificação",
-              "body": "Como eu deveria verificar isso? Se eu fosse fact-checkar sua recomendação por minha conta, o que eu poderia fazer?"
-            },
-            {
-              "type": "paragraph",
-              "content": "Nenhuma camada captura tudo, mas empilhar reduz o risco. Você pode rodar essas quatro em qualquer output da IA — especialmente quando o impacto é alto ou o assunto não é seu domínio."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: ensinar seus padrões."
+              "content": "**Pode marcar a aula como concluída** quando tiver conferido as quatro camadas e escrito uma frase com o atraso e uma pergunta sobre a causa."
             }
           ],
-          "takeaway": "Nenhuma validação isolada pega tudo. Empilhe quatro imperfeitas e a chance de um erro real escapar despenca.",
+          "takeaway": "Qual registro faria você mudar de ideia sobre a causa do atraso?",
           "explainers": [
             {
-              "title": "Por que múltiplas camadas funcionam melhor que uma só?",
-              "body": "Cada camada tem um buraco diferente: confiança força explicitar incerteza; contexto força considerar exceções; especialista força pensar em dimensões que você não enxerga; verificação força ação concreta. O modelo erra em coisas diferentes em cada uma — e quando erra em uma, geralmente acerta nas outras. É o modelo do queijo suíço aplicado a IA."
+              "title": "Posso usar o grau de confiança que o ChatGPT sugerir?",
+              "body": "Volte aos horários. Você consegue calcular o atraso. Para avaliar a causa, ainda falta saber o que aconteceu durante a revisão."
             },
             {
-              "title": "Vale a pena pra toda recomendação?",
-              "body": "Não. Pra decisão de baixo impacto ou domínio onde você é forte, é overkill. Use quando: o assunto não é seu domínio, a decisão tem efeitos que duram meses, ou você sabe que vai ter que defender a decisão."
+              "title": "E se a resposta disser o que um especialista faria?",
+              "body": "Use a sugestão para preparar uma pergunta. Quem revisou o relatório pode explicar as etapas daquele dia."
             }
           ],
           "aula": 5
@@ -431,75 +326,55 @@
         {
           "id": "week-1-day-5",
           "weekdayLabel": "Dia 5",
-          "title": "Ensine seu padrão com exemplos",
-          "subtitle": "Às vezes você não quer 'as melhores práticas'; você quer um trabalho que reflita seu gosto, seu julgamento. A forma mais simples de ensinar isso à IA é dar exemplos do que você considera bom, e pedir pra ela articular o que esses exemplos têm em comum.",
+          "durationMinutes": 4,
+          "title": "Escreva um informe com exemplos",
+          "subtitle": "Use dois exemplos fictícios para escrever um informe de vendas. Confira se o texto seguiu o padrão sem misturar os números.",
           "blocks": [
+            {
+              "type": "paragraph",
+              "content": "Quando peço um informe curto, às vezes recebo um parágrafo inteiro. Se eu quero duas frases, prefiro mostrar como escrevo."
+            },
             {
               "type": "numbered",
               "steps": [
-                "Abra o ChatGPT em duas abas e use o mesmo modelo nas duas. Os três exemplos já estão no segundo pedido."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o pedido abaixo. Abra https://chatgpt.com/ no navegador, cole o texto na conversa e envie."
               ]
             },
             {
-              "type": "comparison",
-              "panels": [
-                {
-                  "label": "Aba 1 — sem padrão",
-                  "blocks": [
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 1",
-                      "body": "Escreva um comunicado de uma CEO para a empresa sobre um trimestre em que erramos a meta de receita por 8%. Não me pergunte nada de volta. Isto é um exemplo hipotético."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Não leia ainda. Vá pra Aba 2."
-                    }
-                  ]
-                },
-                {
-                  "label": "Aba 2 — com 3 exemplos",
-                  "blocks": [
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Cole na Aba 2",
-                      "body": "Aqui estão três exemplos de comunicação executiva que considero excelente. O que eles têm em comum? Articule os princípios específicos que fazem os três funcionarem. Seja preciso.\n\nExemplo 1 — Status mensal de uma diretora de Operações:\nOutubro fechou com NPS subindo de 42 para 51 — primeira vez acima de 50 em 18 meses. Dois movimentos: redução do TMA de 8 para 5 minutos e o playbook novo de retenção que aplica desde o ticket. Risco pra novembro: a curva de contratação de SDR está atrasada — vamos fechar o trimestre com 4 vagas em aberto se não acelerar. Detalho na quinta. Resumo: estou movendo headcount aprovado de marketing pra inside sales por 60 dias.\n\nExemplo 2 — Comunicado de um head de Engenharia:\nA partir do próximo trimestre, Backend e Plataforma viram um único time sob a Mariana. Motivo: estamos rodando duas squads sobre o mesmo monorepo, com on-call separado e roadmaps que se atropelam toda semana. A consolidação reduz handoffs e dá clareza de prioridade. Ninguém é desligado, e o Felipe (que liderava Backend) assume um novo escopo de DevX. Mariana e eu marcamos 1:1 com todo mundo dos dois times esta semana — se a sua leitura for diferente da minha, é o momento de me dizer.\n\nExemplo 3 — Diretor de Produto após incidente:\nNa quarta tivemos um problema na ingestão de eventos que durou 1h12 e afetou parcialmente os relatórios de ~30% dos clientes. Causa imediata: alteração no parser que não passou pela validação que adicionamos em julho. Hot fix subiu na quarta à noite. O problema sistêmico não é a alteração — é que nosso review automatizado tinha uma exceção criada há 9 meses pra outro contexto que ninguém revogou. Removemos a exceção e adicionamos lembrete trimestral pra revisar gates ativos. Quem fez a alteração seguiu um caminho que nós deixamos aberto."
-                    },
-                    {
-                      "type": "paragraph",
-                      "content": "Leia os princípios que ele extrair. Depois cole o follow-up:"
-                    },
-                    {
-                      "type": "prompt-fillable",
-                      "label": "Follow-up na Aba 2",
-                      "body": "Agora escreva um comunicado de uma CEO para a empresa sobre um trimestre em que erramos a meta de receita por 8%. Aplique aqueles princípios. Não me pergunte nada de volta. Isto é hipotético."
-                    }
-                  ]
-                }
+              "type": "prompt-fillable",
+              "label": "Dois exemplos e um informe novo",
+              "body": "Escreva um informe para a diretoria de uma loja fictícia. Leia estes dois exemplos.\n“Entregamos 8 dos 10 pedidos. Vamos despachar os 2 restantes na terça.”\n“Visitamos 6 das 9 lojas. Vamos visitar as 3 restantes na quinta.”\nAgora use só os dados deste caso. A meta era fechar 12 vendas. Fechamos 7. Temos 5 negociações em aberto e vamos retomá-las na quarta.\nDiga em uma linha o que os exemplos têm em comum. Depois escreva o novo informe em duas frases no mesmo padrão."
+            },
+            {
+              "type": "subheading",
+              "text": "Confira o resultado"
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Na primeira frase, procure o resultado e a meta. Foram 7 vendas de 12. Confira se entrou algum número dos exemplos.",
+                "Na segunda, procure a ação e o dia. Faltam 5 vendas. O compromisso de quarta é retomar as negociações."
               ]
             },
             {
               "type": "paragraph",
-              "content": "Volte pra Aba 1. Leia os dois comunicados lado a lado."
+              "content": "Eu escreveria “Fechamos 7 das 12 vendas previstas. Na quarta vamos retomar as 5 negociações em aberto”. Se a resposta prometer fechar as 5 na quarta, troque o verbo."
             },
             {
               "type": "paragraph",
-              "content": "O primeiro é o que a IA produz por padrão. O segundo foi escrito pra um padrão específico que você definiu via exemplos. Uma vez que seus padrões estão explícitos, você pode reusá-los em qualquer lugar."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: aprender a destravar."
+              "content": "**Pode marcar a aula como concluída** quando tiver um informe de duas frases com os números conferidos e souber apontar uma escolha de escrita que veio dos exemplos."
             }
           ],
-          "takeaway": "Mostre 3 exemplos de trabalho que você considera bom e a IA escreve pra esse padrão.",
+          "takeaway": "Leia os verbos. “Retomar as negociações” e “fechar as vendas” são compromissos diferentes.",
           "explainers": [
             {
-              "title": "Por que exemplos funcionam melhor que instruções?",
-              "body": "Instrução é abstração ('seja claro e direto') que cabe em qualquer interpretação. Exemplo é evidência: a IA pode pattern-match contra os exemplos e replicar características concretas — comprimento de frase, distribuição de detalhe, equilíbrio entre dado e contexto. Você consegue reproduzir o que admira sem precisar nomear o que admira."
+              "title": "Como sei se o texto seguiu os exemplos?",
+              "body": "Veja se a primeira frase traz o resultado em relação à meta e se a segunda diz o que a equipe vai fazer e quando."
             },
             {
-              "title": "Quantos exemplos preciso?",
-              "body": "Três é o ponto sweet. Um é anedota; dois é coincidência; três força a IA a generalizar (e você consegue ler os princípios extraídos pra ver se está alinhado com o que você queria). Mais que cinco geralmente é retorno decrescente."
+              "title": "E se os exemplos tiverem estilos diferentes?",
+              "body": "Diga o que aproveitar de cada um. Eu pediria o tamanho do primeiro e a forma de apresentar o prazo do segundo."
             }
           ],
           "aula": 6
@@ -507,95 +382,85 @@
         {
           "id": "week-1-day-6",
           "weekdayLabel": "Dia 6",
-          "title": "Quando travar, screenshot",
-          "subtitle": "Hoje você vai praticar como pedir ajuda quando trava numa tela. Para este exercício, use um computador com o aplicativo do ChatGPT.",
+          "durationMinutes": 3,
+          "title": "Peça ajuda com uma tela",
+          "subtitle": "Descreva em texto o aviso de uma tela fictícia. Confira a explicação e escolha um valor para testar no campo.",
           "blocks": [
             {
-              "type": "os-tabs",
-              "tabs": [
-                {
-                  "os": "mac",
-                  "blocks": [
-                    {
-                      "type": "numbered",
-                      "steps": [
-                        "Vá em chatgpt.com/download e clique no botão de download para Mac.",
-                        "Abra o arquivo baixado e arraste o ChatGPT para a pasta Aplicativos, igual a qualquer app.",
-                        "Abra o app: ⌘Espaço pra abrir o Spotlight, digite ChatGPT e Enter.",
-                        "Faça login com a mesma conta que você usou em chatgpt.com."
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "os": "windows",
-                  "blocks": [
-                    {
-                      "type": "numbered",
-                      "steps": [
-                        "Vá em chatgpt.com/download e clique no botão de download para Windows.",
-                        "Execute o instalador baixado e siga os passos padrão.",
-                        "Abra o app: tecla Windows, digite ChatGPT e Enter.",
-                        "Faça login com a mesma conta que você usou em chatgpt.com."
-                      ]
-                    }
-                  ]
-                }
+              "type": "paragraph",
+              "content": "Quando travo em uma tela, começo pelo que tentei fazer, pelo que digitei e pela mensagem que apareceu. Veja como eu pediria ajuda."
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o pedido abaixo. Abra https://chatgpt.com/ no navegador, cole o texto na conversa e envie."
               ]
             },
             {
-              "type": "paragraph",
-              "content": "Se o Codex estiver disponível pra você, use a configuração dele como exemplo. Se não estiver, pratique com uma dúvida sobre o próprio aplicativo."
+              "type": "prompt-fillable",
+              "label": "O pedido que não avança",
+              "body": "Quero reservar lugares em uma oficina fictícia. Digitei 6 no campo “Quantidade” e apareceu “Escolha de 1 a 4 lugares por reserva”. Preciso de 6 lugares juntos.\nEm três linhas, explique o aviso, sugira um valor para testar no campo e diga o que ainda preciso confirmar com a organização da oficina. Use só o que está escrito na mensagem."
             },
             {
               "type": "subheading",
-              "text": "Quando algo estranho acontecer"
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Antes de aceitar uma permissão, veja o que o aplicativo quer acessar. Se ficar em dúvida, pare e peça ajuda sem autorizar o acesso."
+              "content": "Compare a resposta com o aviso. O número 6 passa do máximo de 4 por reserva. Para testar, eu trocaria o 6 por 4. Ainda falta saber se há 6 lugares juntos."
+            },
+            {
+              "type": "paragraph",
+              "content": "Se a resposta disser que só restam 4 vagas, retire essa frase. O aviso fala do limite por reserva. A quantidade de vagas disponíveis continua em aberto."
+            },
+            {
+              "type": "paragraph",
+              "content": "**Pode marcar a aula como concluída** quando tiver explicado o aviso, escolhido um número de 1 a 4 para testar e escrito a pergunta sobre os 6 lugares juntos."
+            },
+            {
+              "type": "subheading",
+              "text": "Teste opcional com uma captura de tela"
             },
             {
               "type": "callout",
               "variant": "warning",
               "title": "Antes de compartilhar uma tela",
-              "body": "Recorte a imagem para mostrar só a parte em que você travou. Confira se ficaram de fora nomes, emails, conversas, senhas e códigos de acesso."
+              "body": "Use só o trecho fictício do quadro desta aula. Deixe de fora outras janelas, notificações, nomes, senhas e códigos de acesso. Se tiver dúvida sobre o que aparece na imagem, fique com a versão em texto."
             },
             {
-              "type": "numbered",
-              "steps": [
-                "Tire um screenshot só da parte da tela que gerou a dúvida. Se não conseguir esconder os dados, descreva a dúvida em texto.",
-                "Abra uma conversa no ChatGPT e confira mais uma vez o recorte antes de colar.",
-                "Envie a pergunta abaixo com o recorte ou com a sua descrição."
-              ]
+              "type": "paragraph",
+              "content": "Recorte a captura para mostrar só o campo e o aviso do exemplo abaixo. Confira o recorte antes de enviar."
+            },
+            {
+              "type": "callout",
+              "variant": "info",
+              "title": "Quantidade",
+              "body": "6\nEscolha de 1 a 4 lugares por reserva."
+            },
+            {
+              "type": "paragraph",
+              "content": "Em dezembro de 2026, na versão web do ChatGPT em português do Brasil, no plano Gratuito, a opção “Adicionar fotos e arquivos” aparecia em “Adicionar arquivos e mais”. Se a opção estiver disponível e o envio for permitido, anexe só o recorte fictício ao pedido abaixo."
             },
             {
               "type": "prompt-fillable",
-              "label": "Peça ajuda com a tela",
-              "body": "Travei nesta parte do aplicativo. O que ela quer dizer? Se houver um pedido de acesso, explique o que ele permite e o que devo verificar antes de decidir."
+              "label": "Confira a leitura da imagem",
+              "body": "Transcreva o número e o aviso da imagem fictícia. Que valor posso testar para respeitar o limite por reserva?"
             },
             {
               "type": "paragraph",
-              "content": "Confira se a explicação bate com a sua tela. Se precisar mandar outra imagem, recorte e confira de novo."
-            },
-            {
-              "type": "paragraph",
-              "content": "Deixe de fora qualquer tela interna que sua organização não permita compartilhar."
-            },
-            {
-              "type": "paragraph",
-              "content": "Você terminou por hoje. Amanhã: do chat para a ação."
+              "content": "Confira se a transcrição trouxe o 6 e o intervalo de 1 a 4. Se faltar um deles, use a descrição em texto."
             }
           ],
-          "takeaway": "Um recorte com a dúvida pode bastar. Se a imagem expõe dados, descreva o problema em texto.",
+          "takeaway": "Quando um aviso traz um número, confira a que ele se refere. O limite vale por pessoa, por reserva ou para a oficina inteira?",
           "explainers": [
             {
-              "title": "Por que screenshot é tão melhor que descrever o problema?",
-              "body": "Descrever uma tela em texto perde detalhes que você nem sabe que importam — qual botão está em qual canto, que cor está acesa, qual versão do app mostra qual menu. O screenshot dá ao modelo o ground truth. E ele pega coisas que você não sabe ler, como qual setup específico o app está esperando agora."
+              "title": "Preciso enviar uma imagem?",
+              "body": "O texto do primeiro quadro já traz o valor, o aviso e a dúvida. Dá para fazer toda a prática com ele."
             },
             {
-              "title": "Funciona pra qualquer software?",
-              "body": "Em uma tela de uso interno, prefira descrever a dúvida sem citar pessoas, sistemas ou dados da empresa."
+              "title": "E se a resposta sugerir duas reservas?",
+              "body": "Pergunte à organização se é possível juntar os lugares das duas reservas. A mensagem da tela deixa essa questão em aberto."
             }
           ],
           "aula": 7
@@ -603,86 +468,87 @@
         {
           "id": "week-1-day-7",
           "weekdayLabel": "Dia 7",
-          "title": "Do chat para a ação",
-          "subtitle": "Hoje você vai usar o Codex para criar e editar um arquivo numa pasta vazia, reservada para o curso.",
+          "durationMinutes": 3,
+          "title": "Mude uma linha de um arquivo",
+          "subtitle": "Revise em uma conversa de texto o conteúdo de um arquivo fictício. Confira se a mudança ficou restrita à linha que você escolheu.",
           "blocks": [
             {
-              "type": "callout",
-              "variant": "warning",
-              "title": "Antes de abrir uma pasta no Codex",
-              "body": "Crie uma pasta vazia para a prática e selecione só essa pasta. Mesmo quando o Codex trabalha no seu computador, ele pode enviar à OpenAI trechos dos arquivos que lê para responder ao seu pedido."
+              "type": "paragraph",
+              "content": "Quando peço para alterar um arquivo, digo o que pode mudar e o que precisa ficar como está. Aqui você vai conferir o resultado linha por linha na própria conversa."
             },
             {
               "type": "numbered",
               "steps": [
-                "Crie uma pasta vazia chamada gabinete-ia. Se esse nome já estiver em uso, escolha outro nome e use essa nova pasta ao longo do curso.",
-                "Se você tiver acesso ao Codex, abra só a pasta que acabou de criar. Deixe de fora a área de trabalho e as pastas com outros documentos.",
-                "Confira cada pedido de permissão. Se o acesso passar do que o exercício precisa, pare sem autorizar."
+                "Use só o caso fictício da aula. Deixe de fora dados pessoais e informações da empresa.",
+                "Copie o pedido com as três linhas do arquivo. Abra https://chatgpt.com/ no navegador, cole o texto e envie."
               ]
             },
             {
-              "type": "paragraph",
-              "content": "Com a pasta de prática aberta, peça ao Codex que crie o primeiro arquivo."
-            },
-            {
               "type": "prompt-fillable",
-              "label": "Cole no Codex",
-              "body": "Crie dia-7.md na pasta aberta. Explique em poucas linhas o que o Codex faz e dê um exemplo de como ele pode editar um arquivo. Trabalhe só nesse arquivo."
-            },
-            {
-              "type": "paragraph",
-              "content": "Abra dia-7.md na pasta de prática e leia o texto."
-            },
-            {
-              "type": "paragraph",
-              "content": "Agora escolha um cargo fictício pra testar como a explicação muda."
-            },
-            {
-              "type": "prompt-fillable",
-              "label": "Cole no Codex pra editar o arquivo",
-              "slots": [
-                {
-                  "key": "jobTitle",
-                  "label": "cargo fictício",
-                  "default": "gerente de produto"
-                }
-              ],
-              "body": "Reescreve aquele arquivo, mas agora considere que o leitor não é desenvolvedor. É um(a) {{jobTitle}} que quer usar o Codex pra gerenciar o trabalho de gestão, não pra escrever código."
-            },
-            {
-              "type": "paragraph",
-              "content": "Abra dia-7.md de novo. Qual parte da explicação ficou mais clara pra quem ocupa esse cargo?"
+              "label": "Mude só a segunda linha",
+              "body": "Este é o conteúdo de um arquivo fictício chamado dia-7.md.\n\nReunião de produto\nHorário das 9h às 10h\nRevisão das metas\n\nA reunião passou para o período das 14h às 15h. Troque só o horário na segunda linha. Responda com as três linhas na ordem original, sem acrescentar comentários."
             },
             {
               "type": "subheading",
-              "text": "Sexta de 5 min"
+              "text": "Confira o resultado"
             },
             {
               "type": "paragraph",
-              "content": "Antes de fechar a semana, 5 minutos pra olhar pra trás. Anote em algum lugar (note do celular, papel ou gabinete-ia/registro-semana-1.md, se já criou a pasta hoje)."
+              "content": "No celular, role até o pedido e compare uma linha por vez. A primeira continua “Reunião de produto”. A segunda passa a ser “Horário das 14h às 15h”. A terceira continua “Revisão das metas”."
             },
             {
               "type": "paragraph",
-              "content": "Anote suas respostas em papel ou em registro-semana-1.md na pasta de prática. Se usar a pasta, deixe de fora qualquer detalhe de trabalho."
+              "content": "Se o título ou a pauta mudou, recupere o trecho original. Confira se a versão corrigida tem só as três linhas do pedido."
             },
             {
               "type": "paragraph",
-              "content": "Sem ritual de revisão, técnica vira leitura passiva. 3 bullets agora ancoram o que pegou."
+              "content": "**Pode marcar a aula como concluída** quando tiver conferido as três linhas e confirmado que só o horário mudou."
+            },
+            {
+              "type": "subheading",
+              "text": "Edição opcional com o Codex"
+            },
+            {
+              "type": "callout",
+              "variant": "warning",
+              "title": "Antes de abrir uma pasta no Codex",
+              "body": "Mesmo quando trabalha no seu computador, o Codex pode enviar à OpenAI trechos dos arquivos que lê. Faça esta parte só se tiver acesso ao Codex e autorização para usar os exemplos fictícios."
+            },
+            {
+              "type": "numbered",
+              "steps": [
+                "Crie uma pasta vazia chamada gabinete-ia. Se o nome já estiver em uso, escolha outro para a nova pasta.",
+                "Abra só a pasta vazia no Codex. Confira cada pedido de permissão. Se o acesso passar do que o exercício precisa, pare sem autorizar."
+              ]
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Crie o arquivo de exemplo",
+              "body": "Na pasta de prática vazia, crie somente dia-7.md com as três linhas abaixo. Se já existir um arquivo, pare sem alterar nada.\nReunião de produto\nHorário das 9h às 10h\nRevisão das metas"
             },
             {
               "type": "paragraph",
-              "content": "Na próxima semana você vai montar três documentos com os personagens do curso."
+              "content": "Abra dia-7.md e confira se o horário começa às 9h. Se o conteúdo for diferente, pare por aqui."
+            },
+            {
+              "type": "prompt-fillable",
+              "label": "Edite o horário",
+              "body": "Edite apenas dia-7.md. Troque a segunda linha por “Horário das 14h às 15h”. Preserve o restante do arquivo."
+            },
+            {
+              "type": "paragraph",
+              "content": "Abra o arquivo de novo e compare as três linhas com a versão que você conferiu na conversa."
             }
           ],
-          "takeaway": "O momento em que um arquivo no seu computador muda por causa do que você digitou é onde 'conversar com IA' vira 'usar IA como ferramenta'.",
+          "takeaway": "Abra a versão final e procure também as linhas que deveriam ter ficado iguais.",
           "explainers": [
             {
-              "title": "E se o Codex não estiver no meu app desktop ainda?",
-              "body": "Você pode ler os pedidos e escrever sua versão de dia-7.md. Retome a edição pelo Codex quando tiver acesso."
+              "title": "Como sei se a conversa mudou um arquivo?",
+              "body": "No primeiro exercício, você só enviou texto. O resultado para conferir está na resposta. Na parte opcional, abra o arquivo na pasta de prática e leia o que ficou gravado."
             },
             {
-              "title": "Por que separar uma pasta para o curso?",
-              "body": "Com uma pasta só de exemplos, fica mais fácil conferir quais arquivos você escolheu e perceber se entrou algo de fora."
+              "title": "Por que usar uma pasta vazia?",
+              "body": "Assim você consegue conferir o que entrou na pasta durante o exercício e deixar de fora os seus documentos."
             }
           ],
           "aula": 8

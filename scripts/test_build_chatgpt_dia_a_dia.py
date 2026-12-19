@@ -3,7 +3,6 @@ import copy
 import json
 import math
 import unittest
-from unittest.mock import patch
 from html import unescape
 import re
 
@@ -102,6 +101,22 @@ class TestCurso(unittest.TestCase):
             day["durationMinutes"] = n
         self.check_durations(program, curso.build(program))
 
+    def test_duracoes_medidas_da_semana_1_no_catalogo_e_metodo_antes_das_aulas(self):
+        week = self.program["weeks"][0]
+        minutes = [4, 4, 4, 6, 5, 4, 3, 3]
+        self.assertEqual(
+            [(day["id"], day.get("durationMinutes")) for day in week["days"]],
+            [(f"week-1-day-{n}", value) for n, value in enumerate(minutes)],
+        )
+        note = ("No teste, uma voz sintética leu a aula até o critério de conclusão, as respostas e a versão revisada. "
+                "Incluímos a espera pelo ChatGPT, a releitura do caso e a conferência em voz alta. "
+                "No Dia 0, testamos também o pedido de ajuda para escolher a trilha. "
+                "Reserve tempo extra para pensar, digitar, usar o navegador e fazer as atividades opcionais.")
+        self.assertEqual(week["durationNote"], note)
+        index = self.pages["index.html"]
+        self.assertEqual(index.count(note), 1)
+        self.assertIn(f"<p>{note}</p>", index.split('<section class="semana">')[1].split("<ol>")[0])
+
     def test_duracoes_medidas_da_semana_3_no_catalogo(self):
         # Teste guiado em voz alta de 18/12/2026. Atualize os segundos após nova medição.
         measurements = [
@@ -185,7 +200,7 @@ class TestCurso(unittest.TestCase):
         sections = re.findall(r'<section class="semana">(.*?)</section>', landing, re.S)
         self.assertEqual(len(sections), 4)
         for section, week, expected in zip(sections, self.program["weeks"], [
-            "Comece no navegador. Para os exercícios dos Dias 6 e 7, use um computador com o aplicativo do ChatGPT.",
+            "Para escolher a trilha, basta esta página. Para os exercícios, use uma conversa de texto no ChatGPT. Você pode fazer todos pelo celular.",
             "Use uma conta do ChatGPT para praticar com projetos e memória. As opções disponíveis dependem "
             "do seu plano e das permissões da sua organização.",
             "Use uma conversa do ChatGPT e uma nota à parte para guardar o roteiro do assistente.",
@@ -248,17 +263,80 @@ class TestCurso(unittest.TestCase):
                          "No Dia 15, você vai guardar um roteiro para o seu assistente e testá-lo "
                          "com as notas fictícias da reunião com a Lia.")
 
-    def test_trilhas_do_dia_0_apontam_para_o_roteiro_do_dia_15(self):
+    def test_trilhas_por_tarefa_no_dia_0(self):
         article = self.article(0)
-        for track, expected in {
-            "people-heavy": ("Na Semana 2, descreva uma equipe fictícia. Na Semana 3, use o roteiro do Dia 15 "
-                             "para preparar uma conversa com a Lia e pratique a conversa com o João no Dia 18."),
-            "comercial": ("Na Semana 3, use o roteiro do Dia 15 para comparar duas opções no Dia 19 e preparar "
-                          "a pauta da diretoria no Dia 20. Na Semana 4, pratique com a planilha de exemplo."),
-        }.items():
-            with self.subTest(track=track):
-                result = article.split(f'<section data-result="{track}" hidden>')[1].split("</section>")[0]
-                self.assertEqual(result.split("</h3>")[1], f"<p>{expected}</p>")
+        self.assertNotRegex(article, r'compromisso|type="date"|data-redo|data-hint|data-result|Descobrir minha')
+        self.assertEqual(article.count("<select"), 1)
+        self.assertIn('<select name="track" required>', article)
+        self.assertIn('<button type="submit">Salvar minha trilha</button>', article)
+        self.assertIn('<p id="resultado" role="status">', article)
+        self.assertIn('data-marcar="1"', article)
+        self.assertIn("Marcar como concluída", article.split("data-marcar=")[0])
+        self.assertIn("Receber as aulas por email", article)
+        names = {"people-heavy": "Gestão de pessoas", "produto-ops": "Produto e operações", "comercial": "Comercial"}
+        self.assertEqual(dict(re.findall(r'<option value="([^"]+)">([^<]+)</option>', article)), names)
+        visible = article.split('<form id="diagnostico"')[0]
+        self.assertIn("roteiro do Dia 15", visible)
+        for name in names.values():
+            self.assertIn(name, visible)
+
+    def test_semana_1_pratica_em_texto(self):
+        week = self.program["weeks"][0]
+        self.assertEqual([len(day.get("explainers", [])) for day in week["days"]], [0,2,2,3,2,2,2,2])
+        section = self.pages["index.html"].split('<section class="semana">')[1].split("</section>")[0]
+        for n in range(len(week["days"])):
+            with self.subTest(day=n):
+                article = self.article(n)
+                self.assertEqual(article.count("<strong>Pode marcar a aula como concluída</strong>"), 1)
+                self.assertIn("<noscript>", article)
+                text = unescape(re.sub(r"<[^>]*>", "", section + article)).replace("https://chatgpt.com/", "")
+                self.assertNotRegex(text, r"(?i)[—–:;]|artifact|chat[.]openai|screenshot|desktop|output|"
+                                          r"\b(pra|pro|sexta|amanhã|ontem|GPTs?|plus|duas abas)\b")
+                self.assertNotRegex(article, r'data-slot|role="tab"|/sandbox/|class="comparar"')
+                if n:
+                    main = article.split("Pode marcar")[0]
+                    self.assertIn('<a href="https://chatgpt.com/">https://chatgpt.com/</a>', main)
+                    self.assertIn("fictíci", main.split('class="prompt"')[0])
+                    self.assertIn('<h2>Confira o resultado</h2>', main)
+                    prompts = re.findall(r'<div class="prompt-body">(.*?)</div>', main, re.S)
+                    self.assertTrue(prompts)
+                    for prompt in prompts:
+                        self.assertNotRegex(prompt, r"<a |\{\{")
+
+    def test_praticas_da_semana_1_e_opcionais(self):
+        for n, terms in enumerate([
+            ("dois informes", "diretoria", "critérios", "celular"),
+            ("quarta", "duas horas", "agenda"),
+            ("fonte", "recomend", "pesquis"),
+            ("quatro camadas", "confiança", "contexto", "especialista", "verificação"),
+            ("exemplos", "informe"),
+            ("tela", "mensagem"),
+            ("arquivo", "linha"),
+        ], 1):
+            with self.subTest(day=n):
+                main = self.article(n).split("Pode marcar")[0].lower()
+                for term in terms:
+                    self.assertIn(term, main)
+        for n, extra in [(6,"captura"), (7,"Codex")]:
+            self.assertIn("Pode marcar", self.article(n))
+            main, optional = self.article(n).split("Pode marcar")
+            self.assertNotIn(extra, main)
+            self.assertIn(extra, optional)
+            self.assertIn("opcional", optional)
+
+    def test_link_chatgpt_exato_e_escapado_so_fora_do_prompt(self):
+        url = "https://chatgpt.com/"
+        text = f'Abra {url}. Use "A" & B'
+        self.assertEqual(curso.inline(text),
+                         f'Abra <a href="{url}">{url}</a>. Use &quot;A&quot; &amp; B')
+        for other in (url + "?x=1", url + "#a", url + "outra", "https://chatgpt.com.exemplo/",
+                      "https://exemplo.invalid/" + url, "http://chatgpt.com/", url + '"onclick="'):
+            self.assertNotIn("<a ", curso.inline(other))
+        prompt = curso.block({"type":"prompt-fillable","label":"Teste","body":text})
+        self.assertNotIn("<a ", prompt)
+        self.assertIn(f'{url}. Use &quot;A&quot; &amp; B', prompt)
+        with self.assertRaises(ValueError):
+            curso.inline(url + ' <a href="/">teste</a>')
 
     def test_dias_0_e_14_sem_referencias_antigas_da_semana_3(self):
         for day, reference in ((14, "leia o aviso sobre os exercícios de GPTs personalizados"),
@@ -508,8 +586,9 @@ class TestCurso(unittest.TestCase):
 
     def test_privacidade_antes_da_atividade(self):
         for days, title, detail, activity in [
-            ([6], "Antes de compartilhar uma tela", "senhas e códigos de acesso", "Tire um screenshot"),
-            ([7, 22], "Antes de abrir uma pasta no Codex", "enviar à OpenAI trechos", "<ol>"),
+            ([6], "Antes de compartilhar uma tela", "senhas e códigos de acesso", "Recorte"),
+            ([7], "Antes de abrir uma pasta no Codex", "enviar à OpenAI trechos", "Crie uma pasta vazia"),
+            ([22], "Antes de abrir uma pasta no Codex", "enviar à OpenAI trechos", "<ol>"),
             ([9, 15, 18, 19, 20, 21], "Antes de usar exemplos da sua equipe", "Mesmo com um apelido", "<ol>"),
             ([10], "Antes de usar exemplos da sua equipe", "Mesmo com um apelido", curso.BASE + "sandbox/"),
             ([14], "Antes de usar exemplos da sua equipe", "Mesmo com um apelido", 'class="prompt"'),
@@ -562,40 +641,44 @@ class TestCurso(unittest.TestCase):
             "ou tiver dúvida sobre a origem de um exemplo, pare e indique qual parte preciso rever sem reproduzir os dados."
         ])
 
-    def test_aviso_fixo_no_resultado_do_dia_0_sem_respostas(self):
-        notice = ("Confira as regras da sua organização antes de usar IA. Se tiver dúvida ou se o uso for proibido, "
-                  "leia as aulas sem enviar nada. Para praticar, use só exemplos fictícios e uma ferramenta autorizada.")
+    def test_avisos_permanentes_e_caminho_sem_js(self):
         article = self.article(0)
-        result = article.split('<div id="resultado" tabindex="-1" hidden>')[1].split('</div>')[0]
-        self.assertEqual(article.count(notice), 1)
-        self.assertIn(f'<p>{notice}</p><p data-hint=', result)
+        before, form = article.split('<form id="diagnostico"', 1)
+        self.assertNotIn(" hidden", before)
+        self.assertNotIn("data-for", before)
+        self.assertIn(" hidden", form.split(">")[0])
+        for term in ("começando", "proibido", "dúvida", "conta corporativa", "sem enviar nada",
+                     "fictícios", "autorizada"):
+            self.assertIn(term, re.sub(r"<noscript>.*?</noscript>", "", before, flags=re.S))
+        manual = " ".join(re.findall(r"<noscript>(.*?)</noscript>", article, re.S))
+        for term in ("trilha", "anote", "progresso", "email"):
+            self.assertIn(term, manual)
+        self.assertIn("Selecionar", form)
+        self.assertIn("Salvar minha trilha", form)
+        self.assertIn("Marcar como concluída", form.split("</form>")[0])
+        self.assertIn("Receber as aulas por email", form.split("</form>")[0])
 
-        # Na recarga não há respostas. O aviso deve sobreviver mesmo sem as dicas e as trilhas.
-        fixed = re.sub(r'<section data-result="[^"]+" hidden>.*?</section>|<p data-hint="[^"]+" hidden>.*?</p>',
-                       "", result, flags=re.S)
-        self.assertEqual(fixed.split("<button", 1)[0], f"<p>{notice}</p>")
+    def test_sem_js_na_semana_1_oculta_so_controles_inativos(self):
+        for n in range(8):
+            head = self.pages[f"dia/week-1-day-{n}/index.html"].split("</head>")[0]
+            style = re.search(r"<noscript><style>(.*?)</style></noscript>", head)
+            self.assertIsNotNone(style)
+            self.assertEqual(set(style[1].split("{")[0].strip().split(", ")),
+                             {"[data-copy]", ".concluir", ".progresso", "#emails"})
+            self.assertIn("display: none", style[1])
+            self.assertIn("selecione e copie", self.article(n).split("</header>")[0])
 
-    def test_aviso_fixo_vem_do_json_e_escapa_html(self):
-        with patch.dict(curso.DIAG, safetyNotice="Teste <IA> & regras"):
-            self.assertIn("<p>Teste &lt;IA&gt; &amp; regras</p>", curso.diagnostic())
-
-    def test_dicas_de_privacidade_no_resultado_do_dia_0(self):
-        article = self.article(0)
-        tools = article.split('<select name="tools" required>')[1].split('</select>')[0]
-        result = article.split('<div id="resultado" tabindex="-1" hidden>')[1].split('</div>')[0]
-        for key, guidance in {
-            "forbidden": "Só use IA se sua organização autorizar",
-            "unknown": "Confira com sua organização se você pode usar IA",
-            "corp-only": "Se sua organização permitir os exercícios com IA, use apenas o plano corporativo autorizado",
-        }.items():
-            with self.subTest(answer=key):
-                self.assertIn(f'<option value="{key}">', tools)
-                self.assertEqual(article.count(f'data-hint="{key}"'), 1)
-                hint, = re.findall(rf'<p data-hint="{key}" hidden>(.*?)</p>', result)
-                self.assertIn(guidance, hint)
-                self.assertIn("exemplos fictícios do curso", hint)
-                self.assertIn("sem enviar nada", hint)
-                self.assertNotRegex(hint, r"(?i)conta pessoal|dados? de trabalho|Dia 12")
+    def test_diagnostico_no_catalogo_com_chaves_estritas(self):
+        program = copy.deepcopy(self.program)
+        block, = [b for b in program["weeks"][0]["days"][0]["blocks"] if b["type"] == "diagnostic"]
+        self.assertIn("tracks", block)
+        track = block["tracks"][0]
+        track["task"] = "Teste & prática"
+        self.assertIn("Teste &amp; prática", curso.build(program)["dia/week-1-day-0/index.html"])
+        for key, value in [("task", "<b>teste</b>"), ("id", None), ("id", "outra"), ("id", block["tracks"][1]["id"]),
+                           ("id", 'a" onclick="'), ("extra", "inédito")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                curso.block({**block, "tracks": [{**track, key:value}, *block["tracks"][1:]]})
 
     def test_exercicios_usam_os_arquivos_ficticios(self):
         for n, names in {

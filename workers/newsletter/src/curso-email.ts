@@ -11,12 +11,6 @@ const total = CURSOS_PROGRESSO[CHATGPT];
 // em que ele antecipa duração ou encerramento, aproveitar a síntese do
 // catálogo ou apontar para um passo específico do próprio exercício.
 const dicas: Record<string, string> = {
-  'week-1-day-0': 'No diagnóstico, escolha sua trilha pelo tipo de tarefa que quer praticar. Pense em uma equipe fictícia para a qual você vai preparar uma reunião ou escrever um resumo semanal.',
-  'week-1-day-1': 'Compare os dois textos para a diretoria da empresa fictícia. O que mudou quando você definiu os critérios de um bom status antes de pedir o texto?',
-  'week-1-day-2': 'Mantenha o cargo e a empresa fictícios nas duas abas. Qual das sugestões libera duas horas na quarta-feira?',
-  'week-1-day-3': 'Compare as duas recomendações. Se a pesquisa estiver disponível, abra uma das fontes e confira se ela sustenta a sugestão.',
-  'week-1-day-4': 'No caso fictício da pessoa que vem perdendo prazos, confira a recomendação da IA com as quatro etapas da aula. Qual informação faria você mudar de ideia?',
-  'week-1-day-5': 'Leia os dois comunicados sobre a meta de receita da empresa fictícia. Procure no segundo texto uma escolha de linguagem que veio dos três exemplos.',
   'week-2-day-9': 'Para escrever o Sobre Mim, responda no papel da personagem que coordena uma equipe fictícia de produto. Invente um prazo para reduzir a espera dos clientes.',
   'week-4-day-26': 'Compare as três propostas de apresentação com os relatos das doze semanas e os eventos do trimestre fictício. Qual delas explica melhor o que aconteceu?',
   'week-4-day-27': 'Para ensaiar a demonstração, escolha uma meta da planilha fictícia do curso e mostre onde ela aparece na síntese.',
@@ -28,7 +22,7 @@ export const AULAS = programa.weeks.flatMap(w => w.days.map(d => ({
   aula: d.aula, id: d.id, titulo: d.title, dia: d.weekdayLabel, url: urlDia(d.id),
   ...('durationMinutes' in d && typeof d.durationMinutes === 'number' ? { durationMinutes: d.durationMinutes } : {}),
   aviso: w.id === 'week-3' && 'notice' in w && !!w.notice,
-  orientacao: dicas[d.id] ?? (['week-1-day-6', 'week-2-day-14'].includes(d.id) ? d.takeaway : d.subtitle),
+  orientacao: dicas[d.id] ?? (d.id === 'week-2-day-14' ? d.takeaway : d.subtitle),
 }))).sort((a, b) => a.aula - b.aula);
 
 export const MODELOS = ['boas-vindas', 'aula', 'nudge', 'urgency', 'fomo', 'self-investment', 'farewell', 'conclusao'] as const;
