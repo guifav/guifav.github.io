@@ -170,6 +170,44 @@ test('#321 o diário orienta o uso da aula real com dados fictícios, sem exerc�
   assert.equal(orientacoes.size, 31);
 });
 
+test('#321 os sete modelos capturam o tempo de cada destino da Semana 1 e o exibem em HTML e texto', () => {
+  const minutos = [4, 4, 4, 6, 5, 4, 3, 3];
+  const destinos = programa.weeks[0].days;
+  const tipos = MODELOS.filter(tipo => tipo !== 'conclusao');
+  assert.equal(destinos.length, minutos.length);
+  assert.equal(tipos.length, 7);
+  const marcada = 22; // Dia 21, com duração diferente das oito práticas.
+  for (const [n, destino] of destinos.entries()) {
+    assert.equal(destino.id, 'week-1-day-' + n);
+    const tempoMedido = 'Prática principal · ' + minutos[n] + ' min no teste em voz alta';
+    for (const tipo of tipos) {
+      const ref = referenciaAula(tipo, marcada, destino.aula);
+      assert.equal(ref.id, destino.id);
+      assert.equal(ref.dados.durationMinutes, minutos[n], tipo + ' · ' + destino.id);
+      const m = cursoEmail(tipo, marcada, 1, sair, destino.aula, ref);
+      for (const parte of [m.html, m.text]) {
+        assert.equal(parte.split(tempoMedido).length, 2, tipo + ' · ' + destino.id);
+      }
+    }
+  }
+});
+
+test('#321 boas-vindas e diário usam o caso de cada aula da Semana 1', () => {
+  const semana = programa.weeks[0];
+  assert.equal(semana.days.length, 8);
+  for (const d of semana.days) {
+    for (const tipo of ['boas-vindas', 'nudge'] as const) {
+      const ref = referenciaAula(tipo, d.aula, d.aula);
+      assert.equal(ref.dados.orientacao, d.subtitle);
+      assert.match(d.subtitle, /fictíci/);
+      const m = cursoEmail(tipo, d.aula, null, sair);
+      equivalentes(m);
+      const corpo = conferirTempo(m, d);
+      assert.deepEqual(tipo === 'boas-vindas' ? corpo.slice(1) : corpo, [d.subtitle]);
+    }
+  }
+});
+
 test('#321 os sete emails da Semana 3 usam o subtítulo da aula como única orientação', () => {
   const semana = programa.weeks[2];
   assert.equal(semana.days.length, 7);

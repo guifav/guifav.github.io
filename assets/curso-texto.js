@@ -107,44 +107,48 @@
     });
   }
 
-  function track({role, teamSize, pain}) {
-    const large = teamSize === '4-8' || teamSize === '9+';
-    if ((large && pain === 'people') || role === 'people-manager') return 'people-heavy';
-    if (role === 'tech-lead' || role === 'pm') return 'produto-ops';
-    if (role === 'founder') return large ? 'people-heavy' : 'comercial';
-    if (role === 'sales' || pain === 'data') return 'comercial';
-    return pain === 'people' ? 'people-heavy' : 'produto-ops';
-  }
   const diag = one('#diagnostico');
-  const result = one('#resultado');
-  const start = one('#compromisso');
-  function profile(data, answers = {}) {
-    const chosen = ['people-heavy','produto-ops','comercial'].includes(data.track) ? data.track : null;
-    all('[data-for]').forEach(el => el.hidden = !!chosen && !el.dataset.for.split(' ').includes(chosen));
+  const choice = diag && one('select', diag);
+  const result = diag && one('#resultado', diag);
+  const tracks = ['people-heavy', 'produto-ops', 'comercial'];
+  const reminder = 'Para guardar a escolha, clique em “Salvar minha trilha”.';
+  let draft = '';
+
+  function profile({track} = read('profile'), otherTab = false) {
+    const saved = tracks.includes(track) ? track : '';
+    all('[data-for]').forEach(el => el.hidden = !!saved && !el.dataset.for.split(' ').includes(saved));
     if (!diag) return;
-    diag.hidden = !!chosen;
-    result.hidden = !chosen;
-    all('[data-result]').forEach(el => el.hidden = el.dataset.result !== chosen);
-    all('[data-hint]').forEach(el => el.hidden = ![answers.tools,answers.maturity].includes(el.dataset.hint));
-    start.value = String(data.commitmentDateISO || '').slice(0,10);
+    // Uma mudança em outra aba atualiza as dicas sem substituir uma escolha em edição.
+    if (draft === saved) draft = '';
+    choice.value = draft || saved;
+    const notice = otherTab && draft ? 'A trilha mudou em outra aba. Mantive sua seleção aqui. ' : '';
+    result.textContent = draft ? notice + reminder : saved ? 'Trilha salva neste navegador.' : '';
   }
-  profile(read('profile'));
+  profile();
   if (diag) {
+    choice.onchange = () => {
+      draft = choice.value;
+      result.textContent = draft ? reminder : 'Escolha uma trilha.';
+    };
     diag.onsubmit = e => {
       e.preventDefault();
-      const answers = Object.fromEntries(new FormData(diag));
-      const data = { ...read('profile'), track: track(answers) };
-      write('profile', data);
-      profile(data, answers);
-      result.focus();
+      const track = choice.value;
+      if (!tracks.includes(track)) return;
+      draft = track;
+      const stored = write('profile', {track}) && read('profile');
+      if (!stored || stored.track !== track || Object.keys(stored).length !== 1) {
+        result.textContent = 'Não consegui confirmar se a trilha ficou salva. ' +
+          'Confira se o navegador permite salvar dados e tente de novo. Você pode continuar sem salvar.';
+        return;
+      }
+      draft = '';
+      profile(stored);
     };
-    one('[data-redo]').onclick = () => {
-      result.hidden = true;
-      diag.hidden = false;
-      one('select', diag).focus();
-    };
-    start.onchange = () => write('profile', { ...read('profile'), commitmentDateISO: start.value });
+    diag.hidden = false;
   }
+  window.addEventListener('pageshow', e => {
+    if (e.persisted) profile();
+  });
 
   function origem() {
     // A origem do curso segue a mesma escolha e validade do login do site.
@@ -376,7 +380,7 @@
   }));
   window.addEventListener('storage',e => {
     if (e.key === key('slots')) updateSlots();
-    if (e.key === key('profile')) profile(read('profile'));
+    if (e.key === key('profile') || e.key === null) profile(read('profile'), true);
     if (e.key === key('progress') && !owner) { done = anonymous(); paint(); }
   });
   sync();
