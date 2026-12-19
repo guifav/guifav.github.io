@@ -6,6 +6,8 @@
 //   (a) o banner de cookies ter sido respondido (granted ou denied), (b) haver sessão Firebase salva
 //   no IndexedDB (firebaseLocalStorageDb / firebaseLocalStorage), ou (c) clique em "Entrar com Google" ou no player
 //   ou no material de uma aula de curso (gatilho window.guifavAuthGate, #221).
+//   No ChatGPT no dia a dia, responder ao banner por si só não carrega o Firebase.
+//   A caixa de login já oferece os dois provedores e dispensa o One Tap.
 //   initializeAuth sem popupRedirectResolver evita apis.google.com/js/api.js no carregamento (Safari/iOS/celular);
 //   browserPopupRedirectResolver vai só no signInWithPopup (clique em Entrar).
 // - Compartilha o app [DEFAULT] e o tenant guifav-dev-g6dp4 com o curso (mesma origem): quem entrou no curso
@@ -47,6 +49,7 @@
   if (!loc || loc.hostname !== 'guifav.dev') return;
   var initialPath = String(loc.pathname || '/');
   if (initialPath === '/admin' || initialPath.indexOf('/admin/') === 0) return;
+  var loginOnDemand = /^\/cursos\/chatgpt-no-dia-a-dia(?:\/|$)/.test(initialPath);
 
   var FIREBASE_CONFIG = {
     apiKey: 'AIzaSyC16_hENAEO4CH6hHDcbFA9St8P1oLdYgI',
@@ -123,7 +126,7 @@
   var linkedinTimer = null;
   // Quem espera a primeira resposta do Firebase nesta página (gatilho do curso, #221).
   var resolvedWaiters = [];
-  // Detecção inicial da sessão salva no IndexedDB (sem banner respondido): enquanto corre, o gatilho espera por ela
+  // Detecção inicial da sessão salva no IndexedDB. Enquanto corre, o gatilho espera por ela
   // antes de abrir o popup, para não pedir login a quem já está logado e só não teve o Firebase carregado ainda.
   var sessionProbe = null;
   var uidTimer = null;
@@ -356,6 +359,7 @@
   }
 
   function isNoOneTapPath(pathname) {
+    if (loginOnDemand) return true;
     var p = String(pathname || '/').toLowerCase();
     for (var i = 0; i < NO_ONE_TAP_PREFIXES.length; i++) {
       var pref = NO_ONE_TAP_PREFIXES[i];
@@ -530,6 +534,7 @@
       '.guifav-auth-dialog{width:100%;max-width:360px;padding:22px;border:1px solid var(--border,#e5e5e5);border-radius:14px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.24));display:flex;flex-direction:column;gap:10px}',
       '.guifav-auth-dialog-title{margin:0 0 4px;font-size:18px;font-weight:700;line-height:1.25}',
       '.guifav-auth-provider-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:10px 14px;border:1px solid var(--border,#d4d4d4);border-radius:8px;background:var(--bg,#fff);color:var(--text,#171717);font:600 14px/1.3 inherit;cursor:pointer}',
+      loginOnDemand ? '.guifav-auth-provider-btn[hidden]{display:none}' : '',
       '.guifav-auth-provider-btn.is-primary{background:var(--text,#171717);color:var(--bg,#fff);border-color:transparent}',
       '.guifav-auth-provider-btn:disabled{opacity:.55;cursor:not-allowed}',
       '.guifav-auth-dialog-cancel{align-self:flex-end;margin-top:4px;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--text-secondary,#525252);font:500 13px/1.3 inherit;cursor:pointer}',
@@ -1460,6 +1465,14 @@
   }
 
   function hasSavedFirebaseSession() {
+    // O SDK também persiste no localStorage quando o IndexedDB não está disponível.
+    // Só o Firebase pode confirmar a sessão e o tenant.
+    if (loginOnDemand) {
+      try {
+        var saved = w.localStorage.getItem(IDB_USER_KEY);
+        if (saved && saved !== 'null') return Promise.resolve(true);
+      } catch (e) { /* ainda pode haver sessão no IndexedDB */ }
+    }
     return new Promise(function (resolve) {
       try {
         var idb = w.indexedDB;
@@ -1583,7 +1596,7 @@
   if (typeof w.addEventListener === 'function') {
     w.addEventListener('guifav-consent', function (e) {
       var detail = e && e.detail;
-      loadFirebase();
+      if (!loginOnDemand) loadFirebase();
       if (detail === 'granted') {
         // "Sim" com sessão confirmada nesta página, sem a marca ainda legível pelo consent.js (armazenamento bloqueado):
         // nega aqui também. O consent.js já nega com a marca ou o vínculo; a identificação, quando acontece agora, nega tudo.
@@ -1625,7 +1638,7 @@
         }
         return;
       }
-      if (readConsent() !== null) loadFirebase();
+      if (!loginOnDemand && readConsent() !== null) loadFirebase();
       if (k === UID_KEY) {
         if (!authResolved) {
           // Antes de o Firebase responder: outra aba que renova o mesmo uid não muda nada; uid apagado, vencido ou
@@ -1678,7 +1691,9 @@
   if (headSentUid) scheduleUidExpiry();
   renderWidget();
 
-  if (readConsent() !== null) {
+  // Uma marca de login ou de identificação pendente exige confirmar a sessão
+  // mesmo no curso para limpar os sinais de quem já saiu.
+  if (readConsent() !== null && (!loginOnDemand || loginMarkedInBrowser() || hasRawHeatingUid())) {
     loadFirebase();
   } else {
     sessionProbe = hasSavedFirebaseSession().then(function (has) {
@@ -1706,6 +1721,23 @@
     // Worker verifica antes de gravar ou devolver o progresso. Sem conta do tenant: null.
     uid: function () {
       return validTenantUser(currentUser) ? currentUser.uid : null;
+    },
+    // Em uma conta vinculada, só o token da requisição identifica o provedor desta sessão.
+    idTokenResult: function () {
+      var u = currentUser;
+      if (!validTenantUser(u)) return Promise.resolve(null);
+      var result;
+      if (typeof u.getIdTokenResult === 'function') {
+        result = u.getIdTokenResult();
+      } else if (typeof u.getIdToken === 'function') {
+        result = Promise.resolve(u.getIdToken()).then(function (token) { return { token: token }; });
+      } else {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(result).then(function (r) {
+        if (currentUser !== u || !validTenantUser(u) || !r || typeof r.token !== 'string' || !r.token) return null;
+        return { token: r.token, signInProvider: r.signInProvider || null };
+      }, function () { return null; });
     },
     idToken: function () {
       var u = validTenantUser(currentUser) ? currentUser : null;

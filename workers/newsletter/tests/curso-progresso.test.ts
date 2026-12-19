@@ -6,6 +6,8 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import worker, { handle, type Env } from '../src/index.ts';
 import { rodadaCurso } from '../src/curso-envio.ts';
+import { entradaCurso } from '../src/curso-links.ts';
+import { parseOrigem } from '../src/origem.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CURSOS_PROGRESSO, CURSO_BODY_MAX, cursoEsquecidoHmac } from '../src/curso-progresso.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
@@ -497,11 +499,34 @@ test('curso de texto: ler e entrar não inscrevem, primeira aula informa criaç�
   assert.deepEqual(await (await marcar(s, 31, '&sincronizar=1')).json(), { created: false });
   assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
   assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
-    curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'google_login', nome: null,
+    curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'site', nome: null,
     uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null, opcao_em: null, opcao_versao: 0,
     origin_channel: 'busca', origin_source: 'google', utm_source: 'ok', utm_medium: null, utm_campaign: null, landing_path: null,
   }]);
   assert.deepEqual(rows(s.db, 'curso_email_envio'), []);
+});
+
+test('#321 inscrição do LinkedIn em conta vinculada preserva campanha e progresso na troca de provedor', async () => {
+  for (const primeira of ['aula', 'emails']) {
+    const s = setup();
+    s.env.CURSO_EMAILS_ATIVO = '1';
+    s.db.prepare('INSERT INTO conta_email VALUES (?, ?, ?)').run('outro@exemplo.com', 'leitor@exemplo.com', NOW_ISO);
+    const linkedin = await token({ sub: 'UidVinculado', email: 'outro@exemplo.com',
+      firebase: { tenant: FIREBASE_TENANT_ID, sign_in_provider: 'oidc.linkedin' } });
+    const campanha = '&origem_canal=busca&origem_fonte=google&utm_campaign=curso';
+    const aula = (tok: string, extra: string) => post(s, `curso=${chat}&aula=2${extra}`, tok);
+    const emails = (tok: string, extra: string) => s.run(new Request(s.env.WORKER_URL + '/curso/emails', {
+      method: 'PUT', headers: { origin: s.env.SITE_ORIGIN, authorization: 'Bearer ' + tok }, body: 'emails=1' + extra,
+    }));
+    const [criar, continuar] = primeira === 'aula' ? [aula, emails] : [emails, aula];
+    assert.equal((await (await criar(linkedin, campanha)).json()).created, true);
+    assert.equal((await (await continuar(await token(), '')).json()).created, false);
+    assert.deepEqual(rows(s.db, 'curso_inscricao').map(i =>
+      [i.email, i.uid, i.fonte, i.emails, i.origin_source, i.utm_campaign]),
+      [['leitor@exemplo.com', 'UidVinculado', 'site', 1, 'google', 'curso']]);
+    assert.deepEqual(s.prog().map(p => [p.aula, p.email, p.uid]),
+      [[0, 'leitor@exemplo.com', 'UidVinculado'], [2, 'leitor@exemplo.com', 'UidVinculado']]);
+  }
 });
 
 test('DELETE só no curso de texto, por email autenticado e sem apagar a inscrição', async () => {
@@ -541,8 +566,20 @@ test('inscrição sem conta ganha uid e aula zero, preservando criação e opç�
   assert.deepEqual(await (await marcar(s, 7)).json(), { created: false });
   const [i] = rows(s.db, 'curso_inscricao');
   assert.deepEqual([i.uid, i.emails, i.proxima_aula, i.criada_em], ['UidCurso123', 1, null, inicio]);
+  assert.equal(i.fonte, 'web_email_form');
   assert.equal(s.prog()[0].assistida_em, inicio);
   assert.deepEqual(await (await get(s, '?curso=' + chat)).json(), { inscrito: true, aulas: [7], emails: true });
+});
+
+test('#321 confirmação sem login mantém a fonte do formulário e a campanha', async () => {
+  const s = setup();
+  s.env.CURSO_EMAILS_ATIVO = '1';
+  const origem = parseOrigem(new URLSearchParams('origem_canal=social&origem_fonte=linkedin&utm_campaign=curso'));
+  const body = await entradaCurso('leitor@exemplo.com', s.env.CONFIRM_SECRET, NOW, origem);
+  const r = await s.run(new Request(s.env.WORKER_URL + '/curso/confirmar', { method: 'POST', body }));
+  assert.deepEqual(await r.json(), { created: true, emails: true });
+  const [i] = rows(s.db, 'curso_inscricao');
+  assert.deepEqual([i.fonte, i.uid, i.origin_source, i.utm_campaign], ['web_email_form', null, 'linkedin', 'curso']);
 });
 
 test('remoção do curso barra gravação e leitura residual, falha no lote não deixa inscrição parcial', async () => {
@@ -581,6 +618,7 @@ test('Opção no curso com ID token, aula uma vez, pausa, reativação e origem'
   s.env.CURSO_EMAILS_ATIVO='1';
   assert.equal((await put(1,'invalido')).status,401);
   assert.deepEqual(await (await put(1)).json(),{created:true, emails:true});
+  assert.equal(rows(s.db,'curso_inscricao')[0].fonte,'site');
   assert.equal(rows(s.db,'curso_inscricao')[0].origin_source,'google');
   assert.equal(s.emails.length,1);
   await marcar(s,2);
@@ -707,13 +745,14 @@ test('Reativar uma inscrição importada não repete as boas-vindas nem troca o 
   const s = setup();
   s.env.CURSO_EMAILS_ATIVO = '1';
   s.db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,status,emails,fonte,criada_em,sem_praticar)
-    VALUES (?,?,'Historico','churned',0,'site',?,4)`).run(chat,'leitor@exemplo.com',NOW_ISO);
+    VALUES (?,?,'Historico','churned',0,'google_login',?,4)`).run(chat,'leitor@exemplo.com',NOW_ISO);
   const r = await s.run(new Request(s.env.WORKER_URL + '/curso/emails', {
     method: 'PUT', headers: { origin: s.env.SITE_ORIGIN, authorization: 'Bearer ' + await token() }, body: 'emails=1',
   }));
   assert.deepEqual(await r.json(),{created:false,emails:true});
   const [i] = rows(s.db,'curso_inscricao');
   assert.deepEqual([i.status,i.sem_praticar,i.uid],['active',0,'Historico']);
+  assert.equal(i.fonte,'google_login');
   assert.equal(s.emails.length,0);
 });
 

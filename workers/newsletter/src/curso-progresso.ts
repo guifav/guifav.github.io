@@ -294,7 +294,7 @@ export async function gravarAulaTexto(env: Env, deps: Deps, { alvo, uid, aula, f
   const lote = [
     db.prepare(`INSERT INTO curso_inscricao
       (curso, email, uid, criada_em, status, fonte, origin_channel, origin_source, utm_source, utm_medium, utm_campaign, landing_path)
-      SELECT ?, ?, ?, ?, 'active', 'google_login', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
+      SELECT ?, ?, ?, ?, 'active', 'site', ?, ?, ?, ?, ?, ? WHERE NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
       ON CONFLICT(curso, email) DO NOTHING`)
       .bind(...key, uid, when, o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...guard, alvo),
     ...notificacao,

@@ -219,7 +219,8 @@
   function signup(method) {
     const o = origem();
     const label = /^[a-z_]{1,32}$/;
-    const params = { method, origin_channel: label.test(o.canal || '') ? o.canal : 'desconhecida' };
+    const params = { origin_channel: label.test(o.canal || '') ? o.canal : 'desconhecida' };
+    if (method) params.method = method;
     if (label.test(o.fonte || '')) params.origin_source = o.fonte;
     try { window.gtag?.('event', 'course_signup', params); } catch (_) {}
   }
@@ -496,14 +497,21 @@
   }
 
   async function request(session, endpoint, method, body) {
-    const token = await within(gate().idToken());
-    if (!token || !current(session)) throw new Error();
-    const response = await send(endpoint,{method,body,headers:{Authorization:'Bearer ' + token}});
+    const auth = gate();
+    const canCreate = method === 'POST' || method === 'PUT';
+    const result = canCreate && auth.idTokenResult
+      ? await within(auth.idTokenResult())
+      : {token: await within(auth.idToken())};
+    if (!result?.token || !current(session)) throw new Error();
+    const response = await send(endpoint,{method,body,headers:{Authorization:'Bearer ' + result.token}});
     if (!current(session)) throw new Error();
     if (!response.ok) throw new Error('Falha na solicitação', {cause: response.status});
     const data = response.status === 204 ? {} : await within(response.json());
     if (!current(session)) throw new Error();
-    if (data.created === true) signup('google');
+    if (canCreate && data.created === true) {
+      const provider = result.signInProvider;
+      signup(provider === 'google.com' ? 'google' : provider === 'oidc.linkedin' ? 'linkedin' : null);
+    }
     return data;
   }
 
@@ -687,7 +695,7 @@
   entrar.onclick = async () => {
     if (entrar.disabled || entrar.hidden) return;
     const attempt = ++loginAttempt;
-    const focused = document.activeElement === entrar;
+    const restoreFocus = document.activeElement === entrar || document.activeElement === document.body;
     entrar.disabled = true;
     loginStatus.textContent = 'Carregando o login…';
     try {
@@ -706,7 +714,10 @@
     } finally {
       if (attempt === loginAttempt) {
         entrar.disabled = false;
-        if (focused) focusAfter(entrar,entrar);
+        // Ao fechar, o provedor pode manter o foco até a próxima atualização da tela.
+        const active = document.activeElement;
+        if (restoreFocus && !entrar.hidden &&
+            (active === document.body || active?.closest('.guifav-auth-backdrop[hidden]'))) entrar.focus();
       }
     }
   };
