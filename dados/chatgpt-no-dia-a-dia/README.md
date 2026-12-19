@@ -19,20 +19,35 @@ na nota do Dia 8. Se preferir arquivos, use `sobre-mim.md`, `sobre-time.md` e
 ## Semana 4
 
 Crie uma pasta vazia no Dia 22. Nas aulas, chamo essa pasta de `gabinete-ia/`.
-Se já usou esse nome no Dia 7, escolha outro para a nova pasta. Abra só a
-nova pasta no Codex e salve os arquivos nas subpastas abaixo, com os nomes originais.
+Se já usou esse nome no Dia 7, escolha outro. Se começar por outra aula,
+use uma nova pasta vazia e prepare só o que aparece na linha daquele dia.
+No celular ou sem Codex, use os trechos da aula e uma nota. Você pode fazer
+a conferência em texto sem baixar arquivos nem enviar nada.
 
-| Aula | Arquivo | Subpasta |
+No computador, abra só a pasta de prática no Codex local. O Codex pode enviar
+à OpenAI o pedido e trechos dos arquivos que lê. Confira o caminho e as
+permissões. Se o acesso passar do que a aula pede, pare sem autorizar.
+Crie as subpastas indicadas para os arquivos de entrada e mantenha os nomes
+originais. Se já houver um arquivo com o mesmo nome, use outra pasta vazia.
+
+| Aula | Arquivo para preparar | Subpasta de entrada ou resultado do pedido |
 |---|---|---|
+| Dia 22 | Nenhum. Comece com a pasta vazia. | O pedido cria `contexto/sobre-mim.md`, `contexto/sobre-time.md` e `contexto/como-comunico.md`. |
 | Dia 23 | [`okrs-q3-time-ficticio.csv`](okrs-q3-time-ficticio.csv) | `performance/` |
 | Dia 24 | [`notas-1on1-ficticias.md`](notas-1on1-ficticias.md) | `reuniões/` |
 | Dia 25 | [`notas-1on1-ficticias.md`](notas-1on1-ficticias.md) | `performance/lia/` |
 | Dia 25 | [`jd-ficticia-head-growth.md`](jd-ficticia-head-growth.md) | `performance/lia/` |
 | Dia 26 | [`status-semanal-ficticio-trimestre.md`](status-semanal-ficticio-trimestre.md) | `status/` |
 | Dia 26 | [`eventos-trimestre.md`](eventos-trimestre.md) | `status/` |
+| Dia 27 | Nenhum. Os trechos estão no pedido. | O pedido cria `ensaio.md`. |
+| Dia 28 | Nenhum. Os tempos fictícios estão no pedido. | O pedido cria `tempos.md`. |
+| Dia 29 | Nenhum. A nota da Lia está no pedido. | O pedido cria `manutenção.md`. |
+| Dia 30 | Nenhum. O caso está no pedido. | O pedido cria `uma-pagina.md`. |
 
-No Dia 25, crie a subpasta `performance/lia/` e salve nela uma cópia das notas
-do Dia 24 junto com a descrição do cargo. Use só os trechos sobre a Lia na avaliação.
+Nos Dias 23 a 26, confira a resposta na conversa e deixe os arquivos intactos.
+No Dia 25, você pode usar uma cópia das notas do Dia 24. Use só os trechos
+sobre a Lia na avaliação. No Dia 30, o pedido opcional usa `uma-pagina.md`
+para criar `uma-pagina-publica.md` na mesma pasta, sem enviar nem publicar nada.
 
 ## Padrões plantados (não leia antes de fazer os exercícios)
 
