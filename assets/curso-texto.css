@@ -39,7 +39,7 @@
   --borda: #ba785e;
 }
 .curso-texto [hidden] { display: none !important; }
-.curso-texto :is(a,button,summary,select,input):focus-visible { outline: 3px solid var(--cor); outline-offset: 4px; }
+.curso-texto :is(a,button,summary,select,input,[tabindex]):focus-visible { outline: 3px solid var(--cor); outline-offset: 4px; }
 .curso-texto :is(button,.acao) {
   appearance: none;
   display: inline-block;
@@ -169,6 +169,11 @@
 .curso-texto summary { font-weight: 620; cursor: pointer; }
 .curso-texto details p { margin-top: 12px; }
 .curso-texto .concluir { margin: 32px 0; }
+.curso-texto [data-manual] { border-inline-start: 3px solid var(--borda); padding-inline-start: 1em; }
+.curso-texto .concluir [role=status]:not(:empty) { font-size: 1rem; }
+.curso-texto :is(.concluir,.progresso) button:disabled { cursor: default; }
+.curso-texto :is(.concluir,.progresso) [aria-busy=true] { cursor: wait; }
+.curso-texto :is(#tentar,#tentar-aula):not([hidden]) { display: block; margin-block: 12px; }
 .curso-texto .paginacao { border-block-start: 1px solid var(--border); display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 20px 0; }
 .curso-texto .paginacao a:last-child { margin-left: auto; }
 .curso-texto.sandbox > p { max-width: 68ch; white-space: normal; }
