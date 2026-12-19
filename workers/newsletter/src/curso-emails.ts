@@ -68,7 +68,7 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
           origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
         SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${entrada}
         ON CONFLICT(curso,email) DO NOTHING`)
-        .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
+        .bind(...key, uid, when, uid ? 'site' : 'web_email_form', uid ? null : 1, when,
           o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...prova),
       // Separar primeira adesão de reativação, inclusive para quem saiu
       // no app antigo e ainda não tem histórico de envios no D1.

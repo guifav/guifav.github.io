@@ -15,6 +15,7 @@ type Browser = { values: Map<string,string>; blocked?: 'read' | 'write' | 'silen
 type Options = {
   day?: number; user?: string; hidden?: boolean; prerendering?: boolean; digest?: () => Promise<ArrayBuffer>;
   late?: boolean; local?: boolean; ready?: () => Promise<boolean>;
+  idTokenResult?: () => Promise<{ token:string; signInProvider?:string | null } | null>;
   request?: (method:string, body:URLSearchParams, auth:string) => Promise<Response> | undefined;
   noObserver?: boolean; confirmed?: boolean; token?: boolean; landing?: boolean; prompt?: boolean;
   clipboard?: {writeText:(text:string)=>Promise<void>};
@@ -89,6 +90,7 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     visibilityState: options.hidden ? 'hidden' : 'visible',
     prerendering: !!options.prerendering,
     addEventListener: (name:string,fn:()=>void)=>lifecycle.set(name,fn),
+    body: {focus(){document.activeElement=this;}},
     activeElement: null as any,
     createElement: (tag:string) => ({tag,remove(){},setAttribute(k:string,v:string){this[k]=v;}}),
     head: {appendChild:(el:any)=>scripts.push(el)},
@@ -101,6 +103,7 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
         addEventListener(name:string,fn:Function){this['on'+name]=fn;},
         setAttribute(k:string,v:string){this[k]=v;}, removeAttribute(k:string){delete this[k];},
         focus(){if(!this.disabled && !this.hidden) document.activeElement=this;},
+        closest(){return null;},
         hidden:['#diagnostico','#email-curso','#entrar','#preferencia','#tentar','#tentar-aula',
           '.concluir','.progresso','#convite','#retomar','#curso-concluido'].includes(sel), value:'', textContent:'',
       });
@@ -111,15 +114,15 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
   };
   let user: string|null = options.user ?? null;
   let fail = true;
-  let signups = 0;
+  const signupEvents:Record<string,string>[] = [];
   const events = new Map<string,(event?:any)=>Promise<void>>();
-  const gate = {uid:()=>user,idToken:async()=>user,ready:options.ready,require:async()=>false};
+  const gate = {uid:()=>user,idToken:async()=>user,idTokenResult:options.idTokenResult,ready:options.ready,require:async()=>false};
   const window = {
     setTimeout,clearTimeout,IntersectionObserver:options.noObserver?undefined:Observer,turnstile:undefined as any,
     addEventListener: (name:string,fn:()=>Promise<void>)=>events.set(name,fn),
     guifavOrigin:{current:()=>({canal:'busca', fonte:'google', utm_medium:'busca', entrada:'/cursos/'})},
     guifavAuthGate:options.late?undefined:gate,
-    gtag: (_:string,event:string)=>{if(event==='course_signup') signups++;},
+    gtag: (_:string,event:string,params:Record<string,string>)=>{if(event==='course_signup') signupEvents.push({...params});},
   };
   const calls: string[] = [];
   const forms: URLSearchParams[] = [];
@@ -151,8 +154,8 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
       constructor(){ super(); if(options.token) this.set('cf-turnstile-response','test'); }
     }});
   return {
-    localStorage, calls, forms, lessons, signups:()=>signups, el:document.querySelector,
-    gate, window, scripts, advance, manual, copy, copyStatus, input, observed:()=>observed, focus:()=>document.activeElement,
+    localStorage, calls, forms, lessons, signupEvents, signups:()=>signupEvents.length, el:document.querySelector,
+    gate, window, scripts, advance, manual, copy, copyStatus, input, observed:()=>observed, focus:()=>document.activeElement, body:document.body,
     intersect:(isIntersecting:boolean)=>intersect([{target:document.querySelector('#email-curso'),isIntersecting}]),
     publish:(notify=true)=>{window.guifavAuthGate=gate;if(notify) return events.get('guifav-auth-gate')!();},
     user:(id:string|null)=>{user=id;},
@@ -371,6 +374,40 @@ for (const legacy of [true,false]) {
   });
 }
 
+test('#321 course_signup usa o provedor do token da criação mesmo se o login mudar com o mesmo uid',async()=>{
+  for (const [provider,method,button] of [
+    ['oidc.linkedin','linkedin','[data-marcar]'], ['google.com','google','#preferencia'],
+  ]) {
+    const wait=deferred<Response>();
+    let signInProvider=provider;
+    const s=lesson({idTokenResult:async()=>({token:'sessao',signInProvider}),
+      request:m=>m==='GET'?undefined:wait.promise});
+    s.localStorage.setItem('consent-v1',JSON.stringify({v:'granted',t:Date.now()}));
+    await s.change('A');
+    const saving=s.el(button).onclick();
+    await flush();
+    assert.match(s.calls.at(-1)!,/^Bearer sessao\/(POST|PUT)\//);
+    signInProvider=provider==='google.com'?'oidc.linkedin':'google.com';
+    await s.change('A');
+    wait.resolve(Response.json({created:true,emails:true}));
+    await saving;
+    assert.deepEqual(s.signupEvents,[{method,origin_channel:'busca',origin_source:'google'}]);
+    assert.equal(s.forms[0].get('utm_medium'),'busca');
+  }
+});
+
+test('#321 course_signup sem provedor reconhecido ou com gate antigo omite o método',async()=>{
+  for (const provider of [undefined, null, 'outro']) {
+    const s=lesson({idTokenResult:provider===undefined ? undefined : async()=>({token:'A',signInProvider:provider})});
+    s.localStorage.setItem('consent-v1',JSON.stringify({v:'denied',t:Date.now()}));
+    await s.change('A');
+    await s.el('[data-marcar]').onclick();
+    assert.deepEqual(s.signupEvents,[{origin_channel:'desconhecida'}]);
+    assert.equal(s.forms[0].has('utm_medium'),false);
+    assert.equal(s.lessons.size,1);
+  }
+});
+
 test('somente o aceite válido envia a origem da inscrição no curso', async()=>{
   const now = Date.now();
   for (const consent of [null, {v:'denied',t:now}, {v:'granted',t:now-365*86400000},
@@ -446,6 +483,41 @@ test('#321 aguarda a sessão e o GET sem zero, convite ou marcação provisória
   await s.change('A');
   assert.equal(s.calls.length,1);
 });
+
+for (const destino of ['caixa oculta','body','outro controle','clique sem foco prévio']) {
+  test(`#321 login do curso restaura ou preserva o foco após Escape com ${destino}`,async()=>{
+    const s=lesson({landing:true});
+    const entrar=s.el('#entrar');
+    const google=s.el('.guifav-auth-provider-btn');
+    const caixa=s.el('.guifav-auth-backdrop');
+    google.closest=(sel:string)=>sel==='.guifav-auth-backdrop[hidden]' && caixa.hidden ? caixa : null;
+    const outro=s.el('a');
+    const login=deferred<boolean>();
+    let aberturas=0;
+    s.gate.require=()=>{
+      aberturas++;
+      caixa.hidden=false;
+      google.focus();
+      return login.promise;
+    };
+    if (destino==='clique sem foco prévio') s.body.focus();
+    else entrar.focus();
+    const tentativa=entrar.onclick();
+    assert.ok(s.focus()===google);
+    // O Escape oculta a caixa antes de o navegador tirar o foco do provedor.
+    caixa.hidden=true;
+    if (destino==='body') s.body.focus();
+    if (destino==='outro controle') outro.focus();
+    login.resolve(false);
+    await tentativa;
+    if (s.focus()===google) s.body.focus();
+    await s.advance(450);
+    assert.equal(entrar.disabled,false);
+    assert.ok(s.focus()===(destino==='outro controle' ? outro : entrar),destino);
+    assert.equal(aberturas,1);
+    assert.equal(caixa.hidden,true);
+  });
+}
 
 test('#321 login iniciado antes do auth.js funciona com evento atrasado ou ausente', async()=>{
   for (const notify of [false,true]) {
