@@ -2,14 +2,17 @@
 // Rotas na zona guifav.dev: guifav.dev/cursos/chatgpt-no-dia-a-dia*, guifav.dev/cursos/academia-ia*, guifav.dev/academia-ia*, guifav.dev/__/auth/*,
 // guifav.dev/__/firebase/*.
 // - /cursos/chatgpt-no-dia-a-dia e subcaminhos: GitHub Pages.
-// - /cursos/academia-ia* e /academia-ia*: endereços anteriores; 301 para o mesmo caminho sob o BASE, com a query.
+// - /cursos/academia-ia* e /academia-ia* são endereços anteriores do curso.
 // - /__/auth/* e /__/firebase/*: repassa ao handler do Firebase Auth (authDomain = guifav.dev).
 // - Qualquer outro caminho que caia nas rotas (ex.: /academia-ia-outro): segue para o GitHub Pages.
 const FIREBASE = "https://mindapps.firebaseapp.com";
 const PUBLIC = "https://guifav.dev";
 const BASE = "/cursos/chatgpt-no-dia-a-dia";
-// Endereços anteriores (#146 e #166): 301 direto para o mesmo caminho sob BASE, com a query.
 const OLD_BASES = ["/cursos/academia-ia", "/academia-ia"];
+const PRIVATE = "private, no-store";
+const REVALIDATE = "public, max-age=0, must-revalidate";
+const CDN_HEADERS = ["CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"];
+
 function under(p, base) {
   return p === base || p.startsWith(base + "/");
 }
@@ -43,57 +46,109 @@ async function forward(request, origin, url) {
   headers.set("X-Forwarded-Proto", "https");
   headers.delete("cf-connecting-ip");
   headers.delete("cf-ray");
-  const init = { method: request.method, headers, redirect: "manual" };
+  const init = { method: request.method, headers, redirect: "manual", cache: "no-store" };
   if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
   const resp = await fetch(origin + url.pathname + url.search, init);
   return rewriteLocation(resp);
 }
 
-const DAY = /^\/dia\/week-\d+-day-\d+\/?$/;
+// Limites das quatro semanas conferidos contra o catálogo nos testes.
+const WEEK_START = [0, 8, 15, 22, 31];
+function isLesson(route) {
+  const match = /^\/dia\/week-([1-4])-day-(0|[1-9]\d?)$/.exec(route);
+  if (!match) return false;
+  const week = Number(match[1]);
+  const day = Number(match[2]);
+  return day >= WEEK_START[week - 1] && day < WEEK_START[week];
+}
 
 // Os emails do app usavam next=/dia/<dayId>. Reconstrói o destino em vez
 // de entregar ao navegador a URL fornecida. Nunca propaga s ou cria sessão.
 function sessionTarget(next) {
   const path = next.startsWith(BASE + "/") ? next.slice(BASE.length) : next;
-  return DAY.test(path) ? BASE + path.replace(/\/?$/, "/") : BASE + "/";
+  return /^\/dia\/week-\d+-day-\d+\/?$/.test(path) ? BASE + path.replace(/\/?$/, "/") : BASE + "/";
 }
 
-async function fromPages(request, url) {
-  const path = url.pathname.slice(BASE.length);
+function missing(method) {
+  const html = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Página não encontrada | ChatGPT no dia a dia</title>
+<style>body{margin:12vh auto;padding:0 1.5rem;max-width:36rem;font:1.2rem/1.5 system-ui;color:#171717}a{color:#92371d}</style>
+</head><body><main><h1>Página não encontrada</h1>
+<p>Escolha uma aula no índice do curso <a href="${BASE}/">ChatGPT no dia a dia</a>.</p></main></body></html>`;
+  return new Response(method === "HEAD" ? null : html, { status: 404, headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": PRIVATE,
+    "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex",
+  } });
+}
+
+function shareable(page) {
+  if (![200, 304].includes(page.status) || page.headers.has("Set-Cookie")) return false;
+  const vary = page.headers.get("Vary");
+  if (vary && vary.split(",").some(name => name.trim().toLowerCase() !== "accept-encoding")) return false;
+  return ["Cache-Control", "Pragma", ...CDN_HEADERS].every(name =>
+    !/\b(?:private|no-store|no-cache)\b/i.test(page.headers.get(name)));
+}
+
+function withPolicy(response, headers, method) {
+  const out = new Response(method === "HEAD" ? null : response.body, response);
+  for (const name of CDN_HEADERS) out.headers.delete(name);
+  headers.forEach((value, key) => out.headers.set(key, value));
+  return out;
+}
+
+async function fromPages(request, url, prefix) {
+  const path = url.pathname.slice(prefix.length);
   const route = path.replace(/\/$/, "");
   const privatePage = route === "/unsubscribe" || route === "/confirmar";
-  const headers = new Headers({ "Cache-Control": "private, no-store" });
+  const headers = new Headers({ "Cache-Control": PRIVATE });
   if (privatePage) headers.set("X-Robots-Tag", "noindex, nofollow");
-  if (privatePage || route === "/api/drip/session") headers.set("Referrer-Policy", "no-referrer");
+  if (privatePage || route === "/api/drip/session" || url.search) headers.set("Referrer-Policy", "no-referrer");
   if (request.method !== "GET" && request.method !== "HEAD") {
     headers.set("Allow", "GET, HEAD");
     return new Response(null, { status: 405, headers });
   }
 
-  function redirect(target) {
+  function redirect(target, status = 302) {
     headers.set("Location", PUBLIC + target);
-    return new Response(null, { status: 302, headers });
+    return new Response(null, { status, headers });
   }
   if (route === "/api/drip/session") return redirect(sessionTarget(url.searchParams.get("next") || ""));
+  if (prefix !== BASE) {
+    const temporary = privatePage || route === "/dashboard" || route === "/admin";
+    return redirect(BASE + path + url.search, temporary ? 302 : 301);
+  }
   if (route === "/dashboard") return redirect("/conta/#cursos");
   if (route === "/admin") return redirect("/admin");
-  if (route === "/program") return redirect(BASE + "/" + url.search);
-  if (!path || (DAY.test(path) && !path.endsWith("/"))) return redirect(url.pathname + "/" + url.search);
+  if (route === "/program") return redirect(BASE + "/" + url.search, 301);
+  const lesson = isLesson(route);
+  if (!path || (lesson && !path.endsWith("/"))) return redirect(url.pathname + "/" + url.search, 301);
 
   // A rota da zona usa o próprio domínio para alcançar a origem (GitHub
   // Pages). O HTML de descadastro lê a query no navegador. Mesmo o 404
   // genérico do site contém analytics, então não o sirva nesse endereço.
-  if (!privatePage && path !== "/" && !DAY.test(path) && !path.startsWith("/sandbox/")) {
-    return new Response(null, { status: 404, headers });
+  const reading = path === "/" || lesson;
+  if (!privatePage && !reading && !path.startsWith("/sandbox/")) return missing(request.method);
+
+  // O endereço no navegador conserva a query. O Pages recebe só os
+  // validadores das leituras públicas e decide se a versão ainda vale.
+  const canShare = reading && !url.search && !request.headers.has("Cookie") &&
+    !request.headers.has("Authorization") && !/\bno-store\b/i.test(request.headers.get("Cache-Control"));
+  const validators = new Headers();
+  if (canShare) {
+    for (const name of ["If-None-Match", "If-Modified-Since"]) {
+      if (request.headers.has(name)) validators.set(name, request.headers.get(name));
+    }
   }
   const target = privatePage ? BASE + route + "/" : url.pathname;
   const page = await fetch(PUBLIC + target, {
-    method: request.method, redirect: "manual", cache: "no-store",
+    method: request.method, headers: validators, redirect: "manual", cache: "no-store",
   });
   if (privatePage && page.status !== 200) return new Response(null, { status: 503, headers });
-  const out = new Response(page.body, page);
-  headers.forEach((value, key) => out.headers.set(key, value));
-  return out;
+  if (page.status === 404) return missing(request.method);
+  if (canShare && shareable(page)) headers.set("Cache-Control", REVALIDATE);
+  return withPolicy(page, headers, request.method);
 }
 
 export default {
@@ -102,16 +157,10 @@ export default {
     const p = url.pathname;
     if (isFirebase(p)) {
       const r = await forward(request, FIREBASE, url);
-      const out = new Response(r.body, r);
-      out.headers.set("Cache-Control", "private, no-store");
-      return out;
+      return withPolicy(r, new Headers({ "Cache-Control": PRIVATE }), request.method);
     }
-    if (under(p, BASE)) return fromPages(request, url);
-    for (const old of OLD_BASES) {
-      if (under(p, old)) {
-        const rest = p.slice(old.length);
-        return Response.redirect(PUBLIC + BASE + rest + url.search, 301);
-      }
+    for (const prefix of [BASE, ...OLD_BASES]) {
+      if (under(p, prefix)) return fromPages(request, url, prefix);
     }
     return fetch(request);
   },

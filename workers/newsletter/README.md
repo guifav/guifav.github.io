@@ -74,43 +74,26 @@ O DELETE é idempotente e preserva a inscrição. Uma remoção por
 inscrição e envios daquele curso, inclusive na limpeza diária.
 O `--forget` do site não apaga o curso.
 
-### Histórico de implantação e simulação da #306
+### Dados do curso após a #306
 
-A importação abaixo pertence à #306. A troca de remetente da #321 não repete essa operação.
+O ChatGPT no dia a dia usa o D1 do site. A tabela `curso_inscricao` guarda
+a inscrição e a opção de emails. A tabela `curso_progresso` guarda as aulas
+marcadas e `curso_email_envio` registra os envios. O login continua no
+Firebase Auth. O UID histórico da inscrição e os 31 IDs de dia do
+[catálogo](../../dados/chatgpt-no-dia-a-dia.json) mantêm o vínculo dos
+eventos de progresso mesmo após uma troca de login.
 
-Após merge, aplique a 0025 a partir de `workers/admin` com
-`npx wrangler@4 d1 migrations apply blog-admin --remote`, antes do próximo
-heating e do deploy manual do Worker. A origem do heating continua no
-Firestore até a virada. A migração cria tabelas e índices novos. Em rollback,
-restaure o Worker e reverta o PR, preservando as tabelas e os dados.
+A migração e o desligamento terminaram na #306. O leitor da origem antiga,
+a importação, o desligamento e seus testes específicos ficaram no histórico
+Git de `blog-src/scripts`. Não há importação nem sincronização com o app
+antigo na publicação. Mantenha a validação dos links de descadastro já
+enviados e o [proxy do login e dos links antigos](../academia-ia-proxy/README.md).
 
-Em `blog-src`, rode `python3 scripts/importar_curso.py` para simular.
-São necessárias as variáveis do D1 usadas no heating, `FORGET_HMAC_KEY`
-literal e acesso de leitura ao Firestore e ao Identity Platform nos dois
-conjuntos de contas. O leitor usa `HEATING_GCP_SA_FILE` quando configurado
-ou a sessão do gcloud. A conta do heating sozinha não tem permissão de
-consulta de identidades. Na simulação em duas máquinas, resolva os UIDs
-com a sessão autorizada no Mac e transmita pelo canal SSH ao processo do
-heating só o mapa verificado em memória. Rejeite mudanças no conjunto de
-UIDs. Não envie tokens nem grave o mapa.
-
-Só na virada da entrega 5 da #306, com a simulação conferida, execute duas vezes
-`python3 scripts/importar_curso.py --apply --checkpoint "$CURSO_CHECKPOINT"`
-com o mesmo caminho privado fora do checkout. Não alterne a origem antes
-do sucesso da primeira execução. O arquivo contém apenas o marcador
-`inicial` durante o primeiro lote ou a data de leitura do último sucesso.
-Em caso de falha, continue com o mesmo arquivo. Para o delta, a varredura
-de metadados usa updateTime do servidor. O script lê os documentos
-alterados e as contrapartes necessárias para unir UIDs e verificar a
-identidade. Os números do delta representam o lote, não o total do D1.
-É possível começar com inscrições criadas na prévia. O primeiro UID
-verificado na origem passa a identificar também as aulas da prévia. O
-campo `uid_importado` preserva esse UID nas passagens seguintes.
-Cada bit de `aulas_locais` registra uma aula marcada ou desmarcada no site.
-O delta respeita essa escolha mesmo se o app tiver alterado a aula desde o
-início da importação. Uma conta pendente fica isolada. O comando termina
-com erro sem avançar o checkpoint, mesmo que já tenha importado inscrições
-válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
+A oposição ao heating preserva o progresso. A exclusão do curso bloqueia
+novas gravações pelo Worker. O teste de `--forget-curso` em
+[test_heating_sync.py](../../blog-src/scripts/test_heating_sync.py) também
+confere a limpeza de uma gravação tardia. O CI roda essa prova com SQLite
+em memória e mantém os testes de identidade, progresso e opção de emails.
 
 ### Emails do ChatGPT no dia a dia (#306 e #321)
 

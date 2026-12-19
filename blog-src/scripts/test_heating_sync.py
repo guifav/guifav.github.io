@@ -2828,30 +2828,48 @@ class CliAndOutputTest(unittest.TestCase):
         self.assertEqual(sum(sleeps), 600.0)
         self.assertEqual(f.calls, [])
 
-    def test_cli_forget_curso_e_reimportacao_completa(self):
-        import importar_curso as imp
-        from test_importar_curso import ALICE, Source
+    def test_cli_forget_curso_apaga_inscricao_progresso_e_envios_sem_recriar(self):
+        email = "aluna@corp.com"
+        fake = Fake(people=[person("p1", email)], schema=True)
 
-        fake = Fake(schema=True)
-        client = TS.Clients(ENV, fake, sleep=lambda s: None)
-        source = Source()
-        args = (client, source, FORGET_KEY)
-        imp.run(*args, apply=True)
-        fake.db.execute("""INSERT INTO curso_email_envio(curso,email,chave,estado,tentativas,atualizado_em)
-                           VALUES (?,?,'boas-vindas','enviado',1,?)""", (imp.SLUG, ALICE, NOW_ISO))
+        def gravar_dados():
+            fake.db.execute("""INSERT INTO curso_inscricao(curso,email,uid,uid_importado,status,emails,fonte,criada_em)
+                               VALUES (?,?,'Historico',1,'active',1,'google_login',?)""", (SLUG, email, ago(days=1)))
+            fake.db.executemany("INSERT INTO curso_progresso VALUES (?,?,?,?,?)",
+                                [(SLUG, email, n, "NovoLogin", NOW_ISO) for n in (0, 1)])
+            fake.db.execute("""INSERT INTO curso_email_envio(curso,email,chave,estado,tentativas,atualizado_em)
+                               VALUES (?,?,'boas-vindas','enviado',1,?)""", (SLUG, email, NOW_ISO))
+            fake.db.commit()
 
         def totais():
-            return [fake.db.execute(f"SELECT count(*) FROM {table} WHERE curso=?", (imp.SLUG,)).fetchone()[0]
+            return [fake.db.execute(f"SELECT count(*) FROM {table} WHERE curso=?", (SLUG,)).fetchone()[0]
                     for table in ("curso_inscricao", "curso_progresso", "curso_email_envio")]
 
+        def conferir_exclusao():
+            self.assertEqual(totais(), [0, 0, 0])
+            self.assertEqual(fake.enrolls, {})
+            self.assertNotIn((CTX_CURSO, email), fake.heating_rows())
+            self.assertIsNone(fake.db.execute("SELECT 1 FROM engagement_events WHERE context=?", (CTX_CURSO,)).fetchone())
+            marca = fake.db.execute("SELECT context, email_hmac FROM curso_esquecido").fetchall()
+            self.assertEqual([tuple(r) for r in marca], [(CTX_CURSO, H.curso_esquecido_hmac(CTX_CURSO, email, FORGET_KEY))])
+
+        gravar_dados()
+        run_job(fake, apply=True)
         self.assertEqual(totais(), [1, 2, 1])
-        rc, txt = self._cli(fake, "--forget-curso", imp.SLUG, "--apply", stdin=ALICE + "\n")
+        self.assertEqual(len(fake.enrolls), 1)
+        self.assertIn((CTX_CURSO, email), fake.heating_rows())
+        event = f"cu:{SLUG}:aula:Historico:{H.email_sha256_32(email)[:16]}:week-1-day-0"
+        self.assertIn(event, {r["id"] for r in fake.db.execute("SELECT id FROM engagement_events")})
+        rc, txt = self._cli(fake, "--forget-curso", SLUG, "--apply", stdin=email + "\n")
         self.assertEqual(rc, 0, txt)
-        self.assertNotIn(ALICE, txt)
-        self.assertEqual(totais(), [0, 0, 0])
-        _, counts = imp.run(*args, apply=True)
-        self.assertEqual(counts["esquecidos"], 1)
-        self.assertEqual(totais(), [0, 0, 0])
+        self.assertNotIn(email, txt)
+        conferir_exclusao()
+
+        # Uma gravação tardia não pode devolver a inscrição ao CRM nem gerar eventos.
+        gravar_dados()
+        counts, _ = run_job(fake, apply=True)
+        self.assertEqual((counts["eventos_curso_novos"], counts["inscricoes_criadas"]), (0, 0))
+        conferir_exclusao()
 
     def test_cli_optout_e_forget_curso_exigem_exatamente_um_email(self):
         f = Fake(schema=True)
