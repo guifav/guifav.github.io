@@ -1,0 +1,124 @@
+{
+ "schema": 2,
+ "data": "2026-12-19",
+ "nome": "Pesos abertos com licença e ferramentas contidas",
+ "resumo": "Mistral 5 Nano e Flash saem com pesos abertos e licença com limites; SDK Python da Anthropic traz imagens em resultados MCP.",
+ "abertura": "Os dois sinais do dia pedem leitura do contrato antes da adoção. Em 17 de dezembro de 2026, a Mistral apresentou em prévia o Mistral 5 Nano e o Mistral 5 Flash, modelos de mistura de especialistas com pesos abertos no Hugging Face, sob uma licença que exige acordo comercial à parte de quem opera modelo como serviço ou de quem, somado às afiliadas, passa de 1 bilhão de dólares de receita em 12 meses consecutivos. Na tarde de 18 de dezembro de 2026, no horário de Brasília, a versão 2.23.0 do SDK Python da Anthropic passou a admitir, nos tipos beta e com um cabeçalho novo, imagens nos resultados de ferramentas MCP, e restringiu as ferramentas locais que o SDK executa para agentes. O fio comum é que algo que parece igual por fora, um modelo aberto ou um resultado de ferramenta, mudou de termos por dentro.",
+ "sinais": [
+  {
+   "titulo": "Mistral 5 Nano e Flash têm pesos abertos, mas a licença limita empresas grandes e provedores",
+   "ancora": "mistral-5-nano-flash",
+   "entidades": [
+    "Mistral 5",
+    "NemoChonk",
+    "NVIDIA",
+    "mistura de especialistas",
+    "licença de pesos abertos"
+   ],
+   "o_que_aconteceu": "A Mistral anunciou em 17 de dezembro de 2026 a prévia da família Mistral 5, com dois modelos de pesos abertos no Hugging Face, desenvolvidos com a NVIDIA na Nemotron Coalition: o pré-treino foi feito em parceria entre as equipes de pré-treino da Mistral e do Nemotron, e o pós-treino, pela Mistral. Segundo os cartões dos modelos, o Mistral 5 Nano tem 95,2 bilhões de parâmetros no total e 6,7 bilhões ativos e roda numa única GPU H100 ou H200; o Mistral 5 Flash tem 422,1 bilhões no total e 24,1 bilhões ativos e pede 8 H100, 4 H200, 2 B200 ou 2 B300. Os dois recebem texto e imagem, respondem em texto, têm janela de contexto de 1 milhão de tokens e três níveis de esforço de raciocínio, baixo, alto e máximo. O caminho de inferência recomendado é um fork do vLLM mantido pela Mistral, que os cartões chamam de implementação de referência. Na API da Mistral, a prévia custa, por milhão de tokens, US$ 0,21 de entrada, US$ 0,025 de entrada em cache e US$ 0,60 de saída no Flash, e US$ 0,105, US$ 0,0125 e US$ 0,30 no Nano. A licença, Mistral 5 Ecosystem Open-Weight, é uma versão modificada da licença MIT: quem opera um negócio de modelo como serviço, ou cuja receita somada com a das afiliadas passa de 1 bilhão de dólares em quaisquer 12 meses consecutivos, precisa de uma licença comercial à parte antes de usar o modelo ou seus derivados para qualquer fim. Ficam fora dessa exigência o uso interno temporário só para testar, avaliar ou comparar o modelo, sem disponibilizá-lo a terceiros, e o uso pelos produtos oficiais da Mistral.",
+   "o_que_significa": "Os pesos são abertos, mas o uso livre tem fronteira. A licença chama de modelo como serviço dar a terceiros acesso ao modelo para inferência ou pós-treino com controle relevante sobre entradas, parâmetros ou dados de treino, e tira dessa definição os produtos em que o modelo fica embutido em funções específicas e o simples repasse de pedidos a modelos hospedados por outros. Quem fica abaixo do limite de receita e fora desse tipo de serviço pode rodar os modelos na própria infraestrutura; quem passa do limite pode testá-los internamente, por um período, mas precisa do acordo antes de qualquer outro uso, ou pode usá-los nos serviços hospedados da Mistral, sob os termos deles. A arquitetura de mistura de especialistas ajuda a entender a diferença de hardware: a computação por token acompanha os parâmetros ativos, mas a memória acompanha o total, e por isso o Flash, com 24,1 bilhões ativos, ainda pede várias GPUs. Os resultados de desempenho divulgados, em índices de terceiros e em avaliações internas, são os da própria Mistral e se referem a versões de prévia, que a empresa diz que vão melhorar.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "o Nano é um modelo de pesos abertos com contexto de 1 milhão de tokens que, segundo o cartão, roda numa única H100 ou H200, e também pode ser usado pela API da Mistral, sem infraestrutura própria."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "rodar o modelo na própria nuvem ou no próprio datacenter mantém prompts e documentos dentro da empresa, desde que o uso não seja modelo como serviço e a receita do grupo fique abaixo do limite da licença."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "acima de 1 bilhão de dólares de receita em 12 meses consecutivos, só o teste interno temporário e o uso pelos produtos oficiais da Mistral dispensam o acordo comercial, e uma plataforma que dá a clientes controle sobre entradas ou parâmetros do modelo entra na definição de modelo como serviço."
+    }
+   ],
+   "segmento": "Equipes que escolhem modelos de pesos abertos para rodar em infraestrutura própria ou por API, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta para disponibilidade, tamanhos, hardware, preços e licença: anúncio oficial, cartões dos modelos e texto da licença no Hugging Face. Os números de desempenho, em índices de terceiros e em avaliações internas, são os que a Mistral divulga, sobre versões de prévia e sem replicação independente.",
+   "o_que_fazer": "Antes de qualquer piloto, levar o texto da licença ao jurídico com duas perguntas: a receita do grupo econômico passou de 1 bilhão de dólares em algum período de 12 meses consecutivos, e o uso pretendido dá a terceiros controle sobre entradas, parâmetros ou dados de treino. Se a resposta for não às duas, testar o Nano numa única H100 ou H200 com o fork do vLLM indicado nos cartões, com tarefas e dados da própria empresa, comparando qualidade e custo com o modelo em uso hoje e com a API da Mistral. Se for sim a alguma, limitar o uso a testes internos temporários, sem acesso de terceiros, ou aos serviços hospedados da Mistral até fechar o acordo comercial.",
+   "acao": "Conferir com o jurídico os limites de receita e de modelo como serviço da licença antes de usar o Mistral 5 além de testes internos.",
+   "o_que_monitorar": "A versão final que vai suceder a prévia, avaliações independentes dos dois modelos, o suporte no vLLM principal e em outros servidores de inferência e mudanças nos termos da licença.",
+   "fontes": [
+    {
+     "nome": "Mistral 5, anúncio oficial",
+     "url": "https://mistral.ai/news/mistral-5/"
+    },
+    {
+     "nome": "Mistral 5 Nano no Hugging Face, cartão do modelo e licença",
+     "url": "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    },
+    {
+     "nome": "Mistral 5 Flash no Hugging Face, cartão do modelo",
+     "url": "https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview"
+    }
+   ]
+  },
+  {
+   "titulo": "SDK Python da Anthropic 2.23.0 traz imagens em resultados MCP e restringe ferramentas locais",
+   "ancora": "anthropic-sdk-python-2-23-0",
+   "entidades": [
+    "Anthropic",
+    "SDK Python",
+    "MCP",
+    "ferramentas locais de agente",
+    "cabeçalhos beta"
+   ],
+   "o_que_aconteceu": "A Anthropic publicou a versão 2.23.0 do SDK Python na tarde de 18 de dezembro de 2026, no horário de Brasília. Com o cabeçalho beta `mcp-client-2026-11-21`, que substitui os cabeçalhos beta de MCP anteriores, os itens de conteúdo dos resultados de ferramentas MCP que a API devolve, os blocos `mcp_tool_result`, passam a ser, nos tipos beta, blocos de texto ou de imagem, e as notas avisam que o código que supõe texto precisa conferir o tipo de cada item. As ferramentas locais que o SDK oferece para agentes ficaram mais restritas: `read`, `write`, `edit`, `glob` e `grep` recusam caminhos que passam por um link simbólico absoluto ou que contêm caracteres de controle ou de direção de texto, enquanto links relativos que ficam dentro de `workdir` ou de um dos `allowed_roots` continuam funcionando; `write` e `edit` substituem o arquivo em vez de alterá-lo no lugar, de modo que ele passa a pertencer ao usuário do processo, e os arquivos e diretórios que `write` cria ficam privados a esse usuário. O `grep` roda o `rg` com limite de 60 segundos e só com as variáveis de localidade, `TZ` e `TMPDIR`; a ferramenta `bash` também encerra os processos em grupo próprio ao expirar, ser cancelada ou fechada, limita stdout e stderr a 8 MiB cada e descarta entradas relativas do `PATH` e as variáveis do carregador. Uma skill instalada precisa ser um zip que se desempacota em no máximo 1 GiB e 10 mil arquivos e diretórios, e os arquivos instalados ficam legíveis só pelo dono. A versão ainda remove valores antigos de cabeçalho beta, como `prompt-caching-2024-07-31` e `token-counting-2024-11-01`, e as notas pedem para tirá-los das requisições; `files-api-2025-04-14` e `skills-2025-10-02` devem seguir sendo passados como texto até a migração descrita nos guias.",
+   "o_que_significa": "Para quem chama servidores MCP pela API com o novo cabeçalho, um resultado de ferramenta deixa de ser só texto, e o código que lê esses resultados precisa conferir o tipo de cada item, como dizem as notas; o suporte segue em beta. As restrições das ferramentas locais valem para agentes que leem, escrevem e rodam comandos pelo próprio SDK: a correção tem como objetivo declarado manter as ferramentas de arquivo nas suas pastas mesmo quando links simbólicos mudam, e o `rg` deixa de herdar o restante do ambiente do processo. Fluxos que dependiam de links simbólicos absolutos, de `BashSession()` com os argumentos antigos ou de `resolve_path`, agora obsoleto, precisam de ajuste. As notas não trazem avaliação de segurança independente das novas restrições.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem já usa ferramentas MCP pela API pode passar a receber imagens devolvidas pelas ferramentas no mesmo resultado, desde que o código trate cada item pelo tipo."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "os arquivos que o agente cria ficam privados ao usuário do processo, e o `rg` deixa de receber as demais variáveis de ambiente, inclusive as que guardam chaves, o que reduz a exposição em servidores compartilhados."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "plataformas que executam agentes com o SDK ganham, no próprio pacote, limite de tempo no `grep`, limite de saída na `bash`, limites de tamanho na instalação de skills e a recusa de skills fora da pasta de trabalho."
+    }
+   ],
+   "segmento": "Equipes que constroem agentes com o SDK Python da Anthropic, com servidores MCP ou ferramentas locais de arquivo e de shell, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas oficiais da versão e os tipos do pacote na tag v2.23.0, em que o conteúdo de `mcp_tool_result` passa a aceitar bloco de imagem. O suporte a imagem é beta, e as notas não trazem teste independente das novas restrições.",
+   "o_que_fazer": "Antes de ativar o cabeçalho `mcp-client-2026-11-21`, localizar no código os pontos que leem `mcp_tool_result` e tratar cada item pelo tipo, texto ou imagem, com um teste que use uma ferramenta que devolve imagem. Antes de atualizar para a 2.23.0 os agentes que usam as ferramentas locais do SDK, rodar em homologação os fluxos com links simbólicos, skills e comandos longos: links absolutos passam a ser recusados, `BashSession()` muda de argumentos e as notas indicam `BashSession.start()`, e `resolve_path` fica obsoleto. Tirar das requisições os valores antigos de cabeçalho beta listados nas notas e seguir os guias de migração da Files API e das Skills.",
+   "acao": "Revisar o código que lê `mcp_tool_result` e testar em homologação os agentes que usam as ferramentas locais do SDK antes de atualizar para a 2.23.0.",
+   "o_que_monitorar": "A saída da fase beta do suporte a imagem em resultados MCP, mudanças equivalentes nos outros SDKs da Anthropic e novas restrições nas ferramentas locais de agente.",
+   "fontes": [
+    {
+     "nome": "SDK Python da Anthropic 2.23.0, notas da versão",
+     "url": "https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.23.0"
+    },
+    {
+     "nome": "Tipo do conteúdo de mcp_tool_result na tag v2.23.0",
+     "url": "https://github.com/anthropics/anthropic-sdk-python/blob/v2.23.0/src/anthropic/types/beta/beta_mcp_tool_result_content.py"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Parâmetros ativos e parâmetros totais",
+  "subtitulo": "A mistura de especialistas barateia o token, não a memória.",
+  "paragrafos": [
+   "Num modelo denso, cada token passa por todos os pesos da rede. Num modelo de mistura de especialistas (mixture of experts, MoE), as camadas têm vários blocos alternativos, os especialistas, e um roteador escolhe poucos deles para cada token. Os cartões do Mistral 5 descrevem 512 especialistas roteados, dos quais o roteador usa 10, mais um especialista compartilhado. Daí as duas contagens dos modelos: o total de parâmetros guardados e os parâmetros ativos, os usados para processar cada token.",
+   "A conta de computação acompanha os parâmetros ativos: o Flash usa 24,1 bilhões por token, e por isso cada resposta tende a custar bem menos do que o total sugere. A conta de memória acompanha o total: os 422,1 bilhões de parâmetros precisam estar carregados para que o roteador possa escolher qualquer especialista, o que ajuda a entender por que o cartão do Flash pede de 2 a 8 GPUs, conforme o modelo da placa, enquanto o Nano, com 95,2 bilhões no total, cabe numa só.",
+   "Na prática, a escolha de hardware para um modelo assim começa pela memória que o total de parâmetros ocupa, na precisão em que ele roda, mais o espaço do cache de contexto, que cresce com o tamanho da janela usada. Depois vêm a vazão e o custo por token, que dependem dos parâmetros ativos, do servidor de inferência e da carga. Comparar modelos só pelos parâmetros ativos subestima a infraestrutura; comparar só pelo total superestima o custo de cada resposta."
+  ]
+ },
+ "ruido": [
+  "Os pré-lançamentos 0.180.0-alpha.7 e 0.180.0-alpha.8 do Codex, publicados na tarde e na noite de 18 de dezembro de 2026, no horário de Brasília, trazem no corpo só o nome da versão."
+ ],
+ "metodo": {
+  "fontes": "Coletas automáticas de 18 de dezembro de 2026. A da manhã reuniu 854 itens: GitHub 163, arXiv 122, Hugging Face 85, blogs oficiais 253, X 108 e YouTube 123. A da noite reuniu 378 itens: GitHub 163, arXiv 130 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 22 repositórios de ferramentas de IA, dos quais 22 responderam, conferiu as versões publicadas até as 7 horas de 19 de dezembro de 2026, no horário de Brasília, e acrescentou 9 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.241 brutos, 1.055 após remover 186 itens repetidos ou já vistos, 108 na manhã e 78 na noite, 17 candidatos avaliados e dois publicados.",
+  "contagem": {
+   "brutos": 1241,
+   "novos": 1055,
+   "candidatos": 17,
+   "publicados": 2
+  },
+  "limitacoes": [
+   "Na coleta da noite de 18 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data de publicação e os de X eram páginas de perfil, sem posts datados, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.",
+   "Os modelos Mistral 5 são prévias, e os números de desempenho são os divulgados pela Mistral, sem replicação independente.",
+   "O suporte a imagem em resultados de ferramentas MCP do SDK Python da Anthropic está em beta e pode mudar antes da versão estável."
+  ]
+ },
+ "correcoes": []
+}
