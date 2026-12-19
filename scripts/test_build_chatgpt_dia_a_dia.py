@@ -77,6 +77,51 @@ class TestCurso(unittest.TestCase):
                     for panel in main.findall(".//*[@role='tabpanel']"):
                         self.assertIn(panel, nodes)
 
+    def test_indice_recolhido_e_conclusao_sem_duplicar_controles(self):
+        for day in [None, *self.days]:
+            path = f'dia/{day["id"]}/index.html' if day else "index.html"
+            with self.subTest(path=path):
+                doc = html5lib.parse(self.pages[path], namespaceHTMLElements=False, scripting=False)
+                main = doc.find(".//main")
+                ids = [node.get("id") for node in doc.iter() if "id" in node.attrib]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual(len(main.findall(".//*[@data-marcar]")), int(day is not None))
+                self.assertEqual(len(main.findall(".//progress")), 1)
+                self.assertIsNotNone(main.find(".//a[@id='continuar']"))
+                panel = main.find(".//*[@id='curso-concluido']")
+                self.assertIsNotNone(panel)
+                self.assertIn("hidden", panel.attrib)
+                self.assertIn("31/31", "".join(panel.itertext()))
+                target = curso.BASE + "#aulas" if day == self.days[-1] else curso.path(self.days[-1])
+                self.assertEqual(panel.find(".//a").get("href"), target)
+                self.assertNotIn("certificado", self.pages[path].lower())
+                links = main.findall(".//a[@data-aula]")
+                self.assertEqual([a.get("href") for a in links], [curso.path(d) for d in self.days])
+                self.assertEqual([a.get("data-aula") for a in links], [str(d["aula"]) for d in self.days])
+                if not day:
+                    self.assertIn("hidden", main.find(".//a[@id='retomar']").attrib)
+                    self.assertFalse(main.findall(".//*[@aria-current]"))
+                    continue
+                index = main.find(".//details[@class='indice']")
+                self.assertIsNotNone(index)
+                self.assertNotIn("open", index.attrib)
+                self.assertIn("31 aulas", index.find("summary").text)
+                self.assertEqual(index.findall(".//li/a"), links)
+                self.assertEqual(len(index.findall(".//li")), 31)
+                self.assertEqual(main.findall(".//*[@aria-current]"), [links[day["aula"] - 1]])
+                self.assertEqual(links[day["aula"] - 1].get("aria-current"), "page")
+                for d, a in zip(self.days, links):
+                    label = "".join(a.itertext())
+                    self.assertIn(d["weekdayLabel"], label)
+                    self.assertIn(d["title"], label)
+                    self.assertIn("hidden", a.find("./span[@class='feito']").attrib)
+
+    def test_vizinhos_seguem_o_catalogo_sem_js(self):
+        program = copy.deepcopy(self.program)
+        a = program["weeks"][1]["days"][0]
+        a.update(title="Uma pergunta & uma resposta", durationMinutes=47, weekdayLabel="Dia de teste")
+        self.check_durations(program, curso.build(program))
+
     def test_estado_e_nova_tentativa_ao_lado_do_botao(self):
         for day in self.days:
             doc = html5lib.parse(self.pages[f'dia/{day["id"]}/index.html'], namespaceHTMLElements=False)
@@ -302,6 +347,7 @@ class TestCurso(unittest.TestCase):
             self.assertEqual(rendered, "\n".join(curso.block(b, download) for b in expected), day["id"])
 
     def check_durations(self, program, pages):
+        days = [d for w in program["weeks"] for d in w["days"]]
         index = pages["index.html"].split('<div id="aulas">')[1].split('</div>')[0]
         for week in program["weeks"]:
             # A nota da Semana 2 também menciona os 5 minutos do Dia 10.
@@ -311,6 +357,21 @@ class TestCurso(unittest.TestCase):
                 with self.subTest(day=day["id"]):
                     link = index.split(f'data-aula="{day["aula"]}">')[1].split('</a>')[0]
                     page = pages[f'dia/{day["id"]}/index.html']
+                    nav = html5lib.parse(page, namespaceHTMLElements=False).find(".//nav[@class='paginacao']")
+                    n = day["aula"] - 1
+                    neighbors = [(rel, days[i]) for rel, i in (("prev", n-1), ("next", n+1)) if 0 <= i < len(days)]
+                    self.assertEqual([a.get("rel") for a in nav.findall("a[@rel]")], [r for r, _ in neighbors])
+                    for rel, neighbor in neighbors:
+                        link_to = nav.find(f"a[@rel='{rel}']")
+                        self.assertEqual(link_to.get("href"), curso.path(neighbor))
+                        text = "".join(link_to.itertext())
+                        self.assertIn(neighbor["weekdayLabel"], text)
+                        self.assertIn(neighbor["title"], text)
+                        if "durationMinutes" in neighbor:
+                            expected = f'{neighbor["durationMinutes"]} min no teste em voz alta'
+                            self.assertEqual(link_to.find("span[@class='tempo']").text, expected)
+                            text = text.replace(expected, "", 1)
+                        self.assertNotRegex(text, TEMPO)
                     article = page.split('<article class="dia">')[1].split('</article>')[0]
                     header = article.split('<header>')[1].split('</header>')[0]
                     if "durationMinutes" in day:
@@ -344,7 +405,8 @@ class TestCurso(unittest.TestCase):
         self.check_durations(program, partial)
         self.assertEqual(partial["index.html"].count("voz sintética"), 2)
         self.assertEqual({p for p in before if partial[p] != before[p]}, {
-            "index.html", "dia/week-3-day-16/index.html", "dia/week-4-day-30/index.html",
+            "index.html", "dia/week-3-day-15/index.html", "dia/week-3-day-16/index.html",
+            "dia/week-3-day-17/index.html", "dia/week-4-day-29/index.html", "dia/week-4-day-30/index.html",
         })
         for n, day in enumerate(days, 1):
             day["durationMinutes"] = n
@@ -419,12 +481,20 @@ class TestCurso(unittest.TestCase):
                        "espera pelo ChatGPT", "duas conversas", "Dia 21", "pensar", "digitar", "navegador", "opcionais"):
             self.assertIn(detail, week["durationNote"])
         self.check_durations(program, pages)
+        affected = self.days[14:23]
         self.assertEqual({p for p in before if pages[p] != before[p]},
-                         {"index.html"} | {f'dia/{d["id"]}/index.html' for d in week["days"]})
-        for day in week["days"]:
+                         {"index.html"} | {f'dia/{d["id"]}/index.html' for d in affected})
+        for day in affected:
             path = f'dia/{day["id"]}/index.html'
-            label = f'<p>Prática principal · {day["durationMinutes"]} min no teste em voz alta</p>'
-            self.assertEqual(pages[path].replace(label, "", 1), before[path])
+            stripped = pages[path]
+            for timed in week["days"]:
+                delta = abs(day["aula"] - timed["aula"])
+                label = f'{timed["durationMinutes"]} min no teste em voz alta'
+                if delta == 0:
+                    stripped = stripped.replace(f'<p>Prática principal · {label}</p>', "", 1)
+                elif delta == 1:
+                    stripped = stripped.replace(f'<span class="tempo">{label}</span>', "", 1)
+            self.assertEqual(stripped, before[path])
         week["durationNote"] = "<b>Tempo</b>"
         with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
             curso.build(program)

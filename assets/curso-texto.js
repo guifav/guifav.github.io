@@ -214,6 +214,9 @@
   const gate = () => window.guifavAuthGate;
   const uid = () => gate()?.uid() || null;
   const mark = one('[data-marcar]');
+  const resume = one('#retomar');
+  const next = one('#continuar');
+  const completedCourse = one('#curso-concluido');
   const status = one('#estado');
   const entrar = one('#entrar');
   const retry = one('#tentar');
@@ -291,6 +294,71 @@
     const hash = await within(crypto.subtle.digest('SHA-256',new TextEncoder().encode(slug + '/' + id)));
     return Array.from(new Uint8Array(hash),b => b.toString(16).padStart(2,'0')).join('');
   }
+
+  // A visita pertence à navegação. Marcar uma aula ou trocar de conta
+  // não muda a página que a pessoa abriu naquele navegador.
+  let visitPending = !!mark;
+  let sessionKnown = false;
+  let lastKey = null;
+  let last = -1;
+  const lessonUrl = n => base + 'dia/' + ids[n] + '/';
+
+  function navigation() {
+    if (resume) {
+      resume.hidden = last < 0;
+      if (last < 0) {
+        resume.removeAttribute('href');
+        resume.textContent = '';
+      } else {
+        resume.href = lessonUrl(last);
+        resume.textContent = 'Retomar a última aula visitada · Dia ' + last;
+      }
+      next.className = last < 0 ? 'acao' : '';
+    }
+    const first = done ? ids.findIndex((_,n) => !done.has(n+1)) : -1;
+    completedCourse.hidden = done?.size !== ids.length;
+    next.hidden = first < 0 && (!!done || !!mark);
+    if (first < 0) {
+      if (next.hidden) next.removeAttribute('href');
+      else next.href = '#aulas';
+      next.textContent = next.hidden ? '' : 'Escolher aula';
+      return;
+    }
+    const here = mark && Number(mark.dataset.marcar) === first+1;
+    if (here) next.removeAttribute('href');
+    else next.href = lessonUrl(first);
+    next.textContent = resume && last < 0 && !done.size ? 'Começar pelo Dia 0'
+      : 'Próxima aula pendente · Dia ' + first + (here ? ' (esta aula)' : '');
+  }
+
+  function visit() {
+    if (!visitPending || !lastKey || owner !== uid() ||
+        document.prerendering || document.visibilityState !== 'visible') return;
+    visitPending = false;
+    const id = ids[Number(mark.dataset.marcar)-1];
+    if (id) write(lastKey,{id});
+  }
+
+  function readLast() {
+    last = lastKey && owner === uid() ? ids.indexOf(read(lastKey).id) : -1;
+    navigation();
+  }
+
+  async function prepareVisit(session) {
+    lastKey = null;
+    last = -1;
+    // Sem confirmação da sessão ou sem a chave derivada, não usar o
+    // espaço anônimo como alternativa para uma conta.
+    if (!sessionKnown || (!resume && !visitPending)) return;
+    let scope;
+    try { scope = owner ? await accountKey(owner) : 'anonymous'; }
+    catch (_) { return; }
+    if (!current(session)) return;
+    lastKey = 'last/' + scope;
+    if (resume) readLast();
+    else visit();
+  }
+
   function readForSync() {
     let stored;
     try { stored = snapshot(); } catch (error) {
@@ -361,13 +429,7 @@
     if (map) map.hidden = !loaded;
     all('[data-ponto]').forEach(el => el.classList.toggle('completo',!!done?.has(Number(el.dataset.ponto))));
     all('[data-aula]').forEach(a => one('.feito',a).hidden = !done?.has(Number(a.dataset.aula)));
-    const next = one('#continuar');
-    if (next) {
-      const first = ids.findIndex((id,n) => !done?.has(n+1));
-      next.href = first === -1 || !loaded ? '#aulas' : base + 'dia/' + ids[first] + '/';
-      next.textContent = !loaded ? 'Escolher aula' : first === -1 ? 'Rever as aulas'
-        : done.size ? 'Continuar no Dia ' + first : 'Começar pelo Dia 0';
-    }
+    navigation();
     retry.hidden = !retryAction();
     if (mark) {
       const completed = done?.has(Number(mark.dataset.marcar));
@@ -424,6 +486,7 @@
     const previous = owner;
     owner = uid();
     if (previous !== owner) {
+      if (session > 1) visitPending = false;
       loginAttempt++;
       entrar.disabled = false;
       loginStatus.textContent = '';
@@ -435,6 +498,7 @@
     emails = false;
     repeat = null;
     busy = true;
+    prepareVisit(session);
     // A leitura anônima é síncrona. Pintar o estado intermediário ocultaria
     // o formulário e invalidaria um envio ainda elegível.
     if (owner) {
@@ -569,7 +633,10 @@
   }
 
   function authChanged() {
+    const first = !sessionKnown;
+    sessionKnown = true;
     if (!generation || owner !== uid()) return sync();
+    if (first) prepareVisit(generation);
   }
   const gateTimeout = 'Não consegui carregar o login. Tente de novo ou recarregue a página.';
   let activeGate;
@@ -582,7 +649,11 @@
       if (auth.ready) await within(auth.ready(),25000);
       if (loginStatus.textContent === gateTimeout) loginStatus.textContent = '';
     } catch (_) {
-      if (!uid() && !entrar.disabled) loginStatus.textContent = 'Não consegui verificar seu login. Tente de novo.';
+      if (!uid()) {
+        if (!entrar.disabled) loginStatus.textContent = 'Não consegui verificar seu login. Tente de novo.';
+        if (!generation) return sync();
+        return;
+      }
     }
     return authChanged();
   }
@@ -619,9 +690,19 @@
     if (e.key === key('slots')) updateSlots();
     if (e.key === key('profile') || e.key === null) profile(read('profile'), true);
     if ((e.key === key('progress') || e.key === null) && generation && !owner) sync();
+    if (resume && lastKey && (e.key === key(lastKey) || e.key === null)) readLast();
+  });
+  document.addEventListener('visibilitychange',visit);
+  document.addEventListener('prerenderingchange',visit);
+  window.addEventListener('pagehide',() => {
+    visitPending = false;
+    lastKey = null;
+    last = -1;
+    navigation();
   });
   window.addEventListener('pageshow',e => {
     if (!e.persisted) return;
+    visitPending = !!mark;
     profile();
     if (generation) sync();
   });
@@ -776,7 +857,7 @@
   if (mark) one('.concluir').hidden = false;
   all('[data-manual]',main).forEach(el => el.hidden = true);
   if (gate()) hydrate();
-  else if (!hosted) sync();
+  else if (!hosted) authChanged();
   else waitFor(gate,10000).then(hydrate,() => {
     if (generation || activeGate) return;
     if (!entrar.disabled) loginStatus.textContent = gateTimeout;

@@ -178,10 +178,17 @@ def path(day):
     return BASE + "dia/" + day["id"] + "/"
 
 
-def practice_time(day, *, in_index=False):
+def measured_time(day):
     if "durationMinutes" not in day:
         return ""
-    label = f'Prática principal · {day["durationMinutes"]} min no teste em voz alta'
+    return f'{day["durationMinutes"]} min no teste em voz alta'
+
+
+def practice_time(day, *, in_index=False):
+    time = measured_time(day)
+    if not time:
+        return ""
+    label = f'Prática principal · {time}'
     return f'<span class="tempo">{label}</span>' if in_index else f"<p>{label}</p>"
 
 
@@ -255,6 +262,35 @@ def lesson_blocks(day, week, files):
     return html
 
 
+def lesson_index(days, current):
+    items = []
+    for day in days:
+        here = ' aria-current="page"' if day == current else ""
+        items.append(f'<li><a href="{path(day)}" data-aula="{day["aula"]}"{here}>'
+                     f'<b>{plain(day["weekdayLabel"])}</b> {plain(day["title"])}'
+                     ' <span class="feito" hidden>Concluída</span></a></li>')
+    return (f'<details class="indice"><summary>Índice das {len(days)} aulas</summary>'
+            '<nav aria-label="Índice do curso"><ol>' + "\n".join(items) + '</ol></nav></details>')
+
+
+def neighbor(day, rel, label):
+    time = measured_time(day)
+    duration = f'<span class="tempo">{time}</span>' if time else ""
+    return (f'<a rel="{rel}" href="{path(day)}"><span>{label} · {plain(day["weekdayLabel"])}</span>'
+            f'<strong>{plain(day["title"])}</strong>{duration}</a>')
+
+
+def completion(days, current=None):
+    last = days[-1]
+    action = (f'<a href="{BASE}#aulas">Escolher uma aula para praticar de novo</a>' if current == last else
+              f'<a href="{path(last)}">Rever a atividade do {plain(last["weekdayLabel"])}</a>')
+    return f"""<section id="curso-concluido" hidden>
+<h2>Você concluiu o curso <span>{len(days)}/{len(days)}</span></h2>
+<p>Guarde o exemplo que você montou para consultar quando repetir a tarefa.</p>
+{action}
+</section>"""
+
+
 def lesson(program, day, days, week):
     n = day["aula"]
     manual = manual_help(week.get("noScript", "Sem JavaScript, selecione e copie o texto pelo navegador. "
@@ -266,11 +302,12 @@ def lesson(program, day, days, week):
     for item in day.get("explainers", []):
         fields(item, "title body")
         notes.append(f'<details><summary>{inline(item["title"])}</summary><p>{inline(item["body"])}</p></details>')
-    prev = f'<a href="{path(days[n-2])}">Dia anterior</a>' if n > 1 else ""
-    nxt = (f'<a class="acao" href="{path(days[n])}">Próximo dia</a>' if n < len(days)
+    prev = neighbor(days[n-2], "prev", "Anterior") if n > 1 else ""
+    nxt = (neighbor(days[n], "next", "Próxima") if n < len(days)
            else f'<a href="{BASE}">Voltar ao curso</a>')
-    return f"""<article class="dia">
-<a href="{BASE}#aulas">Todas as aulas</a>
+    return f"""<div class="aula">
+{lesson_index(days, day)}
+<article class="dia">
 <header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
 <h1>{plain(day["title"])}</h1>{practice_time(day)}<p>{inline(day["subtitle"])}</p>
 {preparation(program, day)}{manual}</header>
@@ -282,16 +319,21 @@ def lesson(program, day, days, week):
 <p id="estado-aula" role="status"></p>
 <button type="button" id="tentar-aula" aria-describedby="estado-aula" hidden>Tentar de novo</button>
 </div>
-<nav class="paginacao" aria-label="Aulas">{prev}{nxt}</nav>
-</article>"""
+</article>
+<a id="continuar" hidden></a>
+{completion(days, day)}
+<nav class="paginacao" aria-label="Aulas vizinhas">{prev}{nxt}</nav>
+</div>"""
 
 
 def landing(program, days):
     return f"""<header class="capa">
 <div><span class="rotulo">Curso gratuito &nbsp; / &nbsp; 4 semanas</span>
 <h1>{NAME}</h1><p>{plain(program['tagline'])}</p>
+<a id="retomar" class="acao" hidden></a>
 <a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
-<a href="#aulas">Ver as 31 aulas</a></div>
+<a href="#aulas">Ver as 31 aulas</a>
+{completion(days)}</div>
 <p class="orientacao">{plain(program["orientation"])}</p>
 <p data-manual>Você pode abrir qualquer aula pelos links abaixo. Sem JavaScript, anote onde parou para continuar depois.</p>
 </header>
