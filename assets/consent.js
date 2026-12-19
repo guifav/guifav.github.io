@@ -150,7 +150,9 @@
     banner.hidden = true;
     var restore = prevFocus;
     prevFocus = null;
-    if (returnFocus && restore && restore !== d.body) focusEl(restore);
+    if (!returnFocus) return;
+    if (isCourse && !restore) restore = d.querySelector('nav[aria-label="Principal"] a[href]');
+    if (restore && restore !== d.body) focusEl(restore);
   }
 
   function notify(v) {

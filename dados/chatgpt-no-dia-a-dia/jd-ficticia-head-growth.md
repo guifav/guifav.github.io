@@ -72,3 +72,13 @@ desenvolvido e promovido ao menos 1 IC pra M2 + ter liderado ao menos
 **Risco de rebaixamento ou desligamento:** falha consistente de OKRs
 em 2 trimestres consecutivos sem causa externa identificada; sinais
 fortes de fricção com pares (Produto, CS) que dependam dela.
+
+## Comentários sobre o caso fictício
+
+Lia contou que recebeu uma mensagem de um recrutador pelo LinkedIn.
+
+Uma hipótese é que Lia esteja pensando em mudar de emprego. A mensagem
+por si só não revela o que ela pretende fazer.
+
+Deixe esse relato fora do exercício do Dia 25. Compare a responsabilidade
+de contratar apenas com os registros de 9 de abril e 14 de maio.

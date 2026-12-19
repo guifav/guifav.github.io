@@ -101,6 +101,10 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
   const mk = (t: string) => new Node(t, setFocus);
   const body = html.appendChild(mk('body'));
   activeEl = body;
+  const nav = body.appendChild(mk('nav'));
+  nav.attrs['aria-label'] = 'Principal';
+  const navLink = nav.appendChild(mk('a'));
+  navLink.attrs.href = '/';
   const footer = body.appendChild(mk('footer'));
   const cookieLink = footer.appendChild(mk('a'));
   cookieLink.attrs = { href: '/privacidade/#cookies', 'data-consent-open': '' };
@@ -126,6 +130,10 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
     },
     set cookie(v: string) {
       cookieWrites.push(v);
+    },
+    querySelector(sel: string) {
+      assert.equal(sel, 'nav[aria-label="Principal"] a[href]');
+      return navLink;
     },
     createElement: (t: string) => mk(t),
     createTextNode: (t: string) => {
@@ -182,7 +190,7 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
     for (const fn of keyListeners) fn({ type: 'keydown', key, shiftKey: Boolean(extra.shiftKey), preventDefault: () => { prevented = true; } });
     return prevented;
   };
-  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, body, activeElement: () => activeEl, banner, btn, click, keydown, cookieLink, langBtn, other, storage };
+  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, body, activeElement: () => activeEl, banner, btn, click, keydown, navLink, cookieLink, langBtn, other, storage };
 }
 
 const updates = (calls: unknown[][]) => calls.filter((c) => c[0] === 'consent' && c[1] === 'update').map((c) => c[2]);
@@ -243,6 +251,18 @@ test('A barra do curso deixa a página livre na primeira visita e Escape mantém
     assert.deepEqual(s.consentEvents, []);
   }
 });
+
+for (const action of ['Escape', 'consent-yes', 'consent-no']) {
+  test(`A barra inicial do curso leva o foco à navegação ao fechar por ${action}`, () => {
+    const s = setup(coursePage);
+    const control = action === 'Escape' ? s.banner()!.children[0].children[0].children.at(-1)! : s.btn(action);
+    control.focus();
+    if (action === 'Escape') s.keydown('Escape');
+    else s.click(control);
+    assert.ok(s.banner()!.hidden);
+    assert.ok(s.activeElement() === s.navLink, 'O primeiro link da navegação deve receber o foco');
+  });
+}
 
 test('O rodapé do curso abre a mesma barra junto ao link e recebe o foco de volta', () => {
   for (const stored of [undefined, { v: 'denied', t: NOW }]) {

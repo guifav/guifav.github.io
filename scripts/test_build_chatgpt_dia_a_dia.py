@@ -1064,6 +1064,17 @@ class TestCurso(unittest.TestCase):
                 for term in terms:
                     self.assertIn(term.lower(), review)
 
+    def test_dia_25_comentarios_citados_no_explicador(self):
+        self.assertIn("O que faço com os comentários no fim da descrição?", self.article(25))
+        cargo = self.pages["sandbox/jd-ficticia-head-growth.md"]
+        _, titulo, texto = cargo.rpartition("\n## Comentários sobre o caso fictício\n")
+        self.assertTrue(titulo, "Faltam os comentários citados no Dia 25")
+        comentarios = " ".join(texto.split())
+        self.assertIn("mensagem de um recrutador", comentarios)
+        self.assertIn("hipótese", comentarios.lower())
+        self.assertIn("9 de abril e 14 de maio", comentarios)
+        self.assertIn("9 de abril e 14 de maio", self.pedido_unico(25))
+
     def test_dia_27_ensaio_e_roteiros_opcionais(self):
         article = self.article(27)
         self.assertIn("Pode marcar", article)
