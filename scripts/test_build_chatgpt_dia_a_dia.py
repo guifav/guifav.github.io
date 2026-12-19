@@ -256,6 +256,15 @@ class TestCurso(unittest.TestCase):
         opening = self.article(15).split("<ol>", 1)[0]
         self.assertIn(f"<p>{LEMBRETE_PLUGIN}</p>", opening)
 
+    def test_dia_18_resumo_separa_observacao_efeito_e_duvida(self):
+        resumo = self.article(18).split('<section class="resumo">', 1)[1].split("</section>", 1)[0]
+        self.assertIn("<p>Uma forma de conferir a fala é separar o que você observou, "
+                      "o efeito disso em você e o que ainda quer entender.</p>", resumo)
+
+    def test_dia_19_conferencia_do_acrescimo_na_carga_de_trabalho(self):
+        conferencia = self.article(19).split("Confira o resultado", 1)[1].split("</ol>", 1)[0]
+        self.assertIn("Confira se o acréscimo de 30% se refere à sua carga de trabalho.", conferencia)
+
     def partes_dia_21(self):
         article = self.article(21)
         self.assertEqual(article.count(TESTE_PLUGIN), 1)
@@ -264,6 +273,16 @@ class TestCurso(unittest.TestCase):
         optional, sharing = rest.split(COMPARTILHAR)
         self.assertIn("18 de dezembro de 2026", optional)
         return main, optional, sharing
+
+    def test_dia_21_compartilhar_as_duas_pautas_sem_mudar_a_conclusao(self):
+        main, _, sharing = self.partes_dia_21()
+        self.assertIn("Pode marcar a aula como concluída</strong> quando tiver as duas pautas "
+                      "e uma nota sobre o que mudou ou ficou igual.", main)
+        self.assertIn("<p>Separe o pedido e as duas pautas fictícias já conferidas. "
+                      "Mostre a pergunta e a ação de cada pauta. "
+                      "Explique se a citação ajudou a conferir o combinado. "
+                      "Se aparecer algum dado de trabalho ou de uma pessoa real, deixe a demonstração de lado. "
+                      "Você pode encerrar a aula com a nota só para você.</p>", sharing)
 
     def test_dia_21_plugin_opcional_depois_da_conclusao_sem_js(self):
         main, optional, sharing = self.partes_dia_21()
@@ -302,7 +321,8 @@ class TestCurso(unittest.TestCase):
         cases = {
             15: ("Lia", "vaga"), 16: ("José", "Sandra", "aprovação"),
             17: ("contratação", "duas semanas"), 18: ("João", "três vezes"),
-            19: ("projeto", "25%", "30%"), 20: ("diretoria", "dois trimestres"),
+            19: ("O projeto aumentaria minha carga de trabalho em 30%.",),
+            20: ("diretoria", "dois trimestres"),
             21: ("Lia", "vaga"),
         }
         week = self.program["weeks"][2]
@@ -325,7 +345,7 @@ class TestCurso(unittest.TestCase):
                 self.assertIn("conversa nova", main)
                 self.assertIn("ChatGPT", main)
                 self.assertIn("dados pessoais", main)
-                self.assertIn("corporativos", main)
+                self.assertIn("dados da empresa" if n in (16, 17) else "corporativos", main)
                 bodies = re.findall(r'<div class="prompt-body">(.*?)</div>', main, re.S)
                 self.assertEqual(len(bodies), 3 if n == 21 else 2)
                 self.assertEqual(unescape(bodies[0]), script)
@@ -456,7 +476,10 @@ class TestCurso(unittest.TestCase):
             ([14], "Antes de usar exemplos da sua equipe", "Mesmo com um apelido", 'class="prompt"'),
             ([12], "Antes de usar a memória", "outras conversas", "<ol>"),
             ([13], "Antes de conectar uma conta", "não limita as permissões da conexão", "<ol>"),
-            ([11, 16, 17, 28, 30], "Antes de analisar arquivos", "exemplo do curso", "<ol>"),
+            ([11, 28, 30], "Antes de analisar arquivos", "exemplo do curso", "<ol>"),
+            ([16, 17], "Antes de copiar o caso",
+             "<p>Use só o caso fictício desta página. Deixe de fora anexos, dados pessoais e dados da empresa.</p>",
+             "<ol>"),
             ([22], "Antes de analisar arquivos", "exemplo do curso", "sobre-mim.md"),
             (range(23, 27), "Antes de analisar arquivos", "exemplo do curso", curso.BASE + "sandbox/"),
             ([21], "Antes de apresentar o resultado", "nomes dos arquivos", "Separe o pedido"),
@@ -473,6 +496,20 @@ class TestCurso(unittest.TestCase):
                     self.assertIn(detail, body)
                     self.assertIn(activity, article)
                     self.assertLess(article.index("</aside>", article.index(notice)), article.index(activity))
+
+    def test_casos_na_pagina_sem_arquivos_nem_aviso_duplicado(self):
+        for n, first, count in [
+            (16, "Salve o que quiser guardar", 3),
+            (17, "Leia o texto do quadro", 4),
+        ]:
+            with self.subTest(day=n):
+                article = self.article(n)
+                for obsolete in ("Antes de analisar arquivos", "arquivos de exemplo do curso",
+                                 "O caso fictício está todo nesta página"):
+                    self.assertEqual(article.count(obsolete), 0, obsolete)
+                steps = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
+                self.assertEqual(steps.count("<li>"), count)
+                self.assertTrue(steps.startswith("<li>" + first))
 
     def test_prompt_de_compartilhamento_do_dia_30(self):
         prompts = re.findall(

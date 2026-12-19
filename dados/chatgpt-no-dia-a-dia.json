@@ -1404,13 +1404,12 @@
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Antes de analisar arquivos",
-              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+              "title": "Antes de copiar o caso",
+              "body": "Use só o caso fictício desta página. Deixe de fora anexos, dados pessoais e dados da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "O caso fictício está todo nesta página. Deixe de fora anexos, dados pessoais e dados corporativos.",
                 "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
                 "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
                 "Em seguida, cole o caso na mesma mensagem e envie os dois juntos."
@@ -1498,13 +1497,12 @@
             {
               "type": "callout",
               "variant": "warning",
-              "title": "Antes de analisar arquivos",
-              "body": "Use os arquivos de exemplo do curso. Eles trazem situações fictícias para você praticar sem compartilhar dados de clientes, colegas ou da empresa."
+              "title": "Antes de copiar o caso",
+              "body": "Use só o caso fictício desta página. Deixe de fora anexos, dados pessoais e dados da empresa."
             },
             {
               "type": "numbered",
               "steps": [
-                "O caso fictício está todo nesta página. Deixe de fora anexos, dados pessoais e dados corporativos.",
                 "Leia o texto do quadro “O email para a diretoria”. Antes de pedir a revisão, anote qual frase você mudaria e por quê.",
                 "Salve o que quiser guardar da conversa atual numa nota à parte antes de abrir outra. Ao trocar de conversa, você pode perder o que estava na tela.",
                 "Abra uma conversa nova no ChatGPT. Cole o roteiro que guardou no Dia 15 ou copie e cole o texto do quadro “Roteiro do assistente” abaixo.",
@@ -1661,7 +1659,7 @@
               "body": "Imagine um ensaio de proposta comercial com João. Escreva uma frase que reconheça as dúvidas dele e proponha anotar as perguntas para o fim do ensaio."
             }
           ],
-          "takeaway": "Uma forma de conferir a fala é separar o que outra pessoa viu, o que você sentiu e o que ainda quer entender.",
+          "takeaway": "Uma forma de conferir a fala é separar o que você observou, o efeito disso em você e o que ainda quer entender.",
           "explainers": [
             {
               "title": "E se o João disser que só queria ajudar?",
@@ -1677,7 +1675,7 @@
         {
           "id": "week-3-day-19",
           "weekdayLabel": "Dia 19",
-          "durationMinutes": 6,
+          "durationMinutes": 5,
           "title": "Aceitar ou recusar o projeto?",
           "subtitle": "Na decisão fictícia sobre liderar um projeto, compare o custo de aceitar com o de recusar. Anote o que você precisa saber antes de responder.",
           "blocks": [
@@ -1706,7 +1704,7 @@
             {
               "type": "prompt-fillable",
               "label": "O convite para liderar um projeto",
-              "body": "Neste caso fictício, minha chefe me ofereceu a liderança de um projeto que daria visibilidade ao meu trabalho. Tenho dois dias para responder. Minha carga aumentaria de 25% a 30%. A equipe já está no limite. Tenho receio de que uma recusa pareça falta de ambição. Minha chefe ainda não disse o que poderia sair da minha lista.\nCompare aceitar e recusar. Em uma linha para cada opção, escreva um possível ganho e um risco. Termine com uma pergunta que eu possa fazer à minha chefe antes de decidir."
+              "body": "Neste caso fictício, minha chefe me ofereceu a liderança de um projeto que daria visibilidade ao meu trabalho. Tenho dois dias para responder. O projeto aumentaria minha carga de trabalho em 30%. A equipe já está no limite. Tenho receio de que uma recusa pareça falta de ambição. Minha chefe ainda não disse o que poderia sair da minha lista.\nCompare aceitar e recusar. Em uma linha para cada opção, escreva um possível ganho e um risco. Termine com uma pergunta que eu possa fazer à minha chefe antes de decidir."
             },
             {
               "type": "subheading",
@@ -1715,7 +1713,7 @@
             {
               "type": "numbered",
               "steps": [
-                "Há um ganho e um risco em cada linha? Confira se o acréscimo de 25% a 30% se refere à sua carga de trabalho.",
+                "Há um ganho e um risco em cada linha? Confira se o acréscimo de 30% se refere à sua carga de trabalho.",
                 "A resposta trata a falta de ambição como um receio seu? Corte qualquer afirmação sobre o que a chefe pensa.",
                 "A pergunta ajuda a descobrir se alguma entrega pode sair da lista a tempo de você responder?"
               ]
@@ -1994,7 +1992,7 @@
             },
             {
               "type": "paragraph",
-              "content": "Separe o pedido e as duas perguntas fictícias já conferidas. Mostre apenas esse trecho e explique o que mudou. Se aparecer algum dado de trabalho ou de uma pessoa real, deixe a demonstração de lado. Você pode encerrar a aula com a nota só para você."
+              "content": "Separe o pedido e as duas pautas fictícias já conferidas. Mostre a pergunta e a ação de cada pauta. Explique se a citação ajudou a conferir o combinado. Se aparecer algum dado de trabalho ou de uma pessoa real, deixe a demonstração de lado. Você pode encerrar a aula com a nota só para você."
             }
           ],
           "takeaway": "Repita o mesmo caso e mude uma instrução por vez. Guarde a versão que ajudou você a conferir a resposta.",
