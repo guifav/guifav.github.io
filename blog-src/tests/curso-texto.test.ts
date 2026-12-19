@@ -6,12 +6,14 @@ import vm from 'node:vm';
 
 const src = readFileSync(new URL('../../assets/curso-texto.js', import.meta.url),'utf8');
 const key = 'academia-da-ia/progress/v1';
+const lastKey = 'academia-da-ia/last/anonymous/v1';
 const profileKey = 'academia-da-ia/profile/v1';
 const tracks = ['people-heavy', 'produto-ops', 'comercial'];
 const days = Array.from({length:31},(_,i)=>'dia-'+i);
 
 type Browser = { values: Map<string,string>; blocked?: 'read' | 'write' | 'silent' };
 type Options = {
+  day?: number; user?: string; hidden?: boolean; prerendering?: boolean; digest?: () => Promise<ArrayBuffer>;
   late?: boolean; local?: boolean; ready?: () => Promise<boolean>;
   request?: (method:string, body:URLSearchParams, auth:string) => Promise<Response> | undefined;
   noObserver?: boolean; confirmed?: boolean; token?: boolean; landing?: boolean; prompt?: boolean;
@@ -70,28 +72,32 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     observe(el:any) { observed=el; }
     disconnect() { observed=null; }
   }
+  const lifecycle = new Map<string,()=>void>();
   const document = {
+    visibilityState: options.hidden ? 'hidden' : 'visible',
+    prerendering: !!options.prerendering,
+    addEventListener: (name:string,fn:()=>void)=>lifecycle.set(name,fn),
     activeElement: null as any,
     createElement: (tag:string) => ({tag,remove(){},setAttribute(k:string,v:string){this[k]=v;}}),
     head: {appendChild:(el:any)=>scripts.push(el)},
     querySelector: (sel:string) => {
       if (sel==='#diagnostico' && !diagnostic) return null;
       if (options.landing && ['[data-marcar]','.concluir','#estado-aula','#tentar-aula'].includes(sel)) return null;
-      if (!options.landing && ['#continuar','.mapa'].includes(sel)) return null;
+      if (!options.landing && ['#retomar','.mapa'].includes(sel)) return null;
       if (!elements.has(sel)) elements.set(sel,{
-        ...document, dataset:{dias:days.join(' '),marcar:'1'}, reset(){},
+        ...document, dataset:{dias:days.join(' '),marcar:String((options.day??0)+1)}, reset(){},
         addEventListener(name:string,fn:Function){this['on'+name]=fn;},
         setAttribute(k:string,v:string){this[k]=v;}, removeAttribute(k:string){delete this[k];},
         focus(){if(!this.disabled && !this.hidden) document.activeElement=this;},
         hidden:['#diagnostico','#email-curso','#entrar','#preferencia','#tentar','#tentar-aula',
-          '.concluir','.progresso','#convite'].includes(sel), value:'', textContent:'',
+          '.concluir','.progresso','#convite','#retomar','#curso-concluido'].includes(sel), value:'', textContent:'',
       });
       return elements.get(sel);
     },
     querySelectorAll: (sel:string) => sel==='[data-for]' ? tips : sel==='[data-manual]' ? [manual]
       : sel==='.prompt-body' && options.prompt ? [prompt] : [],
   };
-  let user: string|null = null;
+  let user: string|null = options.user ?? null;
   let fail = true;
   let signups = 0;
   const events = new Map<string,(event?:any)=>Promise<void>>();
@@ -120,7 +126,13 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     return Response.json({created:lessons.size===1});
   };
   const location={hash:options.confirmed?'#confirmado':'',hostname:options.local?'localhost':'guifav.dev'};
-  vm.runInNewContext(src,{window,document,location,localStorage,crypto,TextEncoder,URLSearchParams,fetch,
+  const hashes:Promise<ArrayBuffer>[]=[];
+  function digest(algorithm:string,data:Uint8Array) {
+    const result=options.digest?.() ?? crypto.subtle.digest(algorithm,data);
+    hashes.push(result);
+    return result;
+  }
+  vm.runInNewContext(src,{window,document,location,localStorage,crypto:{subtle:{digest}},TextEncoder,URLSearchParams,fetch,
     setTimeout,clearTimeout,AbortController,IntersectionObserver:window.IntersectionObserver,
     FormData:class extends URLSearchParams {
       constructor(){ super(); if(options.token) this.set('cf-turnstile-response','test'); }
@@ -133,6 +145,10 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     user:(id:string|null)=>{user=id;},
     visible:()=>tips.filter(t=>!t.hidden).map(t=>t.dataset.for),
     storage:(key:string|null)=>events.get('storage')!({key}),
+    hashes, settle:async()=>{await flush(); await Promise.allSettled(hashes); await flush();},
+    hide:()=>events.get('pagehide')?.({persisted:true}),
+    show:()=>{document.visibilityState='visible';lifecycle.get('visibilitychange')?.();},
+    activate:()=>{document.prerendering=false;lifecycle.get('prerenderingchange')?.();},
     restore:()=>events.get('pageshow')!({persisted:true}),
     change: async (id:string|null)=>{user=id;await events.get('guifav-auth-change')!();},
     retry: ()=>{fail=false;return document.querySelector('#tentar').onclick();},
@@ -170,6 +186,8 @@ test('#321 selecionar, salvar, marcar e receber emails são ações separadas no
   const values = new Map([['academia-da-ia/slots/v1','{}'],['consent-v1','{}']]);
   const original = new Map(values);
   const s = diaZero({values});
+  original.set(lastKey, JSON.stringify({id:days[0]}));
+  assert.deepEqual(values,original);
   s.choose('comercial');
   assert.deepEqual(values,original);
   assert.deepEqual(s.visible(),tracks);
@@ -990,6 +1008,197 @@ test('#321 evento de sessão durante o envio anônimo não deixa resposta para a
   assert.equal(s.el('#email-curso').hidden,true);
   await s.change(null);
   assert.equal(s.el('button').disabled,false);
+});
+
+test('#321 pular, concluir e voltar pelo histórico separam a visita da primeira pendência',async()=>{
+  const browser = {values:new Map<string,string>()};
+  const start = lesson({day:0},browser);
+  await start.el('[data-marcar]').onclick();
+  const skipped = lesson({day:5},browser);
+  assert.match(skipped.el('#continuar').textContent,/Próxima aula pendente.*Dia 1/);
+  await skipped.el('[data-marcar]').onclick();
+  const home = lesson({landing:true},browser);
+  const last = home.el('#retomar'), next = home.el('#continuar');
+  assert.equal(last.hidden,false);
+  assert.match(last.textContent,/última aula.*Dia 5/i);
+  assert.match(last.href,/\/dia\/dia-5\/$/);
+  assert.match(next.href,/\/dia\/dia-1\/$/);
+  assert.match(next.textContent,/pendente.*Dia 1/);
+  assert.equal(home.el('progress').value,2);
+  start.restore();
+  home.restore();
+  assert.match(last.href,/dia-0\/$/);
+  assert.match(next.href,/dia-1\/$/);
+  await start.el('[data-marcar]').onclick();
+  home.storage(key);
+  assert.match(next.href,/dia-0\/$/);
+  assert.match(last.href,/dia-0\/$/);
+  assert.equal(home.el('progress').value,1);
+});
+
+test('#321 a visita exige uma página ativa e não se repete ao mostrar a aba ou atualizar o progresso',()=>{
+  const browser = {values:new Map<string,string>()};
+  const tab = lesson({day:7,hidden:true,prerendering:true},browser);
+  assert.equal(browser.values.size,0);
+  tab.show();
+  assert.equal(browser.values.size,0);
+  tab.activate();
+  assert.deepEqual(JSON.parse(browser.values.get(lastKey)!),{id:days[7]});
+  const other = lesson({day:8,hidden:true},browser);
+  assert.deepEqual(JSON.parse(browser.values.get(lastKey)!),{id:days[7]});
+  other.show();
+  tab.show();
+  tab.storage(key);
+  assert.deepEqual(JSON.parse(browser.values.get(lastKey)!),{id:days[8]});
+  assert.equal(browser.values.size,1);
+});
+
+test('#321 cada conta e o navegador sem login retomam só a sua visita, sem expor o identificador',async()=>{
+  const browser = {values:new Map<string,string>()};
+  const a='conta-de-teste-a', b='conta-de-teste-b';
+  lesson({day:4},browser);
+  const first=lesson({day:6,user:a},browser);
+  await first.settle();
+  await first.change(b);
+  await first.settle();
+  const home=lesson({landing:true,user:b},browser);
+  const last=home.el('#retomar');
+  await home.settle();
+  assert.equal(last.hidden,true);
+  await lesson({day:9,user:b},browser).settle();
+  home.restore();
+  await home.settle();
+  assert.match(last.href,/dia-9\/$/);
+  const changing=home.change(a);
+  assert.equal(last.hidden,true);
+  assert.equal(last.href,undefined);
+  assert.equal(last.textContent,'');
+  await changing;
+  await home.settle();
+  assert.match(last.href,/dia-6\/$/);
+  await first.change(null);
+  await home.change(null);
+  assert.match(last.href,/dia-4\/$/);
+  assert.equal(browser.values.size,3);
+  assert.doesNotMatch(JSON.stringify([...browser.values]),/conta-de-teste/);
+});
+
+test('#321 um identificador derivado tarde não registra uma visita após sair ou trocar de conta',async()=>{
+  for(const leave of [false,true]) {
+    const browser = {values:new Map<string,string>()};
+    const hash=deferred<ArrayBuffer>();
+    const tab=lesson({day:2,user:'A',digest:()=>hash.promise},browser);
+    assert.equal(tab.hashes.length,1);
+    if(leave) tab.hide(); else await tab.change(null);
+    hash.resolve(new ArrayBuffer(32));
+    await tab.settle();
+    assert.equal(browser.values.size,0);
+  }
+});
+
+test('#321 a retomada espera a sessão e não publica o histórico anônimo se o login atrasar',async()=>{
+  const browser = {values:new Map<string,string>()};
+  lesson({day:8},browser);
+  const ready=deferred<boolean>();
+  const tab=lesson({day:3,ready:()=>ready.promise},browser);
+  const home=lesson({landing:true,late:true},browser);
+  await home.advance(11000);
+  assert.equal(home.el('#retomar').hidden,true);
+  assert.deepEqual(JSON.parse(browser.values.get(lastKey)!),{id:days[8]});
+  tab.user('A');
+  ready.resolve(true);
+  await tab.settle();
+  home.user('A');
+  await home.publish();
+  await home.settle();
+  assert.match(home.el('#retomar').href,/dia-3\/$/);
+  assert.deepEqual(JSON.parse(browser.values.get(lastKey)!),{id:days[8]});
+});
+
+test('#321 voltar pelo histórico com outra conta não transfere a visita nem o destino anterior',async()=>{
+  const browser = {values:new Map<string,string>()};
+  const tab=lesson({user:'A',day:8},browser);
+  await tab.settle();
+  tab.hide();
+  await lesson({user:'B',day:2},browser).settle();
+  tab.user('B');
+  tab.restore();
+  await tab.settle();
+  const home=lesson({landing:true,user:'A'},browser);
+  await home.settle();
+  const last=home.el('#retomar');
+  assert.match(last.href,/dia-8\/$/);
+  home.hide();
+  assert.equal(last.href,undefined);
+  home.user('B');
+  home.restore();
+  assert.equal(last.hidden,true);
+  await home.settle();
+  assert.match(last.href,/dia-2\/$/);
+});
+
+test('#321 sem chave derivada a conta usa o progresso remoto e preserva a visita anônima',async()=>{
+  const browser = {values:new Map<string,string>()};
+  lesson({day:3},browser);
+  const before=new Map(browser.values);
+  const digest=async()=>{throw new Error('indisponível');};
+  const tab=lesson({day:2,user:'A',digest},browser);
+  await tab.settle();
+  await tab.el('[data-marcar]').onclick();
+  assert.equal(tab.el('progress').value,1);
+  const home=lesson({landing:true,user:'A',digest},browser);
+  await home.settle();
+  assert.equal(home.el('#retomar').hidden,true);
+  assert.equal(home.el('#retomar').href,undefined);
+  assert.deepEqual(browser.values,before);
+  await home.change(null);
+  assert.match(home.el('#retomar').href,/dia-3\/$/);
+});
+
+test('#321 uma visita inválida ou bloqueada não altera o progresso nem cria um destino',async()=>{
+  const values=new Map([[lastKey,JSON.stringify({id:'../fora'})],[key,JSON.stringify({[days[0]]:true})]]);
+  const browser:Browser={values};
+  const home=lesson({landing:true},browser);
+  const last=home.el('#retomar');
+  assert.equal(last.hidden,true);
+  assert.match(home.el('#continuar').href,/dia-1\/$/);
+  values.set(lastKey,JSON.stringify({id:days[12]}));
+  home.storage(lastKey);
+  assert.match(last.href,/dia-12\/$/);
+  browser.blocked='read';
+  home.storage(null);
+  assert.equal(last.hidden,true);
+  assert.equal(last.href,undefined);
+  const tab=lesson({user:'A'},browser);
+  await tab.settle();
+  await tab.el('[data-marcar]').onclick();
+  assert.equal(tab.el('progress').value,1);
+  assert.equal(values.get(key),JSON.stringify({[days[0]]:true}));
+});
+
+test('#321 o painel 31/31 acompanha a última marcação e a desmarcação na aula e na abertura',async()=>{
+  const values=new Map([[key,JSON.stringify(Object.fromEntries(days.filter((_,i)=>i!==6).map(d=>[d,true])))]]);
+  const tab=lesson({day:6},{values});
+  const home=lesson({landing:true},{values});
+  const mark=tab.el('[data-marcar]');
+  for(const complete of [true,false,true]) {
+    await mark.onclick();
+    home.storage(key);
+    for(const page of [tab,home]) {
+      assert.equal(page.el('#curso-concluido').hidden,!complete);
+      assert.equal(page.el('#continuar').hidden,complete);
+      if(!complete) assert.match(page.el('#continuar').textContent,/pendente.*Dia 6/);
+    }
+    assert.equal(tab.el('#continuar').href,undefined);
+    assert.equal(mark.disabled,false);
+    assert.equal(mark['aria-pressed'],String(complete));
+  }
+  const account=lesson({landing:true});
+  days.forEach((_,i)=>account.lessons.add(i+1));
+  await account.change('A');
+  assert.equal(account.el('#curso-concluido').hidden,false);
+  await account.change('B');
+  assert.equal(account.el('#curso-concluido').hidden,true);
 });
 
 test('#321 a abertura espera ready, recupera o login e só aponta a próxima aula da conta atual',async()=>{

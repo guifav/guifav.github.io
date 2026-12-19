@@ -107,6 +107,11 @@
 .curso-texto .capa .orientacao { margin: 0; border-inline-start: 2px solid var(--borda); padding-inline-start: var(--espaco); }
 .curso-texto .capa a { display: inline-block; font-size: .94rem; margin-right: 12px; }
 .curso-texto .capa a:last-of-type { margin-right: 0; padding-block: 10px; }
+.curso-texto #retomar { display: block; width: fit-content; margin-bottom: 8px; }
+.curso-texto #curso-concluido { margin-block: 20px; padding: 16px; border: 1px solid var(--borda); border-radius: 8px; }
+.curso-texto #curso-concluido h2 { margin-top: 0; font-size: 1.3rem; }
+.curso-texto #curso-concluido span { color: var(--cor); white-space: nowrap; }
+.curso-texto #curso-concluido p { margin-bottom: 0; }
 .curso-texto .mapa { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 4px; margin: 0 0 16px; }
 .curso-texto .mapa i {
   display: grid;
@@ -168,14 +173,33 @@
 .curso-texto details { padding: 16px 0; border-bottom: 1px solid var(--border); }
 .curso-texto summary { font-weight: 620; cursor: pointer; }
 .curso-texto details p { margin-top: 12px; }
+.curso-texto .indice { padding: 0; }
+.curso-texto .indice summary { padding-block: 12px; color: var(--cor); }
+.curso-texto .indice nav { display: block; padding: 0; border: 0; }
+.curso-texto .indice ol { list-style: none; margin: 0; padding: 0; }
+.curso-texto .indice a { display: block; padding: 10px 12px; border-top: 1px solid var(--border); }
+.curso-texto .indice b { display: inline-block; min-width: 3.5em; }
+.curso-texto .indice .feito { margin-inline-start: .5em; }
+.curso-texto .indice [aria-current] { background: var(--papel); border-inline-start: 4px solid var(--cor); font-weight: 650; }
+.curso-texto .aula #continuar:not([href]) { color: var(--text-secondary); text-decoration: none; }
 .curso-texto .concluir { margin: 32px 0; }
 .curso-texto [data-manual] { border-inline-start: 3px solid var(--borda); padding-inline-start: 1em; }
 .curso-texto .concluir [role=status]:not(:empty) { font-size: 1rem; }
 .curso-texto :is(.concluir,.progresso) button:disabled { cursor: default; }
 .curso-texto :is(.concluir,.progresso) [aria-busy=true] { cursor: wait; }
 .curso-texto :is(#tentar,#tentar-aula):not([hidden]) { display: block; margin-block: 12px; }
-.curso-texto .paginacao { border-block-start: 1px solid var(--border); display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 20px 0; }
-.curso-texto .paginacao a:last-child { margin-left: auto; }
+.curso-texto .paginacao { border-block-start: 1px solid var(--border); align-items: stretch; margin: 16px 0; padding: 20px 0; }
+.curso-texto .paginacao a {
+  flex: 1 1 15rem;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-decoration: none;
+  line-height: 1.45;
+}
+.curso-texto .paginacao a:hover { background: var(--papel); }
+.curso-texto .paginacao strong { display: block; color: var(--text); text-decoration: underline; margin-top: 4px; }
+.curso-texto .paginacao .tempo { color: var(--text-secondary); }
 .curso-texto.sandbox > p { max-width: 68ch; white-space: normal; }
 .curso-texto .arquivos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 24px 0; }
 .curso-texto .arquivo { background: var(--bg-card); padding: var(--espaco); border: 1px solid var(--border); border-radius: 8px; }
@@ -213,7 +237,6 @@
   .curso-texto .capa .acao { padding-inline: 12px; }
   .curso-texto .semana a:not(.acao) { grid-template-columns: 3.2em minmax(0,1fr); gap: 6px; padding-inline: 0; }
   .curso-texto .feito { grid-column: 2; }
-  .curso-texto .paginacao { flex-wrap: wrap; }
 }
 @media (max-width: 380px) {
   .curso-texto .mapa i { font-size: .7rem; }
