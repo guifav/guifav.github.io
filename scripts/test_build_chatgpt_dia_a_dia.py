@@ -227,6 +227,31 @@ class TestCurso(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Marcação desconhecida"):
             curso.build(modified)
 
+    def test_dia_14_termina_com_o_roteiro_do_dia_15(self):
+        final = self.days[14]["blocks"][-1]
+        self.assertEqual(final["type"], "paragraph")
+        self.assertEqual(final["content"],
+                         "No Dia 15, você vai guardar um roteiro para o seu assistente e testá-lo "
+                         "com as notas fictícias da reunião com a Lia.")
+
+    def test_trilhas_do_dia_0_apontam_para_o_roteiro_do_dia_15(self):
+        article = self.article(0)
+        for track, expected in {
+            "people-heavy": ("Na Semana 2, descreva uma equipe fictícia. Na Semana 3, use o roteiro do Dia 15 "
+                             "para preparar uma conversa com a Lia e pratique a conversa com o João no Dia 18."),
+            "comercial": ("Na Semana 3, use o roteiro do Dia 15 para comparar duas opções no Dia 19 e preparar "
+                          "a pauta da diretoria no Dia 20. Na Semana 4, pratique com a planilha de exemplo."),
+        }.items():
+            with self.subTest(track=track):
+                result = article.split(f'<section data-result="{track}" hidden>')[1].split("</section>")[0]
+                self.assertEqual(result.split("</h3>")[1], f"<p>{expected}</p>")
+
+    def test_dias_0_e_14_sem_referencias_antigas_da_semana_3(self):
+        for day, reference in ((14, "leia o aviso sobre os exercícios de GPTs personalizados"),
+                               (0, "GPT de 1:1"), (0, "GPT Decisão")):
+            with self.subTest(day=day, reference=reference):
+                self.assertEqual(self.article(day).count(reference), 0)
+
     def test_semana_3_atualizada_na_abertura_e_nas_sete_aulas(self):
         week = self.program["weeks"][2]
         self.assertNotIn("notice", week)
