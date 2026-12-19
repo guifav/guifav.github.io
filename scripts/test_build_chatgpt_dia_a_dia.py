@@ -1,6 +1,7 @@
 """Testes de geração das páginas de texto, #306."""
 import copy
 import json
+import math
 import unittest
 from unittest.mock import patch
 from html import unescape
@@ -100,6 +101,19 @@ class TestCurso(unittest.TestCase):
         for n, day in enumerate(days, 1):
             day["durationMinutes"] = n
         self.check_durations(program, curso.build(program))
+
+    def test_duracoes_medidas_da_semana_3_no_catalogo(self):
+        # Teste guiado em voz alta de 18/12/2026. Atualize os segundos após nova medição.
+        measurements = [
+            (15, 306.33), (16, 247.14), (17, 322.12), (18, 279.44),
+            (19, 289.47), (20, 320.08), (21, 429.46),
+        ]
+        week = self.program["weeks"][2]
+        self.assertEqual(week["id"], "week-3")
+        self.assertEqual(
+            [(day["id"], day.get("durationMinutes")) for day in week["days"]],
+            [(f"week-3-day-{n}", math.ceil(seconds / 60)) for n, seconds in measurements],
+        )
 
     def test_metodo_do_teste_antes_das_sete_aulas_da_semana_3(self):
         program = copy.deepcopy(self.program)
