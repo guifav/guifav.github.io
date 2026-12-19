@@ -122,7 +122,7 @@ class TestCurso(unittest.TestCase):
 
     def test_duracoes_medidas_da_semana_2_no_catalogo(self):
         week = self.program["weeks"][1]
-        minutes = [3, 4, 5, 5, 4, 5, 5]
+        minutes = [3, 4, 5, 5, 5, 5, 5]
         self.assertEqual(
             [(day["id"], day.get("durationMinutes")) for day in week["days"]],
             [(f"week-2-day-{n}", value) for n, value in enumerate(minutes, 8)],
@@ -462,6 +462,18 @@ class TestCurso(unittest.TestCase):
         body = self.pedido_unico(12)
         self.assertIn("conta corporativa", body)
         self.assertNotRegex(body, r"(?i)\b(guarde|salve|memorize|lembre)\b")
+
+    def test_dia_12_memoria_antes_do_exercicio_e_da_conclusao(self):
+        article = self.article(12)
+        heading = article.index("<h2>O que pode passar de uma conversa para outra?</h2>")
+        controls = article.index("Personalização → Memória do ChatGPT")
+        warning = article.index("<p>Apagar uma conversa")
+        first_step = article.index("<ol><li>")
+        criterion = article.index("<strong>Pode marcar a aula como concluída</strong>")
+        self.assertLess(heading, controls)
+        self.assertLess(controls, warning)
+        self.assertLess(warning, first_step)
+        self.assertLess(first_step, criterion)
 
     def test_dia_13_permissoes_e_primeiro_informe_sem_conexao(self):
         article = self.article(13)

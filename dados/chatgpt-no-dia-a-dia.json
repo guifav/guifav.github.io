@@ -815,7 +815,7 @@
         {
           "id": "week-2-day-12",
           "weekdayLabel": "Dia 12",
-          "durationMinutes": 4,
+          "durationMinutes": 5,
           "title": "Memória e privacidade por plano",
           "subtitle": "Decida o que uma coordenadora pode incluir em um pedido fictício. Confira como as regras da empresa se aplicam mesmo com o treinamento desligado.",
           "blocks": [
@@ -832,6 +832,18 @@
             {
               "type": "paragraph",
               "content": "Nos planos Business, Enterprise e Edu, a OpenAI não usa o conteúdo do espaço de trabalho para treinar os modelos por padrão. A organização pode restringir o uso de IA."
+            },
+            {
+              "type": "subheading",
+              "text": "O que pode passar de uma conversa para outra?"
+            },
+            {
+              "type": "paragraph",
+              "content": "Em dezembro de 2026, na versão em português para a web, o caminho era Menu do perfil → Configurações → Personalização → Memória do ChatGPT. A tela mostrava “memórias salvas” e “Gerenciar”. A memória também pode personalizar consultas a provedores de pesquisa."
+            },
+            {
+              "type": "paragraph",
+              "content": "Apagar uma conversa não garante que uma memória salva seja excluída. Os controles podem variar conforme o plano e as regras da organização. Na conta pessoal, confira o estado da opção de treinamento sem presumir como ela veio configurada."
             },
             {
               "type": "numbered",
@@ -856,18 +868,6 @@
             {
               "type": "paragraph",
               "content": "**Pode marcar a aula como concluída** quando tiver identificado a conta permitida, a preferência que cabe na mensagem e o documento que fica de fora."
-            },
-            {
-              "type": "subheading",
-              "text": "O que pode passar de uma conversa para outra?"
-            },
-            {
-              "type": "paragraph",
-              "content": "Em dezembro de 2026, na versão em português para a web, o caminho era Menu do perfil → Configurações → Personalização → Memória do ChatGPT. A tela mostrava “memórias salvas” e “Gerenciar”. A memória também pode personalizar consultas a provedores de pesquisa."
-            },
-            {
-              "type": "paragraph",
-              "content": "Apagar uma conversa não garante que uma memória salva seja excluída. Os controles podem variar conforme o plano e as regras da organização. Na conta pessoal, confira o estado da opção de treinamento sem presumir como ela veio configurada."
             }
           ],
           "takeaway": "Confira separadamente o que a organização permite, o uso para treinamento e a memória que pode influenciar outra resposta.",

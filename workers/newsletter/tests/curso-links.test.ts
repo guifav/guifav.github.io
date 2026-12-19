@@ -196,7 +196,7 @@ test('#321 os sete modelos capturam o tempo de cada destino da Semana 1 e o exib
 });
 
 test('#321 os sete modelos capturam o tempo de cada destino da Semana 2 e o exibem em HTML e texto', () => {
-  conferirTemposMedidos(2, 8, [3, 4, 5, 5, 4, 5, 5]);
+  conferirTemposMedidos(2, 8, [3, 4, 5, 5, 5, 5, 5]);
 });
 
 test('#321 os destinos da Semana 4 continuam sem duração na referência, no HTML e no texto', () => {
