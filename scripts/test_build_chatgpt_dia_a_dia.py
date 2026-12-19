@@ -33,6 +33,58 @@ class TestCurso(unittest.TestCase):
         page = self.pages[f'dia/{self.days[n]["id"]}/index.html']
         return page.split('<article class="dia">')[1].split('</article>')[0]
 
+    def test_migalhas_e_titulos_das_paginas_publicas(self):
+        current = {"index.html": curso.NAME, "sandbox/index.html": "Arquivos para praticar"}
+        current.update({f'dia/{d["id"]}/index.html': d["weekdayLabel"] for d in self.days})
+        for path, label in current.items():
+            with self.subTest(path=path):
+                doc = html5lib.parse(self.pages[path], namespaceHTMLElements=False)
+                trail = doc.find(".//nav[@class='trilha-topo']")
+                self.assertIsNotNone(trail)
+                self.assertTrue(trail.get("aria-label"))
+                self.assertEqual([a.get("href") for a in trail.iter("a")],
+                                 ["/cursos/"] + ([curso.BASE] if path != "index.html" else []))
+                self.assertEqual([n.text for n in trail.findall(".//*[@aria-current='page']")], [label])
+                self.assertEqual(doc.get("lang"), "pt-BR")
+                self.assertLess(self.pages[path].index("/assets/site.js"),
+                                self.pages[path].index(curso.asset("curso-texto-tema.js")))
+
+    def test_sem_saltos_nos_titulos(self):
+        for path, page in self.pages.items():
+            if path.endswith(".html"):
+                levels = [int(n) for n in re.findall(r"<h([1-6])\b", page)]
+                self.assertEqual(levels[0], 1, path)
+                self.assertEqual(levels.count(1), 1, path)
+                self.assertTrue(all(b <= a + 1 for a, b in zip(levels, levels[1:])), (path, levels))
+
+    def test_prompts_reais_inteiros_para_selecionar_sem_js(self):
+        total = 0
+        for week in self.program["weeks"]:
+            for day in week["days"]:
+                doc = html5lib.parseFragment(self.article(day["aula"] - 1), namespaceHTMLElements=False,
+                                            scripting=False)
+                expected = [week["sharedPrompt"] if b["type"] == "shared-prompt" else b
+                            for b in day["blocks"] if b["type"] in ("shared-prompt", "prompt-fillable")]
+                prompts = doc.findall(".//section[@class='prompt']")
+                self.assertEqual(len(prompts), len(expected))
+                for section, item in zip(prompts, expected):
+                    total += 1
+                    body = section.find("div[@class='prompt-body']")
+                    self.assertEqual("".join(body.itertext()), item["body"].replace("**", ""))
+                    self.assertFalse(body.findall(".//input"))
+                    self.assertIsNotNone(section.find(".//*[@role='status'][@aria-atomic='true']"))
+        self.assertEqual(total, 48)
+
+    def test_apenas_campos_declarados_pedem_preenchimento(self):
+        prompt = curso.prompt({"type": "prompt-fillable", "label": "Teste",
+                               "body": "Sou {{jobTitle}}. [Mantenha a ordem.]",
+                               "slots": [{"key": "jobTitle", "label": "Cargo", "default": "[seu cargo]"}]})
+        doc = html5lib.parseFragment(prompt, namespaceHTMLElements=False, scripting=False)
+        body = doc.find(".//div[@class='prompt-body']")
+        self.assertEqual("".join(body.itertext()), "Sou [seu cargo]. [Mantenha a ordem.]")
+        self.assertEqual([n.text for n in body.iter("mark")], ["[seu cargo]"])
+        self.assertFalse([n for n in body.iter("input") if "hidden" not in n.attrib])
+
     def test_controles_dependem_do_cliente_inclusive_se_ele_nao_chegar(self):
         for path, page in self.pages.items():
             if not path.endswith("index.html") or path.startswith("sandbox/"):
@@ -100,7 +152,7 @@ class TestCurso(unittest.TestCase):
                 self.assertEqual([a.get("data-aula") for a in links], [str(d["aula"]) for d in self.days])
                 if not day:
                     self.assertIn("hidden", main.find(".//a[@id='retomar']").attrib)
-                    self.assertFalse(main.findall(".//*[@aria-current]"))
+                    self.assertFalse(main.findall(".//*[@data-aula][@aria-current]"))
                     continue
                 index = main.find(".//details[@class='indice']")
                 self.assertIsNotNone(index)
@@ -108,7 +160,7 @@ class TestCurso(unittest.TestCase):
                 self.assertIn("31 aulas", index.find("summary").text)
                 self.assertEqual(index.findall(".//li/a"), links)
                 self.assertEqual(len(index.findall(".//li")), 31)
-                self.assertEqual(main.findall(".//*[@aria-current]"), [links[day["aula"] - 1]])
+                self.assertEqual(index.findall(".//*[@aria-current]"), [links[day["aula"] - 1]])
                 self.assertEqual(links[day["aula"] - 1].get("aria-current"), "page")
                 for d, a in zip(self.days, links):
                     label = "".join(a.itertext())
@@ -128,6 +180,8 @@ class TestCurso(unittest.TestCase):
             box = doc.find(".//div[@class='concluir']")
             state = box.find("./p[@role='status']")
             self.assertIsNotNone(state)
+            self.assertEqual(state.get("aria-atomic"), "true")
+            self.assertIsNone(doc.find(".//*[@id='estado']").get("role"))
             self.assertEqual(box.find("./button[@data-marcar]").get("aria-describedby"), state.get("id"))
             self.assertIn("hidden", box.find("./button[@id='tentar-aula']").attrib)
 
@@ -159,6 +213,16 @@ class TestCurso(unittest.TestCase):
         self.assertRegex(css, r"@media \(max-width: 900px\)\s*\{\s*\.curso-texto \.leitura\s*\{"
                               r"[^}]*grid-template-columns: minmax\(0,\s*1fr\);")
         self.assertIn(":focus-visible", css)
+
+    def test_alvos_foco_e_contraste_no_curso(self):
+        css = (curso.ROOT / "assets/curso-texto.css").read_text()
+        self.assertRegex(css, r"\[data-curso-texto\].*?:focus-visible\s*\{[^}]*outline: 3px solid")
+        self.assertRegex(css, r"\.nav-links a:not\(\.nav-cta\):hover[^{]*\{[^}]*color: var\(--text\)")
+        for prop in ("min-width", "min-height"):
+            self.assertRegex(css, rf":is\(a,\s*button,\s*input,\s*select,\s*summary\)\s*\{{[^}}]*{prop}: 44px")
+        self.assertRegex(css, r"\[data-curso-texto\] body\s*\{[^}]*--border:")
+        self.assertRegex(css, r"\[data-curso-texto\] body\[data-theme=.dark.\]\s*\{[^}]*--border:")
+        self.assertRegex(css, r"\[data-marcar\].*\[data-concluida\][^{]*\{[^}]*background: var\(--bg-card\)")
 
     def test_preparo_na_capa_no_indice_e_na_aula_sem_js(self):
         page = self.pages["index.html"]
@@ -254,6 +318,7 @@ class TestCurso(unittest.TestCase):
                 self.assertEqual(page.count(scripts), 1)
                 self.assertEqual(page.count("data-consent-open"), 1)
                 expected = all_scripts(parts["analytics"] + scripts)
+                expected.append(f'<script src="{curso.asset("curso-texto-tema.js")}"></script>')
                 if path != "sandbox/index.html":
                     expected.append(f'<script src="{curso.asset("curso-texto.js")}"></script>')
                 self.assertEqual(all_scripts(page), expected)
@@ -344,7 +409,10 @@ class TestCurso(unittest.TestCase):
             def download(name):
                 return curso.download_link(name, self.program["files"][name])
 
-            self.assertEqual(rendered, "\n".join(curso.block(b, download) for b in expected), day["id"])
+            headings = [i for i, b in enumerate(expected) if b["type"] == "subheading"]
+            self.assertEqual(rendered, "\n".join(
+                curso.block(b, download, level=3 if headings and i > headings[0] and i not in headings else 2)
+                for i, b in enumerate(expected)), day["id"])
 
     def check_durations(self, program, pages):
         days = [d for w in program["weeks"] for d in w["days"]]
@@ -627,7 +695,7 @@ class TestCurso(unittest.TestCase):
         self.assertEqual(article.count("<select"), 1)
         self.assertIn('<select name="track" required>', article)
         self.assertIn('<button type="submit">Salvar minha trilha</button>', article)
-        self.assertIn('<p id="resultado" role="status">', article)
+        self.assertIn('<p id="resultado" role="status" aria-atomic="true">', article)
         self.assertIn('data-marcar="1"', article)
         self.assertIn("Marcar como concluída", article.split("data-marcar=")[0])
         self.assertIn("Receber as aulas por email", article)
@@ -977,7 +1045,7 @@ class TestCurso(unittest.TestCase):
         items.remove({"type": "shared-prompt"})
         items.append({"type": "shared-prompt"})
         page = curso.build(modified)[f'dia/{day["id"]}/index.html']
-        self.assertIn(curso.block(week["sharedPrompt"]) + '\n<section class="resumo">', page)
+        self.assertIn(curso.block(week["sharedPrompt"], level=3) + '\n<section class="resumo">', page)
 
     def test_rejeita_referencia_sem_roteiro_e_roteiro_sem_referencia_unica(self):
         modified = copy.deepcopy(self.program)
@@ -1249,8 +1317,10 @@ class TestCurso(unittest.TestCase):
             for n in days:
                 with self.subTest(day=n, title=title):
                     article = self.article(n)
-                    notice = f'<aside class="dica warning"><h3>{title}</h3>'
-                    self.assertEqual(article.count(notice), 1)
+                    pattern = rf'<aside class="dica warning"><h([23])>{re.escape(title)}</h\1>'
+                    matches = list(re.finditer(pattern, article))
+                    self.assertEqual(len(matches), 1)
+                    notice = matches[0].group()
                     body = article.split(notice)[1].split("</aside>")[0]
                     self.assertIn(detail, body)
                     self.assertIn(activity, article)

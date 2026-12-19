@@ -13,7 +13,7 @@
   <meta property="og:locale" content="pt_BR">
   <link rel="canonical" href="https://guifav.dev/cursos/chatgpt-no-dia-a-dia/">
   <link rel="stylesheet" href="/assets/site.css?v=202612092100">
-  <link rel="stylesheet" href="/assets/curso-texto.css?v=84653fe704c7">
+  <link rel="stylesheet" href="/assets/curso-texto.css?v=205a30b78590">
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
   <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'cursos'});</script>
   <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
@@ -36,7 +36,7 @@
       </div>
     </nav>
     <main class="curso-texto" data-dias="week-1-day-0 week-1-day-1 week-1-day-2 week-1-day-3 week-1-day-4 week-1-day-5 week-1-day-6 week-1-day-7 week-2-day-8 week-2-day-9 week-2-day-10 week-2-day-11 week-2-day-12 week-2-day-13 week-2-day-14 week-3-day-15 week-3-day-16 week-3-day-17 week-3-day-18 week-3-day-19 week-3-day-20 week-3-day-21 week-4-day-22 week-4-day-23 week-4-day-24 week-4-day-25 week-4-day-26 week-4-day-27 week-4-day-28 week-4-day-29 week-4-day-30">
-      <div class="trilha-topo"><a href="/cursos/">Cursos</a> / <a href="/cursos/chatgpt-no-dia-a-dia/">ChatGPT no dia a dia</a></div>
+      <nav class="trilha-topo" aria-label="Caminho da página"><a href="/cursos/">Cursos</a><span aria-hidden="true">/</span><span aria-current="page">ChatGPT no dia a dia</span></nav>
       <div class="leitura abertura">
         <header class="capa">
 <div><span class="rotulo">Curso gratuito &nbsp; / &nbsp; 4 semanas</span>
@@ -61,7 +61,7 @@
             <h2>Seu progresso</h2>
             <p id="contagem" tabindex="-1">Carregando progresso…</p>
             <progress max="31" aria-labelledby="contagem"></progress><div class="mapa" aria-hidden="true"><i data-ponto="1">00</i><i data-ponto="2">01</i><i data-ponto="3">02</i><i data-ponto="4">03</i><i data-ponto="5">04</i><i data-ponto="6">05</i><i data-ponto="7">06</i><i data-ponto="8">07</i><i data-ponto="9">08</i><i data-ponto="10">09</i><i data-ponto="11">10</i><i data-ponto="12">11</i><i data-ponto="13">12</i><i data-ponto="14">13</i><i data-ponto="15">14</i><i data-ponto="16">15</i><i data-ponto="17">16</i><i data-ponto="18">17</i><i data-ponto="19">18</i><i data-ponto="20">19</i><i data-ponto="21">20</i><i data-ponto="22">21</i><i data-ponto="23">22</i><i data-ponto="24">23</i><i data-ponto="25">24</i><i data-ponto="26">25</i><i data-ponto="27">26</i><i data-ponto="28">27</i><i data-ponto="29">28</i><i data-ponto="30">29</i><i data-ponto="31">30</i><i>Fim</i></div>
-            <p id="estado" role="status"></p>
+            <p id="estado" role="status" aria-atomic="true"></p>
             <button type="button" id="tentar" aria-describedby="estado" hidden>Tentar de novo</button>
             <button type="button" id="entrar" aria-describedby="estado-login" hidden>Entrar com Google ou LinkedIn</button>
             <p id="estado-login" role="status"></p>
@@ -124,6 +124,7 @@
   <script src="/assets/site.js?v=202611301500"></script>
   <script src="/assets/track.js?v=47a09d45a6c4"></script>
   <script src="/assets/consent.js?v=0c3b199d2f0e"></script>
-  <script src="/assets/curso-texto.js?v=3677d07af9df"></script>
+  <script src="/assets/curso-texto-tema.js?v=2b737dc5ffe7"></script>
+  <script src="/assets/curso-texto.js?v=f83ef60b09af"></script>
 </body>
 </html>

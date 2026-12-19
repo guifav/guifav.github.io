@@ -79,12 +79,30 @@
     } catch (_) { return false; }
   }
 
+  // Dar tempo ao leitor de tela de perceber a remoção antes de repetir a mensagem.
+  const pendingNotice = new WeakMap();
+  function announce(region, text) {
+    clearTimeout(pendingNotice.get(region));
+    pendingNotice.delete(region);
+    if (text && region.textContent === text) {
+      region.textContent = '';
+      pendingNotice.set(region, setTimeout(() => {
+        pendingNotice.delete(region);
+        region.textContent = text;
+      }, 80));
+    } else region.textContent = text;
+  }
+
   const slots = all('[data-slot]');
   const updateSlots = () => {
     const data = read('slots');
     slots.forEach(input => input.value = typeof data[input.dataset.slot] === 'string' ? data[input.dataset.slot] : '');
   };
   updateSlots();
+  slots.forEach(input => {
+    input.previousElementSibling.remove();
+    input.hidden = false;
+  });
   slots.forEach(input => input.oninput = () => {
     const slot = input.dataset.slot;
     slots.filter(other => other.dataset.slot === slot && other !== input).forEach(other => other.value = input.value);
@@ -98,12 +116,18 @@
     const status = one('[role=status]',body.parentElement);
     btn.onclick = async () => {
       const node = body.cloneNode(true);
-      all('input', node).forEach(input => input.replaceWith(input.value.trim() || input.placeholder));
+      const missing = new Set();
+      all('[data-slot]', node).forEach(input => {
+        const value = input.value.trim();
+        if (!value) missing.add(input.getAttribute('aria-label'));
+        input.replaceWith(value || input.placeholder);
+      });
       try {
         await navigator.clipboard.writeText(node.textContent);
-        status.textContent = 'Prompt copiado.';
+        const fields = Array.from(missing, label => '“' + label + '”').join(' e ');
+        announce(status, 'Prompt copiado.' + (fields ? ' Preencha ' + fields + ' antes de enviar.' : ''));
       } catch (_) {
-        status.textContent = 'Selecione o texto do prompt e copie pelo menu do navegador.';
+        announce(status, 'Selecione o texto do prompt e copie pelo menu do navegador.');
       }
     };
     body.after(btn);
@@ -148,13 +172,13 @@
     if (draft === saved) draft = '';
     choice.value = draft || saved;
     const notice = otherTab && draft ? 'A trilha mudou em outra aba. Mantive sua seleção aqui. ' : '';
-    result.textContent = draft ? notice + reminder : saved ? 'Trilha salva neste navegador.' : '';
+    announce(result, draft ? notice + reminder : saved ? 'Trilha salva neste navegador.' : '');
   }
   profile();
   if (diag) {
     choice.onchange = () => {
       draft = choice.value;
-      result.textContent = draft ? reminder : 'Escolha uma trilha.';
+      announce(result, draft ? reminder : 'Escolha uma trilha.');
     };
     diag.onsubmit = e => {
       e.preventDefault();
@@ -163,8 +187,8 @@
       draft = track;
       const stored = write('profile', {track}) && read('profile');
       if (!stored || stored.track !== track || Object.keys(stored).length !== 1) {
-        result.textContent = 'Não consegui confirmar se a trilha ficou salva. ' +
-          'Confira se o navegador permite salvar dados e tente de novo. Você pode continuar sem salvar.';
+        announce(result, 'Não consegui confirmar se a trilha ficou salva. ' +
+          'Confira se o navegador permite salvar dados e tente de novo. Você pode continuar sem salvar.');
         return;
       }
       draft = '';
@@ -433,8 +457,8 @@
     retry.hidden = !retryAction();
     if (mark) {
       const completed = done?.has(Number(mark.dataset.marcar));
-      if (loaded) mark.setAttribute('aria-pressed',String(completed));
-      else mark.removeAttribute('aria-pressed');
+      if (completed) mark.setAttribute('data-concluida','');
+      else mark.removeAttribute('data-concluida');
       mark.textContent = !loaded ? count.textContent : completed ? 'Desmarcar aula' : 'Marcar como concluída';
       mark.disabled = markBlocked(completed);
       mark.setAttribute('aria-busy',String(busy));
@@ -450,8 +474,10 @@
   }
 
   function report(text, detail = text) {
-    status.textContent = text;
-    if (feedback) feedback.textContent = detail;
+    if (feedback) {
+      status.textContent = text;
+      announce(feedback, detail);
+    } else announce(status, text);
   }
 
   function reportProgress(text) {
