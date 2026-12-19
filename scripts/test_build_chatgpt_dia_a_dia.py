@@ -4,6 +4,7 @@ import copy
 import csv
 import json
 import math
+import struct
 import unittest
 from html import unescape
 import re
@@ -32,6 +33,70 @@ class TestCurso(unittest.TestCase):
     def article(self, n):
         page = self.pages[f'dia/{self.days[n]["id"]}/index.html']
         return page.split('<article class="dia">')[1].split('</article>')[0]
+
+    def test_identidade_e_ordem_do_progresso_migrado(self):
+        # Os vínculos da #306 usam o dia no histórico e a aula no progresso.
+        weeks = (range(8), range(8, 15), range(15, 22), range(22, 31))
+        expected = [(f"week-{week}-day-{day}", day + 1)
+                    for week, days in enumerate(weeks, 1) for day in days]
+        self.assertEqual([(d["id"], d["aula"]) for d in self.days], expected)
+
+    def test_capa_do_curso_em_png(self):
+        image = curso.ROOT / "assets/cursos/chatgpt-no-dia-a-dia-capa.png"
+        self.assertTrue(image.is_file())
+        data = image.read_bytes()
+        self.assertEqual(data[:16], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (1200, 630))
+        self.assertTrue(data.endswith(b"IEND\xaeB`\x82"))
+        self.assertLess(len(data), 5_000_000)
+
+    def test_compartilhamento_da_abertura_e_das_31_aulas(self):
+        site = "https://guifav.dev"
+        root = site + "/cursos/chatgpt-no-dia-a-dia/"
+        image = site + "/assets/cursos/chatgpt-no-dia-a-dia-capa.png"
+        author = "Guilherme Favaron"
+        urls = [root + "dia/" + day["id"] + "/" for day in self.days]
+        for day, url in zip([None] + self.days, [root] + urls):
+            path = url[len(root):] + "index.html"
+            head = html5lib.parse(self.pages[path], namespaceHTMLElements=False).find("head")
+            self.assertEqual([link.get("href") for link in head.findall("link[@rel='canonical']")], [url])
+            title = (day["title"] + " | " if day else "") + curso.NAME + " | " + author
+            desc = curso.description(day["subtitle"] if day else self.program["tagline"])
+            self.assertEqual(head.findtext("title"), title)
+            for key, value in {
+                "og:site_name": author, "og:locale": "pt_BR", "og:url": url,
+                "og:title": title, "og:description": desc, "og:image": image,
+                "og:image:type": "image/png", "og:image:width": "1200", "og:image:height": "630",
+                "twitter:card": "summary_large_image", "twitter:title": title,
+                "twitter:description": desc, "twitter:image": image,
+            }.items():
+                attr = "property" if key.startswith("og:") else "name"
+                self.assertEqual([m.get("content") for m in head.findall(f"meta[@{attr}='{key}']")],
+                                 [value], (path, key))
+            alt = head.find("meta[@property='og:image:alt']").get("content")
+            self.assertIn(curso.NAME, alt)
+            self.assertEqual(head.find("meta[@name='twitter:image:alt']").get("content"), alt)
+            script, = head.findall("script[@type='application/ld+json']")
+            ld = json.loads(script.text)
+            self.assertEqual(ld["@context"], "https://schema.org")
+            self.assertEqual(ld["@type"], "LearningResource" if day else "Course")
+            self.assertEqual(ld["@id"], url + ("#aula" if day else "#curso"))
+            self.assertEqual(ld["url"], url)
+            self.assertEqual(ld["name"], day["title"] if day else curso.NAME)
+            self.assertEqual(ld["description"], desc)
+            self.assertEqual(ld["image"], image)
+            self.assertEqual(ld["author"]["@id"], site + "/#person")
+            self.assertEqual(ld["inLanguage"], "pt-BR")
+            self.assertIs(ld["isAccessibleForFree"], True)
+            if day:
+                self.assertEqual(ld["position"], day["aula"])
+                self.assertEqual(ld["isPartOf"]["@id"], root + "#curso")
+            else:
+                self.assertEqual(ld["provider"]["name"], author)
+                self.assertEqual([(p["@id"], p["name"], p["url"]) for p in ld["hasPart"]],
+                                 [(u + "#aula", d["title"], u) for u, d in zip(urls, self.days)])
+        for other in ("confirmar", "unsubscribe", "sandbox"):
+            self.assertNotRegex(self.pages[other + "/index.html"], r"og:image|twitter:card|application/ld\+json")
 
     def test_migalhas_e_titulos_das_paginas_publicas(self):
         current = {"index.html": curso.NAME, "sandbox/index.html": "Arquivos para praticar"}
@@ -319,9 +384,13 @@ class TestCurso(unittest.TestCase):
                 self.assertEqual(page.count("data-consent-open"), 1)
                 expected = all_scripts(parts["analytics"] + scripts)
                 expected.append(f'<script src="{curso.asset("curso-texto-tema.js")}"></script>')
+                actual = all_scripts(page)
                 if path != "sandbox/index.html":
+                    ld = re.fullmatch(r'<script type="application/ld\+json">([^<]+)</script>', actual.pop(0))
+                    self.assertIsNotNone(ld)
+                    self.assertEqual(json.loads(ld.group(1))["@context"], "https://schema.org")
                     expected.append(f'<script src="{curso.asset("curso-texto.js")}"></script>')
-                self.assertEqual(all_scripts(page), expected)
+                self.assertEqual(actual, expected)
 
     def test_versao_do_consentimento_exige_um_unico_script_exato(self):
         parts = curso.shared_parts((curso.ROOT / "cursos/index.html").read_text())

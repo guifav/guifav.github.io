@@ -7,8 +7,8 @@ Grava apenas com --apply.
 Contextos separados (decisão do Gui, 2026-11-27):
 - `site`: conversões do site, emails da newsletter e dos materiais, e eventos do site vindos do export do GA4 no
   BigQuery (corte 2). A nota vai para a tabela `heating` no D1 e para os quatro campos `heating*` na Person do Twenty.
-- `curso:<slug>`: cadastro, aulas concluídas, emails do próprio curso e, no app do curso (#224), aulas abertas e prompts
-  copiados depois que a visita ficou ligada à inscrição (login ou inscrição; as visitas anônimas de antes ficam fora).
+- O contexto `curso:<slug>` considera cadastro, aulas concluídas e emails do próprio curso.
+  Abrir uma aula ou copiar um prompt não pontua.
   A nota vai para `heating` no D1 e para o objeto `courseEnrollment` ("Inscrição em curso") ligado à Person no Twenty,
   que guarda também a origem da visita da inscrição (`origemCanal`, `origemFonte`, `utm*`, `paginaEntrada`), só
   crescendo: uma origem gravada nunca é sobrescrita.
@@ -44,7 +44,7 @@ Decisões registradas do desenho:
   para qualquer marca nova desde a leitura inicial.
 - Id do evento de aula (`curso_aula`): usa `cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`, incluindo os 16 primeiros
   hex do SHA-256 do email normalizado para que dois documentos com o mesmo `googleUid` e emails diferentes não colidam.
-  Como ainda não há evento de curso gravado em produção, não precisa de migração de ids.
+  O curso de texto mantém o UID da inscrição e o ID de cada dia para não duplicar os eventos da #306.
 - Engajamento no site pelo export do GA4 no BigQuery (corte 2): ativado apenas quando `HEATING_GA4_DESDE` (`AAAA-MM-DD`)
   está definida no ambiente (ausente = fonte desligada e nada é lido). Como o GA4 atualiza a tabela diária por até
   3 dias, cada rodada relê os 3 dias até o marcador `heating_ga4_ultimo_dia` (D1 `meta`) além dos dias novos até ontem
@@ -716,9 +716,10 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
 def ler_curso_d1(c, slug: str) -> list[dict]:
     """Lê `curso_progresso` de um curso do site no formato comum das inscrições (#221, parte 2).
 
-    Uma inscrição por email: `createdAt` é a linha da aula 0 (ou a mais antiga, se faltar), `googleUid` o uid dessa
-    linha, `aulas` as aulas de 1 ao total como concluídas. Status (decisão 5A do Gui): `completed` com todas as aulas,
-    senão `active`; o curso não manda emails, então não há `unsubscribed` nem `bounced`.
+    O ChatGPT no dia a dia usa o estado e o UID de `curso_inscricao`, inclusive sem aula marcada.
+    No Sutskever 30, a linha da aula 0 ou a mais antiga disponível define a data de entrada e o UID.
+    As demais aulas contam como concluídas. O estado passa de `active` para `completed` quando a pessoa
+    termina todas as aulas (decisão 5A do Gui). Esse curso não envia emails.
     """
     cfg = CURSOS.get(slug)
     if not cfg or cfg.get("fonte") != "d1":
@@ -1266,11 +1267,11 @@ def calcular_heating_contexto(
 # ------------------------------------------------------------------ Leitura e parsing de curso
 
 def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[str, dict]:
-    """Valida documentos de `drip_subscribers` + `progress`, devolvendo estado consolidado por email normalizado.
+    """Valida as inscrições e aulas do D1 e consolida o estado por email normalizado.
 
     O id de evento `curso_aula` inclui os 16 primeiros hex do SHA-256 do email normalizado
-    (`cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`) para evitar colisão entre documentos com o mesmo `googleUid` e
-    emails diferentes. Como ainda não há evento de curso gravado em produção, não precisa de migração de ids.
+    (`cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`) para distinguir emails com o mesmo `googleUid`.
+    O UID da inscrição e o ID original do dia preservam os eventos históricos.
     """
     by_email: dict[str, dict] = {}
     for d in raw_docs:
@@ -1364,9 +1365,11 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
 
 
 def _parse_origem_curso(raw, counts: Counter) -> dict | None:
-    """Origem gravada na inscrição pelo app (`drip_subscribers.origem`, guifav/academia-ia#86) -> campos da Inscrição em
-    curso no Twenty, com as mesmas listas e formatos da Conversão do site. Ausente: None. Fora do formato: None e
-    `curso_origem_invalida` (a inscrição segue sem origem)."""
+    """Converte a origem de `curso_inscricao` para os campos da Inscrição no Twenty.
+
+    Usa as listas e os formatos da Conversão do site. Se a origem faltar, devolve None.
+    Se for inválida, conta `curso_origem_invalida` e mantém a inscrição sem origem.
+    """
     if raw is None:
         return None
     try:

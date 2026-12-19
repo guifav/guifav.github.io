@@ -19,6 +19,10 @@ OUT = ROOT / "cursos" / SLUG
 DATA = ROOT / "dados" / SLUG
 SITE = "https://guifav.dev"
 NAME = "ChatGPT no dia a dia"
+AUTHOR = "Guilherme Favaron"
+COURSE_ID = SITE + BASE + "#curso"
+COVER = SITE + f"/assets/cursos/{SLUG}-capa.png"
+COVER_ALT = f"{NAME}, 31 aulas gratuitas em texto com {AUTHOR}"
 OS = {"mac": "Mac", "windows": "Windows"}
 SLOTS = {"jobTitle", "workplace"}
 SANDBOX = {f.name: f.read_text() for f in DATA.iterdir() if f.suffix in {".md", ".csv"}}
@@ -366,8 +370,31 @@ def breadcrumbs(current=None):
     return f'<nav class="trilha-topo" aria-label="Caminho da página">{trail}</nav>'
 
 
+def structured_data(days, day, url, desc):
+    person = {"@type": "Person", "@id": SITE + "/#person", "name": AUTHOR, "url": SITE + "/"}
+    data = {
+        "@context": "https://schema.org",
+        "@type": "LearningResource" if day else "Course",
+        "@id": url + "#aula" if day else COURSE_ID,
+        "url": url, "name": day["title"] if day else NAME, "description": desc,
+        "inLanguage": "pt-BR", "isAccessibleForFree": True, "image": COVER, "author": person,
+    }
+    if day:
+        data["position"] = day["aula"]
+        data["learningResourceType"] = "Aula em texto"
+        data["isPartOf"] = {"@type": "Course", "@id": COURSE_ID, "name": NAME, "url": SITE + BASE}
+    else:
+        data["provider"] = person
+        data["hasPart"] = [
+            {"@type": "LearningResource", "@id": SITE + path(d) + "#aula", "url": SITE + path(d),
+             "name": d["title"], "position": d["aula"]}
+            for d in days
+        ]
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
 def render(parts, program, days, day=None, week=None):
-    title = (day["title"] + " | " if day else "") + NAME + " | Guilherme Favaron"
+    title = (day["title"] + " | " if day else "") + NAME + " | " + AUTHOR
     desc = description(day["subtitle"] if day else program["tagline"])
     url = SITE + (path(day) if day else BASE)
     ids = " ".join(d["id"] for d in days)
@@ -386,13 +413,25 @@ def render(parts, program, days, day=None, week=None):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{esc(title)}</title>
   <meta name="description" content="{esc(desc)}">
-  <meta name="author" content="Guilherme Favaron">
+  <meta name="author" content="{AUTHOR}">
+  <meta property="og:site_name" content="{AUTHOR}">
   <meta property="og:title" content="{esc(title)}">
   <meta property="og:description" content="{esc(desc)}">
   <meta property="og:url" content="{url}">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="pt_BR">
+  <meta property="og:image" content="{COVER}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{esc(COVER_ALT)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{esc(title)}">
+  <meta name="twitter:description" content="{esc(desc)}">
+  <meta name="twitter:image" content="{COVER}">
+  <meta name="twitter:image:alt" content="{esc(COVER_ALT)}">
   <link rel="canonical" href="{url}">
+  <script type="application/ld+json">{structured_data(days, day, url, desc)}</script>
   {parts['css']}
   <link rel="stylesheet" href="{asset('curso-texto.css')}">{manual}
 {parts['analytics']}
