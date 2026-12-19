@@ -203,7 +203,7 @@ async function despachar(env: Env, deps: Clock, i: Inscricao, plano: Plano, guar
   const destino = plano.modelo === 'aula' ? proxima(i) : plano.aula;
   // Depois da primeira autorização, só os dados públicos daquela tentativa
   // podem determinar os bytes. A conclusão não consulta nenhuma aula.
-  let referencia;
+  let referencia: ReturnType<typeof referenciaAula> | undefined;
   if (plano.modelo !== 'conclusao') {
     if (anterior?.payload_sha256) {
       if (!anterior.dia_id || !anterior.dados_aula) throw new Error('referência da aula indisponível');

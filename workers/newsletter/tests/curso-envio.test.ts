@@ -26,11 +26,14 @@ function montar(falha?: RegExp) {
   const limite = { limit: async () => ({ success: true }) };
   let ms = START;
   let resposta: () => Response | Promise<Response> = () => new Response('{}');
-  const env = {
+  const env: Env = {
     DB: db, FORGET_HMAC_KEY: secret, CONFIRM_SECRET: secret, CURSO_EMAILS_ATIVO: '1',
     RESEND_API_KEY: 'teste', WORKER_URL: worker, SITE_ORIGIN: site, TURNSTILE_HOSTNAME: 'guifav.dev',
-    TURNSTILE_SECRET: 'teste', RL_IP: limite, RL_EMAIL: limite, RL_CURSO: limite,
-  } as Env;
+    FROM: 'envio@example.org', MATERIAL_FROM: 'material@example.org', REPLY_TO: 'resposta@example.org',
+    SEGMENT_ID: 'segmento-teste', TOPIC_ID: 'topico-teste', BLOG_URL: 'https://example.org/blog/',
+    GA4_MEASUREMENT_ID: '', TURNSTILE_SECRET: 'teste',
+    RL_IP: limite, RL_EMAIL: limite, RL_CURSO: limite, RL_CONTA: limite,
+  };
   const deps: Deps = {
     now: () => ms, waitUntil: p => fila.push(p),
     fetch: async (url, init) => {
@@ -1081,6 +1084,75 @@ test('#321 autorização legada expira às 24 horas mesmo com envios desligados 
   assert.deepEqual(s.envios(), vencidos);
 });
 
+test('#321 retry sem medição preserva o formato antigo quando o destino ganha duração', async () => {
+  const s = montar();
+  s.inscrever();
+  const original = AULAS[0];
+  try {
+    AULAS[0] = { ...original };
+    delete AULAS[0].durationMinutes;
+    s.responder(falha);
+    await capturaErros(s.rodada);
+    const [primeira] = s.mensagens;
+    assert.equal(s.envios()[0].dados_aula, JSON.stringify({
+      dia: original.dia, titulo: original.titulo, orientacao: original.orientacao,
+    }));
+    for (const parte of [primeira.body.html, primeira.body.text]) {
+      assert.doesNotMatch(parte, /Prática principal|\d+\s*min(?:utos?)?\b/i);
+    }
+    AULAS[0].durationMinutes = 12;
+    s.avancar(RODADA);
+    s.responder(() => new Response('{}'));
+    await s.rodada();
+    assert.equal(s.mensagens.length, 2);
+    mesmosBytes(primeira, s.mensagens[1]);
+  } finally {
+    AULAS[0] = original;
+  }
+});
+
+test('#321 retry preserva a duração da primeira pendência após mudança e remoção', async () => {
+  const s = montar();
+  s.inscrever();
+  await s.aula(1, true);
+  const pendente = AULAS[1], marcada = AULAS[5];
+  try {
+    AULAS[1] = { ...pendente, durationMinutes: 7 };
+    AULAS[5] = { ...marcada, durationMinutes: 15 };
+    s.responder(falha);
+    await capturaErros(async () => { await s.aula(6); });
+    const [primeira] = s.mensagens;
+    const [reserva] = s.envios();
+    assert.equal(reserva.dia_id, pendente.id);
+    assert.deepEqual(JSON.parse(reserva.dados_aula), {
+      dia: pendente.dia, titulo: pendente.titulo, durationMinutes: 7,
+      concluida: { dia: marcada.dia, titulo: marcada.titulo },
+    });
+    assert.doesNotMatch(primeira.body.subject, /\d+\s*min/i);
+    for (const parte of [primeira.body.text, primeira.body.html]) {
+      assert.ok(parte.includes(pendente.url));
+      assert.match(parte, /Próxima aula pendente · Dia 1\b.*?Prática principal · 7 min no teste em voz alta.*?Abrir a aula do Dia 1\b/s);
+      assert.doesNotMatch(parte, /15 min/);
+    }
+    AULAS[1].durationMinutes = 11;
+    s.avancar(RODADA);
+    await capturaErros(s.rodada);
+    assert.equal(s.mensagens.length, 2);
+    mesmosBytes(primeira, s.mensagens[1]);
+    assert.equal(s.envios()[0].dados_aula, reserva.dados_aula);
+    delete AULAS[1].durationMinutes;
+    s.avancar(RODADA);
+    s.responder(() => new Response('{}'));
+    await s.rodada();
+    assert.equal(s.mensagens.length, 3);
+    mesmosBytes(primeira, s.mensagens[2]);
+    semRenderizacao(s.envios()[0]);
+  } finally {
+    AULAS[1] = pendente;
+    AULAS[5] = marcada;
+  }
+});
+
 test('#321 retry em outra instância do módulo usa a versão, o dia e os bytes originais, sem guardar a mensagem', async () => {
   const s = montar();
   s.inscrever();
@@ -1298,21 +1370,35 @@ for (const tipo of ['aula','nudge'] as const) {
     s.inscrever();
     await sincronizar(s, 15);
     s.avancar();
-    s.responder(falha);
-    await capturaErros(async () => {
-      if (tipo === 'aula') await s.aula(24);
-      else await s.rodada();
-    });
-    const [primeira] = s.mensagens;
     const dias = [AULAS[15], AULAS[23]];
     const antes = structuredClone(dias);
-    assert.ok(primeira.body.text.includes(dias[0].titulo) && primeira.body.text.includes('GPTs'));
-    if (tipo === 'aula') assert.ok(primeira.body.subject.includes(dias[1].titulo));
-    const e = s.envios()[0];
-    assert.ok(e.dados_aula && !/https?:|@|token|<html|assunto|subject|email=|Você marcou/i.test(e.dados_aula));
     try {
-      for (const d of dias) Object.assign(d, {titulo:'Outro título', id:'novo-id', dia:'Outro dia', aviso:false,
-        orientacao:'Outra atividade.', url:'https://example.org/outra/'});
+      const anterior = {
+        titulo: 'GPT Preparador de 1:1', aviso: true,
+        orientacao: 'Compare a pauta sugerida para a reunião com as notas fictícias da Lia. Que pergunta faz sentido à luz do que ela contou?',
+      };
+      Object.assign(dias[0], anterior);
+      delete dias[0].durationMinutes;
+      s.responder(falha);
+      await capturaErros(async () => {
+        if (tipo === 'aula') await s.aula(24);
+        else await s.rodada();
+      });
+      const [primeira] = s.mensagens;
+      for (const parte of [primeira.body.text, primeira.body.html]) {
+        assert.ok(parte.includes(anterior.titulo) && parte.includes('GPTs personalizados'));
+        assert.doesNotMatch(parte, /Prática principal|\d+\s*min(?:utos?)?\b/i);
+        if (tipo === 'nudge') assert.ok(parte.includes(anterior.orientacao));
+      }
+      if (tipo === 'aula') assert.ok(primeira.body.subject.includes(dias[1].titulo));
+      const e = s.envios()[0];
+      assert.ok(e.dados_aula && !/https?:|@|token|<html|assunto|subject|email=|Você marcou/i.test(e.dados_aula));
+      Object.assign(dias[0], antes[0]);
+      assert.notEqual(dias[0].titulo, anterior.titulo);
+      assert.notEqual(dias[0].orientacao, anterior.orientacao);
+      assert.equal(dias[0].aviso, false);
+      for (const d of dias) Object.assign(d, {id:'novo-id', dia:'Outro dia', url:'https://example.org/outra/'});
+      dias[1].titulo = 'Outro título';
       s.avancar(DIA - 1);
       s.responder(() => new Response('{}'));
       const novo = await import(new URL('../src/curso-envio.ts?catalogo-' + tipo, import.meta.url).href);

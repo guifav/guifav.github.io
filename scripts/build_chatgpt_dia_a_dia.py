@@ -164,16 +164,29 @@ def path(day):
     return BASE + "dia/" + day["id"] + "/"
 
 
+def practice_time(day, *, in_index=False):
+    if "durationMinutes" not in day:
+        return ""
+    label = f'Prática principal · {day["durationMinutes"]} min no teste em voz alta'
+    return f"<br>{label}" if in_index else f"<p>{label}</p>"
+
+
 def index(program):
     weeks = []
     for w in program["weeks"]:
-        fields(w, "id weekLabel theme summary requirements days" + (" notice" if "notice" in w else ""))
+        optional = "".join(f" {key}" for key in ("notice", "noScript", "sharedPrompt", "durationNote") if key in w)
+        fields(w, "id weekLabel theme summary requirements days" + optional)
+        timing = ""
+        if "durationNote" in w:
+            note = plain(w["durationNote"])
+            if any("durationMinutes" in d for d in w["days"]):
+                timing = f"<p>{note}</p>"
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
-                        f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}</b>'
+                        f'<span>{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}{practice_time(d, in_index=True)}</b>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
         weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
                      f'<h2>{plain(w["theme"])}</h2><p>{inline(w["summary"])}</p>'
-                     f'<p class="dica">{plain(w["requirements"])}</p><ol>{links}</ol></section>')
+                     f'<p class="dica">{plain(w["requirements"])}</p>{timing}<ol>{links}</ol></section>')
     return '<div id="aulas">' + "\n".join(weeks) + '</div>'
 
 
@@ -192,8 +205,28 @@ def optin():
 </section>"""
 
 
+def lesson_blocks(day, week):
+    items = []
+    references = 0
+    for position, b in enumerate(day["blocks"], 1):
+        check(isinstance(b, dict) and isinstance(b.get("type"), str),
+              f'{day["id"]} tem um bloco sem tipo válido na posição {position}')
+        if b["type"] == "shared-prompt":
+            fields(b, "type")
+            check("sharedPrompt" in week, f'{day["id"]} usa shared-prompt sem sharedPrompt na semana')
+            b = week["sharedPrompt"]
+            references += 1
+        items.append(b)
+    if "sharedPrompt" in week:
+        check(references == 1, f'{day["id"]} precisa de exatamente um bloco shared-prompt')
+    return blocks(items)
+
+
 def lesson(day, days, week):
     n = day["aula"]
+    manual = ""
+    if "noScript" in week:
+        manual = f'<noscript><p>{plain(week["noScript"])}</p></noscript>'
     notice = ""
     if "notice" in week:
         notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{plain(week["notice"])}</p></aside>\n'
@@ -207,8 +240,8 @@ def lesson(day, days, week):
     return f"""<article class="dia">
 <a href="{BASE}#aulas">Todas as aulas</a>
 <header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
-<h1>{plain(day["title"])}</h1><p>{inline(day["subtitle"])}</p></header>
-{notice}{blocks(day["blocks"])}
+<h1>{plain(day["title"])}</h1>{practice_time(day)}<p>{inline(day["subtitle"])}</p>{manual}</header>
+{notice}{lesson_blocks(day, week)}
 <section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
 {''.join(notes)}
 <div class="concluir"><button type="button" data-marcar="{n}" aria-pressed="false" disabled>Marcar como concluída</button></div>
@@ -321,8 +354,17 @@ def build(program=None):
     check(program["productName"] == NAME and len(program["weeks"]) == 4, "Curso inesperado")
     days = []
     for i, w in enumerate(program["weeks"], 1):
+        if "sharedPrompt" in w:
+            shared = w["sharedPrompt"]
+            fields(shared, "type label body")
+            check(shared["type"] == "prompt-fillable", "sharedPrompt deve ser um prompt-fillable")
+            check(isinstance(shared["body"], str) and shared["body"].strip(), "Texto vazio em sharedPrompt")
         for d in w["days"]:
-            fields(d, "id weekdayLabel title subtitle blocks takeaway aula" + (" explainers" if "explainers" in d else ""))
+            optional = "".join(f" {key}" for key in ("explainers", "durationMinutes") if key in d)
+            fields(d, "id weekdayLabel title subtitle blocks takeaway aula" + optional)
+            if "durationMinutes" in d:
+                minutes = d["durationMinutes"]
+                check(type(minutes) is int and minutes > 0, f'{d["id"]} exige durationMinutes inteiro positivo')
             check(d["aula"] == len(days)+1 and d["id"] == f"week-{i}-day-{len(days)}", "Endereço inválido")
             days.append(d)
     check(len(days) == 31 and sum(len(d.get("explainers", [])) for d in days) == 61, "Conteúdo incompleto")

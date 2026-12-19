@@ -18,11 +18,6 @@ const dicas: Record<string, string> = {
   'week-1-day-4': 'No caso fictício da pessoa que vem perdendo prazos, confira a recomendação da IA com as quatro etapas da aula. Qual informação faria você mudar de ideia?',
   'week-1-day-5': 'Leia os dois comunicados sobre a meta de receita da empresa fictícia. Procure no segundo texto uma escolha de linguagem que veio dos três exemplos.',
   'week-2-day-9': 'Para escrever o Sobre Mim, responda no papel da personagem que coordena uma equipe fictícia de produto. Invente um prazo para reduzir a espera dos clientes.',
-  'week-3-day-15': 'Compare a pauta sugerida para a reunião com as notas fictícias da Lia. Que pergunta faz sentido à luz do que ela contou?',
-  'week-3-day-16': 'Use a semana fictícia de José e Sandra. Confira se o texto para a diretoria distingue as entregas dos riscos e deixa claro o que depende de aprovação.',
-  'week-3-day-17': 'Leia o email fictício sobre o atraso de uma contratação. Antes de consultar a crítica, marque o trecho que você reescreveria e compare as duas leituras.',
-  'week-3-day-18': 'Na reunião fictícia de planejamento, João interrompe uma apresentação. Ao ler o feedback, veja se dá para separar o que ele fez do impacto que causou.',
-  'week-3-day-20': 'Na reunião fictícia com a diretoria, a proposta é pausar um projeto para dar espaço a outro. Que pergunta sobre essa troca você incluiria na pauta?',
   'week-4-day-26': 'Compare as três propostas de apresentação com os relatos das doze semanas e os eventos do trimestre fictício. Qual delas explica melhor o que aconteceu?',
   'week-4-day-27': 'Para ensaiar a demonstração, escolha uma meta da planilha fictícia do curso e mostre onde ela aparece na síntese.',
   'week-4-day-28': 'Escolha uma tarefa do curso e compare os tempos que você anotou. Inclua o tempo de preparação e de revisão na conta.',
@@ -31,7 +26,8 @@ const dicas: Record<string, string> = {
 
 export const AULAS = programa.weeks.flatMap(w => w.days.map(d => ({
   aula: d.aula, id: d.id, titulo: d.title, dia: d.weekdayLabel, url: urlDia(d.id),
-  aviso: w.id === 'week-3' && !!w.notice,
+  ...('durationMinutes' in d && typeof d.durationMinutes === 'number' ? { durationMinutes: d.durationMinutes } : {}),
+  aviso: w.id === 'week-3' && 'notice' in w && !!w.notice,
   orientacao: dicas[d.id] ?? (['week-1-day-6', 'week-2-day-14'].includes(d.id) ? d.takeaway : d.subtitle),
 }))).sort((a, b) => a.aula - b.aula);
 
@@ -87,7 +83,7 @@ ${acoes.map(a => `<a href="${esc(a.url)}" style="display:inline-block;margin:0 8
 type Rotulo = { dia: string; titulo: string };
 type Referencia = {
   id: string;
-  dados: Rotulo & { concluida?: Rotulo; orientacao?: string; aviso?: boolean };
+  dados: Rotulo & { concluida?: Rotulo; orientacao?: string; aviso?: boolean; durationMinutes?: number };
 };
 function rotulo({dia, titulo}: Rotulo): Rotulo {
   return { dia, titulo };
@@ -97,6 +93,7 @@ export function referenciaAula(modelo: Modelo, aula: number, proxima: number): R
   const destino = AULAS[proxima - 1];
   if (destino?.aula !== proxima || AULAS[aula - 1]?.aula !== aula) throw new RangeError('aula inválida');
   const dados: Referencia['dados'] = rotulo(destino);
+  if (destino.durationMinutes !== undefined) dados.durationMinutes = destino.durationMinutes;
   if (modelo === 'aula') dados.concluida = rotulo(AULAS[aula - 1]);
   if (modelo === 'nudge' || modelo === 'boas-vindas') dados.orientacao = destino.orientacao;
   if (destino.aviso) dados.aviso = true;
@@ -147,6 +144,7 @@ export function cursoEmail(modelo: Modelo, aula: number, feitas: number | null, 
   const { id, dados } = referencia ?? referenciaAula(modelo, aula, proxima);
   const nome = identificar(dados);
   const abrir = (assunto: string, ...corpo: string[]) => {
+    if (dados.durationMinutes !== undefined) corpo.push(`Prática principal · ${dados.durationMinutes} min no teste em voz alta`);
     if (dados.aviso) corpo.push('As aulas da Semana 3 estão em atualização. Se você não encontrar os GPTs personalizados, pule a configuração e use as instruções como roteiro em uma conversa comum, com dados fictícios.');
     return montar(assunto, [...corpo, ...progresso(feitas)],
       [{ texto: `Abrir a aula do ${dados.dia}`, url: urlDia(id) }], sair);
