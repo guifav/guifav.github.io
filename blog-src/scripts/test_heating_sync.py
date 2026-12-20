@@ -2791,7 +2791,10 @@ class CursoSiteD1Test(unittest.TestCase):
         self._prog(f, "ana@corp.com", [0, 1], uid="U1")
         run_job(f, apply=True)
         c = TS.Clients(ENV, f, sleep=lambda s: None)
-        H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=False, out=io.StringIO(), forget_key=FORGET_KEY)
+        out = io.StringIO()
+        counts = H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=False, out=out, forget_key=FORGET_KEY)
+        self.assertEqual(counts["pessoas_na_lixeira_com_curso"], 0)
+        self.assertNotIn(H.FORGET_CURSO_AVISO_LIXEIRA, out.getvalue())
         self.assertEqual(len(f.people["p1"]["cursos"]), 2)
         H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
         self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
@@ -2818,6 +2821,31 @@ class CursoSiteD1Test(unittest.TestCase):
         f.people["p1"]["deletedAt"] = None
         run_job(f, apply=True)
         self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
+
+    def test_forget_curso_avisa_da_lixeira_sem_inscricao_ligada_a_ela(self):
+        for caso in ("duplicada", "reexecucao"):
+            with self.subTest(caso=caso):
+                f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+                self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+                self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+                run_job(f, apply=True)
+                if caso == "duplicada":
+                    # A Pessoa antiga foi para a lixeira, e as Inscrições passaram à ativa com o mesmo email.
+                    f.people["p2"] = {**person("p2", "ana@corp.com"), "cursos": None}
+                    f.people["p1"]["deletedAt"] = NOW_ISO
+                    run_job(f, apply=True)
+                    self.assertEqual({e["pessoaId"] for e in f.enrolls.values()}, {"p2"})
+                else:
+                    # A tentativa anterior apagou a Inscrição e parou antes de terminar.
+                    f.people["p1"]["deletedAt"] = NOW_ISO
+                    f.enrolls = {k: e for k, e in f.enrolls.items() if e["curso"] != "SUTSKEVER_30"}
+                c = TS.Clients(ENV, f, sleep=lambda s: None)
+                out = io.StringIO()
+                counts = H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=True, out=out, forget_key=FORGET_KEY)
+                self.assertEqual(counts["pessoas_na_lixeira_com_curso"], 1)
+                self.assertIn(H.FORGET_CURSO_AVISO_LIXEIRA, out.getvalue())
+                if caso == "duplicada":
+                    self.assertEqual(f.people["p2"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
 
     def test_cursos_nao_grava_em_pessoa_na_lixeira(self):
         f = Fake(people=[person("p1", "ana@corp.com")], schema=True)

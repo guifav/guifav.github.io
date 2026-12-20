@@ -2666,7 +2666,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     counts["inscricoes_no_crm"] = len(enrolls)
     campo_cursos = meta["person"].get(PERSON_CURSOS_FIELD)
     donos = {x.get("pessoaId") for x in enrolls}
-    pessoas = [p for p in CS.list_records(c, "people") if p["id"] in donos] if enrolls and campo_cursos else []
+    # Também pelo email: a Inscrição pode já ter sido apagada numa tentativa anterior ou estar em outra Pessoa dele.
+    pessoas = [p for p in CS.list_records(c, "people") if p["id"] in donos or norm in TS._emails(p)] if campo_cursos else []
     na_lixeira = sum(bool(p.get("deletedAt")) and curso_option_value(slug) in (p.get(PERSON_CURSOS_FIELD) or ()) for p in pessoas)
     counts["pessoas_na_lixeira_com_curso"] = na_lixeira
 
