@@ -1826,7 +1826,7 @@
           "check": {
             "right": [
               "A abertura traz o fato mais importante da semana. No caso pronto, é o cancelamento da TransLogix em 20 ago, com os 12% da receita.",
-              "Todo número do status está nos fatos que você colou. No caso pronto, confira 12%, 15%, 1,8% e 1,2%, 3,2 horas e 4, 920 e 800, 27% e 40%. Qualquer outro número é sobra.",
+              "Todo número do status está nos fatos que você colou. No caso pronto, os valores são 12%, 15%, 1,8% e 1,2%, 3,2 horas e 4, 920 e 800, 27% e 40%. As datas são a semana de 18 a 22 de agosto, 15 e 22 de julho, 20 e 27 de agosto. O que não estiver nessa lista é sobra.",
               "A linha “Falta” faz uma pergunta que você sabe responder. No caso pronto, ela pergunta o que você está fazendo sobre o risco."
             ],
             "fix": [
@@ -2112,7 +2112,7 @@
                 {
                   "type": "prompt-fillable",
                   "label": "Roteiro: Decisão difícil (caso pronto)",
-                  "body": "Tenho uma decisão para tomar. Ainda não recomende nada.\n\nResponda nesta ordem:\n1. Reescreva a decisão em duas frases, com as opções e o prazo, para eu confirmar que você entendeu.\n2. Liste até três informações que, se fossem diferentes do que eu suponho, me fariam escolher a outra opção. Para cada uma, diga para que lado a escolha vira e quem pode me responder.\n3. Escolha a informação que mais pesa e escreva a pergunta exata que eu faço a essa pessoa, em uma frase.\n\nTrabalhe só com o que eu contar. O que eu marquei como “não sei” entra na lista do item 2.\nDepois que eu voltar com a resposta, recomende uma opção em uma frase, diga o motivo e diga em que situação a recomendação estaria errada.\nUse os documentos “Sobre mim” e “Sobre meu time” deste projeto.\n\nO caso:\nA decisão: a TransLogix pediu 15% de desconto para renovar o contrato. As opções são dar o desconto ou recusar.\nPrazo: eu e o Sérgio, diretor financeiro, decidimos em 22 jul.\nO que eu sei: a TransLogix representa 12% da receita. O pedido chegou em 15 jul. A satisfação dos grandes clientes está em 42 e a meta é 55.\nO que eu não sei: se a TransLogix tem proposta de outro fornecedor. Se outros grandes clientes vão pedir o mesmo desconto quando souberem.\nPara que lado eu estou pendendo: recusar, porque desconto dado a um cliente vira regra para os outros."
+                  "body": "Tenho uma decisão para tomar. Ainda não recomende nada.\n\nResponda nesta ordem:\n1. Reescreva a decisão em duas frases, com as opções e o prazo, para eu confirmar que você entendeu.\n2. Liste até três informações que, se fossem diferentes do que eu suponho, me fariam escolher a outra opção. Para cada uma, diga para que lado a escolha vira e quem pode me responder.\n3. Escolha a informação que mais pesa e escreva a pergunta exata que eu faço a essa pessoa, em uma frase.\n\nTrabalhe só com o que eu contar. O que eu marquei como “não sei” entra na lista do item 2.\nDepois que eu voltar com a resposta, recomende uma opção em uma frase, diga o motivo e diga em que situação a recomendação estaria errada.\nUse os documentos “Sobre mim” e “Sobre meu time” deste projeto.\n\nO caso:\nA decisão: a TransLogix pediu 15% de desconto para renovar o contrato. As opções são dar o desconto ou recusar.\nPrazo: eu e o Sérgio, diretor financeiro, decidimos em 22 jul.\nO que eu sei: a TransLogix representa 12% da receita. O pedido chegou em 15 jul. A satisfação dos grandes clientes está em 48 e a meta é 55.\nO que eu não sei: se a TransLogix tem proposta de outro fornecedor. Se outros grandes clientes vão pedir o mesmo desconto quando souberem.\nPara que lado eu estou pendendo: recusar, porque desconto dado a um cliente vira regra para os outros."
                 }
               ]
             }
@@ -2121,7 +2121,7 @@
             "right": [
               "A primeira resposta não recomenda nenhuma opção.",
               "Cada informação da lista vem com o lado para o qual a escolha vira e com quem responde. No caso pronto, a lista traz a proposta de outro fornecedor e o pedido igual de outros grandes clientes.",
-              "Todo número da resposta saiu do que você escreveu. No caso pronto, só podem aparecer 15%, 12%, 42 e 55.",
+              "Todo número da resposta saiu do que você escreveu. No caso pronto, só podem aparecer 15%, 12%, 48 e 55, além das datas: 15 de julho, do pedido, e 22 de julho, do prazo.",
               "A pergunta final foi enviada a uma pessoa, ou tem dia marcado para ser feita antes do prazo."
             ],
             "fix": [
@@ -2172,7 +2172,7 @@
             },
             "after": {
               "label": "Preparação pela decisão",
-              "body": "Abertura: “Preciso de uma decisão hoje sobre uma vaga para o time da Lia.”\nPergunta do Sérgio: “Perdemos 12% da receita com a TransLogix e você quer contratar?”\nResposta: “Temos 1 vendedor contratado e a meta é 5. Sem a vaga, a Lia segue sozinha em vendas, planejamento e criação.”"
+              "body": "Abertura: “Preciso de uma decisão hoje sobre uma vaga para o time da Lia.”\nPergunta do Sérgio: “Perdemos 12% da receita com a TransLogix e você quer contratar?”\nResposta: “A meta é contratar 5 vendedores e ainda não contratamos nenhum. Sem a vaga, a Lia segue sozinha em vendas, planejamento e criação.”"
             },
             "note": "A primeira pauta tem quatro assuntos e nenhum pedido. A segunda diz na abertura o que você quer aprovado e já traz a pergunta do diretor financeiro com a resposta ensaiada."
           },
@@ -2207,7 +2207,7 @@
                 {
                   "type": "prompt-fillable",
                   "label": "Roteiro: Reunião com a diretoria (caso pronto)",
-                  "body": "Vou ter uma reunião com a diretoria e quero a preparação em uma página.\n\nMonte nesta ordem:\n1. A decisão: reescreva o que eu quero levar da sala como uma frase que se responde com sim ou com não. Se o que eu escrevi for só um assunto, me avise.\n2. A abertura: a primeira frase que eu digo, já com o pedido.\n3. A pauta: no máximo três pontos, cada um com o número que eu levo. O ponto que não ajuda a decisão sai.\n4. As perguntas difíceis: as quatro mais prováveis, com o nome de quem faz cada uma e uma resposta minha de duas frases. Uma delas é a pergunta que eu menos quero ouvir.\n5. Se a resposta for não: o pedido menor que eu faço antes de sair da sala.\n\nUse só os fatos e os números que eu der. Se faltar um número para responder a uma pergunta, escreva “falta” no lugar da resposta e diga que dado eu preciso levar.\nUse os documentos “Sobre mim” e “Sobre meu time” deste projeto.\n\nO caso:\nReunião: 10 set\nA decisão que eu quero levar: aprovar uma vaga para o time de marketing e vendas novas\nQuem estará na sala: a diretoria. O Sérgio, diretor financeiro, decidiu comigo em 22 jul não dar o desconto que a TransLogix pediu, e ela cancelou em 20 ago. Imagino que ele olhe para a receita antes de aprovar gasto novo.\nFatos e números:\nA Lia faz vendas, planejamento e criação sozinha. Em 6 ago ela me disse “não consigo mais”.\nQuatro candidatos a vendedor foram reprovados na checagem de referências.\nVendedores contratados: 1. A meta é 5.\nContatos novos por mês: 920. A meta é 800.\nA TransLogix representava 12% da receita.\nEm 6 ago eu prometi à Lia levar o pedido à diretoria. Em 3 set ela me cobrou."
+                  "body": "Vou ter uma reunião com a diretoria e quero a preparação em uma página.\n\nMonte nesta ordem:\n1. A decisão: reescreva o que eu quero levar da sala como uma frase que se responde com sim ou com não. Se o que eu escrevi for só um assunto, me avise.\n2. A abertura: a primeira frase que eu digo, já com o pedido.\n3. A pauta: no máximo três pontos, cada um com o número que eu levo. O ponto que não ajuda a decisão sai.\n4. As perguntas difíceis: as quatro mais prováveis, com o nome de quem faz cada uma e uma resposta minha de duas frases. Uma delas é a pergunta que eu menos quero ouvir.\n5. Se a resposta for não: o pedido menor que eu faço antes de sair da sala.\n\nUse só os fatos e os números que eu der. Se faltar um número para responder a uma pergunta, escreva “falta” no lugar da resposta e diga que dado eu preciso levar.\nUse os documentos “Sobre mim” e “Sobre meu time” deste projeto.\n\nO caso:\nReunião: 10 set\nA decisão que eu quero levar: aprovar uma vaga para o time de marketing e vendas novas\nQuem estará na sala: a diretoria. O Sérgio, diretor financeiro, decidiu comigo em 22 jul não dar o desconto que a TransLogix pediu, e ela cancelou em 20 ago. Imagino que ele olhe para a receita antes de aprovar gasto novo.\nFatos e números:\nA Lia faz vendas, planejamento e criação sozinha. Em 6 ago ela me disse “não consigo mais”.\nQuatro candidatos a vendedor foram reprovados na checagem de referências.\nVendedores contratados: 0. A meta é 5.\nContatos novos por mês: 920. A meta é 800.\nA TransLogix representava 12% da receita.\nEm 6 ago eu prometi à Lia levar o pedido à diretoria. Em 3 set ela me cobrou."
                 }
               ]
             }
@@ -2215,7 +2215,7 @@
           "check": {
             "right": [
               "A decisão é uma frase que se responde com sim ou com não, e a abertura já faz esse pedido. No caso pronto, aprovar uma vaga para o time de marketing e vendas novas.",
-              "A pauta tem no máximo três pontos e cada um traz um número seu. No caso pronto, aparecem 1 vendedor contratado para a meta de 5 e 920 contatos novos para a meta de 800.",
+              "A pauta tem no máximo três pontos e cada um traz um número seu. No caso pronto, aparecem 0 vendedores contratados para a meta de 5 e 920 contatos novos para a meta de 800.",
               "São quatro perguntas, cada uma com o nome de quem faz. No caso pronto, uma é do Sérgio e fala dos 12% da receita que saíram com a TransLogix.",
               "Existe o pedido menor, para o caso de a resposta ser não."
             ],
@@ -2890,14 +2890,14 @@
           "id": "week-4-day-27",
           "weekdayLabel": "Dia 27",
           "aula": 28,
-          "title": "Mostre um caso inteiro para uma pessoa",
+          "title": "Mostre um caso real para uma pessoa",
           "subtitle": "Cinco minutos de um status seu sendo feito na frente do seu chefe valem mais que uma hora de explicação sobre IA. Hoje você monta o roteiro e marca a data.",
           "durationMinutes": 15,
           "needs": "ChatGPT no celular ou no computador",
-          "rule": "Para convencer alguém, mostre um trabalho seu inteiro, com o pedido e o resultado na tela, em cinco minutos e com data marcada.",
+          "rule": "Para convencer alguém, mostre um trabalho seu do pedido ao texto corrigido, em cinco minutos e com data marcada. Chegue com os fatos já reunidos.",
           "why": [
             "Quem nunca usou o ChatGPT no trabalho ouve “isso me ajuda muito” e arquiva junto com as outras modas. A opinião de um chefe ou de um colega muda quando ele vê um trabalho que conhece sendo feito na frente dele, como o status de sexta, com os fatos da semana e o tempo no relógio.",
-            "Mostre um caso só e mostre inteiro. Três casos pela metade parecem propaganda. Um caso completo inclui a parte em que você confere e corrige, e é essa parte que dá confiança a quem assiste. Recomendo escolher a tarefa que a pessoa recebe de você toda semana, porque ela sabe julgar o resultado sem ajuda.",
+            "Mostre um caso só, do pedido à correção. Três casos pela metade parecem propaganda. Ver você conferir e corrigir é o que dá confiança a quem assiste. Para caber em cinco minutos, reúna os fatos antes, confira um número e corrija uma frase ao vivo. O resto da revisão fica para depois, e você diz quanto tempo a tarefa toda leva. Recomendo escolher a tarefa que a pessoa recebe de você toda semana, porque ela sabe julgar o resultado sem ajuda.",
             "A data marcada faz parte da regra, porque demonstração sem plateia vira ensaio que nunca termina. O ChatGPT ajuda no roteiro e nas perguntas difíceis. A desconfiança de quem vai assistir você conhece de outras reuniões, e ela entra no pedido em uma linha."
           ],
           "compare": {
@@ -2906,8 +2906,8 @@
               "body": "“Pessoal, tenho usado IA em várias tarefas e os ganhos de produtividade são enormes. Recomendo que todos experimentem. Posso compartilhar algumas dicas com quem tiver interesse.”"
             },
             "after": {
-              "label": "O caso inteiro",
-              "body": "“Sérgio, o status de sexta me tomava 40 minutos. Vou fazer o desta semana na sua frente.” Você cola os fatos da semana, o roteiro devolve o status, você corrige uma frase em voz alta e mostra o texto final. “Levou 15 minutos, com a revisão. Posso fazer assim até o fim do mês e a gente compara?”"
+              "label": "O caso ao vivo",
+              "body": "“Sérgio, o status de sexta me tomava 40 minutos. Já reuni os fatos desta semana e vou montar o texto na sua frente.” Você cola os fatos, o roteiro devolve o status, você confere um número e corrige uma frase em voz alta. “A tarefa toda leva 15 minutos, com o preparo e a revisão completa. Posso fazer assim até o fim do mês e a gente compara?”"
             },
             "note": "A primeira fala pede que acreditem em você. A segunda mostra o trabalho, o tempo e a correção, e termina com um convite que se responde com sim ou não."
           },
@@ -2923,13 +2923,13 @@
             {
               "type": "prompt-fillable",
               "label": "Roteiro da demonstração",
-              "body": "Vou mostrar para [quem vai assistir, com o cargo] como eu faço [a tarefa] com o ChatGPT. Tenho cinco minutos.\nAntes eu levava [tempo à mão]. Hoje levo [tempo com o ChatGPT], contando a revisão.\nO caso que vou usar ao vivo: [os fatos reais de uma semana, do jeito que estiverem]\nDo que essa pessoa desconfia: [uma linha, por exemplo: de texto que ninguém conferiu]\nMonte o roteiro em quatro partes, com o tempo de cada uma, somando cinco minutos:\n1. Abertura: uma frase com o problema e o tempo que a tarefa tomava.\n2. Ao vivo: o que eu faço na tela, passo a passo, com o momento em que eu confiro e corrijo.\n3. Duas perguntas difíceis que essa pessoa vai fazer, com uma resposta curta para cada.\n4. Fechamento: um convite que se responde com sim ou não.\nEscreva as falas do jeito que se fala em voz alta."
+              "body": "Vou mostrar para [quem vai assistir, com o cargo] como eu faço [a tarefa] com o ChatGPT. Tenho cinco minutos e chego com os fatos já reunidos.\nAntes a tarefa toda levava [tempo à mão]. Hoje leva [tempo com o ChatGPT], contando o preparo e a revisão completa.\nO caso que vou usar ao vivo: [os fatos reais de uma semana, do jeito que estiverem]\nDo que essa pessoa desconfia: [uma linha, por exemplo: de texto que ninguém conferiu]\nMonte o roteiro em quatro partes, com o tempo de cada uma, somando cinco minutos:\n1. Abertura: uma frase com o problema e o tempo que a tarefa tomava.\n2. Ao vivo: o que eu faço na tela, passo a passo. Eu confiro um número e corrijo uma frase. O resto da revisão fica para depois.\n3. Duas perguntas difíceis que essa pessoa vai fazer, com uma resposta curta para cada.\n4. Fechamento: quanto a tarefa toda leva hoje e um convite que se responde com sim ou não.\nEscreva as falas do jeito que se fala em voz alta."
             },
             {
               "type": "numbered",
               "steps": [
                 "Ensaie uma vez em voz alta, com o relógio ligado, e corte o que passar de cinco minutos.",
-                "Mande o convite agora, com dia e hora. Se a agenda da pessoa não abrir nesta semana, grave a tela por três minutos fazendo a tarefa e envie o vídeo a ela."
+                "Mande o convite agora, com dia e hora. Se a agenda da pessoa não abrir nesta semana, grave a tela por três minutos, com o pedido, a resposta e uma correção, e envie o vídeo a ela."
               ]
             },
             {
@@ -2942,7 +2942,7 @@
                 {
                   "type": "prompt-fillable",
                   "label": "Roteiro da demonstração (caso pronto)",
-                  "body": "Vou mostrar para o Sérgio, diretor financeiro, como eu faço o status semanal com o ChatGPT. Tenho cinco minutos.\nAntes eu levava 40 minutos. Hoje levo 15 minutos, contando a revisão.\nO caso que vou usar ao vivo: a TransLogix cancelou o contrato em 20 de agosto e representava 12% da receita. Em 22 de julho, o Sérgio e eu decidimos não dar os 15% de desconto que ela pediu. O Portal do Cliente está no ar desde 29 de julho. O comunicado interno sobre o cancelamento sai em 27 de agosto.\nDo que essa pessoa desconfia: de número que ninguém conferiu e de gasto novo depois da perda da TransLogix.\nMonte o roteiro em quatro partes, com o tempo de cada uma, somando cinco minutos:\n1. Abertura: uma frase com o problema e o tempo que a tarefa tomava.\n2. Ao vivo: o que eu faço na tela, passo a passo, com o momento em que eu confiro e corrijo.\n3. Duas perguntas difíceis que essa pessoa vai fazer, com uma resposta curta para cada.\n4. Fechamento: um convite que se responde com sim ou não.\nEscreva as falas do jeito que se fala em voz alta."
+                  "body": "Vou mostrar para o Sérgio, diretor financeiro, como eu faço o status semanal com o ChatGPT. Tenho cinco minutos e chego com os fatos já reunidos.\nAntes a tarefa toda levava 40 minutos. Hoje leva 15 minutos, contando o preparo e a revisão completa.\nO caso que vou usar ao vivo: a TransLogix cancelou o contrato em 20 de agosto e representava 12% da receita. Em 22 de julho, o Sérgio e eu decidimos não dar os 15% de desconto que ela pediu. O Portal do Cliente está no ar desde 29 de julho. O comunicado interno sobre o cancelamento sai em 27 de agosto.\nDo que essa pessoa desconfia: de número que ninguém conferiu e de gasto novo depois da perda da TransLogix.\nMonte o roteiro em quatro partes, com o tempo de cada uma, somando cinco minutos:\n1. Abertura: uma frase com o problema e o tempo que a tarefa tomava.\n2. Ao vivo: o que eu faço na tela, passo a passo. Eu confiro um número e corrijo uma frase. O resto da revisão fica para depois.\n3. Duas perguntas difíceis que essa pessoa vai fazer, com uma resposta curta para cada.\n4. Fechamento: quanto a tarefa toda leva hoje e um convite que se responde com sim ou não.\nEscreva as falas do jeito que se fala em voz alta."
                 }
               ]
             }
@@ -2950,7 +2950,7 @@
           "check": {
             "right": [
               "O roteiro tem quatro partes com tempo, e os tempos somam cinco minutos.",
-              "A abertura traz o tempo que a tarefa tomava. No caso pronto, 40 minutos.",
+              "O roteiro traz o tempo que a tarefa tomava e o tempo que ela toma hoje, por inteiro. No caso pronto, 40 e 15 minutos.",
               "A parte ao vivo usa os fatos que você deu e inclui o momento da conferência. No caso pronto aparecem 20 de agosto e os 12% da receita.",
               "Há duas perguntas difíceis, cada uma com resposta de uma ou duas frases.",
               "O convite saiu, com dia e hora."
@@ -2974,7 +2974,7 @@
               }
             ]
           },
-          "takeaway": "“[Nome], essa tarefa me tomava [tempo]. Vou fazer a desta semana na sua frente, em cinco minutos.”",
+          "takeaway": "“[Nome], essa tarefa me tomava [tempo] e hoje leva [tempo]. Em cinco minutos eu mostro como faço.”",
           "explainers": [
             {
               "title": "E se der errado ao vivo?",

@@ -459,6 +459,36 @@ class TestCurso(unittest.TestCase):
                         self.assertEqual(fields, [])
                     self.assertIsNotNone(section.find(".//*[@role='status'][@aria-atomic='true']"))
 
+    def test_gabarito_de_numeros_aceita_todo_numero_do_caso_pronto(self):
+        # Quando o gabarito fecha a lista de números, quem usa os fatos do caso tem de passar.
+        fecha = re.compile(r"nenhum outro número|Qualquer outro número|únicos números são|só podem aparecer \d|"
+                           r"O que não estiver nessa lista é sobra")
+        numero = re.compile(r"\d+(?:,\d+)?")
+        conferidas = []
+        for day in self.days:
+            linhas = [x for x in day["check"]["right"] if fecha.search(x)]
+            if not linhas:
+                continue
+            conferidas.append(day["weekdayLabel"])
+            casos = [b["body"] for bloco in day["practice"] if bloco["type"] == "ready-case"
+                     for b in bloco["blocks"] if "body" in b]
+            # A estrutura do pedido também tem números. Os fatos vêm depois destas marcas.
+            fatos = " ".join(re.split(r"O caso:|Os fatos são estes:|Minhas respostas", c)[1] for c in casos
+                             if re.search(r"O caso:|Os fatos são estes:|Minhas respostas", c))
+            fatos = fatos.replace("1:1", "")
+            self.assertTrue(numero.findall(fatos), day["weekdayLabel"])
+            self.assertEqual(set(numero.findall(fatos)) - set(numero.findall(" ".join(linhas))), set(),
+                             day["weekdayLabel"])
+        self.assertEqual(conferidas, ["Dia 1", "Dia 9", "Dia 16", "Dia 19"])
+
+    def test_numeros_do_caso_pronto_respeitam_a_data_do_caso(self):
+        # A satisfação era 48 em julho e só chegou a 42 no fim de agosto. A primeira contratação é de 24 de setembro.
+        caso = {d["weekdayLabel"]: json.dumps(d, ensure_ascii=False) for d in self.days}
+        self.assertIn("está em 48 e a meta é 55", caso["Dia 19"])
+        self.assertNotRegex(caso["Dia 19"], r"\b42\b")
+        self.assertIn("Vendedores contratados: 0. A meta é 5.", caso["Dia 20"])
+        self.assertNotRegex(caso["Dia 20"], r"1 vendedor contratado|contratados: 1\b")
+
     def test_privacidade_ensinada_uma_vez_e_lembrada_onde_entra_gente(self):
         for n in (0, 10, 12, 13, 22, 25):
             with self.subTest(day=n):
