@@ -3953,6 +3953,7 @@ test('certificado (#305): na publicação dá para cancelar a espera, mas não o
       }),
     } });
   await flush();
+  const travado = () => (s.els['linkedin-post-texto'] as El & { readOnly?: boolean }).readOnly === true;
   const { 'linkedin-modal': modal, 'linkedin-modal-fechar': fechar, 'linkedin-modal-status': status, 'linkedin-modal-confirmar': confirmar } = s.els;
   const abrir = () => s.els['curso-chatgpt-cert'].findAll((e) => e.textContent === 'Publicar no LinkedIn')[0].click();
   abrir();
@@ -3962,12 +3963,14 @@ test('certificado (#305): na publicação dá para cancelar a espera, mas não o
     s.els['linkedin-modal-form'].dispatch('submit');
     assert.deepEqual([fechar.textContent, fechar.disabled, confirmar.disabled], ['Cancelar', false, true]);
     assert.equal(s.activeElement(), fechar);
+    assert.equal(travado(), true, 'o texto enviado é o do clique, então não dá para editar na espera');
     assert.match(status.textContent, /clique em Cancelar/);
     desistir();
     await flush();
     assert.equal(modal.hidden, false, 'cancelar a espera mantém o texto do post na tela');
     assert.deepEqual([pubs.at(-1)!.cancelou, fechar.textContent, confirmar.disabled], [1, 'Fechar', false]);
     assert.match(status.textContent, /Nada foi enviado/);
+    assert.equal(travado(), false);
   }
 
   s.els['linkedin-modal-form'].dispatch('submit');
@@ -3978,12 +3981,13 @@ test('certificado (#305): na publicação dá para cancelar a espera, mas não o
   pubs.at(-1)!.fim({ ok: false, possivelmente_publicado: true, erro: 'Confira seu perfil.' });
   await flush();
   assert.equal(status.textContent, 'Confira seu perfil.');
+  assert.equal(travado(), false);
   assert.equal(fechar.disabled, false);
 
   s.els['linkedin-modal-form'].dispatch('submit');
   s.els['conta-sair'].click();
   await flush();
-  assert.deepEqual([pubs.at(-1)!.cancelou, modal.hidden, s.els['linkedin-post-texto'].value], [1, true, '']);
+  assert.deepEqual([pubs.at(-1)!.cancelou, modal.hidden, s.els['linkedin-post-texto'].value, travado()], [1, true, '', false]);
   assert.equal(s.els['linkedin-modal-fallback'].getAttribute('href'), 'https://www.linkedin.com/sharing/share-offsite/');
 });
 

@@ -1162,7 +1162,10 @@
     var cancelar = linkedinModalCancelar;
     setLinkedinModalEspera(null);
     if (cancelar) cancelar();
-    if (linkedinPostTexto) linkedinPostTexto.value = '';
+    if (linkedinPostTexto) {
+      linkedinPostTexto.value = '';
+      linkedinPostTexto.readOnly = false;
+    }
     if (linkedinModalFallbackLink) linkedinModalFallbackLink.setAttribute('href', LINKEDIN_SHARE_URL);
     if (linkedinModalPngUrl && w.URL && typeof w.URL.revokeObjectURL === 'function') {
       w.URL.revokeObjectURL(linkedinModalPngUrl);
@@ -1192,6 +1195,8 @@
     var uid = loadedUid;
     var cert = linkedinModalCert;
     linkedinModalSending = true;
+    // O post sai com o texto deste clique: editar durante a espera daria a impressão de ter mudado a publicação.
+    if (linkedinPostTexto) linkedinPostTexto.readOnly = true;
     if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = true;
     setLinkedinModalEspera(null);
     setLinkedinModalStatus('Abrindo a janela do LinkedIn...', '');
@@ -1224,6 +1229,7 @@
     }).finally(function () {
       if (seq === sessionSeq && uid === loadedUid) {
         linkedinModalSending = false;
+        if (linkedinPostTexto) linkedinPostTexto.readOnly = false;
         setLinkedinModalEspera(null);
         if (linkedinModalConfirmBtn && linkedinModalPngBlob) linkedinModalConfirmBtn.disabled = false;
       }

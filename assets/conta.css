@@ -112,7 +112,7 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 
 /* Modal LGPD */
 .conta-modal{position:fixed;inset:0;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:16px;z-index:1000}
-.conta-modal-box{background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:460px;width:100%;padding:24px;box-shadow:var(--shadow)}
+.conta-modal-box{background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:460px;width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:24px;box-shadow:var(--shadow)}
 .conta-modal-box h2{font-size:18px;font-weight:700;margin-bottom:10px}
 .conta-modal-box p{font-size:14px;color:var(--text-secondary);margin-bottom:10px;line-height:1.55}
 .conta-modal-box strong{color:var(--text)}
@@ -131,6 +131,7 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 .conta-cert-form{display:grid;gap:8px}
 .conta-cert-form label{font-size:13px;font-weight:600;color:var(--text)}
 .conta-cert-form input,.conta-cert-form textarea{width:100%;font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.conta-cert-form textarea:read-only{color:var(--text-secondary)}
 .conta-cert-form input:focus-visible,.conta-cert-form textarea:focus-visible{outline:2px solid var(--hl-text);outline-offset:2px;border-color:var(--hl-text)}
 .conta-cert-notice{padding:10px 12px;border-radius:8px;background:var(--tag-bg);border:1px solid var(--border);font-size:13px;color:var(--text-secondary);line-height:1.5}
 .conta-lk-preview{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)}

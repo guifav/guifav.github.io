@@ -339,7 +339,7 @@ test('Obrigatório #7: falha em cada passo da API do LinkedIn leva ao fallback s
   ] as const;
 
   for (const falha of etapas) {
-    for (const modo of ['http', 'throw'] as const) {
+    for (const modo of ['http', 'recusa', 'throw'] as const) {
       const s = setup({
         handler: async (call) => {
           if (call.url === falha.target) {
@@ -349,7 +349,7 @@ test('Obrigatório #7: falha em cada passo da API do LinkedIn leva ao fallback s
                 : `${ACCESS_TOKEN} e ${CLIENT_SECRET} e ${AUTH_CODE}`;
               throw new Error(`falha com ${segredosMsg} para aluna@exemplo.com`);
             }
-            return new Response(JSON.stringify({ error: ACCESS_TOKEN }), { status: 500 });
+            return new Response(JSON.stringify({ error: ACCESS_TOKEN }), { status: modo === 'recusa' ? 422 : 500 });
           }
           if (call.url === LINKEDIN_TOKEN_URL) return new Response(JSON.stringify({ access_token: ACCESS_TOKEN }), { status: 200 });
           if (call.url === LINKEDIN_USERINFO_URL) return new Response(JSON.stringify({ sub: 'MemberSub42' }), { status: 200 });
@@ -379,8 +379,8 @@ test('Obrigatório #7: falha em cada passo da API do LinkedIn leva ao fallback s
       const body = await res.json();
       assert.equal(body.fallback, true);
       assert.equal(body.etapa, falha.etapaResp);
-      // Só a etapa final pode ter publicado: nas anteriores, repetir é seguro.
-      assert.equal(body.possivelmente_publicado, falha.nome === 'post' ? true : undefined, `${falha.nome}:${modo}`);
+      // Só a etapa final pode ter publicado, e uma recusa 4xx dela não publicou: nos outros casos, repetir é seguro.
+      assert.equal(body.possivelmente_publicado, falha.nome === 'post' && modo !== 'recusa' ? true : undefined, `${falha.nome}:${modo}`);
       const joined = logs.join('\n');
       assert.ok(logs.length >= 1, `${falha.nome}:${modo} deve logar erro sanitizado`);
       assert.ok(!joined.includes(ACCESS_TOKEN), 'access_token vazou no log');
