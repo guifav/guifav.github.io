@@ -488,6 +488,12 @@ FORGET_CURSO_AVISO_D1 = (
     "Aviso: a Pessoa no Twenty e a conta de login do site (Identity Platform, tenant guifav-dev-g6dp4) não foram "
     "apagadas; o conversoes_sync.py --forget apaga os dados do site, mas não a conta, que sai pelo console do Firebase."
 )
+FORGET_CURSO_AVISO_LIXEIRA = (
+    "Aviso: há Pessoa na lixeira do Twenty com este curso no campo Cursos, que este comando não altera. Apague a Pessoa "
+    "de vez no Twenty, ou restaure e espere a rodada diária, que tira o curso do campo."
+)
+
+
 class CursoIndisponivel(Exception):
     """Leitura indisponível para este curso."""
 
@@ -1480,10 +1486,14 @@ def _person_heating_patch(p: dict, want: dict | None, now_iso: str) -> dict:
     }
 
 
-def _cursos_da_pessoa(valores) -> list[str] | None:
-    """Opções de `cursos` na ordem do catálogo; None (campo vazio) para quem não tem inscrição."""
+def _cursos_da_pessoa(valores, campo: dict | None) -> list[str] | None:
+    """Opções de `cursos` na ordem do catálogo; None (campo vazio) para quem não tem inscrição.
+
+    Curso que saiu do catálogo continua no fim da lista enquanto houver Inscrição e a opção existir em `campo`."""
     tem = set(valores)
-    return [v for v in (curso_option_value(s) for s in CURSOS) if v in tem] or None
+    catalogo = [curso_option_value(s) for s in CURSOS]
+    antigos = [v for v in CS._option_values(campo) if v not in catalogo]
+    return [v for v in catalogo + antigos if v in tem] or None
 
 
 def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
@@ -2223,7 +2233,7 @@ def run(
         alvo.add(curso_option_value(insc["slug"]))
     cursos_updates: list[tuple[str, list[str] | None]] = []
     for p in sorted((x for x in people if not x.get("deletedAt")), key=lambda x: x["id"]):
-        want_cursos = _cursos_da_pessoa(cursos_by_pid.get(p["id"], ()))
+        want_cursos = _cursos_da_pessoa(cursos_by_pid.get(p["id"], ()), meta["person"].get(PERSON_CURSOS_FIELD))
         if set(p.get(PERSON_CURSOS_FIELD) or ()) != set(want_cursos or ()):
             cursos_updates.append((p["id"], want_cursos))
     counts["pessoas_cursos_atualizadas"] = len(cursos_updates)
@@ -2247,7 +2257,7 @@ def run(
             if info["name"] is not None:
                 body["name"] = info["name"]
             if email in cursos_by_new_email:
-                body[PERSON_CURSOS_FIELD] = _cursos_da_pessoa(cursos_by_new_email[email])
+                body[PERSON_CURSOS_FIELD] = _cursos_da_pessoa(cursos_by_new_email[email], meta["person"][PERSON_CURSOS_FIELD])
             if email in site_scores:
                 h = site_scores[email]
                 body.update({
@@ -2654,20 +2664,24 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     for tabela, campo in _DADOS_CURSO.items():
         counts[campo] = int(c.d1(f"SELECT count(*) AS n FROM {tabela} WHERE curso = ? AND email = ?", [slug, norm])[0]["n"])
     counts["inscricoes_no_crm"] = len(enrolls)
+    campo_cursos = meta["person"].get(PERSON_CURSOS_FIELD)
+    donos = {x.get("pessoaId") for x in enrolls}
+    pessoas = [p for p in CS.list_records(c, "people") if p["id"] in donos] if enrolls and campo_cursos else []
+    na_lixeira = sum(bool(p.get("deletedAt")) and curso_option_value(slug) in (p.get(PERSON_CURSOS_FIELD) or ()) for p in pessoas)
+    counts["pessoas_na_lixeira_com_curso"] = na_lixeira
 
     if apply:
         # Tira o curso do campo `cursos` antes de apagar a Inscrição: se o Twenty falhar no meio, rodar de novo refaz os dois.
-        if enrolls and PERSON_CURSOS_FIELD in meta["person"]:
-            donos = {x.get("pessoaId") for x in enrolls}
-            for p in CS.list_records(c, "people"):
-                if p["id"] not in donos or p.get("deletedAt") or not p.get(PERSON_CURSOS_FIELD):
-                    continue
-                restantes = _cursos_da_pessoa(
-                    x["curso"] for x in all_enrolls
-                    if x.get("pessoaId") == p["id"] and x.get("inscricaoId") != iid and not x.get("deletedAt") and x.get("curso"))
-                if set(restantes or ()) != set(p[PERSON_CURSOS_FIELD]):
-                    c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(p['id'])}", {PERSON_CURSOS_FIELD: restantes},
-                             op="atualizar cursos da pessoa")
+        for p in pessoas:
+            if p.get("deletedAt"):
+                continue
+            restantes = _cursos_da_pessoa(
+                (x["curso"] for x in all_enrolls
+                 if x.get("pessoaId") == p["id"] and x.get("inscricaoId") != iid and not x.get("deletedAt") and x.get("curso")),
+                campo_cursos)
+            if set(restantes or ()) != set(p.get(PERSON_CURSOS_FIELD) or ()):
+                c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(p['id'])}", {PERSON_CURSOS_FIELD: restantes},
+                         op="atualizar cursos da pessoa")
         for x in enrolls:
             c.twenty("DELETE", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar inscrição em curso")
         if meta["enroll_id"] and any(x.get("inscricaoId") == iid for x in CS.list_records(c, ENROLL_PLURAL)):
@@ -2682,6 +2696,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
+    if na_lixeira:
+        print(FORGET_CURSO_AVISO_LIXEIRA, file=out)
     print(FORGET_CURSO_AVISO_D1, file=out)
     print("curso removido" if apply else "simulação: nada foi apagado (use --apply)", file=out)
     return counts

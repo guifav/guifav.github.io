@@ -21,6 +21,7 @@ import types
 import unittest
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2799,6 +2800,57 @@ class CursoSiteD1Test(unittest.TestCase):
         n = len(f.twenty_writes())
         run_job(f, apply=True)
         self.assertEqual(len(f.twenty_writes()), n)
+
+    def test_forget_curso_avisa_quando_a_pessoa_esta_na_lixeira(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+        run_job(f, apply=True)
+        f.people["p1"]["deletedAt"] = NOW_ISO
+        c = TS.Clients(ENV, f, sleep=lambda s: None)
+        for apply in (False, True):
+            out = io.StringIO()
+            counts = H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=apply, out=out, forget_key=FORGET_KEY)
+            self.assertEqual(counts["pessoas_na_lixeira_com_curso"], 1)
+            self.assertIn(H.FORGET_CURSO_AVISO_LIXEIRA, out.getvalue())
+        self.assertEqual(len(f.people["p1"]["cursos"]), 2)
+        # Restaurada, a rodada diária tira o curso, como o aviso promete.
+        f.people["p1"]["deletedAt"] = None
+        run_job(f, apply=True)
+        self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
+
+    def test_cursos_nao_grava_em_pessoa_na_lixeira(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        run_job(f, apply=True)
+        f.people["p1"].update(deletedAt=NOW_ISO, cursos=["SUTSKEVER_30"])
+        counts, _ = run_job(f, apply=True)
+        self.assertEqual(counts["pessoas_cursos_atualizadas"], 0)
+        self.assertEqual(f.people["p1"]["cursos"], ["SUTSKEVER_30"])
+
+    def test_cursos_nao_conta_a_inscricao_apagada_na_uniao_de_contas(self):
+        f = Fake(people=[person("p1", "ana@corp.com"), person("p2", "ana.extra@corp.com")], schema=True)
+        self._inscrever(f, "ana.extra@corp.com", uid="U2", aulas=(1,))
+        run_job(f, apply=True)
+        self.assertEqual(self._cursos(f), {"ana@corp.com": None, "ana.extra@corp.com": ["CHATGPT_NO_DIA_A_DIA"]})
+        # A união de contas passa a inscrição para o email principal e apaga a do adicional.
+        f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES ('ana.extra@corp.com', 'ana@corp.com', ?)", (NOW_ISO,))
+        for tabela in ("curso_inscricao", "curso_progresso"):
+            f.db.execute(f"UPDATE {tabela} SET email = 'ana@corp.com' WHERE email = 'ana.extra@corp.com'")
+        counts, _ = run_job(f, apply=True)
+        self.assertEqual(counts["inscricoes_unidas_apagadas"], 1)
+        self.assertEqual(self._cursos(f), {"ana@corp.com": ["CHATGPT_NO_DIA_A_DIA"], "ana.extra@corp.com": None})
+
+    def test_curso_que_saiu_do_catalogo_continua_no_campo(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+        run_job(f, apply=True)
+        with mock.patch.dict(H.CURSOS):
+            del H.CURSOS["sutskever-30"]
+            counts, _ = run_job(f, apply=True)
+        self.assertEqual(counts["pessoas_cursos_atualizadas"], 0)
+        self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA", "SUTSKEVER_30"])
 
     def test_curso_novo_no_catalogo_entra_nas_opcoes_da_pessoa(self):
         f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
