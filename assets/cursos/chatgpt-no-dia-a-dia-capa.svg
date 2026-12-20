@@ -10,31 +10,31 @@
       <use xlink:href="#cell" x="360"/><use xlink:href="#cell" x="420"/>
     </g>
   </defs>
-  <rect width="1200" height="630" fill="#fff1e7"/>
-  <rect width="1200" height="12" fill="#af5f41"/>
+  <rect width="1200" height="630" fill="#fafafa"/>
+  <rect width="1200" height="12" fill="#ffbe00"/>
   <g transform="translate(70 62)">
     <rect width="64" height="64" rx="12" fill="#000"/>
     <path fill="#ffbe00" transform="translate(32 32) scale(0.02795 -0.02795) translate(-623.5 -345.0)"
           d="M625 -442C940 -442 1166 -294 1166 9V1118H871V930H858C817 1019 725 1132 537 1132C289 1132 81 939 81 561C81 191 284 16 536 16C717 16 805 108 846 198H869V-8C869 -155 776 -224 623 -224C477 -224 408 -159 380 -96L122 -168C171 -328 345 -442 625 -442ZM630 244C474 244 389 368 389 563C389 755 472 892 630 892C784 892 870 761 870 563C870 363 783 244 630 244Z"/>
     <text x="84" y="42" font-size="30" font-weight="700">Guilherme Favaron</text>
   </g>
-  <text x="1130" y="103" text-anchor="end" font-size="30" font-weight="700" fill="#92371d">guifav.dev</text>
+  <text x="1130" y="103" text-anchor="end" font-size="30" font-weight="700" fill="#525252">guifav.dev</text>
   <g font-size="98" font-weight="800" letter-spacing="-4">
     <text x="65" y="292">ChatGPT</text>
     <text x="65" y="393">no dia a dia</text>
   </g>
-  <text x="70" y="511" font-size="36" fill="#92371d" font-weight="700">31 aulas gratuitas em texto</text>
+  <text x="70" y="511" font-size="36" fill="#525252" font-weight="700">31 aulas gratuitas em texto</text>
   <g transform="translate(630 234)">
-    <path fill="#92371d" d="M8 -32H464Q504 -32 504 8V224Q504 264 464 264H120L44 320V264H8Q-32 264 -32 224V8Q-32 -32 8 -32Z"/>
-    <use xlink:href="#row" fill="#fff1e7"/>
-    <g fill="none" stroke="#d99172" stroke-width="2">
+    <path fill="#171717" d="M8 -32H464Q504 -32 504 8V224Q504 264 464 264H120L44 320V264H8Q-32 264 -32 224V8Q-32 -32 8 -32Z"/>
+    <use xlink:href="#row" fill="#ffbe00"/>
+    <g fill="none" stroke="#737373" stroke-width="2">
       <use xlink:href="#row" y="60"/>
       <use xlink:href="#row" y="120"/>
       <use xlink:href="#row" y="180"/>
     </g>
     <use xlink:href="#cell" x="420" y="180" fill="#ffbe00"/>
-    <g font-family="Menlo, monospace" font-weight="700" font-size="23" text-anchor="middle" fill="#fff1e7">
-      <text fill="#92371d" y="34"><tspan x="26">00</tspan><tspan x="86">01</tspan><tspan x="146">02</tspan><tspan x="206">03</tspan><tspan x="266">04</tspan><tspan x="326">05</tspan><tspan x="386">06</tspan><tspan x="446">07</tspan></text>
+    <g font-family="Menlo, monospace" font-weight="700" font-size="23" text-anchor="middle" fill="#fafafa">
+      <text fill="#171717" y="34"><tspan x="26">00</tspan><tspan x="86">01</tspan><tspan x="146">02</tspan><tspan x="206">03</tspan><tspan x="266">04</tspan><tspan x="326">05</tspan><tspan x="386">06</tspan><tspan x="446">07</tspan></text>
       <text y="94"><tspan x="26">08</tspan><tspan x="86">09</tspan><tspan x="146">10</tspan><tspan x="206">11</tspan><tspan x="266">12</tspan><tspan x="326">13</tspan><tspan x="386">14</tspan><tspan x="446">15</tspan></text>
       <text y="154"><tspan x="26">16</tspan><tspan x="86">17</tspan><tspan x="146">18</tspan><tspan x="206">19</tspan><tspan x="266">20</tspan><tspan x="326">21</tspan><tspan x="386">22</tspan><tspan x="446">23</tspan></text>
       <text y="214"><tspan x="26">24</tspan><tspan x="86">25</tspan><tspan x="146">26</tspan><tspan x="206">27</tspan><tspan x="266">28</tspan><tspan x="326">29</tspan><tspan x="386">30</tspan><tspan x="446" fill="#171717" font-size="21">Fim</tspan></text>

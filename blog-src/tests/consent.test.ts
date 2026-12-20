@@ -39,18 +39,10 @@ class Node {
   getAttribute(k: string) {
     return k in this.attrs ? this.attrs[k] : null;
   }
-  prepend(c: Node) {
-    c.parent = this;
-    this.children.unshift(c);
-  }
   appendChild(c: Node) {
-    if (c.parent) c.parent.children = c.parent.children.filter((child) => child !== c);
     c.parent = this;
     this.children.push(c);
     return c;
-  }
-  contains(c: Node | null): boolean {
-    return c === this || this.children.some((child) => child.contains(c));
   }
   addEventListener(t: string, fn: (e: unknown) => void) {
     (this.handlers[t] ??= []).push(fn);
@@ -101,10 +93,6 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
   const mk = (t: string) => new Node(t, setFocus);
   const body = html.appendChild(mk('body'));
   activeEl = body;
-  const nav = body.appendChild(mk('nav'));
-  nav.attrs['aria-label'] = 'Principal';
-  const navLink = nav.appendChild(mk('a'));
-  navLink.attrs.href = '/';
   const footer = body.appendChild(mk('footer'));
   const cookieLink = footer.appendChild(mk('a'));
   cookieLink.attrs = { href: '/privacidade/#cookies', 'data-consent-open': '' };
@@ -130,10 +118,6 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
     },
     set cookie(v: string) {
       cookieWrites.push(v);
-    },
-    querySelector(sel: string) {
-      assert.equal(sel, 'nav[aria-label="Principal"] a[href]');
-      return navLink;
     },
     createElement: (t: string) => mk(t),
     createTextNode: (t: string) => {
@@ -190,7 +174,7 @@ function setup(opts: { lang?: string; pathname?: string; course?: string; stored
     for (const fn of keyListeners) fn({ type: 'keydown', key, shiftKey: Boolean(extra.shiftKey), preventDefault: () => { prevented = true; } });
     return prevented;
   };
-  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, body, activeElement: () => activeEl, banner, btn, click, keydown, navLink, cookieLink, langBtn, other, storage };
+  return { calls, cookieWrites, clarity, consentEvents, reloads: () => reloads, html, body, activeElement: () => activeEl, banner, btn, click, keydown, cookieLink, langBtn, other, storage };
 }
 
 const updates = (calls: unknown[][]) => calls.filter((c) => c[0] === 'consent' && c[1] === 'update').map((c) => c[2]);
@@ -229,90 +213,27 @@ test('sem escolha: card de entrada em português com Aceitar, Recusar e link da 
 const course = 'chatgpt-no-dia-a-dia';
 const coursePage = { course, pathname: '/cursos/' + course + '/' };
 
-test('A barra do curso deixa a página livre na primeira visita e Escape mantém a escolha em aberto', () => {
+test('O curso mostra o card no centro da tela, como o resto do site', () => {
   for (const path of ['', 'dia/week-1-day-0/', 'sandbox/']) {
     const s = setup({ course, pathname: coursePage.pathname + path });
     const b = s.banner()!;
-    assert.equal(b.attrs.class, 'consent consent-bar');
-    assert.equal(b.attrs['aria-modal'], undefined);
-    assert.equal(b.attrs.role, 'region');
-    assert.equal(b.text(), setup().banner()!.text());
-    assert.equal(b.children[0].children[0].children.at(-1)!.attrs.href, '/privacidade/#cookies');
-    assert.equal(s.body.children[0], b);
-    assert.equal(s.activeElement(), s.body);
-    s.other.focus();
-    assert.equal(s.keydown('Tab'), false);
-    assert.equal(s.keydown('Tab', { shiftKey: true }), false);
-    s.keydown('Escape');
-    assert.ok(b.hidden);
-    assert.equal(s.activeElement(), s.other);
-    assert.equal(s.storage.getItem('consent-v1'), null);
-    assert.deepEqual(s.calls, []);
-    assert.deepEqual(s.consentEvents, []);
-  }
-});
-
-for (const action of ['Escape', 'consent-yes', 'consent-no']) {
-  test(`A barra inicial do curso leva o foco à navegação ao fechar por ${action}`, () => {
-    const s = setup(coursePage);
-    const control = action === 'Escape' ? s.banner()!.children[0].children[0].children.at(-1)! : s.btn(action);
-    control.focus();
-    if (action === 'Escape') s.keydown('Escape');
-    else s.click(control);
-    assert.ok(s.banner()!.hidden);
-    assert.ok(s.activeElement() === s.navLink, 'O primeiro link da navegação deve receber o foco');
-  });
-}
-
-test('O rodapé do curso abre a mesma barra junto ao link e recebe o foco de volta', () => {
-  for (const stored of [undefined, { v: 'denied', t: NOW }]) {
-    const s = setup({ ...coursePage, stored });
-    const first = s.banner();
-    for (const action of ['Escape', 'consent-yes', 'consent-no']) {
-      s.cookieLink.focus();
-      assert.equal(s.click(s.cookieLink), true);
-      const b = s.banner()!;
-      assert.ok(!b.hidden);
-      assert.equal(b.attrs.class, 'consent consent-bar');
-      if (first) assert.equal(b, first);
-      assert.equal(s.body.children.at(-1), b);
-      assert.equal(s.body.children.filter(n => n.attrs.class?.split(' ').includes('consent')).length, 1);
-      assert.equal(s.activeElement(), s.btn('consent-yes'));
-      s.btn('consent-no').focus();
-      assert.equal(s.keydown('Tab'), false);
-      if (action === 'Escape') s.keydown('Escape');
-      else s.click(s.btn(action));
-      assert.ok(b.hidden);
-      assert.equal(s.activeElement(), s.cookieLink);
-    }
-    assert.deepEqual(s.consentEvents, ['granted', 'denied']);
-    s.click(s.cookieLink);
-    s.other.focus();
-    s.keydown('Escape');
-    assert.equal(s.activeElement(), s.other);
-  }
-});
-
-test('A barra só vale para o curso indicado pelo gerador e preserva o comportamento da política', () => {
-  for (const opts of [{ pathname: '/conta/' }, { pathname: '/cursos/' }, { pathname: '/cursos/sutskever-30/' },
-    { pathname: coursePage.pathname }, { course: course + '-extra', pathname: coursePage.pathname + 'extra/' }]) {
-    const s = setup(opts);
-    assert.equal(s.banner()!.attrs['aria-modal'], 'true');
+    assert.equal(b.attrs.class, 'consent');
+    assert.equal(b.attrs.role, 'dialog');
+    assert.equal(b.attrs['aria-modal'], 'true');
+    assert.equal(s.body.children.at(-1), b);
     assert.equal(s.activeElement(), s.btn('consent-yes'));
-    assert.equal(s.body.children.at(-1), s.banner());
+    // Recusar fica no mesmo card, a um Tab de distância.
+    s.btn('consent-no').focus();
+    s.click(s.btn('consent-no'));
+    assert.ok(b.hidden);
+    assert.equal(JSON.parse(s.storage.getItem('consent-v1')!).v, 'denied');
   }
-  const policy = setup({ pathname: '/privacidade/' });
-  policy.cookieLink.focus();
-  policy.click(policy.cookieLink);
-  assert.equal(policy.activeElement(), policy.cookieLink);
-  assert.equal(policy.body.children.at(-1), policy.banner());
-  assert.equal(policy.banner()!.attrs.role, 'dialog');
 });
 
 test('O curso mantém validade, sinais de anúncios, evento, Clarity e limpeza de cookies', () => {
   for (const v of ['granted', 'denied']) {
     assert.equal(setup({ ...coursePage, stored: { v, t: NOW - 365 * DAY + 1 } }).banner(), null);
-    assert.equal(setup({ ...coursePage, stored: { v, t: NOW - 365 * DAY } }).banner()!.attrs.class, 'consent consent-bar');
+    assert.equal(setup({ ...coursePage, stored: { v, t: NOW - 365 * DAY } }).banner()!.attrs.class, 'consent');
   }
   for (const mark of [{}, { heatingLogin: { t: NOW } }, { heatingLink: { v: 'granted', uid: 'Teste', t: NOW } },
     { authIdentified: () => true }]) {

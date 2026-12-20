@@ -1146,7 +1146,7 @@ test('#321 unir o único cadastro ao principal não transfere tentativas nem lib
     await capturaErros(() => rodadaCurso(s.env, { ...s.deps, fetch: async () => new Response(null, { status: 503 }) }));
     const [origem] = rows(s.db, 'curso_email_envio');
     assert.equal(origem.chave.endsWith(':autorizar'), etapa === 'autorizacao');
-    assert.equal(origem.versao_email, 1);
+    assert.equal(origem.versao_email, 2);
     assert.equal(origem.payload_sha256 === null, etapa === 'autorizacao');
     s.env.RESEND_API_KEY = 're_teste';
     const tok = await token(principal);

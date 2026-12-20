@@ -23,10 +23,11 @@ AUTHOR = "Guilherme Favaron"
 COURSE_ID = SITE + BASE + "#curso"
 COVER = SITE + f"/assets/cursos/{SLUG}-capa.png"
 COVER_ALT = f"{NAME}, 31 aulas gratuitas em texto com {AUTHOR}"
-OS = {"mac": "Mac", "windows": "Windows"}
 SLOTS = {"jobTitle", "workplace"}
 SANDBOX = {f.name: f.read_text() for f in DATA.iterdir() if f.suffix in {".md", ".csv"}}
 TRACKS = {"people-heavy", "produto-ops", "comercial"}
+SEM_JS = ("Sem JavaScript, selecione o texto do prompt, copie pelo navegador e anote as aulas que terminou. "
+          "O site só guarda o progresso com o JavaScript ativo.")
 
 
 def asset(name):
@@ -76,8 +77,13 @@ def inline(s, *, links=True, download=None):
     return "".join(result)
 
 
-def prompt(b, level=2):
-    fields(b, "type label body" + (" slots" if "slots" in b else ""))
+def lacunas(text):
+    """Destaca o que o aluno troca pelo próprio caso. O texto copiado não muda."""
+    return re.sub(r"\[[^\[\]\n]+\]", lambda m: f'<span class="campo">{m[0]}</span>', text)
+
+
+def prompt(b, level=3):
+    fields(b, "type label body" + "".join(f" {key}" for key in ("slots",) if key in b))
     slots = {}
     for slot in b.get("slots", []):
         fields(slot, "key label default")
@@ -93,7 +99,7 @@ def prompt(b, level=2):
         parts[i] = (f'<mark>{default}</mark>'
                     f'<input data-slot="{slot["key"]}" aria-label="{plain(slot["label"])}" autocomplete="off" '
                     f'placeholder="{default}" size="{min(24,len(slot["default"])+2)}" hidden>')
-    text = "".join(x if i % 2 else inline(x, links=False) for i, x in enumerate(parts))
+    text = "".join(x if i % 2 else lacunas(inline(x, links=False)) for i, x in enumerate(parts))
     return (f'<section class="prompt" data-clarity-mask="true"><h{level}>{plain(b["label"])}</h{level}>'
             f'<div class="prompt-body">{text}</div>'
             '<span role="status" aria-atomic="true"></span></section>')
@@ -105,7 +111,7 @@ def manual_help(text):
     return f'<noscript><p>{message}</p></noscript><p data-manual>{message}</p>'
 
 
-def diagnostic(b, level=2):
+def diagnostic(b, level=3):
     fields(b, "type tracks instructions actions noScript")
     tasks, options = [], []
     check(isinstance(b["tracks"], list) and len(b["tracks"]) == len(TRACKS), "Trilhas incompletas")
@@ -124,114 +130,78 @@ def diagnostic(b, level=2):
             f'<p id="resultado" role="status" aria-atomic="true"></p><p>{inline(b["actions"])}</p></form></section>')
 
 
-def block(b, download=None, *, level=2):
+def block(b, download=None, *, level=3):
     kind = b["type"]
     if kind == "paragraph":
         fields(b, "type content")
         return f'<p>{inline(b["content"], download=download)}</p>'
-    if kind == "subheading":
-        fields(b, "type text")
-        return f'<h{level}>{inline(b["text"])}</h{level}>'
     if kind == "numbered":
         fields(b, "type steps")
         return "<ol>" + "".join(f"<li>{inline(s, download=download)}</li>" for s in b["steps"]) + "</ol>"
     if kind == "prompt-fillable":
         return prompt(b, level)
+    if kind == "ready-case":
+        # O caso pronto da aula, para quem não tem um trabalho seu à mão.
+        fields(b, "type blocks")
+        check(all(x.get("type") in ("paragraph", "numbered", "prompt-fillable") for x in b["blocks"]),
+              "Caso pronto só aceita texto, passos e pedidos")
+        inner = "".join(block(x, download, level=level) for x in b["blocks"])
+        return f'<details class="pronto"><summary>Sem um caso à mão? Use este</summary>{inner}</details>'
     if kind == "diagnostic":
         return diagnostic(b, level)
     if kind in {"callout", "track-callout"}:
         attr = ""
-        fields(b, "type variant title body" + (" tracks" if kind == "track-callout" else ""))
+        fields(b, "type title body" + (" tracks" if kind == "track-callout" else ""))
         if kind == "track-callout":
-            check(set(b["tracks"]) <= TRACKS, "Trilha desconhecida")
+            check(b["tracks"] and set(b["tracks"]) <= TRACKS, "Trilha desconhecida")
             attr = f' data-for="{" ".join(b["tracks"])}"'
-        check(b["variant"] in ("warning", "info", "tip"), "Destaque desconhecido")
-        return (f'<aside class="dica {b["variant"]}"{attr}><h{level}>{inline(b["title"])}</h{level}>'
-                f'<p>{inline(b["body"])}</p></aside>')
-    if kind == "rubric":
-        fields(b, "type title criteria")
-        items = []
-        for c in b["criteria"]:
-            fields(c, "criterion good bad")
-            items.append(f'<section><h{level+1}>{inline(c["criterion"])}</h{level+1}><p><b>Bom</b> {inline(c["good"])}</p>'
-                         f'<p><b>Ruim</b> {inline(c["bad"])}</p></section>')
-        return f'<section class="rubrica"><h{level}>{inline(b["title"])}</h{level}>{"".join(items)}</section>'
-    if kind == "comparison":
-        fields(b, "type panels")
-        panels = []
-        for p in b["panels"]:
-            fields(p, "label blocks")
-            panels.append(f'<section><h{level}>{inline(p["label"])}</h{level}>'
-                          f'{blocks(p["blocks"], download, level=level+1)}</section>')
-        return '<div class="comparar">' + "".join(panels) + "</div>"
-    if kind == "os-tabs":
-        fields(b, "type tabs")
-        buttons, panels = [], []
-        for tab in b["tabs"]:
-            fields(tab, "os blocks")
-            os = tab["os"]
-            label = OS[os]
-            buttons.append(f'<button type="button" id="tab-{os}" role="tab" aria-controls="os-{os}">{label}</button>')
-            panels.append(f'<section role="tabpanel" tabindex="0" aria-labelledby="tab-{os}" id="os-{os}">'
-                          f'<h{level}>{label}</h{level}>{blocks(tab["blocks"], download, level=level+1)}</section>')
-        return f'<div role="tablist" aria-label="Sistema operacional" hidden>{"".join(buttons)}</div>{"".join(panels)}'
+        return (f'<aside class="dica"{attr}><h{level}>{inline(b["title"])}</h{level}>'
+                f'<p>{inline(b["body"], download=download)}</p></aside>')
     raise ValueError(f"Bloco desconhecido {kind}")
 
 
-def blocks(items, download=None, *, level=2):
-    rendered = []
-    child_level = level
-    for b in items:
-        if b["type"] == "subheading":
-            rendered.append(block(b, download, level=level))
-            child_level = level + 1
-        else:
-            rendered.append(block(b, download, level=child_level))
-    return "\n".join(rendered)
+def compare(c):
+    """O antes e o depois com texto de verdade, e uma frase que diz o que mudou."""
+    fields(c, "before after note")
+    panels = []
+    for key, name in (("before", "Antes"), ("after", "Depois")):
+        fields(c[key], "label body")
+        panels.append(f'<section class="{key}"><h3><span>{name}</span> {plain(c[key]["label"])}</h3>'
+                      f'<p>{plain(c[key]["body"])}</p></section>')
+    return f'<div class="comparar">{"".join(panels)}</div><p class="mudou">{inline(c["note"])}</p>'
+
+
+def answer_key(c):
+    """O curso define a régua. Cada sinal de erro vem com o conserto."""
+    fields(c, "right fix")
+    check(len(c["right"]) >= 2 and len(c["fix"]) >= 1, "Gabarito incompleto")
+    right = "".join(f"<li>{inline(x)}</li>" for x in c["right"])
+    fix = []
+    for item in c["fix"]:
+        fields(item, "sign do")
+        fix.append(f'<div><dt>{inline(item["sign"])}</dt><dd>{inline(item["do"])}</dd></div>')
+    return (f'<div class="certo"><h3>Acertou se</h3><ul>{right}</ul></div>'
+            f'<div class="conserto"><h3>Se deu errado</h3><dl>{"".join(fix)}</dl></div>')
 
 
 def path(day):
     return BASE + "dia/" + day["id"] + "/"
 
 
-def measured_time(day):
-    if "durationMinutes" not in day:
-        return ""
-    return f'{day["durationMinutes"]} min no teste em voz alta'
-
-
-def practice_time(day, *, in_index=False):
-    time = measured_time(day)
-    if not time:
-        return ""
-    label = f'Prática principal · {time}'
-    return f'<span class="tempo">{label}</span>' if in_index else f"<p>{label}</p>"
-
-
-def preparation(program, day):
-    mode = plain(program["practiceModes"][day["mode"]])
-    return f'<span class="preparo"><strong>{mode}.</strong> {plain(day["preparation"])}</span>'
+def minutes(day):
+    return f'{day["durationMinutes"]} min'
 
 
 def index(program):
     weeks = []
     for w in program["weeks"]:
-        optional = "".join(f" {key}" for key in ("notice", "noScript", "sharedPrompt", "durationNote") if key in w)
-        fields(w, "id weekLabel theme summary requirements days" + optional)
-        timing = ""
-        if "durationNote" in w:
-            note = plain(w["durationNote"])
-            if any("durationMinutes" in d for d in w["days"]):
-                timing = f"<p>{note}</p>"
-        summary = "O que preparar" + (" e como medimos o tempo" if timing else "")
         links = "".join(f'<li><a href="{path(d)}" data-aula="{d["aula"]}">'
-                        f'<span>{plain(d["weekdayLabel"])}</span><span><b>{plain(d["title"])}</b>'
-                        f'{practice_time(d, in_index=True)}{preparation(program, d)}</span>'
+                        f'<span class="dia-n">{plain(d["weekdayLabel"])}</span><b>{plain(d["title"])}</b>'
+                        f'<span class="tempo">{minutes(d)}</span>'
                         '<span class="feito" hidden>Concluída</span></a></li>' for d in w["days"])
-        weeks.append(f'<section class="semana"><span class="rotulo">{plain(w["weekLabel"])}</span>'
-                     f'<h2>{plain(w["theme"])}</h2><details><summary>{summary}</summary>'
-                     f'<p>{inline(w["summary"])}</p><p>{plain(w["requirements"])}</p>{timing}</details>'
-                     f'<ol>{links}</ol></section>')
+        weeks.append(f'<section class="semana"><header><span class="rotulo">{plain(w["weekLabel"])}</span>'
+                     f'<h2>{plain(w["theme"])}</h2><p>{inline(w["promise"])}</p>'
+                     f'<p class="preciso">{plain(w["requirements"])}</p></header><ol>{links}</ol></section>')
     return '<div id="aulas">' + "\n".join(weeks) + '</div>'
 
 
@@ -239,8 +209,8 @@ def optin():
     key, = re.findall(r'data-sitekey="([A-Za-z0-9_-]+)"', (ROOT / "index.html").read_text())
     return f"""<section class="emails" id="emails" aria-label="Emails do curso" data-clarity-mask="true">
 <div id="convite" hidden>
-<h2>Uma aula por email</h2>
-<p>Receba as aulas e os lembretes do curso. Você pode parar quando quiser, aqui ou pelo link em cada email.</p>
+<h2>Receba uma aula por email</h2>
+<p>A próxima aula chega na sua caixa de entrada. Para sair, basta um clique em qualquer email.</p>
 </div>
 <form id="email-curso" hidden>
 <label>Seu email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
@@ -252,7 +222,7 @@ def optin():
 </section>"""
 
 
-def lesson_blocks(day, week, files):
+def practice(day, files):
     pending = {name for name, file in files.items() if day["id"] in file.get("uses", {})}
 
     def download(name):
@@ -260,49 +230,41 @@ def lesson_blocks(day, week, files):
         pending.remove(name)
         return download_link(name, files[name])
 
-    items = []
-    references = 0
-    for position, b in enumerate(day["blocks"], 1):
+    for position, b in enumerate(day["practice"], 1):
         check(isinstance(b, dict) and isinstance(b.get("type"), str),
               f'{day["id"]} tem um bloco sem tipo válido na posição {position}')
-        if b["type"] == "shared-prompt":
-            fields(b, "type")
-            check("sharedPrompt" in week, f'{day["id"]} usa shared-prompt sem sharedPrompt na semana')
-            b = week["sharedPrompt"]
-            references += 1
-        items.append(b)
-    if "sharedPrompt" in week:
-        check(references == 1, f'{day["id"]} precisa de exatamente um bloco shared-prompt')
-    html = blocks(items, download)
+    html = "\n".join(block(b, download) for b in day["practice"])
     check(not pending, f'{day["id"]} sem link para {sorted(pending)}')
     return html
 
 
-def lesson_index(days, current):
-    items = []
-    for day in days:
-        here = ' aria-current="page"' if day == current else ""
-        items.append(f'<li><a href="{path(day)}" data-aula="{day["aula"]}"{here}>'
-                     f'<b>{plain(day["weekdayLabel"])}</b> {plain(day["title"])}'
-                     ' <span class="feito" hidden>Concluída</span></a></li>')
-    return (f'<details class="indice"><summary>Índice das {len(days)} aulas</summary>'
-            '<nav aria-label="Índice do curso"><ol>' + "\n".join(items) + '</ol></nav></details>')
+def lesson_index(program, current):
+    weeks = []
+    for w in program["weeks"]:
+        items = []
+        for day in w["days"]:
+            here = ' aria-current="page"' if day == current else ""
+            items.append(f'<li><a href="{path(day)}" data-aula="{day["aula"]}"{here}>'
+                         f'<span class="dia-n">{day["aula"] - 1}</span> <span>{plain(day["title"])}</span>'
+                         ' <span class="feito" hidden>Concluída</span></a></li>')
+        opened = " open" if current in w["days"] else ""
+        weeks.append(f'<details{opened}><summary>{plain(w["weekLabel"])} · {plain(w["theme"])}</summary>'
+                     f'<ol>{"".join(items)}</ol></details>')
+    return f'<nav class="indice" aria-label="Aulas do curso">{"".join(weeks)}</nav>'
 
 
 def neighbor(day, rel, label):
-    time = measured_time(day)
-    duration = f'<span class="tempo">{time}</span>' if time else ""
     return (f'<a rel="{rel}" href="{path(day)}"><span>{label} · {plain(day["weekdayLabel"])}</span>'
-            f'<strong>{plain(day["title"])}</strong>{duration}</a>')
+            f'<strong>{plain(day["title"])}</strong></a>')
 
 
 def completion(days, current=None):
     last = days[-1]
-    action = (f'<a href="{BASE}#aulas">Escolher uma aula para praticar de novo</a>' if current == last else
-              f'<a href="{path(last)}">Rever a atividade do {plain(last["weekdayLabel"])}</a>')
+    action = (f'<a href="{BASE}#aulas">Voltar à lista de aulas</a>' if current == last else
+              f'<a href="{path(last)}">Abrir a aula do {plain(last["weekdayLabel"])}</a>')
     return f"""<section id="curso-concluido" hidden>
 <h2>Você concluiu o curso <span>{len(days)}/{len(days)}</span></h2>
-<p>Guarde o exemplo que você montou para consultar quando repetir a tarefa.</p>
+<p>Agora é usar toda semana. Volte a qualquer aula quando precisar do prompt.</p>
 {action}
 <p id="certificado-emitir" hidden><a class="acao" href="/conta/#cursos">Emitir ou ver seu certificado</a></p>
 <p id="certificado-entrar">Entre com a sua conta nesta página para salvar as 31 aulas e emitir o certificado.</p>
@@ -311,56 +273,56 @@ def completion(days, current=None):
 
 def lesson(program, day, days, week):
     n = day["aula"]
-    manual = manual_help(week.get("noScript", "Sem JavaScript, selecione e copie o texto pelo navegador. "
-                                  "Ao terminar, anote a conclusão da aula na sua nota."))
-    notice = ""
-    if "notice" in week:
-        notice = f'<aside class="dica warning" aria-label="Aviso da semana"><p>{plain(week["notice"])}</p></aside>\n'
-    notes = []
-    for item in day.get("explainers", []):
+    doubts = []
+    for item in day["explainers"]:
         fields(item, "title body")
-        notes.append(f'<details><summary>{inline(item["title"])}</summary><p>{inline(item["body"])}</p></details>')
+        doubts.append(f'<details><summary>{inline(item["title"])}</summary><p>{inline(item["body"])}</p></details>')
+    why = "".join(f"<p>{inline(p)}</p>" for p in day["why"])
     prev = neighbor(days[n-2], "prev", "Anterior") if n > 1 else ""
     nxt = (neighbor(days[n], "next", "Próxima") if n < len(days)
-           else f'<a href="{BASE}">Voltar ao curso</a>')
+           else f'<a href="{BASE}"><span>Fim do curso</span><strong>Voltar à lista de aulas</strong></a>')
     return f"""<div class="aula">
-{lesson_index(days, day)}
 <article class="dia">
-<header><span class="rotulo">{plain(day["weekdayLabel"])} de 30</span>
-<h1>{plain(day["title"])}</h1>{practice_time(day)}<p>{inline(day["subtitle"])}</p>
-{preparation(program, day)}{manual}</header>
-{notice}{lesson_blocks(day, week, program["files"])}
-<section class="resumo"><h2>Para lembrar</h2><p>{inline(day["takeaway"])}</p></section>
-{''.join(notes)}
+<header><p class="rotulo">{plain(week["weekLabel"])} · {plain(day["weekdayLabel"])}</p>
+<h1>{plain(day["title"])}</h1><p class="sub">{inline(day["subtitle"])}</p>
+<p class="ficha"><span>{minutes(day)}</span><span>{plain(day["needs"])}</span></p>{manual_help(SEM_JS)}</header>
+<section class="regra"><h2>A regra</h2><p>{inline(day["rule"])}</p></section>
+<section class="porque">{why}</section>
+<section class="exemplo"><h2>Antes e depois</h2>{compare(day["compare"])}</section>
+<section class="agora"><h2>Faça agora</h2>{practice(day, program["files"])}</section>
+<section class="gabarito"><h2>Gabarito</h2>{answer_key(day["check"])}</section>
+<section class="resumo"><h2>Para guardar</h2><p>{inline(day["takeaway"])}</p></section>
+<section class="duvidas"><h2>Dúvidas comuns</h2>{''.join(doubts)}</section>
 <div class="concluir" hidden>
 <button type="button" data-marcar="{n}" aria-describedby="estado-aula" disabled>Carregando progresso…</button>
+<a id="continuar" class="acao" hidden></a>
 <p id="estado-aula" role="status" aria-atomic="true"></p>
 <button type="button" id="tentar-aula" aria-describedby="estado-aula" hidden>Tentar de novo</button>
 </div>
 </article>
-<a id="continuar" hidden></a>
 {completion(days, day)}
 <nav class="paginacao" aria-label="Aulas vizinhas">{prev}{nxt}</nav>
 </div>"""
 
 
 def landing(program, days):
+    total = sum(d["durationMinutes"] for d in days)
     return f"""<header class="capa">
-<div><span class="rotulo">Curso gratuito &nbsp; / &nbsp; 4 semanas</span>
-<h1>{NAME}</h1><p>{plain(program['tagline'])}</p>
-<a id="retomar" class="acao" hidden></a>
-<a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
-<a href="#aulas">Ver as 31 aulas</a>
-{completion(days)}</div>
+<p class="rotulo">Curso gratuito</p>
+<h1>{NAME}</h1><p class="sub">{plain(program['tagline'])}</p>
+<p class="ficha"><span>{len(days)} aulas em texto</span><span>{round(total / len(days))} min por aula, em média</span><span>Sem cadastro</span></p>
+<p class="acoes"><a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
+<a id="retomar" hidden></a></p>
 <p class="orientacao">{plain(program["orientation"])}</p>
-<p data-manual>Você pode abrir qualquer aula pelos links abaixo. Sem JavaScript, anote onde parou para continuar depois.</p>
+{completion(days)}
+<p data-manual>{SEM_JS}</p>
 </header>
 {index(program)}"""
 
 
 def progress_map(days):
-    cells = "".join(f'<i data-ponto="{d["aula"]}">{d["aula"]-1:02}</i>' for d in days)
-    return f'<div class="mapa" aria-hidden="true">{cells}<i>Fim</i></div>'
+    cells = "".join(f'<i data-ponto="{d["aula"]}">{d["aula"]-1}</i>' for d in days)
+    return f'<div class="mapa" aria-hidden="true">{cells}</div>'
 
 
 def breadcrumbs(current=None):
@@ -403,11 +365,9 @@ def render(parts, program, days, day=None, week=None):
     body = lesson(program, day, days, week) if day else landing(program, days)
     # Na aula, só a região junto ao botão anuncia a atualização.
     live = '' if day else ' role="status" aria-atomic="true"'
-    manual = ""
-    if week and week["id"] == "week-1":
-        manual = '<noscript><style>[data-copy], .concluir, .progresso, #emails { display: none }</style></noscript>'
-    if day:
-        manual += '<noscript><style>[data-manual] { display: none }</style></noscript>'
+    manual = '<noscript><style>[data-manual] { display: none }</style></noscript>' if day else ""
+    # O índice fica depois da aula no HTML e ao lado dela na tela larga.
+    lista = lesson_index(program, day) if day else ""
     return f"""<!DOCTYPE html>
 <html lang="pt-BR" data-curso-texto="{SLUG}">
 <head>
@@ -456,6 +416,7 @@ def render(parts, program, days, day=None, week=None):
             <button type="button" id="entrar" aria-describedby="estado-login" hidden>Entrar com Google ou LinkedIn</button>
             <p id="estado-login" role="status"></p>
           </section>
+          {lista}
           {optin()}
           <a href="{BASE}sandbox/">Arquivos para praticar</a>
         </aside>
@@ -538,10 +499,8 @@ def sandbox_page(parts, files, days):
 <main class="curso-texto sandbox">
 {breadcrumbs("Arquivos para praticar")}
 <h1>Arquivos para praticar</h1>
-<p>Use só os exemplos fictícios do curso. Na Semana 2, os pedidos já incluem os trechos.
-Na Semana 4, se for usar o Codex no computador, baixe só os arquivos indicados na aula.
-No celular, faça a conferência em uma nota com os trechos da aula, sem baixar nem enviar nada.</p>
-<p>Escolha o título para baixar o arquivo ou o dia para abrir a aula. Mantenha os nomes dos arquivos.</p>
+<p>São os casos prontos do curso, com uma empresa, uma equipe e números inventados. Use quando não tiver um caso seu à mão.</p>
+<p>O título baixa o arquivo. O dia abre a aula em que ele é usado.</p>
 <div class="arquivos">{''.join(cards)}</div>
 <a href="{BASE}">Voltar ao curso</a></main>
 {parts["footer"]}</div>
@@ -553,30 +512,26 @@ No celular, faça a conferência em uma nota com os trechos da aula, sem baixar 
 def build(program=None):
     if program is None:
         program = json.loads(DATA.with_suffix(".json").read_text())
-    fields(program, "version productName tagline orientation practiceModes files weeks")
+    fields(program, "version productName tagline orientation files weeks")
     check(program["productName"] == NAME and len(program["weeks"]) == 4, "Curso inesperado")
-    modes = program["practiceModes"]
-    check(isinstance(modes, dict), "Modos de prática inválidos")
     days = []
     for i, w in enumerate(program["weeks"], 1):
-        if "sharedPrompt" in w:
-            shared = w["sharedPrompt"]
-            fields(shared, "type label body")
-            check(shared["type"] == "prompt-fillable", "sharedPrompt deve ser um prompt-fillable")
-            check(isinstance(shared["body"], str) and shared["body"].strip(), "Texto vazio em sharedPrompt")
+        fields(w, "id weekLabel theme promise requirements days")
         for d in w["days"]:
-            optional = "".join(f" {key}" for key in ("explainers", "durationMinutes") if key in d)
-            fields(d, "id weekdayLabel title subtitle blocks takeaway aula mode preparation" + optional)
-            check(isinstance(d["mode"], str) and d["mode"] in modes, f'{d["id"]} sem modo de prática válido')
-            if "durationMinutes" in d:
-                minutes = d["durationMinutes"]
-                check(type(minutes) is int and minutes > 0, f'{d["id"]} exige durationMinutes inteiro positivo')
+            # A anatomia é obrigatória. Aula sem regra, exemplo ou gabarito não gera página.
+            fields(d, "id weekdayLabel aula title subtitle durationMinutes needs "
+                      "rule why compare practice check takeaway explainers")
+            minutos = d["durationMinutes"]
+            check(type(minutos) is int and minutos > 0, f'{d["id"]} exige durationMinutes inteiro positivo')
+            check(d["why"] and d["explainers"], f'{d["id"]} sem explicação ou dúvidas')
+            check(sum(b.get("type") == "ready-case" for b in d["practice"]) == 1, f'{d["id"]} exige um caso pronto')
+            check(any(b.get("type") in ("prompt-fillable", "diagnostic") for b in d["practice"]),
+                  f'{d["id"]} sem o que fazer')
             check(d["aula"] == len(days)+1 and d["id"] == f"week-{i}-day-{len(days)}", "Endereço inválido")
             days.append(d)
-    check(len(days) == 31 and sum(len(d.get("explainers", [])) for d in days) == 61, "Conteúdo incompleto")
-    check({d["mode"] for d in days} == modes.keys(), "Modo de prática sem aula")
+    check(len(days) == 31, "Conteúdo incompleto")
     parts = shared_parts((ROOT / "cursos/index.html").read_text())
-    # Só este curso precisa das versões por conteúdo para o login e a barra de cookies.
+    # Só este curso precisa das versões por conteúdo para o login e o card de cookies.
     for name in ("track.js", "consent.js"):
         parts["scripts"], count = re.subn(
             rf'<script src="/assets/{re.escape(name)}\?v=\d{{12}}"></script>',
@@ -608,7 +563,7 @@ def main():
     else:
         check(not (set(current) - set(pages)), "A árvore contém arquivos fora do gerador")
         write_tree(OUT, pages)
-    print(f"{NAME} — 31 aulas, 61 explicações, {len(pages)} arquivos")
+    print(f"{NAME} — 31 aulas, {len(pages)} arquivos")
     return 0
 
 

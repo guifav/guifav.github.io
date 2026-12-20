@@ -5,6 +5,7 @@ import { checkBloqueado } from './bloqueio.ts';
 import { sha256Hex } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, guardaCurso, PERMITIDO } from './curso-estado.ts';
 import { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, type Modelo } from './curso-email.ts';
+import * as v1 from './curso-email-v1.ts';
 import { saidaCurso } from './curso-links.ts';
 import type { Env, Deps } from './index.ts';
 export { REMETENTE } from './curso-email.ts';
@@ -15,8 +16,18 @@ const TOTAL = CURSOS_PROGRESSO[CHATGPT];
 const LIMITE = 20;
 // A versão abrange os modelos, as URLs públicas e a serialização do Resend.
 // Uma nova versão precisa manter a anterior enquanto houver retries possíveis.
-const VERSAO = 1;
-const formatos = new Map([[1, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }]]);
+const VERSAO = 2;
+// Cada versão só recebe de volta a referência que ela mesma gravou.
+type Guardada = { id: string; dados: any };
+type Formato = {
+  CURSO_URL: string; payloadCurso: typeof payloadCurso; saidaCurso: typeof saidaCurso;
+  referenciaAula: (modelo: Modelo, aula: number, proxima: number) => Guardada;
+  cursoEmail: (modelo: Modelo, aula: number, feitas: number | null, sair: string, proxima: number, referencia?: Guardada) => ReturnType<typeof cursoEmail>;
+};
+const formatos = new Map<number, Formato>([
+  [1, { ...v1, saidaCurso }],
+  [2, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }],
+]);
 const VERSOES = [...formatos.keys()].join(',');
 const ATIVO = "status='active' AND emails=1";
 const CADASTRO = 'curso=? AND email=?';
@@ -203,7 +214,7 @@ async function despachar(env: Env, deps: Clock, i: Inscricao, plano: Plano, guar
   const destino = plano.modelo === 'aula' ? proxima(i) : plano.aula;
   // Depois da primeira autorização, só os dados públicos daquela tentativa
   // podem determinar os bytes. A conclusão não consulta nenhuma aula.
-  let referencia: ReturnType<typeof referenciaAula> | undefined;
+  let referencia: Guardada | undefined;
   if (plano.modelo !== 'conclusao') {
     if (anterior?.payload_sha256) {
       if (!anterior.dia_id || !anterior.dados_aula) throw new Error('referência da aula indisponível');
