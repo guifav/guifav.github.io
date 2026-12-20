@@ -242,6 +242,8 @@
   const resume = one('#retomar');
   const next = one('#continuar');
   const completedCourse = one('#curso-concluido');
+  const issueCertificate = one('#certificado-emitir');
+  const loginForCertificate = one('#certificado-entrar');
   const status = one('#estado');
   const entrar = one('#entrar');
   const retry = one('#tentar');
@@ -466,6 +468,9 @@
       retryLesson.hidden = retry.hidden;
     }
     entrar.hidden = !!owner || (!hosted && !gate());
+    // O certificado sai do progresso salvo na conta, conferido pelo Worker.
+    issueCertificate.hidden = !owner;
+    loginForCertificate.hidden = !!owner;
     const offer = loaded && !repeat && !emails && done.size < ids.length;
     invite.hidden = !offer;
     opt.hidden = !owner || !(offer || emails);

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const CONTA_SRC = readFileSync(new URL('../../assets/conta.js', import.meta.url), 'utf8');
+const CERT_SRC = readFileSync(new URL('../../assets/certificado.js', import.meta.url), 'utf8');
 const CONTA_HTML = readFileSync(new URL('../../conta/index.html', import.meta.url), 'utf8');
 const PERFIL_URL = 'https://insights.guifav.dev/conta/perfil';
 const LGPD_URL = 'https://insights.guifav.dev/conta/lgpd-remocao';
@@ -18,6 +19,7 @@ const MATERIAL_URL = 'https://insights.guifav.dev/conta/material';
 const MATERIAIS_URL = 'https://insights.guifav.dev/conta/materiais';
 const EMAILS_URL = 'https://insights.guifav.dev/conta/emails';
 const CATALOGO_URL = '/blog/catalogo.json';
+const CERT_URL = 'https://insights.guifav.dev/conta/certificados';
 const RADAR_RSS_URL = '/radar/rss.xml';
 
 class El {
@@ -98,6 +100,9 @@ class El {
   }
   focus() {
     this.onFocus?.(this);
+  }
+  querySelector(tag: string): El | null {
+    return this.findAll((e) => e !== this && e.tag === tag)[0] ?? null;
   }
   contains(node: El | null): boolean {
     if (!node) return false;
@@ -246,6 +251,36 @@ interface ProfileMock {
   updated_at: string | null;
 }
 
+interface CertMock {
+  codigo: string;
+  curso: string;
+  curso_titulo: string;
+  total_aulas: number;
+  nome: string;
+  concluido_em_sp: string;
+  concluido_ano_sp: number;
+  concluido_mes_sp: number;
+  publico: boolean;
+  url: string;
+}
+
+const certMock = (curso: string, over: Partial<CertMock> = {}): CertMock => {
+  const codigo = over.codigo ?? 'AbcDef1234567890AbcDe1';
+  return {
+    codigo,
+    curso,
+    curso_titulo: curso === 'sutskever-30' ? 'Sutskever 30' : 'ChatGPT no dia a dia',
+    total_aulas: curso === 'sutskever-30' ? 30 : 31,
+    nome: 'Ana Mendes',
+    concluido_em_sp: '18 de dezembro de 2026',
+    concluido_ano_sp: 2026,
+    concluido_mes_sp: 12,
+    publico: true,
+    url: 'https://guifav.dev/certificados/' + codigo,
+    ...over,
+  };
+};
+
 interface SetupOpts {
   hasGate?: boolean;
   omitSignOut?: boolean;
@@ -264,6 +299,8 @@ interface SetupOpts {
   profile?: Partial<ProfileMock>;
   initialSalvos?: SavedEntry[];
   catalogo?: CatEntry[];
+  certificados?: CertMock[];
+  linkedinAtivo?: boolean;
   chatProgresso?: { inscrito: boolean; aulas: number[] };
   cursoProgresso?: { inscrito: boolean; aulas: number[] };
   radarXml?: string;
@@ -363,6 +400,8 @@ function setupConta(opts: SetupOpts = {}) {
     'curso-chatgpt-prog': new El('div', { id: 'curso-chatgpt-prog' }, onFocus),
     'curso-chatgpt-bar': new El('i', { id: 'curso-chatgpt-bar' }, onFocus),
     'curso-chatgpt-texto': new El('div', { id: 'curso-chatgpt-texto' }, onFocus),
+    'curso-sutskever-cert': mkEl('div', { id: 'curso-sutskever-cert' }),
+    'curso-chatgpt-cert': mkEl('div', { id: 'curso-chatgpt-cert' }),
     'curso-chatgpt-cta': new El('a', { id: 'curso-chatgpt-cta', href: '/cursos/chatgpt-no-dia-a-dia/', class: 'conta-btn' }, onFocus),
 
     // Materiais e ferramentas
@@ -421,6 +460,14 @@ function setupConta(opts: SetupOpts = {}) {
     'lgpd-modal-status': new El('p', { id: 'lgpd-modal-status' }, onFocus),
     'lgpd-cancelar': new El('button', { id: 'lgpd-cancelar' }, onFocus),
     'lgpd-confirmar': new El('button', { id: 'lgpd-confirmar' }, onFocus),
+    'cert-modal': mkEl('div', { id: 'cert-modal' }),
+    'cert-modal-sub': mkEl('p', { id: 'cert-modal-sub' }),
+    'cert-modal-form': mkEl('form', { id: 'cert-modal-form' }),
+    'cert-nome-input': mkEl('input', { id: 'cert-nome-input' }),
+    'cert-modal-aviso': mkEl('p', { id: 'cert-modal-aviso' }),
+    'cert-modal-status': mkEl('p', { id: 'cert-modal-status' }),
+    'cert-modal-cancelar': mkEl('button', { id: 'cert-modal-cancelar' }),
+    'cert-modal-confirmar': mkEl('button', { id: 'cert-modal-confirmar' }),
     'conta-toast': new El('div', { id: 'conta-toast' }, onFocus),
     'conta-toast-msg': new El('span', { id: 'conta-toast-msg' }, onFocus),
     'conta-toast-undo': new El('button', { id: 'conta-toast-undo' }, onFocus),
@@ -451,6 +498,7 @@ function setupConta(opts: SetupOpts = {}) {
     'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
     'p-emails', 'emails-intro', 'emails-perfil-erro', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista', 'emails-foot',
+    'curso-sutskever-cert', 'curso-chatgpt-cert', 'cert-modal', 'cert-modal-status',
     'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
   ]) {
     els[id].hidden = true;
@@ -493,6 +541,7 @@ function setupConta(opts: SetupOpts = {}) {
     token: opts.token ?? 'jwt-valido',
     signOutCalls: 0,
     requireCalls: 0,
+    certificados: (opts.certificados ?? []).map((x) => ({ ...x })),
     salvos: (opts.initialSalvos ?? []).map((x) => ({ ...x })),
     emails: {
       expert_insights: opts.initialEmails?.expert_insights ?? false,
@@ -547,6 +596,17 @@ function setupConta(opts: SetupOpts = {}) {
     }
     if (url === CURSO_URL && method === 'GET') {
       return { ok: true, status: 200, json: async () => (opts.cursoProgresso ?? { inscrito: false, aulas: [] }) };
+    }
+    if (url === CERT_URL && method === 'GET') {
+      return { ok: true, status: 200, json: async () => ({
+        certificados: state.certificados.map((x) => ({ ...x })), elegiveis: [], linkedin_publicacao_ativa: opts.linkedinAtivo ?? false,
+      }) };
+    }
+    if (url === CERT_URL && method === 'POST') {
+      const b = JSON.parse(init?.body ?? '{}') as { curso: string; nome: string };
+      const certificado = certMock(b.curso, { nome: b.nome });
+      state.certificados.push(certificado);
+      return { ok: true, status: 201, json: async () => ({ ok: true, certificado: { ...certificado } }) };
     }
     if (url === MATERIAIS_URL && method === 'GET') {
       return { ok: true, status: 200, json: async () => ({ downloads: opts.downloads ?? {} }) };
@@ -685,6 +745,7 @@ function setupConta(opts: SetupOpts = {}) {
       cookie: opts.cookie ?? '',
       getElementById: (id: string) => els[id] ?? null,
       createElement: (tag: string) => mkEl(tag),
+      createTextNode: (text: string) => { const n = mkEl('#text'); n.textContent = text; return n; },
       querySelector: (sel: string) => {
         if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
         if (sel === '.conta-tabs a[data-tab="inicio"]') return tabInicio;
@@ -733,7 +794,9 @@ function setupConta(opts: SetupOpts = {}) {
   if (opts.guifavGaIds) ctx.guifavGaIds = opts.guifavGaIds;
   ctx.window = ctx;
 
-  vm.runInContext(CONTA_SRC, vm.createContext(ctx));
+  vm.createContext(ctx);
+  vm.runInContext(CERT_SRC, ctx);
+  vm.runInContext(CONTA_SRC, ctx);
 
   return {
     els,
@@ -3694,6 +3757,85 @@ test('ChatGPT na conta segue os 31 endereços do programa e abre a primeira pend
   assert.equal(s.els['curso-chatgpt-cta'].textContent, 'Rever curso');
   assert.equal(s.els['curso-chatgpt-cta'].getAttribute('href'), '/cursos/chatgpt-no-dia-a-dia/');
   assert.equal(s.els['curso-chatgpt-bar'].getAttribute('style'), 'width:100%');
+});
+
+const aulasAte = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+const rotulos = (el: El) => el.findAll((e) => e.tag === 'button' || e.tag === 'a').map((e) => e.textContent);
+
+test('certificado (#305): cada curso mostra no próprio bloco quanto falta, e só quem concluiu pode emitir', async () => {
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos',
+    chatProgresso: { inscrito: true, aulas: aulasAte(30) }, cursoProgresso: { inscrito: false, aulas: [] } });
+  await flush();
+  const chat = s.els['curso-chatgpt-cert'];
+  const sut = s.els['curso-sutskever-cert'];
+  assert.equal(chat.hidden, false);
+  assert.equal(chat.textContent, 'Falta 1 aula para emitir o certificado.');
+  assert.equal(sut.textContent, 'Conclua as 30 aulas para emitir o certificado.');
+  assert.deepEqual([...rotulos(chat), ...rotulos(sut)], []);
+
+  const b = setupConta({ logged: true, uid: 'UidA', chatProgresso: { inscrito: true, aulas: aulasAte(31) } });
+  await flush();
+  assert.deepEqual(rotulos(b.els['curso-chatgpt-cert']), ['Emitir certificado']);
+  assert.match(b.els['curso-chatgpt-cert'].textContent, /concluiu as 31 aulas/);
+  const atalho = b.els['inicio-curso-lista'].findAll((e) => e.tag === 'a')[0];
+  assert.deepEqual([atalho.textContent, atalho.getAttribute('href')], ['Emitir certificado', '#cursos']);
+});
+
+test('certificado (#305): emitir no bloco do ChatGPT envia o curso e o nome, libera baixar e compartilhar e leva o foco ao novo botão', async () => {
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', chatProgresso: { inscrito: true, aulas: aulasAte(31) } });
+  await flush();
+  s.els['curso-chatgpt-cert'].querySelector('button')!.click();
+  assert.equal(s.els['cert-modal'].hidden, false);
+  assert.match(s.els['cert-modal-sub'].textContent, /ChatGPT no dia a dia/);
+  assert.equal(s.els['cert-nome-input'].value, 'Ana Mendes');
+  s.els['cert-nome-input'].value = ' Ana M. Mendes ';
+  s.els['cert-modal-form'].dispatch('submit');
+  await flush();
+
+  const post = s.fetchCalls.find((c) => c.url === CERT_URL && c.init?.method === 'POST')!;
+  assert.deepEqual(JSON.parse(post.init!.body!), { curso: 'chatgpt-no-dia-a-dia', nome: 'Ana M. Mendes' });
+  assert.equal(s.els['cert-modal'].hidden, true);
+  const slot = s.els['curso-chatgpt-cert'];
+  assert.deepEqual(rotulos(slot), ['Baixar certificado', 'Salvar em PDF', 'Compartilhar no LinkedIn',
+    'Adicionar ao perfil do LinkedIn', 'Abrir página pública', 'Editar nome', 'Tirar do ar (despublicar)']);
+  assert.equal(s.activeElement(), slot.querySelector('button'));
+  const perfil = new URL(slot.findAll((e) => e.textContent === 'Adicionar ao perfil do LinkedIn' && e.tag === 'a')[0].getAttribute('href')!);
+  assert.equal(perfil.searchParams.get('name'), 'ChatGPT no dia a dia');
+  assert.doesNotMatch(s.els['curso-sutskever-cert'].textContent, /Ana M/);
+});
+
+test('certificado (#305): fora do ar não compartilha, mas continua disponível para baixar; com o app configurado a publicação é direta', async () => {
+  const base = { logged: true, uid: 'UidA', hash: '#cursos', cursoProgresso: { inscrito: true, aulas: aulasAte(30) } };
+  const fora = setupConta({ ...base, certificados: [certMock('sutskever-30', { publico: false })] });
+  await flush();
+  assert.deepEqual(rotulos(fora.els['curso-sutskever-cert']), ['Baixar certificado', 'Salvar em PDF', 'Editar nome', 'Publicar página novamente']);
+  const direto = setupConta({ ...base, linkedinAtivo: true, certificados: [certMock('sutskever-30')] });
+  await flush();
+  assert.ok(rotulos(direto.els['curso-sutskever-cert']).includes('Publicar no LinkedIn'));
+  assert.equal(direto.els['inicio-curso-lista'].findAll((e) => e.tag === 'a')[0].textContent, 'Ver certificado');
+});
+
+test('certificado (#305): falha ao carregar oferece nova tentativa e sair da conta apaga o nome da tela', async () => {
+  let falha = true;
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', fetchFn: async (url) => {
+    if (url === CERT_URL) {
+      return falha ? { ok: false, status: 500, json: async () => ({ ok: false }) }
+        : { ok: true, status: 200, json: async () => ({ certificados: [certMock('chatgpt-no-dia-a-dia')], elegiveis: [] }) };
+    }
+    if (url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: true, aulas: aulasAte(31) }) };
+    return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+  } });
+  await flush();
+  const slot = s.els['curso-chatgpt-cert'];
+  assert.match(slot.textContent, /Não foi possível carregar seu certificado agora/);
+  falha = false;
+  slot.querySelector('button')!.click();
+  await flush();
+  assert.match(slot.textContent, /Ana Mendes/);
+  s.els['conta-sair'].click();
+  await flush();
+  assert.equal(slot.textContent, '');
+  assert.equal(slot.hidden, true);
 });
 
 test('uma falha no ChatGPT preserva Sutskever e a resposta atrasada não muda a conta seguinte', async () => {

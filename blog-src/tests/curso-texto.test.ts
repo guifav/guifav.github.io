@@ -1313,8 +1313,12 @@ test('#321 o painel 31/31 acompanha a última marcação e a desmarcação na au
   }
   const account=lesson({landing:true});
   days.forEach((_,i)=>account.lessons.add(i+1));
+  assert.equal(account.el('#certificado-emitir').hidden,true);
+  assert.equal(account.el('#certificado-entrar').hidden,false);
   await account.change('A');
   assert.equal(account.el('#curso-concluido').hidden,false);
+  assert.equal(account.el('#certificado-emitir').hidden,false);
+  assert.equal(account.el('#certificado-entrar').hidden,true);
   await account.change('B');
   assert.equal(account.el('#curso-concluido').hidden,true);
 });
