@@ -832,7 +832,8 @@
     certBusy = {};
     closeCertModal(false);
     closeLinkedinModal(false);
-    // Tira do HTML o nome e o link de quem saiu.
+    // Tira do HTML o nome e o link de quem saiu, inclusive da folha que o navegador imprime.
+    if (certPrintSheet) clearChildren(certPrintSheet);
     renderCursosProgress();
   }
 
@@ -936,6 +937,7 @@
     if (certModalCancelBtn) certModalCancelBtn.disabled = false;
     if (certModalConfirmBtn) certModalConfirmBtn.disabled = false;
     setHidden(certModal, false);
+    setBackgroundInert(true);
     if (certNomeInput && typeof certNomeInput.focus === 'function') certNomeInput.focus();
     else if (certModalBox && typeof certModalBox.focus === 'function') certModalBox.focus();
   }
@@ -943,6 +945,7 @@
   function closeCertModal(restoreFocus) {
     if (!certModal || certModal.hidden) return;
     setHidden(certModal, true);
+    setBackgroundInert(false);
     certModalMode = null;
     certModalSending = false;
     setCertModalStatus('');
@@ -1109,6 +1112,7 @@
     if (linkedinPreviewImg) linkedinPreviewImg.removeAttribute('src');
     setLinkedinModalStatus('Gerando prévia da imagem...', '');
     setHidden(linkedinModal, false);
+    setBackgroundInert(true);
     if (linkedinPostTexto && typeof linkedinPostTexto.focus === 'function') linkedinPostTexto.focus();
     else if (linkedinModalBox && typeof linkedinModalBox.focus === 'function') linkedinModalBox.focus();
 
@@ -1130,6 +1134,7 @@
   function closeLinkedinModal(restoreFocus) {
     if (!linkedinModal || linkedinModal.hidden) return;
     setHidden(linkedinModal, true);
+    setBackgroundInert(false);
     linkedinModalCert = null;
     linkedinModalPngBlob = null;
     linkedinModalSending = false;
@@ -1982,6 +1987,21 @@
     pageEl.inert = Boolean(on);
     if (on) pageEl.setAttribute('aria-hidden', 'true');
     else pageEl.removeAttribute('aria-hidden');
+  }
+
+  // Mantém o Tab dentro da janela aberta. `itens` vem na ordem em que aparecem na tela.
+  function trapTab(e, box, itens) {
+    var focusables = itens.filter(function (el) { return el && !el.disabled; });
+    var active = d.activeElement;
+    var alvo = null;
+    if (focusables.length === 0) alvo = box;
+    else if (focusables.length === 1) alvo = focusables[0];
+    else if (focusables.indexOf(active) < 0) alvo = e.shiftKey ? focusables[focusables.length - 1] : focusables[0];
+    else if (e.shiftKey && active === focusables[0]) alvo = focusables[focusables.length - 1];
+    else if (!e.shiftKey && active === focusables[focusables.length - 1]) alvo = focusables[0];
+    else return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
   }
 
   function closeModal(restoreFocus) {
@@ -3219,6 +3239,8 @@
         if (e.key === 'Escape' && !certModalSending) {
           if (typeof e.preventDefault === 'function') e.preventDefault();
           closeCertModal(true);
+        } else if (e.key === 'Tab') {
+          trapTab(e, certModalBox, [certNomeInput, certModalCancelBtn, certModalConfirmBtn]);
         }
         return;
       }
@@ -3226,6 +3248,8 @@
         if (e.key === 'Escape' && !linkedinModalSending) {
           if (typeof e.preventDefault === 'function') e.preventDefault();
           closeLinkedinModal(true);
+        } else if (e.key === 'Tab') {
+          trapTab(e, linkedinModalBox, [linkedinPostTexto, linkedinModalFecharBtn, linkedinModalFallbackLink, linkedinModalConfirmBtn]);
         }
         return;
       }
@@ -3241,30 +3265,7 @@
       if (typeof e.preventDefault === 'function') e.preventDefault();
       closeModal(true);
     } else if (e.key === 'Tab') {
-      var focusables = [];
-      if (lgpdCancelBtn && !lgpdCancelBtn.disabled) focusables.push(lgpdCancelBtn);
-      if (lgpdConfirmBtn && !lgpdConfirmBtn.disabled) focusables.push(lgpdConfirmBtn);
-      if (focusables.length === 0) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (lgpdModalBox && typeof lgpdModalBox.focus === 'function') lgpdModalBox.focus();
-        return;
-      }
-      if (focusables.length === 1) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (typeof focusables[0].focus === 'function') focusables[0].focus();
-        return;
-      }
-      var active = d.activeElement;
-      if (focusables.indexOf(active) < 0) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        (e.shiftKey ? focusables[focusables.length - 1] : focusables[0]).focus();
-      } else if (e.shiftKey && active === focusables[0]) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        focusables[focusables.length - 1].focus();
-      } else if (!e.shiftKey && active === focusables[focusables.length - 1]) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        focusables[0].focus();
-      }
+      trapTab(e, lgpdModalBox, [lgpdCancelBtn, lgpdConfirmBtn]);
     }
   });
 

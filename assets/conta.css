@@ -139,8 +139,9 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 
 @page{size:A4 landscape;margin:12mm}
 @media print{
-  #conta-page,.conta-modal,.conta-toast{display:none!important}
-  body{background:#fff!important;color:#171717!important}
+  /* Só troca a página pela folha quando há um certificado nela; senão a conta imprime normalmente. */
+  body:has(.cert-print-card) :is(#conta-page,.conta-modal,.conta-toast){display:none!important}
+  body:has(.cert-print-card){background:#fff!important;color:#171717!important}
   .cert-print-sheet{display:block!important}
   .cert-print-card{background:#fff;border:1.5px solid #d4d4d4;border-radius:12px;overflow:hidden}
   .cert-print-bar{height:8px;background:#FFBE00;-webkit-print-color-adjust:exact;print-color-adjust:exact}

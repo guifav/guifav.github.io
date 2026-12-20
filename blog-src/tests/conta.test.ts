@@ -468,6 +468,16 @@ function setupConta(opts: SetupOpts = {}) {
     'cert-modal-status': mkEl('p', { id: 'cert-modal-status' }),
     'cert-modal-cancelar': mkEl('button', { id: 'cert-modal-cancelar' }),
     'cert-modal-confirmar': mkEl('button', { id: 'cert-modal-confirmar' }),
+    'cert-modal-box': mkEl('div', { id: 'cert-modal-box' }),
+    'linkedin-modal': mkEl('div', { id: 'linkedin-modal' }),
+    'linkedin-modal-box': mkEl('div', { id: 'linkedin-modal-box' }),
+    'linkedin-modal-form': mkEl('form', { id: 'linkedin-modal-form' }),
+    'linkedin-post-texto': mkEl('textarea', { id: 'linkedin-post-texto' }),
+    'linkedin-modal-status': mkEl('p', { id: 'linkedin-modal-status' }),
+    'linkedin-modal-fechar': mkEl('button', { id: 'linkedin-modal-fechar' }),
+    'linkedin-modal-fallback': mkEl('a', { id: 'linkedin-modal-fallback' }),
+    'linkedin-modal-confirmar': mkEl('button', { id: 'linkedin-modal-confirmar' }),
+    'cert-print-sheet': mkEl('div', { id: 'cert-print-sheet' }),
     'conta-toast': new El('div', { id: 'conta-toast' }, onFocus),
     'conta-toast-msg': new El('span', { id: 'conta-toast-msg' }, onFocus),
     'conta-toast-undo': new El('button', { id: 'conta-toast-undo' }, onFocus),
@@ -498,7 +508,7 @@ function setupConta(opts: SetupOpts = {}) {
     'mat-badge-planilha-custos-ia', 'mat-status-planilha-custos-ia',
     'mat-badge-mapa-decisao-ia', 'mat-status-mapa-decisao-ia',
     'p-emails', 'emails-intro', 'emails-perfil-erro', 'emails-erro-load', 'emails-bloqueado', 'emails-carregando', 'emails-lista', 'emails-foot',
-    'curso-sutskever-cert', 'curso-chatgpt-cert', 'cert-modal', 'cert-modal-status',
+    'curso-sutskever-cert', 'curso-chatgpt-cert', 'cert-modal', 'cert-modal-status', 'linkedin-modal', 'linkedin-modal-status',
     'p-perfil', 'perfil-erro-load', 'lgpd-modal', 'lgpd-modal-status', 'conta-toast', 'conta-toast-undo',
   ]) {
     els[id].hidden = true;
@@ -744,7 +754,10 @@ function setupConta(opts: SetupOpts = {}) {
       body: bodyEl,
       cookie: opts.cookie ?? '',
       getElementById: (id: string) => els[id] ?? null,
-      createElement: (tag: string) => mkEl(tag),
+      // Canvas sem contexto 2D: a imagem do certificado não fica pronta, e a janela segue usável.
+      createElement: (tag: string) => tag === 'canvas' ? Object.assign(mkEl(tag), { getContext: () => null }) : mkEl(tag),
+      // Os controles do teste ficam soltos: basta existir para contar como parte do documento.
+      contains: (el: El | null) => Boolean(el),
       createTextNode: (text: string) => { const n = mkEl('#text'); n.textContent = text; return n; },
       querySelector: (sel: string) => {
         if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
@@ -785,6 +798,7 @@ function setupConta(opts: SetupOpts = {}) {
       if (t) t.cleared = true;
     },
     encodeURIComponent,
+    print: () => {},
     Date,
     JSON,
     Promise,
@@ -3836,6 +3850,62 @@ test('certificado (#305): falha ao carregar oferece nova tentativa e sair da con
   await flush();
   assert.equal(slot.textContent, '');
   assert.equal(slot.hidden, true);
+});
+
+test('certificado (#305): as janelas prendem o Tab, deixam o fundo inerte e devolvem o foco', async () => {
+  const emitir = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', chatProgresso: { inscrito: true, aulas: aulasAte(31) } });
+  await flush();
+  const botao = emitir.els['curso-chatgpt-cert'].querySelector('button')!;
+  botao.focus();
+  botao.click();
+  assert.equal(emitir.els['cert-modal'].hidden, false);
+  assert.equal(emitir.els['conta-page'].inert, true);
+  assert.equal(emitir.activeElement(), emitir.els['cert-nome-input']);
+  assert.equal(emitir.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(emitir.activeElement(), emitir.els['cert-modal-confirmar']);
+  assert.equal(emitir.keydown('Tab'), true);
+  assert.equal(emitir.activeElement(), emitir.els['cert-nome-input']);
+  assert.equal(emitir.keydown('Tab'), false, 'no meio da janela o navegador segue a ordem normal');
+  // Durante o envio os botões ficam desabilitados, e o Tab continua na janela.
+  emitir.els['cert-modal-cancelar'].disabled = true;
+  emitir.els['cert-modal-confirmar'].disabled = true;
+  assert.equal(emitir.keydown('Tab'), true);
+  assert.equal(emitir.activeElement(), emitir.els['cert-nome-input']);
+  assert.equal(emitir.keydown('Escape'), true);
+  assert.equal(emitir.els['cert-modal'].hidden, true);
+  assert.equal(emitir.els['conta-page'].inert, false);
+  assert.equal(emitir.activeElement(), botao);
+
+  const pub = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', linkedinAtivo: true,
+    chatProgresso: { inscrito: true, aulas: aulasAte(31) }, certificados: [certMock('chatgpt-no-dia-a-dia')] });
+  await flush();
+  pub.els['curso-chatgpt-cert'].findAll((e) => e.textContent === 'Publicar no LinkedIn')[0].click();
+  assert.equal(pub.els['linkedin-modal'].hidden, false);
+  assert.equal(pub.els['conta-page'].inert, true);
+  // Sem a imagem pronta, "Confirmar" está desabilitado: o último controle é o link comum.
+  assert.equal(pub.keydown('Tab', { shiftKey: true }), true);
+  assert.equal(pub.activeElement(), pub.els['linkedin-modal-fallback']);
+  assert.equal(pub.keydown('Tab'), true);
+  assert.equal(pub.activeElement(), pub.els['linkedin-post-texto']);
+  pub.els['conta-sair'].click();
+  await flush();
+  assert.equal(pub.els['linkedin-modal'].hidden, true);
+  assert.equal(pub.els['conta-page'].inert, false, 'sair com a janela aberta libera a página');
+});
+
+test('certificado (#305): sair da conta esvazia a folha de impressão, e a folha vazia não esconde a página', async () => {
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', chatProgresso: { inscrito: true, aulas: aulasAte(31) },
+    certificados: [certMock('chatgpt-no-dia-a-dia')] });
+  await flush();
+  s.els['curso-chatgpt-cert'].findAll((e) => e.textContent === 'Salvar em PDF')[0].click();
+  assert.match(s.els['cert-print-sheet'].textContent, /Ana Mendes/);
+  s.els['conta-sair'].click();
+  await flush();
+  assert.equal(s.els['cert-print-sheet'].children.length, 0);
+  const css = readFileSync(new URL('../../assets/conta.css', import.meta.url), 'utf8');
+  const impressao = css.slice(css.indexOf('@media print'));
+  assert.match(impressao, /body:has\(\.cert-print-card\) :is\(#conta-page,/);
+  assert.doesNotMatch(impressao, /^\s*#conta-page/m);
 });
 
 test('uma falha no ChatGPT preserva Sutskever e a resposta atrasada não muda a conta seguinte', async () => {
