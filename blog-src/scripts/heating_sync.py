@@ -11,7 +11,8 @@ Contextos separados (decisão do Gui, 2026-11-27):
   Abrir uma aula ou copiar um prompt não pontua.
   A nota vai para `heating` no D1 e para o objeto `courseEnrollment` ("Inscrição em curso") ligado à Person no Twenty,
   que guarda também a origem da visita da inscrição (`origemCanal`, `origemFonte`, `utm*`, `paginaEntrada`), só
-  crescendo: uma origem gravada nunca é sobrescrita.
+  crescendo: uma origem gravada nunca é sobrescrita. Guarda ainda a próxima aula (`proximaAula`, texto "Dia 07" ou
+  "Aula 07", vazio para quem chegou ao fim) e se a pessoa recebe os emails do curso (`recebeEmails`).
 
 Campos no Twenty (criados se faltarem; campos já existentes no Twenty nunca são renomeados nem alterados):
 - `heatingSinais` na Person e `sinais` na Inscrição em curso guardam só os rótulos dos três principais sinais, em
@@ -272,16 +273,19 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 
 # Catálogo de cursos: manter alinhado com HEATING_CURSO_LABELS em workers/admin/src/painel.ts e HEATING_CURSOS no Worker.
 # Os cursos usam o D1. O total de aulas acompanha CURSOS_PROGRESSO no Worker.
+# `numeracao` é o nome e o número que a primeira aula tem no site: a aula 1 do ChatGPT no dia a dia é o "Dia 0".
 CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
         "fonte": "d1",
         "aulas": 31,
+        "numeracao": ("Dia", 0),
     },
     "sutskever-30": {
         "rotulo": "Sutskever 30",
         "fonte": "d1",
         "aulas": 30,
+        "numeracao": ("Aula", 1),
     },
 }
 
@@ -380,6 +384,11 @@ ENROLL_FIELDS = OrderedDict([
     ("entrada", {"type": "DATE_TIME", "label": "Entrada", "icon": "IconCalendarEvent"}),
     ("aulasConcluidas", {"type": "NUMBER", "label": "Aulas concluídas", "icon": "IconCheckbox"}),
     ("ultimaAula", {"type": "DATE_TIME", "label": "Última aula", "icon": "IconClockCheck"}),
+    ("proximaAula", {"type": "TEXT", "label": "Próxima aula", "icon": "IconPlayerTrackNext", "description": (
+        "Primeira aula ainda não concluída. Para quem só recebe por email, a próxima a ser enviada. "
+        "Vazio para quem chegou ao fim.")}),
+    ("recebeEmails", {"type": "BOOLEAN", "label": "Recebe emails", "icon": "IconMail", "description": (
+        "Se a pessoa recebe as aulas e os lembretes por email. Vazio nos cursos sem emails.")}),
     ("nota", {"type": "NUMBER", "label": "Nota", "icon": "IconFlame"}),
     ("faixa", {"type": "SELECT", "label": "Faixa", "icon": "IconTemperature", "options": FAIXA_OPTIONS}),
     ("sinais", {"type": "TEXT", "label": "Sinais", "icon": "IconListDetails"}),
@@ -678,6 +687,19 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
 
 # ------------------------------------------------------------------ Leitura dos cursos no D1
 
+def proxima_aula(slug: str, feitas) -> int | None:
+    """Primeira aula ainda não concluída, como no curso e nos emails; None para quem terminou."""
+    return next((n for n in range(1, CURSOS[slug]["aulas"] + 1) if n not in feitas), None)
+
+
+def rotulo_aula(slug: str, aula: int | None) -> str | None:
+    """Nome da aula no site, com dois dígitos para o CRM ordenar o texto: "Dia 07" ou "Aula 07"."""
+    if aula is None:
+        return None
+    nome, primeira = CURSOS[slug]["numeracao"]
+    return f"{nome} {aula - 1 + primeira:02d}"
+
+
 def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
     """Uma linha por inscrição, inclusive para quem recebe só por email.
 
@@ -689,13 +711,14 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
     dias = {dia["aula"]: dia["id"] for semana in programa["weeks"] for dia in semana["days"]}
     if set(dias) != set(range(1, CURSOS[slug]["aulas"] + 1)) or len(set(dias.values())) != len(dias):
         raise SyncError("numeração do curso inválida")
-    sql = """SELECT i.email, i.uid, i.status, i.nome, i.fonte, i.criada_em,
+    sql = """SELECT i.email, i.uid, i.status, i.nome, i.fonte, i.criada_em, i.emails, i.proxima_aula,
         i.origin_channel, i.origin_source, i.utm_source, i.utm_medium, i.utm_campaign, i.landing_path,
         p.aula, p.assistida_em
         FROM curso_inscricao i LEFT JOIN curso_progresso p
           ON p.curso=i.curso AND p.email=i.email AND p.aula>0
         WHERE i.curso=? ORDER BY i.email,p.aula"""
     docs = {}
+    feitas: dict[str, set[int]] = {}
     for r in c.d1(sql, [slug]):
         email = r["email"]
         if email not in docs:
@@ -705,11 +728,19 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
                                   (r[k] for k in CS.ORIGEM_COLS)))
             docs[email] = {"email": email, "googleUid": r["uid"], "name": r["nome"],
                            "status": r["status"], "createdAt": r["criada_em"], "source": r["fonte"],
-                           "origem": origem, "aulas": []}
+                           "origem": origem, "aulas": [], "recebeEmails": r["emails"] == 1}
+            feitas[email] = set()
+            if not r["uid"]:
+                # Sem conta não há progresso: vale a posição na sequência de emails (total + 1 = recebeu todas).
+                enviar = r["proxima_aula"] or 1
+                feitas[email].update(range(1, enviar))
         if r["aula"] is not None:
             if r["aula"] not in dias or not r["uid"]:
                 raise SyncError("aula sem identificação no D1")
             docs[email]["aulas"].append({"dayId": dias[r["aula"]], "updatedAt": r["assistida_em"], "completed": True})
+            feitas[email].add(r["aula"])
+    for email, doc in docs.items():
+        doc["proximaAula"] = proxima_aula(slug, feitas[email])
     return list(docs.values())
 
 
@@ -743,7 +774,8 @@ def ler_curso_d1(c, slug: str) -> list[dict]:
         if aula >= 1:
             doc["aulas"].append({"dayId": str(aula), "completed": True, "updatedAt": r.get("assistida_em")})
     for doc in por_email.values():
-        if len({a["dayId"] for a in doc["aulas"]}) >= total:
+        doc["proximaAula"] = proxima_aula(slug, {int(a["dayId"]) for a in doc["aulas"]})
+        if doc["proximaAula"] is None:
             doc["status"] = "completed"
     return list(por_email.values())
 
@@ -1343,12 +1375,16 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 "googleUid": uid,
                 "aulas": aulas_ok,
                 "origem": origem,
+                "proximaAula": d.get("proximaAula"),
+                "recebeEmails": d.get("recebeEmails"),
             }
         else:
             # Mesmo email duplicado na coleção: mantém a entrada mais recente, nome se faltar e união das aulas.
             if created_iso >= prev_rec["entrada"]:
                 prev_rec["status"] = status
                 prev_rec["entrada"] = created_iso
+                prev_rec["proximaAula"] = d.get("proximaAula")
+                prev_rec["recebeEmails"] = d.get("recebeEmails")
                 if name:
                     prev_rec["name"] = name
                 if uid:
@@ -1435,6 +1471,8 @@ def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
         "entrada": insc["entrada"],
         "aulasConcluidas": len(aulas),
         "ultimaAula": ultima,
+        "proximaAula": rotulo_aula(insc["slug"], insc["proximaAula"]),
+        "recebeEmails": insc["recebeEmails"],
         "pessoaId": pid,
         **(insc.get("origem") or dict.fromkeys(ENROLL_ORIGEM_KEYS)),
     }
@@ -1452,7 +1490,7 @@ def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
 
 def _enroll_patch(existing: dict, desired: dict) -> dict:
     """Devolve apenas os campos alterados da Inscrição; `calculadoEm` só muda quando nota, faixa ou sinais mudam (ou falta/sobra)."""
-    meta_keys = ("curso", "status", "entrada", "aulasConcluidas", "ultimaAula", "pessoaId")
+    meta_keys = ("curso", "status", "entrada", "aulasConcluidas", "ultimaAula", "proximaAula", "recebeEmails", "pessoaId")
     score_keys = ("nota", "faixa", "sinais")
     out: dict = {}
     for k in (*meta_keys, *score_keys):
