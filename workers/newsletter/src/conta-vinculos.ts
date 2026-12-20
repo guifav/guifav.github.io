@@ -902,6 +902,10 @@ function buildUniaoStatements(
       .bind(P),
   );
 
+  // 3b. certificado (#305): passa para P com os mesmos códigos e endereços. Se as duas contas
+  //     tiverem certificado do mesmo curso, os dois continuam válidos (índice não único).
+  stmts.push(db.prepare('UPDATE certificado SET email = ? WHERE email = ?').bind(P, A));
+
   // 4. Curso completo: marcar como completed (sem disparar email) para cada curso de CURSOS_PROGRESSO.
   for (const [curso, total] of Object.entries(CURSOS_PROGRESSO)) {
     stmts.push(

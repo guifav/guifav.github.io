@@ -86,7 +86,7 @@ test('GET /linkedin/autorizar: 400 para state ruim ou finalidade desconhecida/au
 
   for (const qs of [
     '',
-    `state=${VALID_STATE}`,
+    `finalidade=&state=${VALID_STATE}`,
     `finalidade=publicar&state=${VALID_STATE}`,
     `finalidade=entrar&state=curto`,
     `finalidade=entrar&state=${'a'.repeat(129)}`,

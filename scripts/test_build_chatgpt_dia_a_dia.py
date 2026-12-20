@@ -211,7 +211,11 @@ class TestCurso(unittest.TestCase):
                 self.assertIn("31/31", "".join(panel.itertext()))
                 target = curso.BASE + "#aulas" if day == self.days[-1] else curso.path(self.days[-1])
                 self.assertEqual(panel.find(".//a").get("href"), target)
-                self.assertNotIn("certificado", self.pages[path].lower())
+                # Com a conta aberta, o botão leva à aba Cursos. Sem ela, o texto pede o login (#305).
+                emitir = panel.find(".//p[@id='certificado-emitir']")
+                self.assertIn("hidden", emitir.attrib)
+                self.assertEqual(emitir.find("a").get("href"), "/conta/#cursos")
+                self.assertNotIn("hidden", panel.find(".//p[@id='certificado-entrar']").attrib)
                 links = main.findall(".//a[@data-aula]")
                 self.assertEqual([a.get("href") for a in links], [curso.path(d) for d in self.days])
                 self.assertEqual([a.get("data-aula") for a in links], [str(d["aula"]) for d in self.days])

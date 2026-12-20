@@ -6,13 +6,17 @@
 //   POST /conta/material      envia material por email usando o mesmo fluxo de POST /material (sem Turnstile, #284 corte 4)
 //   GET  /conta/materiais     devolve o último download comprovado por material do email do token (#284 corte 4)
 //   GET|PUT /conta/emails     lê e atualiza Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
+//   GET|POST /conta/certificados              lista certificados e cursos elegíveis, ou emite certificado (#305)
+//   PATCH    /conta/certificados/<codigo>     edita nome ou alterna publicação (publico 0/1) (#305)
+//   POST     /conta/certificados/<codigo>/publicar  publica o certificado no LinkedIn com limite próprio de corpo (#305)
 //
 // Regras de segurança comuns a todas as rotas `/conta/*`:
 // - CORS restrito a `env.SITE_ORIGIN` (sem credenciais/cookies); `cache-control: no-store` em todas as respostas.
 // - Rate limit próprio por IP (`RL_CONTA`), separado de `RL_IP` e `RL_CURSO`.
 // - Autenticação via `extractBearer` + `verifyIdToken` RS256 de `src/identidade.ts` (tenant do site, email verificado).
 //   O email do titular é extraído exclusivamente do token verificado, nunca do corpo da requisição.
-// - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder) e logs sempre sanitizados via `motivo()` (nunca email).
+// - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder), exceto `/conta/certificados/<codigo>/publicar` que usa
+//   `LINKEDIN_PUBLISH_BODY_MAX` (multipart com PNG até 2 MB), e logs sempre sanitizados via `motivo()` (nunca email).
 import { extractBearer, verifyIdToken, type IdentidadeDeps } from './identidade.ts';
 import { normalizeEmail } from './email.ts';
 import { lgpdPedidoHmac } from './forget.ts';
@@ -31,6 +35,12 @@ import {
   handlePostVinculosPedido,
   resolverConta,
 } from './conta-vinculos.ts';
+import {
+  handleGetContaCertificados,
+  handlePatchContaCertificado,
+  handlePostContaCertificados,
+} from './certificados.ts';
+import { handlePostPublicarLinkedin, type LinkedinDeps, type LinkedinEnv } from './linkedin-publicar.ts';
 
 export const CONTA_BODY_MAX = 4096;
 export const PROFILE_TEXT_MAX = 200;
@@ -49,13 +59,16 @@ const TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
 const IPV4_OR_NUM_RE = /^\d+(?:\.\d+)*$/;
 const PRIVATE_HOST_SUFFIX_RE = /\.(?:localhost|local|internal|localdomain|arpa|lan|home|intranet|corp)$/;
 
-export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv {
+const CERT_ITEM_RE = /^\/conta\/certificados\/([^/]+)$/;
+const CERT_PUBLISH_RE = /^\/conta\/certificados\/([^/]+)\/publicar$/;
+
+export interface ContaEnv extends MaterialEnvioEnv, ContaEmailsEnv, LinkedinEnv {
   CONTACT_FORWARD_TO?: string;
   CONTA_FROM?: string;
   RL_CONTA: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
-export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps {
+export interface ContaDeps extends IdentidadeDeps, MaterialEnvioDeps, ContaEmailsDeps, LinkedinDeps {
   /** Prazo máximo do envio ao Resend em POST /conta/lgpd-remocao; sempre limitado estritamente abaixo de LGPD_LEASE_MS. */
   lgpdTimeoutMs?: number;
 }
@@ -170,7 +183,7 @@ function lgpdAlertEmail(emails: string[]): { subject: string; text: string; html
     'Prazo legal (LGPD): até 15 dias.',
     '',
     'Passos operacionais na KVM:',
-    '1. Apagar dados de cursos antes do --forget (se aplicável, para cada curso do titular):',
+    '1. Apagar dados e certificados de cursos antes do --forget (se aplicável, para cada curso do titular):',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply',
     '   printf \'%s\\n\' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply',
     '2. Apagar dados do site (perfil, artigos salvos, conversões, heating, identidades, fila GA4 e vínculos):',
@@ -186,7 +199,7 @@ function lgpdAlertEmail(emails: string[]): { subject: string; text: string; html
 ${todosHtml}<p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Prazo legal (LGPD):</strong> até 15 dias.</p>
 <p style="margin:0 0 8px;font-size:14px;font-weight:600">Passos operacionais na KVM:</p>
 <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
-<li>Dados de cursos antes do <code>--forget</code> (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
+<li>Dados e certificados de cursos antes do <code>--forget</code> (se aplicável, para cada curso do titular):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso sutskever-30 --apply</code><br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/heating_sync.py --forget-curso chatgpt-no-dia-a-dia --apply</code></li>
 <li>Dados do site (perfil, artigos salvos, conversões, heating, identidades, fila GA4 e vínculos):<br><code>printf '%s\\n' "$EMAIL" | python3 blog-src/scripts/conversoes_sync.py --forget --apply</code></li>
 <li>Conferir descadastro no Resend e limpeza no CRM, e confirmar por email ao titular.</li>
 </ol>
@@ -531,11 +544,14 @@ export async function handleConta(
     if (origin !== env.SITE_ORIGIN) return plain(403, 'origem não permitida');
     return empty(204, {
       ...cors(env.SITE_ORIGIN),
-      'access-control-allow-methods': 'GET, PUT, POST, DELETE',
+      'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE',
       'access-control-allow-headers': 'authorization, content-type',
       'access-control-max-age': '600',
     });
   }
+
+  const certPublishMatch = CERT_PUBLISH_RE.exec(pathname);
+  const certItemMatch = certPublishMatch ? null : CERT_ITEM_RE.exec(pathname);
 
   if (pathname === '/conta/perfil' && req.method !== 'GET' && req.method !== 'PUT') {
     return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
@@ -554,6 +570,15 @@ export async function handleConta(
   }
   if (pathname === '/conta/emails' && req.method !== 'GET' && req.method !== 'PUT') {
     return plain(405, 'método não permitido', { allow: 'GET, PUT, OPTIONS' });
+  }
+  if (pathname === '/conta/certificados' && req.method !== 'GET' && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'GET, POST, OPTIONS' });
+  }
+  if (certItemMatch && req.method !== 'PATCH') {
+    return plain(405, 'método não permitido', { allow: 'PATCH, OPTIONS' });
+  }
+  if (certPublishMatch && req.method !== 'POST') {
+    return plain(405, 'método não permitido', { allow: 'POST, OPTIONS' });
   }
   if (pathname === '/conta/vinculos' && req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
     return plain(405, 'método não permitido', { allow: 'GET, POST, DELETE, OPTIONS' });
@@ -574,7 +599,7 @@ export async function handleConta(
   }
 
   let rawBody: Uint8Array = new Uint8Array(0);
-  if (req.method === 'PUT' || req.method === 'POST' || req.method === 'DELETE') {
+  if ((req.method === 'PUT' || req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') && !certPublishMatch) {
     const bounded = await readBoundedBytes(req, CONTA_BODY_MAX);
     if (bounded === null) {
       return json(413, { ok: false, erro: 'Corpo da requisição grande demais.' }, h);
@@ -631,6 +656,16 @@ export async function handleConta(
   }
   if (pathname === '/conta/vinculos/confirmar') {
     return handlePostVinculosConfirmar(req, rawBody, principal, env, deps, h);
+  }
+  if (pathname === '/conta/certificados') {
+    if (req.method === 'GET') return handleGetContaCertificados(principal, env, h);
+    return handlePostContaCertificados(req, rawBody, principal, env, deps, h);
+  }
+  if (certItemMatch) {
+    return handlePatchContaCertificado(req, rawBody, certItemMatch[1], principal, env, h);
+  }
+  if (certPublishMatch) {
+    return handlePostPublicarLinkedin(req, certPublishMatch[1], principal, env, deps, h);
   }
   return handlePostLgpdRemocao(rawBody, principal, env, deps, h);
 }
