@@ -2366,8 +2366,8 @@ class HeatingSyncTest(unittest.TestCase):
         # agy P2: "" é tratado como vazio (sem PATCH eterno), e 0 (nota de spam) é tratado como preenchido.
         f = Fake(
             people=[
-                person("p-vazio", "vazio@corp.com", heatingNota=None, heatingFaixa="", heatingSinais="", heatingCalculadoEm=None),
-                person("p-zero", "zero@corp.com", heatingNota=0, heatingFaixa="FRIO", heatingSinais="Reclamou de spam: não abordar", heatingCalculadoEm=NOW_ISO),
+                person("p-vazio", "vazio@corp.com", cursos=["CHATGPT_NO_DIA_A_DIA"], heatingNota=None, heatingFaixa="", heatingSinais="", heatingCalculadoEm=None),
+                person("p-zero", "zero@corp.com", cursos=["CHATGPT_NO_DIA_A_DIA"], heatingNota=0, heatingFaixa="FRIO", heatingSinais="Reclamou de spam: não abordar", heatingCalculadoEm=NOW_ISO),
             ],
             schema=True,
         )
@@ -2712,6 +2712,90 @@ class CursoSiteD1Test(unittest.TestCase):
         counts, _ = run_job(f, apply=True)
         self.assertEqual(counts["inscricoes_atualizadas"], 1)
         self.assertEqual(next(iter(f.enrolls.values())), antes)
+
+    def _cursos(self, f):
+        return {p["emails"]["primaryEmail"]: p.get("cursos") for p in f.people.values()}
+
+    def test_cursos_na_pessoa_acompanha_as_inscricoes(self):
+        f = Fake(people=[person("p1", "ana@corp.com"), person("p2", "fora@corp.com")])
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+        self._prog(f, "nova@corp.com", [0, 1], uid="U2")
+        dry, _ = run_job(f, apply=False)
+        self.assertEqual(dry["pessoas_cursos_atualizadas"], 1)
+        self.assertNotIn("cursos", f.person_fields)
+        run_job(f, apply=True)
+        campo = f.person_fields["cursos"]
+        self.assertEqual((campo["type"], [o["value"] for o in campo["options"]]),
+                         ("MULTI_SELECT", ["CHATGPT_NO_DIA_A_DIA", "SUTSKEVER_30"]))
+        self.assertEqual(self._cursos(f), {
+            "ana@corp.com": ["CHATGPT_NO_DIA_A_DIA", "SUTSKEVER_30"], "fora@corp.com": None, "nova@corp.com": ["SUTSKEVER_30"]})
+
+        # Sem novidade, não grava. A ordem em que o CRM devolve os valores não conta como mudança.
+        f.people["p1"]["cursos"].reverse()
+        n = len(f.twenty_writes())
+        run_job(f, apply=True)
+        self.assertEqual(len(f.twenty_writes()), n)
+
+        # A edição à mão volta, e a Inscrição na lixeira sai do campo.
+        f.people["p2"]["cursos"] = ["SUTSKEVER_30"]
+        next(e for e in f.enrolls.values() if e["pessoaId"] == "p1" and e["curso"] == "SUTSKEVER_30")["deletedAt"] = NOW_ISO
+        counts, _ = run_job(f, apply=True)
+        self.assertEqual(counts["pessoas_cursos_atualizadas"], 2)
+        self.assertEqual(self._cursos(f), {
+            "ana@corp.com": ["CHATGPT_NO_DIA_A_DIA"], "fora@corp.com": None, "nova@corp.com": ["SUTSKEVER_30"]})
+
+    def test_cursos_segue_a_inscricao_religada_a_outra_pessoa(self):
+        f = Fake(people=[person("p1", "ana@corp.com"), person("p2", "outra@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        run_job(f, apply=True)
+        # O email passou para outra Pessoa no CRM.
+        f.people["p1"]["emails"]["primaryEmail"], f.people["p2"]["emails"]["primaryEmail"] = "antiga@corp.com", "ana@corp.com"
+        run_job(f, apply=True)
+        self.assertEqual(self._cursos(f), {"antiga@corp.com": None, "ana@corp.com": ["CHATGPT_NO_DIA_A_DIA"]})
+        # O email saiu das Pessoas: a Inscrição vai para a Pessoa criada, que já nasce com o curso.
+        f.people["p2"]["emails"]["primaryEmail"] = "outra@corp.com"
+        run_job(f, apply=True)
+        self.assertEqual(self._cursos(f), {
+            "antiga@corp.com": None, "outra@corp.com": None, "ana@corp.com": ["CHATGPT_NO_DIA_A_DIA"]})
+
+    def test_curso_fora_do_ar_na_rodada_nao_esvazia_o_campo(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        run_job(f, apply=True)
+
+        def fora(_slug):
+            raise H.CursoIndisponivel("fora do ar")
+        counts, _ = run_job(f, apply=True, ler_curso=fora)
+        self.assertEqual((counts["curso_indisponivel"], counts["pessoas_cursos_atualizadas"]), (1, 0))
+        self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
+
+    def test_forget_curso_tira_so_aquele_curso_da_pessoa(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+        self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+        run_job(f, apply=True)
+        c = TS.Clients(ENV, f, sleep=lambda s: None)
+        H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=False, out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertEqual(len(f.people["p1"]["cursos"]), 2)
+        H.forget_curso(c, "sutskever-30", "ana@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertEqual(f.people["p1"]["cursos"], ["CHATGPT_NO_DIA_A_DIA"])
+        H.forget_curso(c, SLUG, "ana@corp.com", apply=True, out=io.StringIO(), forget_key=FORGET_KEY)
+        self.assertIsNone(f.people["p1"]["cursos"])
+        n = len(f.twenty_writes())
+        run_job(f, apply=True)
+        self.assertEqual(len(f.twenty_writes()), n)
+
+    def test_curso_novo_no_catalogo_entra_nas_opcoes_da_pessoa(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        antiga = [o for o in f.person_fields["cursos"]["options"] if o["value"] != "SUTSKEVER_30"]
+        f.person_fields["cursos"]["options"] = list(antiga)
+        self._prog(f, "ana@corp.com", [0, 1], uid="U1")
+        run_job(f, apply=True)
+        opts = f.person_fields["cursos"]["options"]
+        self.assertEqual(opts[:1], antiga)
+        self.assertEqual([o["value"] for o in opts], ["CHATGPT_NO_DIA_A_DIA", "SUTSKEVER_30"])
+        self.assertEqual(f.people["p1"]["cursos"], ["SUTSKEVER_30"])
 
     def test_sutskever_numera_aulas_a_partir_de_um_e_nao_tem_emails(self):
         f = Fake()

@@ -13,6 +13,9 @@ Contextos separados (decisão do Gui, 2026-11-27):
   que guarda também a origem da visita da inscrição (`origemCanal`, `origemFonte`, `utm*`, `paginaEntrada`), só
   crescendo: uma origem gravada nunca é sobrescrita. Guarda ainda a próxima aula (`proximaAula`, texto "Dia 07" ou
   "Aula 07", vazio para quem chegou ao fim) e se a pessoa recebe os emails do curso (`recebeEmails`).
+- `cursos` na Person (MULTI_SELECT) repete os cursos das Inscrições dela. Existe porque o Twenty não filtra People pela
+  relação "Inscrições em cursos" (só filtra relação que aponta para um registro). A Inscrição é a fonte: o job recalcula
+  o campo em toda rodada, então uma edição à mão é desfeita.
 
 Campos no Twenty (criados se faltarem; campos já existentes no Twenty nunca são renomeados nem alterados):
 - `heatingSinais` na Person e `sinais` na Inscrição em curso guardam só os rótulos dos três principais sinais, em
@@ -345,6 +348,9 @@ PERSON_HEATING_FIELDS = OrderedDict([
 ])
 
 
+PERSON_CURSOS_FIELD = "cursos"
+
+
 def curso_option_value(slug: str) -> str:
     return slug.upper().replace("-", "_")
 
@@ -355,6 +361,17 @@ def _curso_options() -> list[dict]:
         for i, (slug, cfg) in enumerate(CURSOS.items())
     ]
 
+
+PERSON_CURSOS_SPEC = {
+    "type": "MULTI_SELECT",
+    "label": "Cursos",
+    "icon": "IconSchool",
+    "description": (
+        "Cursos em que a pessoa tem inscrição, para filtrar e agrupar. Gravado pelo heating_sync.py a partir de "
+        "Inscrições em cursos; não edite à mão."
+    ),
+    "options": _curso_options(),
+}
 
 ENROLL_OBJ = {
     "nameSingular": "courseEnrollment",
@@ -440,6 +457,7 @@ RUN_COUNT_KEYS = (
     "pessoas_atualizadas",
     "pessoas_limpas",
     "pessoas_criadas",
+    "pessoas_cursos_atualizadas",
     "inscricoes_criadas",
     "inscricoes_atualizadas",
     "inscricoes_unidas_apagadas",
@@ -959,7 +977,8 @@ def read_metadata(c: TS.Clients) -> dict:
         raise SyncError("metadados do Twenty em formato inesperado") from e
     if enroll and enroll.get("namePlural") != ENROLL_PLURAL:
         raise SyncError("objeto courseEnrollment com plural inesperado")
-    for spec, have in ((PERSON_HEATING_FIELDS, meta["person"]), (ENROLL_FIELDS, meta["enroll"])):
+    for spec, have in ((PERSON_HEATING_FIELDS, meta["person"]), ({PERSON_CURSOS_FIELD: PERSON_CURSOS_SPEC}, meta["person"]),
+                       (ENROLL_FIELDS, meta["enroll"])):
         for k, f in spec.items():
             if k in have and have[k]["type"] != f["type"]:
                 raise SyncError(f"campo {k} existe com outro tipo")
@@ -978,7 +997,7 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
     def create_field(object_id: str, name: str, spec: dict) -> dict:
         f = {"objectMetadataId": object_id, "name": name, "isNullable": True,
              **{k: v for k, v in spec.items() if k != "options"}}
-        if spec["type"] == "SELECT":
+        if spec["type"] in ("SELECT", "MULTI_SELECT"):
             f["options"] = spec["options"]
         data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar campo")
         return data["data"]["createOneField"]
@@ -1013,24 +1032,26 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
             }
             data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar relação")
             meta["enroll"][ENROLL_RELATION["name"]] = data["data"]["createOneField"]
-        # Se um curso novo entrou no catálogo depois de `curso` existir no CRM, acrescenta a opção preservando as antigas.
-        curso_field = meta["enroll"]["curso"]
-        have_vals = set(CS._option_values(curso_field))
-        add = [
-            {"value": curso_option_value(slug), "label": cfg["rotulo"],
-             "color": CS.COLORS[(len(have_vals) + i) % len(CS.COLORS)], "position": len(have_vals) + i}
-            for i, (slug, cfg) in enumerate((s, cf) for s, cf in CURSOS.items() if curso_option_value(s) not in have_vals)
-        ]
-        if add:
-            um = "mutation($input: UpdateOneFieldMetadataInput!){ updateOneField(input:$input){ id options } }"
-            options = list(curso_field.get("options") or []) + add
-            data = c.twenty(
-                "POST",
-                "/metadata",
-                {"query": um, "variables": {"input": {"id": curso_field["id"], "update": {"options": options}}}},
-                op="criar opção",
-            )
-            curso_field["options"] = data["data"]["updateOneField"]["options"]
+        if PERSON_CURSOS_FIELD not in meta["person"]:
+            meta["person"][PERSON_CURSOS_FIELD] = create_field(meta["person_id"], PERSON_CURSOS_FIELD, PERSON_CURSOS_SPEC)
+        # Se um curso novo entrou no catálogo depois de o campo existir no CRM, acrescenta a opção preservando as antigas.
+        for curso_field in (meta["enroll"]["curso"], meta["person"][PERSON_CURSOS_FIELD]):
+            have_vals = set(CS._option_values(curso_field))
+            add = [
+                {"value": curso_option_value(slug), "label": cfg["rotulo"],
+                 "color": CS.COLORS[(len(have_vals) + i) % len(CS.COLORS)], "position": len(have_vals) + i}
+                for i, (slug, cfg) in enumerate((s, cf) for s, cf in CURSOS.items() if curso_option_value(s) not in have_vals)
+            ]
+            if add:
+                um = "mutation($input: UpdateOneFieldMetadataInput!){ updateOneField(input:$input){ id options } }"
+                options = list(curso_field.get("options") or []) + add
+                data = c.twenty(
+                    "POST",
+                    "/metadata",
+                    {"query": um, "variables": {"input": {"id": curso_field["id"], "update": {"options": options}}}},
+                    op="criar opção",
+                )
+                curso_field["options"] = data["data"]["updateOneField"]["options"]
 
 
 # ------------------------------------------------------------------ Régua de pontuação
@@ -1457,6 +1478,12 @@ def _person_heating_patch(p: dict, want: dict | None, now_iso: str) -> dict:
         "heatingSinais": sinais_txt,
         "heatingCalculadoEm": now_iso,
     }
+
+
+def _cursos_da_pessoa(valores) -> list[str] | None:
+    """Opções de `cursos` na ordem do catálogo; None (campo vazio) para quem não tem inscrição."""
+    tem = set(valores)
+    return [v for v in (curso_option_value(s) for s in CURSOS) if v in tem] or None
 
 
 def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
@@ -2174,6 +2201,29 @@ def run(
     counts["inscricoes_criadas"] = len(enrolls_to_create)
     counts["inscricoes_atualizadas"] = len(enrolls_to_update) + len(enrolls_to_relink)
 
+    # 4d) `cursos` na Pessoa: os cursos das Inscrições como ficam depois desta rodada (criadas, religadas e apagadas).
+    cursos_by_pid: dict[str, set[str]] = {}
+    cursos_by_new_email: dict[str, set[str]] = {}
+    pid_patch = {eid: patch["pessoaId"] for eid, patch in enrolls_to_update if "pessoaId" in patch}
+    relink_email = {eid: email for eid, email, _x, _insc, _h in enrolls_to_relink}
+    for x in existing_enrolls:
+        if x.get("deletedAt") or not x.get("curso"):
+            continue
+        if x["id"] in relink_email:
+            cursos_by_new_email.setdefault(relink_email[x["id"]], set()).add(x["curso"])
+        elif pid_patch.get(x["id"]) or x.get("pessoaId"):
+            cursos_by_pid.setdefault(pid_patch.get(x["id"]) or x["pessoaId"], set()).add(x["curso"])
+    for email, insc, _h in enrolls_to_create:
+        persons = idx.get(email) or []
+        alvo = cursos_by_pid.setdefault(persons[0]["id"], set()) if persons else cursos_by_new_email.setdefault(email, set())
+        alvo.add(curso_option_value(insc["slug"]))
+    cursos_updates: list[tuple[str, list[str] | None]] = []
+    for p in sorted((x for x in people if not x.get("deletedAt")), key=lambda x: x["id"]):
+        want_cursos = _cursos_da_pessoa(cursos_by_pid.get(p["id"], ()))
+        if set(p.get(PERSON_CURSOS_FIELD) or ()) != set(want_cursos or ()):
+            cursos_updates.append((p["id"], want_cursos))
+    counts["pessoas_cursos_atualizadas"] = len(cursos_updates)
+
     # ------------------------------------------------------------------ 5) Escritas (somente com --apply)
     if apply:
         need_person_schema = bool(
@@ -2181,7 +2231,7 @@ def run(
             or person_clears
             or any(e in site_scores for e in people_to_create)
         )
-        need_enroll_schema = bool(enrolls_to_create or enrolls_to_update or enrolls_to_relink)
+        need_enroll_schema = bool(enrolls_to_create or enrolls_to_update or enrolls_to_relink or cursos_updates)
         if need_person_schema or need_enroll_schema:
             ensure_schema(c, meta, need_person=need_person_schema, need_enroll=need_enroll_schema)
 
@@ -2192,6 +2242,8 @@ def run(
             body: dict = {"emails": {"primaryEmail": email, "additionalEmails": add_emails}}
             if info["name"] is not None:
                 body["name"] = info["name"]
+            if email in cursos_by_new_email:
+                body[PERSON_CURSOS_FIELD] = _cursos_da_pessoa(cursos_by_new_email[email])
             if email in site_scores:
                 h = site_scores[email]
                 body.update({
@@ -2237,6 +2289,10 @@ def run(
             if patch:
                 c.twenty("PATCH", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(eid)}", patch, op="atualizar inscrição em curso")
                 updated_enroll_patches[eid] = patch
+
+        # `cursos` na Pessoa sai depois das Inscrições, que são a fonte do campo.
+        for pid, want_cursos in cursos_updates:
+            c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(pid)}", {PERSON_CURSOS_FIELD: want_cursos}, op="atualizar cursos da pessoa")
 
         # 5d) Atualiza `engagement_events` no D1: insere novos condicionalmente (WHERE NOT EXISTS heating_optout),
         #     grava GA4 dia por dia (só avançando `heating_ga4_ultimo_dia` após gravar os eventos do dia),
@@ -2586,7 +2642,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     heat_count = int(c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"])
 
     meta = read_metadata(c)
-    enrolls = [x for x in CS.list_records(c, ENROLL_PLURAL) if x.get("inscricaoId") == iid] if meta["enroll_id"] else []
+    all_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
+    enrolls = [x for x in all_enrolls if x.get("inscricaoId") == iid]
 
     counts["eventos_apagados"] = ev_count
     counts["notas_apagadas"] = heat_count
@@ -2595,6 +2652,18 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     counts["inscricoes_no_crm"] = len(enrolls)
 
     if apply:
+        # Tira o curso do campo `cursos` antes de apagar a Inscrição: se o Twenty falhar no meio, rodar de novo refaz os dois.
+        if enrolls and PERSON_CURSOS_FIELD in meta["person"]:
+            donos = {x.get("pessoaId") for x in enrolls}
+            for p in CS.list_records(c, "people"):
+                if p["id"] not in donos or p.get("deletedAt") or not p.get(PERSON_CURSOS_FIELD):
+                    continue
+                restantes = _cursos_da_pessoa(
+                    x["curso"] for x in all_enrolls
+                    if x.get("pessoaId") == p["id"] and x.get("inscricaoId") != iid and not x.get("deletedAt") and x.get("curso"))
+                if set(restantes or ()) != set(p[PERSON_CURSOS_FIELD]):
+                    c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(p['id'])}", {PERSON_CURSOS_FIELD: restantes},
+                             op="atualizar cursos da pessoa")
         for x in enrolls:
             c.twenty("DELETE", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar inscrição em curso")
         if meta["enroll_id"] and any(x.get("inscricaoId") == iid for x in CS.list_records(c, ENROLL_PLURAL)):
