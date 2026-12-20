@@ -2651,6 +2651,76 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertTrue(all(":Historico:" in r["id"] and r["ref"].startswith("week-") for r in added))
         self.assertEqual(run_job(f,apply=False)[0]["eventos_curso_novos"],0)
 
+    def _inscrever(self, f, email, *, uid=None, status="active", emails=0, proxima=None, aulas=()):
+        f.db.execute("""INSERT INTO curso_inscricao(curso,email,uid,status,emails,fonte,criada_em,proxima_aula)
+            VALUES(?,?,?,?,?,'site',?,?)""", (SLUG, email, uid, status, emails, ago(days=18), proxima))
+        for n in aulas:
+            f.db.execute("INSERT INTO curso_progresso VALUES(?,?,?,?,?)", (SLUG, email, n, uid, ago(days=2)))
+
+    def test_proxima_aula_e_emails_do_chatgpt_no_twenty(self):
+        f = Fake()
+        todas = range(1, 32)
+        casos = {
+            "nova@corp.com": (dict(uid="U1", emails=1), "Dia 00", True),
+            "seguida@corp.com": (dict(uid="U2", status="churned", aulas=(1, 2, 3)), "Dia 03", False),
+            # Quem pulou volta para a primeira pendente, como o curso faz.
+            "pulou@corp.com": (dict(uid="U3", aulas=(1, 2, 9)), "Dia 02", False),
+            "falta1@corp.com": (dict(uid="U4", emails=1, aulas=tuple(todas)[:-1]), "Dia 30", True),
+            "fim@corp.com": (dict(uid="U5", status="completed", aulas=tuple(todas)), None, False),
+            "saiu@corp.com": (dict(uid="U6", status="unsubscribed", aulas=(1,)), "Dia 01", False),
+            # Sem conta, vale a sequência de emails: nada enviado, no meio e toda enviada.
+            "email0@corp.com": (dict(emails=1), "Dia 00", True),
+            "email8@corp.com": (dict(emails=1, proxima=8), "Dia 07", True),
+            "emailfim@corp.com": (dict(proxima=32), None, False),
+        }
+        for email, (dados, _, _) in casos.items():
+            self._inscrever(f, email, **dados)
+        run_job(f, apply=True)
+        pessoa = {p["id"]: p["emails"]["primaryEmail"] for p in f.people.values()}
+        lido = {pessoa[e["pessoaId"]]: (e["proximaAula"], e["recebeEmails"]) for e in f.enrolls.values()}
+        self.assertEqual(lido, {email: (proxima, recebe) for email, (_, proxima, recebe) in casos.items()})
+        self.assertEqual({k: f.enroll_fields[k]["type"] for k in ("proximaAula", "recebeEmails")},
+                         {"proximaAula": "TEXT", "recebeEmails": "BOOLEAN"})
+
+        # Rodada sem novidade não grava, e a saída dos emails muda só o campo dela.
+        n = len(f.twenty_writes())
+        run_job(f, apply=True)
+        self.assertEqual(len(f.twenty_writes()), n)
+        n = len(f.calls)
+        f.db.execute("UPDATE curso_inscricao SET emails=0 WHERE email='email8@corp.com'")
+        run_job(f, apply=True)
+        self.assertEqual([d for m, p, d, _ in f.calls[n:] if m == "PATCH" and p.startswith("/rest/courseEnrollments/")],
+                         [{"recebeEmails": False}])
+
+    def test_email_repetido_fica_com_a_proxima_aula_e_os_emails_da_entrada_mais_recente(self):
+        antiga = {"email": "ana@corp.com", "status": "churned", "createdAt": ago(days=20), "proximaAula": 5, "recebeEmails": False}
+        recente = {"email": "Ana@corp.com", "status": "active", "createdAt": ago(days=3), "proximaAula": 2, "recebeEmails": True}
+        for docs in ([antiga, recente], [recente, antiga]):
+            insc = H._parse_curso_docs(SLUG, docs, H.Counter())["ana@corp.com"]
+            self.assertEqual((insc["status"], insc["proximaAula"], insc["recebeEmails"]), ("active", 2, True))
+
+    def test_campos_novos_entram_em_inscricao_que_ja_existia(self):
+        f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+        self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1, 2))
+        run_job(f, apply=True)
+        e = next(iter(f.enrolls.values()))
+        antes = dict(e)
+        for k in ("proximaAula", "recebeEmails"):
+            del f.enroll_fields[k], e[k]
+        run_job(f, apply=False)
+        self.assertNotIn("proximaAula", f.enroll_fields)
+        counts, _ = run_job(f, apply=True)
+        self.assertEqual(counts["inscricoes_atualizadas"], 1)
+        self.assertEqual(next(iter(f.enrolls.values())), antes)
+
+    def test_sutskever_numera_aulas_a_partir_de_um_e_nao_tem_emails(self):
+        f = Fake()
+        self._prog(f, "ana@corp.com", [0, 1, 3])
+        self._prog(f, "bia@corp.com", list(range(0, 31)), uid="UidBia")
+        run_job(f, apply=True)
+        lido = {e["aulasConcluidas"]: (e["proximaAula"], e["recebeEmails"]) for e in f.enrolls.values()}
+        self.assertEqual(lido, {2: ("Aula 02", None), 30: (None, None)})
+
     def test_ler_curso_d1_ignora_aula_alem_do_total_e_sem_aula_0_usa_a_mais_antiga(self):
         f = Fake()
         self._prog(f, "c@corp.com", [5], when="2026-11-21T10:00:00.000Z", uid="UidTarde")
