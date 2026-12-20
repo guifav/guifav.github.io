@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Meta lança o Muse Glimmer 1.5, de 30 bilhões de parâmetros e pesos abertos; Claude Code 2.1.353 libera skills de servidores MCP."/>
+  <title>Agente na máquina e skills por MCP | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Agente na máquina e skills por MCP | Guilherme Favaron">
+  <meta property="og:description" content="Meta lança o Muse Glimmer 1.5, de 30 bilhões de parâmetros e pesos abertos; Claude Code 2.1.353 libera skills de servidores MCP.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-20/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-20T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-20T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Agente na máquina e skills por MCP | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Meta lança o Muse Glimmer 1.5, de 30 bilhões de parâmetros e pesos abertos; Claude Code 2.1.353 libera skills de servidores MCP."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-20/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-20T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-20/#edicao","headline":"Agente na máquina e skills por MCP: AI Intelligence Radar, 20 de dezembro de 2026","description":"Meta lança o Muse Glimmer 1.5, de 30 bilhões de parâmetros e pesos abertos; Claude Code 2.1.353 libera skills de servidores MCP.","url":"https://guifav.dev/radar/2026-12-20/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-20/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-20/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-20T07:00:00-03:00","dateModified":"2026-12-20T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://research.meta.ai/blog/muse-glimmer-1-5","https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B","https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/GETTING_STARTED.md","https://github.com/ollama/ollama/releases/tag/v0.40.25","https://github.com/anthropics/claude-code/releases/tag/v2.1.353","https://github.com/anthropics/claude-code/releases/tag/v2.1.332"],"about":[{"@type":"Thing","name":"Muse Glimmer 1.5"},{"@type":"Thing","name":"Meta"},{"@type":"Thing","name":"Ollama"},{"@type":"Thing","name":"quantização de 4 bits"},{"@type":"Thing","name":"decodificação especulativa"},{"@type":"Thing","name":"Claude Code"},{"@type":"Thing","name":"Anthropic"},{"@type":"Thing","name":"MCP"},{"@type":"Thing","name":"skills"},{"@type":"Thing","name":"hooks"}],"keywords":"Muse Glimmer 1.5, Meta, Ollama, quantização de 4 bits, decodificação especulativa, Claude Code, Anthropic, MCP, skills, hooks"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-20/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Agente na máquina e skills por MCP","item":"https://guifav.dev/radar/2026-12-20/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Agente na máquina e skills por MCP</div>
+      <article>
+        <h1>Agente na máquina e skills por MCP</h1>
+        <p class="meta"><time datetime="2026-12-20">20 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Os dois sinais do dia tratam de onde o agente roda e de quem define o que ele faz. Em 18 de dezembro de 2026, a Meta lançou o Muse Glimmer 1.5, modelo denso de cerca de 30 bilhões de parâmetros com pesos abertos sob a licença Apache 2.0, feito para agentes e código numa máquina local, com variantes de 4 bits que saem do próprio treino; na manhã seguinte, no horário de Brasília, o Ollama 0.40.25 já o listava nas notas. No fim da tarde do mesmo 18 de dezembro de 2026, o Claude Code 2.1.353 levou à disponibilidade geral as skills fornecidas por servidores MCP e mudou regras de configuração, de hooks e do cabeçalho de chave de API que afetam equipes com proxy ou gateway próprio. Nos dois casos, a adoção depende menos do anúncio e mais de um teste no ambiente da própria empresa.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="muse-glimmer-1-5">
+            <h3>1. Meta lança o Muse Glimmer 1.5, modelo aberto de 30 bilhões de parâmetros para agentes locais</h3>
+            <p><strong>O que aconteceu.</strong> A Meta lançou em 18 de dezembro de 2026 o Muse Glimmer 1.5, modelo denso de 29,6 bilhões de parâmetros segundo o cartão, contando o codificador de visão, com a mesma arquitetura da versão 1.0, entrada de texto, imagem e vídeo, saída em texto e contexto de mais de 1 milhão de tokens. Os pesos estão no Hugging Face sob a licença Apache 2.0, em precisão completa e em duas variantes de 4 bits, INT4 e NVFP4, treinadas por destilação ciente da quantização a partir do modelo completo e acompanhadas de modelos de rascunho DFlash-2 para decodificação especulativa. Segundo a Meta, com o cache de contexto quantizado em 4 bits, 32 GB de RAM bastam para 1 milhão de tokens de contexto: a tabela do anúncio estima cerca de 22 GiB para os pesos e esse contexto, sem contar de 2,5 a 3,5 GiB de memória de execução, e diz que GPUs de 24 GiB comportam 512 mil tokens, ou 1 milhão com o codificador de visão na CPU. A empresa também publicou o muse-inference, motor de inferência local de código aberto. O cartão do modelo pede que o uso respeite, além da licença, a política de uso do Muse Glimmer, que proíbe, entre outros, o uso em atividades com risco de morte ou de dano físico, incluindo as ligadas à operação de infraestrutura crítica, e diz que o modelo não é destinado a menores de 18 anos. Na manhã de 19 de dezembro de 2026, no horário de Brasília, a versão 0.40.25 do Ollama listou nas notas a inclusão do Muse Glimmer 1.5.</p>
+            <p><strong>O que isso significa.</strong> O pacote foi desenhado para a máquina local: os pesos de 4 bits saem do treino, não de uma conversão posterior, e a Meta mede perda média de 2,0% no INT4 e de 1,3% no NVFP4 em relação ao modelo completo, numa média de 16 benchmarks. Segundo o cartão, o NVFP4 tem aceleração nativa nas GPUs NVIDIA Blackwell, e o INT4 em hardware com operações INT8 nativas, como os aceleradores neurais dos Apple M5 ou posteriores, GPUs NVIDIA anteriores à Blackwell, GPUs AMD e Intel e CPUs. O cartão, porém, chama de provisório o guia de primeiros passos até o suporte nativo chegar aos motores de inferência, e o guia avisa que a velocidade não será a ideal enquanto as mudanças nesses motores não forem incorporadas. Os ganhos sobre a versão 1.0 em avaliações de agentes, código e multimodalidade são os divulgados pela Meta, sem replicação independente. O próprio cartão lembra que, com os pesos abertos, as salvaguardas do modelo podem ser enfraquecidas ou removidas por ajuste fino ou outras modificações, e recomenda salvaguardas adicionais, como confirmação humana para ações irreversíveis, quando o modelo pode agir em sistemas reais.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um modelo com pesos Apache 2.0, feito para agentes e código, que segundo a Meta roda num Mac ou PC com uma única GPU de consumo, sem pagar por token a um provedor de API.</li><li><strong>Empresa média e B2B com dado sensível:</strong> rodar o agente na própria máquina ou no próprio datacenter mantém código e documentos dentro da empresa, desde que o uso respeite a política de uso que o cartão manda seguir.</li><li><strong>Empresa grande e B2B2C:</strong> a licença Apache 2.0 não traz limite de receita, mas a política de uso proíbe, entre outros, o uso em atividades com risco de morte ou de dano físico ligadas à operação de infraestrutura crítica e pede que os perigos conhecidos do sistema sejam informados aos usuários finais, o que exige revisão jurídica antes de embutir o modelo num produto.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que avaliam modelos de pesos abertos para agentes e código em máquina local ou em infraestrutura própria, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta para disponibilidade, licença, formatos e política de uso: anúncio da Meta, cartão do modelo e guia de primeiros passos no Hugging Face, e notas do Ollama 0.40.25. As avaliações, a perda média após a quantização e as estimativas de memória são medições da própria Meta, sem replicação independente.</p>
+            <p><strong>O que fazer.</strong> Testar o Muse Glimmer 1.5 numa máquina com GPU de 24 GiB ou mais, ou num Mac M4 ou M5 com 32 GB, usando a variante de 4 bits adequada ao hardware, NVFP4 em GPUs Blackwell e INT4 nos demais casos, com tarefas e repositórios da própria empresa, e comparar qualidade, velocidade e memória com o modelo em uso hoje, lembrando que a velocidade ainda não é a ideal enquanto o suporte nativo não chegar aos motores de inferência. Antes de ligar o modelo a ferramentas que agem em sistemas reais, pôr confirmação humana nas ações irreversíveis, como recomenda o cartão, e levar a política de uso ao jurídico se o modelo for embutido num produto.</p>
+            <p><strong>O que monitorar.</strong> A incorporação do suporte nativo ao llama.cpp, ao vLLM e ao SGLang, avaliações independentes do modelo e da perda após a quantização e mudanças na política de uso.</p>
+            <p class="fontes">Fontes: <a href="https://research.meta.ai/blog/muse-glimmer-1-5" target="_blank" rel="noopener">Muse Glimmer 1.5, anúncio da Meta</a> · <a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B" target="_blank" rel="noopener">Muse Glimmer 1.5 no Hugging Face, cartão do modelo</a> · <a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/GETTING_STARTED.md" target="_blank" rel="noopener">Guia de primeiros passos do Muse Glimmer 1.5</a> · <a href="https://github.com/ollama/ollama/releases/tag/v0.40.25" target="_blank" rel="noopener">Ollama 0.40.25, notas da versão</a></p>
+          </div>
+          <div class="sinal" id="claude-code-2-1-353">
+            <h3>2. Claude Code 2.1.353 libera skills de servidores MCP e muda hooks, chave em proxies e prazos</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou a versão 2.1.353 do Claude Code no fim da tarde de 18 de dezembro de 2026, no horário de Brasília. As skills fornecidas por servidores MCP, em beta desde a versão 2.1.332, passam a ter disponibilidade geral. Três mudanças de comportamento atingem quem administra o ambiente. <code>disableAllHooks</code>, <code>disableSkillShellExecution</code> e <code>&quot;skipWebFetchPreflight&quot;: false</code> definidos nas configurações do usuário passam a prevalecer sobre o <code>.claude/settings.json</code> do projeto, mas não sobre o <code>settings.local.json</code>. Hooks do tipo <code>mcp_tool</code> passam, em alguns casos, a bloquear a ação que guardam quando a conexão ou a sessão do servidor cai, e <code>&quot;onFailure&quot;: &quot;continue&quot;</code> no hook deixa a ação seguir. Com <code>ANTHROPIC_AUTH_TOKEN</code> e um <code>ANTHROPIC_BASE_URL</code> personalizado, o cabeçalho <code>x-api-key</code> passa a ser definido só por <code>ANTHROPIC_API_KEY</code>, <code>apiKeyHelper</code> ou um cabeçalho personalizado, e as notas pedem para definir um deles se o proxy responder 401. A versão também passa a recusar, no macOS e no Linux, comandos <code>find</code> com <code>-prune</code> e <code>-delete</code> na ferramenta Bash, que apagavam arquivos na pasta que o <code>-prune</code> deveria deixar de fora, e a avisar da aposentadoria do Claude Opus 4.1, que sai do Bedrock em 8 de janeiro de 2027 e já saiu da Vertex em 14 de setembro de 2026. As notas ainda anunciam que, a partir de 6 de janeiro de 2027, instalações nativas ficam na versão em uso quando um canal de release volta a uma versão anterior à 2.1.353, e que, no Claude Code na web, conexões de sessões na nuvem com servidores que só aceitam DSA ou o Diffie-Hellman original terminam em 4 de janeiro de 2027 ou depois.</p>
+            <p><strong>O que isso significa.</strong> Com a disponibilidade geral, um servidor MCP passa a distribuir skills fora da fase beta, e quem mantém esse servidor define parte das instruções que os agentes da equipe recebem. A mudança de precedência dá às configurações do usuário a palavra final sobre desligar hooks e a execução de shell em skills, mesmo quando o repositório traz outra configuração no <code>.claude/settings.json</code>; o <code>settings.local.json</code> continua acima delas. O hook <code>mcp_tool</code> que passa a bloquear quando o servidor cai favorece a segurança, mas pode parar fluxos que antes seguiam, e as notas não detalham em quais casos isso acontece. A mudança no <code>x-api-key</code> atinge quem passa o Claude Code por proxy ou gateway próprio com <code>ANTHROPIC_AUTH_TOKEN</code>: um 401 depois da atualização tem causa conhecida e correção indicada nas notas.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> skills mantidas num servidor MCP chegam a quem se conecta a ele, sem copiar arquivos de skill para cada repositório.</li><li><strong>Empresa média e B2B com dado sensível:</strong> desligar hooks ou a execução de shell em skills nas configurações do usuário passa a valer mesmo em repositórios cujo <code>.claude/settings.json</code> diz o contrário, salvo o que estiver no <code>settings.local.json</code>.</li><li><strong>Empresa grande e B2B2C:</strong> proxies e gateways que esperam o cabeçalho <code>x-api-key</code> podem passar a responder 401 quando o Claude Code usa <code>ANTHROPIC_AUTH_TOKEN</code> com endereço personalizado, e o Claude Opus 4.1 sai do Bedrock em 8 de janeiro de 2027.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que usam o Claude Code com servidores MCP, hooks, proxies ou gateways próprios, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas oficiais da versão 2.1.353 e da 2.1.332, que trouxe as skills de servidores MCP em beta. As notas não trazem medição dos efeitos das mudanças nem detalham em quais casos os hooks <code>mcp_tool</code> passam a bloquear.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar para a 2.1.353, testar em homologação o acesso por proxy ou gateway que usa <code>ANTHROPIC_AUTH_TOKEN</code> com <code>ANTHROPIC_BASE_URL</code> personalizado e, se ele responder 401, definir <code>ANTHROPIC_API_KEY</code>, <code>apiKeyHelper</code> ou um cabeçalho personalizado. Listar os hooks <code>mcp_tool</code> e decidir, um a um, se devem bloquear quando o servidor cai ou seguir com <code>&quot;onFailure&quot;: &quot;continue&quot;</code>. Revisar quais servidores MCP conectados fornecem skills e quem os mantém. Trocar o Claude Opus 4.1 por outro modelo onde ele ainda roda pelo Bedrock antes de 8 de janeiro de 2027.</p>
+            <p><strong>O que monitorar.</strong> Documentação sobre a precedência entre skills locais e skills de servidores MCP, os casos exatos em que os hooks <code>mcp_tool</code> bloqueiam e as próximas datas de aposentadoria de modelos.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.353" target="_blank" rel="noopener">Claude Code 2.1.353, notas da versão</a> · <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.332" target="_blank" rel="noopener">Claude Code 2.1.332, notas da versão com as skills de servidores MCP em beta</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Quantização treinada junto com o modelo</h2>
+          <p class="sub">Pesos de 4 bits que saem do treino perdem menos do que os arredondados depois.</p>
+          <p>Quantizar é guardar os pesos de um modelo com menos bits, por exemplo 4 em vez de 16, para que ele ocupe menos memória e leia menos dados a cada token gerado. O caminho mais comum é a quantização depois do treino: o modelo é treinado em precisão alta e, no fim, cada peso é arredondado para o valor de 4 bits mais próximo, dentro de um grupo de pesos que compartilha uma escala. Como o modelo nunca aprendeu a conviver com esse arredondamento, parte da qualidade se perde.</p><p>Na quantização ciente do treino, a precisão baixa é simulada durante uma fase de treino: as contas usam os pesos já arredondados, e o ajuste dos pesos compensa o erro que o arredondamento introduz. Na variante por destilação, que a Meta usou no Muse Glimmer 1.5, o modelo de 4 bits aprende a imitar as saídas do modelo em precisão completa, que faz o papel de professor. O resultado sai do treino já no formato final, e a Meta mede, numa média de 16 benchmarks, perda de 2,0% no INT4 e de 1,3% no NVFP4 em relação ao modelo completo.</p><p>Na prática, isso muda o cuidado com a conversão. O guia da Meta avisa que requantizar a partir de pesos já desquantizados, com grupos menores, arredonda de novo a grade aprendida e piora a perplexidade em cerca de 3%, e recomenda partir dos códigos de 4 bits publicados para gerar outros formatos. Ao comparar versões quantizadas de um mesmo modelo, vale perguntar de onde cada uma veio: do treino, de uma conversão do modelo completo ou de uma conversão feita sobre outra conversão.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>As versões 0.2.46 e 0.2.47 do editor Void, publicadas na noite de 19 de dezembro de 2026, no horário de Brasília, trazem nas notas só os links de instalação.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coletas automáticas de 19 de dezembro de 2026. A da manhã reuniu 945 itens: GitHub 165, arXiv 130, Hugging Face 85, blogs oficiais 217, X 140 e YouTube 208. A da noite reuniu 496 itens: GitHub 165, arXiv 246 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 23 repositórios de ferramentas de IA, dos quais 23 responderam, conferiu as versões publicadas até as 7 horas de 20 de dezembro de 2026, no horário de Brasília, e acrescentou 9 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.450 brutos, 1.260 após remover 190 itens repetidos ou já vistos, 110 na manhã e 80 na noite, 15 candidatos avaliados e dois publicados.</li><li>1450 itens brutos, 1260 novos depois de remover repetidos, 15 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da noite de 19 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data de publicação consistente e os de X eram páginas de perfil, sem posts datados, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.</li><li>Limitação: As avaliações, a perda após a quantização e as estimativas de memória do Muse Glimmer 1.5 são as divulgadas pela Meta, sem replicação independente, e o suporte nativo nos motores de inferência ainda depende de mudanças que, segundo o guia da Meta, não foram incorporadas a esses projetos.</li><li>Limitação: As notas do Claude Code 2.1.353 não detalham em quais casos os hooks <code>mcp_tool</code> passam a bloquear a ação quando a conexão com o servidor cai.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-19/"><small>&#8592; Edição anterior, 19 de dezembro de 2026</small>Pesos abertos com licença e ferramentas contidas</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
