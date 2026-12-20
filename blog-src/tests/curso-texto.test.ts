@@ -1133,15 +1133,19 @@ test('#321 pular, concluir e voltar pelo histórico separam a visita da primeira
   const start = lesson({day:0},browser);
   await start.el('[data-marcar]').onclick();
   const skipped = lesson({day:5},browser);
-  assert.match(skipped.el('#continuar').textContent,/Próxima aula pendente.*Dia 1/);
+  assert.equal(skipped.el('#continuar').hidden,true);
   await skipped.el('[data-marcar]').onclick();
+  // Concluir o Dia 5 leva ao Dia 6. Antes, o botão devolvia a pessoa ao Dia 1.
+  assert.equal(skipped.el('#continuar').hidden,false);
+  assert.match(skipped.el('#continuar').href,/\/dia\/dia-6\/$/);
+  assert.equal(skipped.el('#continuar').textContent,'Ir para o Dia 6');
   const home = lesson({landing:true},browser);
   const last = home.el('#retomar'), next = home.el('#continuar');
   assert.equal(last.hidden,false);
   assert.match(last.textContent,/última aula.*Dia 5/i);
   assert.match(last.href,/\/dia\/dia-5\/$/);
   assert.match(next.href,/\/dia\/dia-1\/$/);
-  assert.match(next.textContent,/pendente.*Dia 1/);
+  assert.equal(next.textContent,'Continuar no Dia 1');
   assert.equal(home.el('progress').value,2);
   start.restore();
   home.restore();
@@ -1294,6 +1298,14 @@ test('#321 uma visita inválida ou bloqueada não altera o progresso nem cria um
   assert.equal(values.get(key),JSON.stringify({[days[0]]:true}));
 });
 
+test('depois de concluir a última aula, o botão volta à primeira que ficou para trás',async()=>{
+  const values=new Map([[key,JSON.stringify(Object.fromEntries(days.filter((_,i)=>![3,9,30].includes(i)).map(d=>[d,true])))]]);
+  const end=lesson({day:30},{values});
+  await end.el('[data-marcar]').onclick();
+  assert.match(end.el('#continuar').href,/\/dia\/dia-3\/$/);
+  assert.equal(end.el('#continuar').textContent,'Ir para o Dia 3');
+});
+
 test('#321 o painel 31/31 acompanha a última marcação e a desmarcação na aula e na abertura',async()=>{
   const values=new Map([[key,JSON.stringify(Object.fromEntries(days.filter((_,i)=>i!==6).map(d=>[d,true])))]]);
   const tab=lesson({day:6},{values});
@@ -1302,11 +1314,10 @@ test('#321 o painel 31/31 acompanha a última marcação e a desmarcação na au
   for(const complete of [true,false,true]) {
     await mark.onclick();
     home.storage(key);
-    for(const page of [tab,home]) {
-      assert.equal(page.el('#curso-concluido').hidden,!complete);
-      assert.equal(page.el('#continuar').hidden,complete);
-      if(!complete) assert.match(page.el('#continuar').textContent,/pendente.*Dia 6/);
-    }
+    for(const page of [tab,home]) assert.equal(page.el('#curso-concluido').hidden,!complete);
+    assert.equal(tab.el('#continuar').hidden,true);
+    assert.equal(home.el('#continuar').hidden,complete);
+    if(!complete) assert.equal(home.el('#continuar').textContent,'Continuar no Dia 6');
     assert.equal(tab.el('#continuar').href,undefined);
     assert.equal(mark.disabled,false);
     checkAction(mark,complete);

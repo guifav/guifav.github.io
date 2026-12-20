@@ -1,120 +1,69 @@
-# Cinco exemplos de comunicação
+# Cinco textos de trabalho para comparar
 
-**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
+A empresa e as pessoas destes textos são inventadas.
 
-No Dia 11, compare um trecho de cada texto para escrever “Como eu comunico”.
-No Dia 13, use a versão do primeiro comunicado que está no pedido para
-resumir o resultado, o risco e a decisão. Os dois exercícios já trazem os
-trechos de que você precisa.
+Três textos funcionam e dois falham. Cada texto que falha vem com o motivo e com uma versão melhor, escrita com os mesmos fatos. Quem escreve dirige a operação de uma empresa de software que ajuda lojas a acompanhar entregas. O trimestre vai de julho a setembro.
 
----
+## Texto bom 1. Status do trimestre para a diretoria, 30 de setembro
 
-## Exemplo BOM 1 — status mensal de uma diretora de Operações
-
-> Outubro fechou com NPS subindo de 42 para 51 — primeira vez acima de
-> 50 em 18 meses. Dois movimentos: redução do TMA de 8 para 5 minutos e
-> o playbook novo de retenção que aplica desde o ticket.
+> O trimestre fecha com a resposta ao cliente em 3,2 horas, dentro da meta de até 4, e com 920 contatos novos por mês, acima da meta de 800.
 >
-> Risco pra novembro: a curva de contratação de SDR está atrasada — vamos
-> fechar o trimestre com 4 vagas em aberto se não acelerar. Detalho na
-> quinta.
+> O ponto fraco são os grandes clientes. A satisfação deles está em 42 e a meta é 55. O cancelamento mensal está em 1,8%, com meta de 1,2%. Só 27% dos grandes clientes usam o Portal do Cliente, e a meta é 40%.
 >
-> Resumo: estou movendo headcount aprovado de marketing pra inside sales
-> por 60 dias.
-
-**Por que funciona:** abre direto com o número que importa; nomeia duas
-ações específicas (TMA + playbook); risco com mitigação aplicada; fecha
-com decisão concreta.
-
----
-
-## Exemplo BOM 2 — comunicado de um head de Engenharia
-
-> A partir do próximo trimestre, Backend e Plataforma viram um único
-> time sob a Mariana. Motivo: estamos rodando duas squads sobre o mesmo
-> monorepo, com on-call separado e roadmaps que se atropelam toda
-> semana. A consolidação reduz handoffs e dá clareza de prioridade.
+> Contratamos 1 dos 5 vendedores previstos. A Júlia começa em 1º de outubro, na vaga que a diretoria aprovou em 10 de setembro.
 >
-> Ninguém é desligado, e o Felipe (que liderava Backend) assume um novo
-> escopo de DevX.
+> Qual desses números vocês querem abrir na próxima reunião?
+
+**Por que funciona.** Cada número vem ao lado da meta. O que foi bem e o que foi mal ficam em parágrafos separados, sem adjetivo. A última linha é uma pergunta que a diretoria consegue responder.
+
+## Texto bom 2. Comunicado interno sobre a TransLogix, 27 de agosto
+
+> A TransLogix cancelou o contrato em 20 de agosto. Ela representava 12% da nossa receita.
 >
-> Mariana e eu marcamos 1:1 com todo mundo dos dois times esta semana —
-> se a sua leitura for diferente da minha, é o momento de me dizer.
-
-**Por que funciona:** decisão na primeira frase; motivo factual (não
-político); o que muda + o que não muda; espaço aberto pra divergência
-sem ser passivo-agressivo.
-
----
-
-## Exemplo BOM 3 — postmortem de um diretor de Produto
-
-> Na quarta tivemos um problema na ingestão de eventos que durou 1h12 e
-> afetou parcialmente os relatórios de ~30% dos clientes. Causa
-> imediata: alteração no parser que não passou pela validação que
-> adicionamos em julho. Hot fix subiu na quarta à noite.
+> Em 15 de julho ela pediu 15% de desconto para renovar. Em 22 de julho, o Sérgio e eu decidimos não dar o desconto. A decisão foi nossa, e o atendimento fez o que estava combinado.
 >
-> O problema sistêmico não é a alteração — é que nosso review
-> automatizado tinha uma exceção criada há 9 meses pra outro contexto
-> que ninguém revogou. Removemos a exceção e adicionamos lembrete
-> trimestral pra revisar gates ativos.
+> Se você atende um grande cliente e ouviu um pedido parecido, me conte até sexta.
+
+**Por que funciona.** A notícia está na primeira frase, com a data e o tamanho da perda. Quem decidiu assume a decisão. O pedido final diz o que fazer e até quando.
+
+## Texto bom 3. Mensagem para a Lia, 17 de setembro
+
+> Lia, a diretoria aprovou a vaga em 10 de setembro. Você me pediu em 6 de agosto e cobrou em 3 de setembro, e tinha razão, porque eu demorei a trazer a resposta.
 >
-> Quem fez a alteração seguiu um caminho que nós deixamos aberto.
-
-**Por que funciona:** factual e numérico; distingue causa imediata vs
-sistêmica; ação concreta sem apontar pessoa; última frase desarma
-caça-bruxas.
-
----
-
-## Exemplo RUIM 1 — email apologético e vago
-
-> Oi pessoal, estou escrevendo pra atualizar vocês sobre o status do
-> projeto X. Como vocês sabem, tem sido um período intenso pro time e
-> tivemos alguns desafios. Estamos trabalhando arduamente pra superar
-> esses obstáculos e estimamos que vamos precisar de mais um tempo pra
-> entregar com a qualidade que vocês esperam. Sei que é frustrante e
-> peço desculpas pelo inconveniente. Qualquer dúvida, fico à disposição.
-
-**Por que é ruim:** "estou escrevendo" desperdiça abertura; "desafios"
-e "obstáculos" são vagos; "tempo" não é prazo; "qualidade que vocês
-esperam" é genérico; pedir desculpas em vez de oferecer ação concreta;
-fecho convidando dúvida sem dizer sobre o quê.
-
-**Versão melhor (em 3 linhas):**
-> Projeto X vai atrasar 2 semanas. Causa: 2 das 4 contratações de Q1
-> caíram em referência; estou recolocando interno e refazendo pipeline.
-> Nova data: 5 de junho. Reviso com vocês na próxima sexta.
-
----
-
-## Exemplo RUIM 2 — comunicado longo sem decisão
-
-> Time, gostaria de compartilhar uma reflexão sobre o trimestre. Tivemos
-> muitos aprendizados — alguns positivos, outros desafiadores. Os
-> resultados em algumas áreas vieram acima do esperado, especialmente
-> em produto, onde o lançamento do Hub foi um marco importante. Em
-> outras áreas, sentimos a pressão do mercado, com a perda de um
-> cliente Tier 1 que sabíamos ser estratégico.
+> Até a pessoa nova chegar, fica o que combinamos hoje: duas horas por dia reservadas para criação.
 >
-> Olhando pra frente, vamos focar em duas frentes principais: continuar
-> a evolução do produto e fortalecer a retenção do nosso base. Vamos
-> precisar do engajamento de todo mundo pra navegar esse momento. Tenho
-> certeza de que, juntos, vamos sair mais fortes deste trimestre.
+> O que precisa sair da sua agenda para essas duas horas existirem?
+
+**Por que funciona.** A mensagem começa pela resposta que a Lia esperava. O atraso é reconhecido com as datas, em uma frase. A pergunta final pede uma resposta prática.
+
+## Texto que falha 1. Status vago para a diretoria
+
+> Prezados, espero que estejam bem. Segue uma atualização sobre o trimestre. Foi um período intenso para o time, com muitos aprendizados e alguns desafios junto a clientes importantes. Seguimos trabalhando com empenho para superar os obstáculos e entregar a qualidade que vocês esperam. Qualquer dúvida, fico à disposição.
+
+**Por que falha.** O texto tem cinco frases e nenhum número ou data. “Desafios” e “obstáculos” escondem que a TransLogix cancelou. “Fico à disposição” encerra a mensagem sem pedir nada à diretoria.
+
+**Versão melhor.**
+
+> A TransLogix cancelou o contrato em 20 de agosto. Ela representava 12% da receita.
 >
-> Estou à disposição pra conversar individualmente.
+> A satisfação dos grandes clientes está em 42, com meta de 55. A resposta ao cliente ficou em 3,2 horas, dentro da meta de até 4.
+>
+> Quero dez minutos da próxima reunião para falar dos grandes clientes.
 
-**Por que é ruim:** "gostaria de compartilhar uma reflexão" é
-auto-importante; nenhum número; "alguns aprendizados positivos, outros
-desafiadores" não diz nada; "continuar evolução + fortalecer retenção"
-não tem ação; "engajamento de todo mundo" é exortação vazia; "juntos
-vamos sair mais fortes" é frase de motivação genérica; "estou à
-disposição" sem dizer pra quê.
+## Texto que falha 2. Comunicado longo que esconde a notícia
 
-**Versão melhor (em 5 linhas):**
-> O trimestre foi misto. Hub lançou no prazo (verde); TransLogix
-> cancelou (vermelho, perdemos 12% da receita de CS). Q2: vamos
-> blindar Tier 1 com o playbook de retenção (Pedro lidera) e expandir
-> o motor de growth (Lia, com a vaga nova). Pra isso, vou precisar que
-> Aline absorva 30% do que era responsabilidade do Pedro nas próximas
-> 6 semanas. Conversamos individualmente esta semana.
+> Time, gostaria de compartilhar uma reflexão sobre as últimas semanas. Tivemos muitos aprendizados, alguns positivos e outros desafiadores. O lançamento do Portal do Cliente foi um marco importante, e ao mesmo tempo sentimos a pressão do mercado com a saída de um cliente estratégico.
+>
+> Olhando para a frente, vamos seguir evoluindo o produto e fortalecendo o relacionamento com a nossa base. Conto com o engajamento de todos para atravessarmos este momento. Tenho certeza de que, juntos, sairemos mais fortes!
+>
+> Fico à disposição para conversar.
+
+**Por que falha.** O cancelamento aparece só no fim do primeiro parágrafo, sem o nome do cliente, sem data e sem número. Ninguém fica sabendo quem decidiu o quê. O texto pede “engajamento” e deixa cada pessoa sem saber o que fazer.
+
+**Versão melhor.**
+
+> A TransLogix cancelou o contrato em 20 de agosto. Ela representava 12% da nossa receita. Em 22 de julho, o Sérgio e eu decidimos não dar os 15% de desconto que ela pediu para renovar.
+>
+> O Portal do Cliente entrou no ar em 29 de julho, duas semanas antes do previsto.
+>
+> Se você atende um grande cliente e ouviu um pedido de desconto, me conte até sexta.

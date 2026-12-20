@@ -1,177 +1,66 @@
-# Relatos semanais do primeiro trimestre de 2026
+# Status semanais do terceiro trimestre
 
-**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
+A empresa e as pessoas deste arquivo são inventadas.
 
-No Dia 26, localize nas 12 semanas a decisão sobre o desconto, o cancelamento
-e o comunicado interno. Confira as datas nos [eventos do trimestre](eventos-trimestre.md).
+Treze status de quem dirige a operação, um por semana, enviados à diretoria entre julho e setembro.
 
----
+## Semana 1 (1 a 4 de julho)
 
-## Semana 1 (5 jan)
+O trimestre começou com 12 metas combinadas com o time. O Portal do Cliente está previsto para 12 de agosto. Dois candidatos a vendedor foram reprovados na checagem de referências.
 
-Q1 abriu forte. Hub entrou em sprint final — Marcos prevê lançamento na
-Semana 4 (cronograma original era Semana 6).
+## Semana 2 (7 a 11 de julho)
 
-**Entregas:** kickoff dos OKRs Q1 com o time; plano de contratação SDR
-aprovado pela diretoria.
+Terceiro candidato a vendedor reprovado na checagem de referências. Nenhuma das cinco vagas está preenchida. A satisfação dos grandes clientes está em 48, para um alvo de 55. Em 8 de julho a principal concorrente lançou um portal parecido com o nosso.
 
-**Riscos:** none formal — mas Pedro flagged que NPS Tier 1 caiu 2pp em
-dezembro. Pediu pra ele monitorar mais de perto.
+## Semana 3 (14 a 18 de julho)
 
-**Próxima semana:** revisar plano da Lia pra growth motor.
+Em 15 de julho a TransLogix pediu 15% de desconto para renovar o contrato. Ela representa 12% da nossa receita. Levo a decisão ao Sérgio na semana que vem.
 
----
+## Semana 4 (21 a 25 de julho)
 
-## Semana 2 (12 jan)
+Em 22 de julho, o Sérgio e eu decidimos não dar o desconto à TransLogix. O motivo: se ela levar 15%, os outros grandes clientes pedem o mesmo. O risco é ela cancelar quando o contrato vencer, em agosto.
 
-Status normal.
+## Semana 5 (28 de julho a 1º de agosto)
 
-**Entregas:** plano de growth da Lia aprovado; primeira contratação SDR
-iniciada (4 candidatos em pipeline).
+O Portal do Cliente entrou no ar em 29 de julho, duas semanas antes do previsto. A campanha de divulgação saiu em 1º de agosto. Os contatos novos seguem acima do alvo de 800 por mês.
 
-**Riscos:** ainda none. NPS estável.
+## Semana 6 (4 a 8 de agosto)
 
-**Próxima semana:** sprint review do Hub.
+Quarto candidato a vendedor reprovado. A Lia pediu uma vaga de vendedor experiente e eu fiquei de levar o pedido à diretoria. A CargoMax, que representa 9% da receita, renovou por dois anos sem pedir desconto. A satisfação dos grandes clientes caiu para 45. O plano de carreira da Aline foi fechado.
 
----
+## Semana 7 (11 a 15 de agosto)
 
-## Semana 3 (19 jan)
+Semana sem mudança nas metas. A análise da Roberta mostrou que os grandes clientes que usam o Portal dão nota 68 de satisfação, e a média de todos os grandes clientes é 45.
 
-Hub em final de polish. Marcos confiante.
+## Semana 8 (18 a 22 de agosto)
 
-**Entregas:** sprint review do Hub, sem bloqueios.
+A TransLogix cancelou o contrato em 20 de agosto. Perdemos 12% da receita. Comunico o cancelamento ao time na semana que vem.
 
-**Riscos:** primeiro candidato SDR reprovado em referência.
+## Semana 9 (25 a 29 de agosto)
 
-**Próxima semana:** lançamento do Hub.
+O comunicado interno sobre a TransLogix saiu em 27 de agosto. A satisfação dos grandes clientes caiu para 42.
 
----
+## Semana 10 (1 a 5 de setembro)
 
-## Semana 4 (26 jan)
+Em 3 de setembro a Lia cobrou o pedido de vaga. Eu ainda não tinha levado à diretoria. O pedido entra na reunião de 10 de setembro.
 
-**Hub lançado.** 50% mais rápido que estimado. Adoção semana 1: 12%.
+## Semana 11 (8 a 12 de setembro)
 
-**Entregas:** Hub no ar; comunicado interno bem recebido.
+Em 10 de setembro a diretoria aprovou uma vaga de vendedor experiente. Foram cinco semanas entre o pedido da Lia e a aprovação.
 
-**Riscos:** segundo candidato SDR reprovado. Lia começou a expressar
-preocupação com timeline.
+## Semana 12 (15 a 19 de setembro)
 
-**Próxima semana:** começar plano de retenção Tier 1 (ataca NPS).
+A vaga foi comunicada à Lia em 17 de setembro. Há três candidatos na entrevista final. O Pedro visitou três dos cinco maiores clientes, e os três pediram para conhecer o Portal.
 
----
+## Semana 13 (22 a 30 de setembro)
 
-## Semana 5 (2 fev)
+A Júlia foi contratada em 24 de setembro e começa em 1º de outubro.
 
-Hub estabilizado. Adoção em 18%.
+Fechamento do trimestre:
 
-**Entregas:** análise de dados da Roberta — TMA é correlato dominante
-de churn. Vamos focar aí.
-
-**Riscos:** terceiro candidato SDR reprovado. Lia formalmente trouxe
-o tema "sobrecarga do squad".
-
-**Próxima semana:** escalar com diretoria a vaga adicional.
-
----
-
-## Semana 6 (9 fev)
-
-Diretoria não respondeu ainda sobre vaga.
-
-**Entregas:** alerta automático de TMA implementado. Adoção Hub em 22%.
-
-**Riscos:** TransLogix flagged. Pedro relatou que eles pediram desconto
-de 15% pra renovar.
-
-**Próxima semana:** revisar política de descontos com Marcus (CFO).
-
----
-
-## Semana 7 (16 fev)
-
-**Reunião com CFO sobre TransLogix.** Decisão: não dar desconto. Aposta
-em segurar pelo TMA.
-
-**Entregas:** política de descontos revisada com CFO. NPS subiu 1pp
-(provável noise mas anotado).
-
-**Riscos:** quarto candidato SDR reprovado. Tema vai pra escala formal.
-
-**Próxima semana:** apresentar pra diretoria a fragilidade do squad de
-growth.
-
----
-
-## Semana 8 (23 fev)
-
-Apresentei pra diretoria. Resposta: "vamos discutir em Q2 planning."
-
-**Entregas:** decisão sobre TransLogix mantida; comunicada ao Pedro.
-
-**Riscos:** **TransLogix cancelou.** Anuncio interno na semana 9 (cliente
-Tier 1 — afeta 12% da receita de Customer Success).
-
-**Próxima semana:** comunicado interno + plano de mitigação.
-
----
-
-## Semana 9 (1 mar)
-
-**Pior semana do trimestre.** TransLogix anunciado internamente. Lia
-voltou ao tema da sobrecarga — perguntou se eu tinha falado com a
-diretoria. Sim, mas resposta ainda pendente.
-
-**Entregas:** comunicado interno do cancelamento — bem recebido,
-mas o moral caiu.
-
-**Riscos:** Lia mencionou que estava recebendo mensagens de recrutador
-no LinkedIn. **Sinal de retenção.**
-
-**Próxima semana:** prioridade absoluta: fechar a vaga de growth.
-
----
-
-## Semana 10 (8 mar)
-
-Diretoria aprovou a vaga de growth (uma — não foi a expansão completa
-que pedimos).
-
-**Entregas:** vaga aprovada e publicada; revisão de pipeline de
-candidatos.
-
-**Riscos:** moral do time ainda baixo. Felipe (Hub) perguntou sobre
-próximo step de carreira — não tinha resposta pronta.
-
-**Próxima semana:** processo de hiring acelerado.
-
----
-
-## Semana 11 (15 mar)
-
-Hiring em curso. 3 candidatos em entrevista final.
-
-**Entregas:** análise de conversion da Roberta saiu — vamos atacar
-funil de Tier 2 no Q2.
-
-**Riscos:** NPS Tier 1 estabilizou em 44 (era 42). Não é vitória mas
-é recuperação.
-
-**Próxima semana:** decisão de hiring na próxima sexta.
-
----
-
-## Semana 12 (22 mar — fim de Q1)
-
-**Hiring fechado.** Júlia entra na Semana 1 de Q2 como Growth Marketer
-(função mais sênior do que SDR; foi a recalibragem possível depois das
-falhas de referência).
-
-**Entregas:** Q1 fechado. OKR resumo: O1 vermelho (TransLogix puxou),
-O2 amarelo (vaga fechou tarde mas fechou), O3 verde (Hub lançou),
-O4 vermelho (carreira do time atrasou). Comuniquei ao time com
-honestidade.
-
-**Riscos pra Q2:** retenção de Lia; rumo do Tier 1 sem TransLogix;
-plano de carreira atrasado pode pesar.
-
-**Próxima semana:** Q2 planning + QBR.
+- Satisfação dos grandes clientes: 42, para um alvo de 55.
+- Cancelamento mensal de clientes: 1,8%, para um limite de 1,2%.
+- Tempo de resposta ao cliente: 3,2 horas, para um limite de 4.
+- Contatos novos por mês: 920, para um alvo de 800.
+- Vendedores contratados: 1, para um alvo de 5.
+- Grandes clientes que usam o Portal: 27%, para um alvo de 40%.

@@ -7,7 +7,7 @@
 //
 // Este arquivo:
 // - mostra o card de consentimento (texto explicativo, link para a política e botões Aceitar e Recusar; em
-//   /privacidade/ aparece no rodapé e no ChatGPT no dia a dia ocupa espaço na própria página) enquanto não
+//   /privacidade/ aparece como barra discreta no rodapé para não cobrir a leitura da política) enquanto não
 //   há escolha válida;
 // - grava a escolha em localStorage "consent-v1" ({v: "granted"|"denied", t: epoch ms}), válida por 365 dias;
 // - Aceitar: consent update granted (se a sessão já está identificada, concede só analytics_storage e mantém
@@ -42,7 +42,6 @@
   var ALL = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'];
   var banner = null;
   var parts = null; // q, policy, yes, no
-  var isCourse = d.documentElement.getAttribute('data-curso-texto') === 'chatgpt-no-dia-a-dia';
   var isModal = false;
   var prevFocus = null;
 
@@ -146,13 +145,10 @@
 
   function hide() {
     if (!banner || banner.hidden) return;
-    var returnFocus = isModal || (isCourse && banner.contains(d.activeElement));
     banner.hidden = true;
     var restore = prevFocus;
     prevFocus = null;
-    if (!returnFocus) return;
-    if (isCourse && !restore) restore = d.querySelector('nav[aria-label="Principal"] a[href]');
-    if (restore && restore !== d.body) focusEl(restore);
+    if (isModal && restore && restore !== d.body) focusEl(restore);
   }
 
   function notify(v) {
@@ -194,12 +190,12 @@
     }
   }
 
-  function show(opener) {
+  function show() {
     var wasHidden = !banner || banner.hidden;
     if (!banner) {
-      var bar = isCourse || isPolicyPage();
+      var bar = isPolicyPage();
       isModal = !bar;
-      banner = el('div', { 'class': bar ? 'consent consent-bar' : 'consent', role: isCourse ? 'region' : 'dialog', 'aria-live': 'polite' });
+      banner = el('div', { 'class': bar ? 'consent consent-bar' : 'consent', role: 'dialog', 'aria-live': 'polite' });
       if (isModal) banner.setAttribute('aria-modal', 'true');
       var card = el('div', { 'class': 'consent-card' }, banner);
       var p = el('p', {}, card);
@@ -211,17 +207,7 @@
       parts.no = el('button', { type: 'button', 'class': 'consent-no' }, btns);
       parts.yes.addEventListener('click', function () { choose('granted'); });
       parts.no.addEventListener('click', function () { choose('denied'); });
-      if (!isCourse) d.body.appendChild(banner);
-    }
-    if (isCourse) {
-      // Na primeira visita a barra vem antes do conteúdo. O link Cookies
-      // traz a mesma barra para junto do rodapé, mesmo se já estiver aberta.
-      if (opener) {
-        prevFocus = opener;
-        d.body.appendChild(banner);
-      } else {
-        d.body.prepend(banner);
-      }
+      d.body.appendChild(banner);
     }
     if (isModal && wasHidden) {
       var cur = d.activeElement;
@@ -229,7 +215,7 @@
     }
     paint();
     banner.hidden = false;
-    if (isModal || (isCourse && opener)) focusEl(parts.yes);
+    if (isModal) focusEl(parts.yes);
   }
 
   d.addEventListener('keydown', function (e) {
@@ -258,7 +244,7 @@
     var a = t && t.closest ? t.closest('[data-consent-open]') : null;
     if (a) {
       if (e.preventDefault) e.preventDefault();
-      show(a);
+      show();
       return;
     }
     // Depois do handler do seletor de idioma (que roda no próprio botão), o texto acompanha.

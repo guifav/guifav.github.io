@@ -891,7 +891,10 @@ test('#321 sem conta recebe os 31 diários sem alegação de progresso em nenhum
   assert.equal(new Set(s.mensagens.map(m => m.body.subject)).size, 31);
   assert.equal(new Set(s.mensagens.map(m => m.body.text.split('\n\n').slice(2, -7).join(' '))).size, 31);
   for (const parte of ['text', 'html', 'subject']) {
-    assert.equal(s.mensagens.filter(({body}) => /\b0 de 31|progresso|completou|concluí|marcad|praticou|sem praticar/i.test(body[parte])).length, 0, parte);
+    // O texto da aula pode falar em "data marcada". A alegação só conta no texto do próprio email.
+    const alegam = s.mensagens.filter(({body}, n) => /\b0 de 31|progresso|completou|concluí|marcad|praticou|sem praticar/i
+      .test([AULAS[n].titulo, AULAS[n].orientacao, AULAS[n].regra].reduce((t, trecho) => t.replaceAll(trecho, ''), body[parte])));
+    assert.deepEqual(alegam.map(m => m.body.subject), [], parte);
   }
   for (const [n, {body}] of s.mensagens.entries()) {
     assert.ok(body.html.includes(AULAS[n].url) && body.text.includes(AULAS[n].url));
@@ -947,7 +950,7 @@ test('#321 a aula recém-marcada e a primeira pendente podem estar fora de ordem
     for (const parte of [body.text, body.html]) {
       const texto = parte.replaceAll('&quot;', '"');
       assert.ok(texto.includes(marcada.titulo) && texto.includes(destino.titulo));
-      assert.ok(texto.includes((n+2) + ' de 31') && /próxima aula pendente/i.test(texto));
+      assert.ok(texto.includes((n+2) + ' de 31') && /A próxima é Dia/.test(texto));
       assert.ok(texto.includes('Abrir a aula do Dia ' + (proxima-1)) && texto.includes(destino.url));
       assert.ok(!/feira de livros|peça ao ChatGPT|\baula \d+\b/i.test(texto));
     }
@@ -1056,7 +1059,7 @@ test('#321 autorização legada sem transporte usa o formato atual uma única ve
   await Promise.all([s.rodada(), s.rodada()]);
   assert.equal(s.mensagens.length, 1);
   assert.equal(s.mensagens[0].id, createHash('sha256').update([CHATGPT, um, 'boas-vindas'].join('\n')).digest('hex'));
-  assert.deepEqual(s.envios().map(e => [e.chave, e.versao_email, e.estado, e.tentativas]), [['boas-vindas', 1, 'enviado', 1]]);
+  assert.deepEqual(s.envios().map(e => [e.chave, e.versao_email, e.estado, e.tentativas]), [['boas-vindas', 2, 'enviado', 1]]);
   assert.equal(s.inscricoes()[0].proxima_aula, 2);
 });
 
@@ -1084,31 +1087,25 @@ test('#321 autorização legada expira às 24 horas mesmo com envios desligados 
   assert.deepEqual(s.envios(), vencidos);
 });
 
-test('#321 retry sem medição preserva o formato antigo quando o destino ganha duração', async () => {
+test('reserva da versão 1 ainda aberta no deploy sai e repete com o modelo antigo', async () => {
   const s = montar();
-  s.inscrever();
-  const original = AULAS[0];
-  try {
-    AULAS[0] = { ...original };
-    delete AULAS[0].durationMinutes;
-    s.responder(falha);
-    await capturaErros(s.rodada);
-    const [primeira] = s.mensagens;
-    assert.equal(s.envios()[0].dados_aula, JSON.stringify({
-      dia: original.dia, titulo: original.titulo, orientacao: original.orientacao,
-    }));
-    for (const parte of [primeira.body.html, primeira.body.text]) {
-      assert.doesNotMatch(parte, /Prática principal|\d+\s*min(?:utos?)?\b/i);
-    }
-    AULAS[0].durationMinutes = 12;
-    s.avancar(RODADA);
-    s.responder(() => new Response('{}'));
-    await s.rodada();
-    assert.equal(s.mensagens.length, 2);
-    mesmosBytes(primeira, s.mensagens[1]);
-  } finally {
-    AULAS[0] = original;
-  }
+  s.inscrever(um, null);
+  const inicio = new Date(START).toISOString();
+  s.raw.prepare(`INSERT INTO curso_email_envio
+    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,versao_email)
+    VALUES (?,?,'boas-vindas:autorizar','reservado',1,?,?,'boas-vindas',1,0,1)`).run(CHATGPT, um, inicio, inicio);
+  s.avancar(RODADA);
+  s.responder(falha);
+  await capturaErros(s.rodada);
+  const [primeira] = s.mensagens;
+  assert.match(primeira.body.text, /Prática principal · \d+ min no teste em voz alta/);
+  assert.doesNotMatch(primeira.body.text, /A regra de hoje/);
+  s.avancar(RODADA);
+  s.responder(() => new Response('{}'));
+  await s.rodada();
+  assert.equal(s.mensagens.length, 2);
+  mesmosBytes(primeira, s.mensagens[1]);
+  assert.deepEqual(s.envios().map(e => [e.versao_email, e.estado]), [[1, 'enviado']]);
 });
 
 test('#321 retry preserva a duração da primeira pendência após mudança e remoção', async () => {
@@ -1131,7 +1128,7 @@ test('#321 retry preserva a duração da primeira pendência após mudança e re
     assert.doesNotMatch(primeira.body.subject, /\d+\s*min/i);
     for (const parte of [primeira.body.text, primeira.body.html]) {
       assert.ok(parte.includes(pendente.url));
-      assert.match(parte, /Próxima aula pendente · Dia 1\b.*?Prática principal · 7 min no teste em voz alta.*?Abrir a aula do Dia 1\b/s);
+      assert.match(parte, /A próxima é Dia 1\b.*?A aula leva 7 min\..*?Abrir a aula do Dia 1\b/s);
       assert.doesNotMatch(parte, /15 min/);
     }
     AULAS[1].durationMinutes = 11;
@@ -1161,7 +1158,7 @@ test('#321 retry em outra instância do módulo usa a versão, o dia e os bytes 
   await capturaErros(async () => { await s.aula(6); });
   const [reserva] = s.envios();
   const [primeira] = s.mensagens;
-  assert.equal(reserva.versao_email, 1);
+  assert.equal(reserva.versao_email, 2);
   assert.equal(reserva.aulas_marcadas, 33);
   assert.equal(reserva.dia_id, AULAS[1].id);
   assert.equal(reserva.payload_sha256, createHash('sha256').update(primeira.bytes).digest('hex'));
@@ -1365,7 +1362,7 @@ test('#321 alerta agregado sobre versões incompatíveis, sem reenviar nem expor
 });
 
 for (const tipo of ['aula','nudge'] as const) {
-  test('#321 nova instância após mudança de catálogo repete dia, títulos, orientação e aviso de ' + tipo, async () => {
+  test('#321 nova instância após mudança de catálogo repete dia, títulos, orientação e regra de ' + tipo, async () => {
     const s = montar();
     s.inscrever();
     await sincronizar(s, 15);
@@ -1374,11 +1371,10 @@ for (const tipo of ['aula','nudge'] as const) {
     const antes = structuredClone(dias);
     try {
       const anterior = {
-        titulo: 'GPT Preparador de 1:1', aviso: true,
-        orientacao: 'Compare a pauta sugerida para a reunião com as notas fictícias da Lia. Que pergunta faz sentido à luz do que ela contou?',
+        titulo: 'Título anterior', durationMinutes: 99,
+        orientacao: 'Chamada anterior da aula.', regra: 'Regra anterior da aula.',
       };
       Object.assign(dias[0], anterior);
-      delete dias[0].durationMinutes;
       s.responder(falha);
       await capturaErros(async () => {
         if (tipo === 'aula') await s.aula(24);
@@ -1386,9 +1382,8 @@ for (const tipo of ['aula','nudge'] as const) {
       });
       const [primeira] = s.mensagens;
       for (const parte of [primeira.body.text, primeira.body.html]) {
-        assert.ok(parte.includes(anterior.titulo) && parte.includes('GPTs personalizados'));
-        assert.doesNotMatch(parte, /Prática principal|\d+\s*min(?:utos?)?\b/i);
-        if (tipo === 'nudge') assert.ok(parte.includes(anterior.orientacao));
+        assert.ok(parte.includes(anterior.titulo) && parte.includes('A aula leva 99 min.'));
+        if (tipo === 'nudge') assert.ok(parte.includes(anterior.orientacao) && parte.includes(anterior.regra));
       }
       if (tipo === 'aula') assert.ok(primeira.body.subject.includes(dias[1].titulo));
       const e = s.envios()[0];
@@ -1396,7 +1391,6 @@ for (const tipo of ['aula','nudge'] as const) {
       Object.assign(dias[0], antes[0]);
       assert.notEqual(dias[0].titulo, anterior.titulo);
       assert.notEqual(dias[0].orientacao, anterior.orientacao);
-      assert.equal(dias[0].aviso, false);
       for (const d of dias) Object.assign(d, {id:'novo-id', dia:'Outro dia', url:'https://example.org/outra/'});
       dias[1].titulo = 'Outro título';
       s.avancar(DIA - 1);

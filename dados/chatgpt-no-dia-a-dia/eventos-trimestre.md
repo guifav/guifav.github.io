@@ -1,73 +1,27 @@
-# Eventos do primeiro trimestre de 2026
+# Eventos do terceiro trimestre
 
-**Use apenas os dados fictícios deste exercício. Deixe os documentos de trabalho de fora.**
+A empresa e as pessoas deste arquivo são inventadas.
 
-No Dia 26, compare as datas abaixo com os [relatos das 12 semanas](status-semanal-ficticio-trimestre.md).
-Use só esses dois arquivos para preparar a reunião da diretoria.
+O que aconteceu fora da rotina do time entre julho e setembro, anotado por quem dirige a operação.
 
----
+## Clientes
 
-## Mercado / setor
+- 15 de julho: a TransLogix, que representa 12% da receita, pede 15% de desconto para renovar o contrato.
+- 22 de julho: o Sérgio, diretor financeiro, e eu decidimos não dar o desconto.
+- 5 de agosto: a CargoMax, que representa 9% da receita, renova por dois anos sem pedir desconto.
+- 20 de agosto: a TransLogix cancela o contrato.
+- 27 de agosto: sai o comunicado interno sobre o cancelamento.
+- 18 de setembro: três grandes clientes pedem para conhecer o Portal do Cliente, depois das visitas do Pedro.
 
-### Janeiro
-- **Concorrente direto (Acme Inc) lançou feature análoga ao Hub** em 8
-  de janeiro — uma semana antes do nosso plano. Imprensa especializada
-  comparou os dois lançamentos; Acme saiu favorecido por timing.
-- **Mudança de regulamentação fiscal** sobre serviços B2B SaaS — alíquota
-  de ISS subiu de 2% para 5% em SP e RJ. Impacto direto na margem de
-  contratos Tier 1.
+## Mercado
 
-### Fevereiro
-- **Vazamento de dados na Aurora Logistics** (player médio do setor)
-  gerou onda de auditorias internas em todos os Tier 1 de varejo e
-  logística. Nossos contratos com TransLogix e CargoMax passaram por
-  revisão extraordinária — TransLogix usou isso como argumento pra
-  pedir desconto.
-- **Saída do CMO da Acme** (concorrente) abriu janela competitiva — não
-  capitalizamos diretamente porque estávamos travados no squad de
-  growth.
+- 8 de julho: a principal concorrente lança um portal parecido com o nosso, três semanas antes do nosso.
+- 12 de setembro: a mesma concorrente anuncia um aumento de preço de 10% a partir de janeiro.
 
-### Março
-- **Conferência setorial (LogTech 2026, BH)** trouxe Hub pra atenção do
-  mercado. Cobertura positiva mas leve — saiu menção em 2 das 5
-  reportagens principais.
-- **Reorganização na Acme** colocou um novo VP de Produto que tinha
-  vindo da Stripe — risco competitivo durante o Q2.
+## Dentro da empresa
 
----
-
-## Stakeholders / clientes
-
-### Janeiro-Fevereiro
-- **TransLogix** (Tier 1, ~12% da receita de CS): pediu desconto de 15%
-  pra renovar; negamos; cancelaram em 25 de fevereiro. Comunicado
-  interno: 1 de março.
-- **CargoMax** (Tier 1, ~9% da receita de CS): também passou por
-  auditoria pós-Aurora mas decidiu renovar sem desconto. Risco
-  contingente.
-
-### Março
-- **Banco Vela** (Tier 2, ~3% da receita) ampliou contrato — uma boa
-  notícia que não compensa a perda da TransLogix em ARR mas mostra que
-  Tier 2 está respondendo.
-
----
-
-## Internos não-do-time
-
-### Janeiro
-- **Marcus (CFO)** revisou política de descontos no final de jan —
-  decisão de não dar desconto pra TransLogix foi calibrada com ele.
-- **Aprovação do squad de growth (vaga única)** demorou 5 semanas pra
-  sair — atrasou contratação que poderia ter aliviado sobrecarga da
-  Lia.
-
-### Fevereiro
-- **Pedro (Head de CS)** declinou oferta de outra empresa em fev — não
-  trouxe pra mim, soube por um par. Sinal de retenção mas não
-  conversado.
-
-### Março
-- **Felipe (Designer sênior)** abriu conversa sobre próximo nível de
-  carreira (sênior → principal). Não tinha resposta pronta — fica como
-  débito de Q2.
+- 29 de julho: o Portal do Cliente entra no ar, duas semanas antes da data prevista, que era 12 de agosto.
+- 6 de agosto: a Lia pede uma vaga de vendedor experiente.
+- 10 de setembro: a diretoria aprova a vaga.
+- 10 de setembro: o Felipe pergunta qual é o próximo passo da carreira dele. A resposta ficou prometida para outubro.
+- 24 de setembro: a Júlia é contratada para a vaga e começa em 1º de outubro.

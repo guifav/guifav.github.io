@@ -336,24 +336,25 @@
         resume.textContent = '';
       } else {
         resume.href = lessonUrl(last);
-        resume.textContent = 'Retomar a última aula visitada · Dia ' + last;
+        resume.textContent = 'Voltar à última aula aberta · Dia ' + last;
       }
-      next.className = last < 0 ? 'acao' : '';
     }
-    const first = done ? ids.findIndex((_,n) => !done.has(n+1)) : -1;
+    // Na aula, o botão só aparece depois da conclusão e segue adiante a
+    // partir dela. Quem pulou uma aula volta a ela só quando o resto acabar.
+    const here = mark ? Number(mark.dataset.marcar) : 0;
+    const pending = done ? ids.flatMap((_,n) => done.has(n+1) ? [] : [n]) : [];
+    const first = pending.find(n => n >= here) ?? pending[0] ?? -1;
     completedCourse.hidden = done?.size !== ids.length;
-    next.hidden = first < 0 && (!!done || !!mark);
-    if (first < 0) {
+    next.hidden = mark ? first < 0 || !done.has(here) : first < 0 && !!done;
+    if (first < 0 || next.hidden) {
       if (next.hidden) next.removeAttribute('href');
       else next.href = '#aulas';
       next.textContent = next.hidden ? '' : 'Escolher aula';
       return;
     }
-    const here = mark && Number(mark.dataset.marcar) === first+1;
-    if (here) next.removeAttribute('href');
-    else next.href = lessonUrl(first);
-    next.textContent = resume && last < 0 && !done.size ? 'Começar pelo Dia 0'
-      : 'Próxima aula pendente · Dia ' + first + (here ? ' (esta aula)' : '');
+    next.href = lessonUrl(first);
+    next.textContent = mark ? 'Ir para o Dia ' + first
+      : last < 0 && !done.size ? 'Começar pelo Dia 0' : 'Continuar no Dia ' + first;
   }
 
   function visit() {
