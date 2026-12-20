@@ -379,6 +379,8 @@ test('Obrigatório #7: falha em cada passo da API do LinkedIn leva ao fallback s
       const body = await res.json();
       assert.equal(body.fallback, true);
       assert.equal(body.etapa, falha.etapaResp);
+      // Só a etapa final pode ter publicado: nas anteriores, repetir é seguro.
+      assert.equal(body.possivelmente_publicado, falha.nome === 'post' ? true : undefined, `${falha.nome}:${modo}`);
       const joined = logs.join('\n');
       assert.ok(logs.length >= 1, `${falha.nome}:${modo} deve logar erro sanitizado`);
       assert.ok(!joined.includes(ACCESS_TOKEN), 'access_token vazou no log');

@@ -301,6 +301,8 @@ interface SetupOpts {
   catalogo?: CatEntry[];
   certificados?: CertMock[];
   linkedinAtivo?: boolean;
+  /** Troca funções de assets/certificado.js (a imagem e a publicação dependem do navegador). */
+  certStub?: Record<string, unknown>;
   chatProgresso?: { inscrito: boolean; aulas: number[] };
   cursoProgresso?: { inscrito: boolean; aulas: number[] };
   radarXml?: string;
@@ -810,6 +812,7 @@ function setupConta(opts: SetupOpts = {}) {
 
   vm.createContext(ctx);
   vm.runInContext(CERT_SRC, ctx);
+  Object.assign(ctx.guifavCertificado as object, opts.certStub ?? {});
   vm.runInContext(CONTA_SRC, ctx);
 
   return {
@@ -822,6 +825,7 @@ function setupConta(opts: SetupOpts = {}) {
     fetchCalls,
     timers,
     activeElement: () => activeEl,
+    blur: () => { activeEl = null; },
     keydown: (key: string, extra: Record<string, unknown> = {}) => {
       let prevented = false;
       for (const fn of docHandlers.keydown ?? []) {
@@ -3906,6 +3910,125 @@ test('certificado (#305): sair da conta esvazia a folha de impressão, e a folha
   const impressao = css.slice(css.indexOf('@media print'));
   assert.match(impressao, /body:has\(\.cert-print-card\) :is\(#conta-page,/);
   assert.doesNotMatch(impressao, /^\s*#conta-page/m);
+});
+
+test('certificado (#305): tirar do ar e republicar devolve o foco ao botão, sem tomar o foco de quem já saiu dali', async () => {
+  let publico = true;
+  let irPara: El | null = null;
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', fetchFn: async (url, init) => {
+    if (init?.method === 'PATCH') {
+      publico = JSON.parse(init.body!).publico;
+      // O botão clicado saiu da página ao ser refeito: o navegador manda o foco para o body.
+      if (irPara) irPara.focus(); else s.blur();
+      return { ok: true, status: 200, json: async () => ({ ok: true, certificado: certMock('chatgpt-no-dia-a-dia', { publico }) }) };
+    }
+    if (url === CERT_URL) return { ok: true, status: 200, json: async () => ({ certificados: [certMock('chatgpt-no-dia-a-dia', { publico })] }) };
+    if (url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: true, aulas: aulasAte(31) }) };
+    return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+  } });
+  await flush();
+  const botao = (nome: string) => s.els['curso-chatgpt-cert'].findAll((e) => e.tag === 'button' && e.textContent === nome)[0];
+  botao('Tirar do ar (despublicar)').click();
+  await flush();
+  assert.equal(s.activeElement(), botao('Publicar página novamente'));
+  botao('Publicar página novamente').click();
+  await flush();
+  assert.equal(s.activeElement(), botao('Tirar do ar (despublicar)'));
+  irPara = s.els['conta-sair'];
+  botao('Tirar do ar (despublicar)').click();
+  await flush();
+  assert.equal(s.activeElement(), s.els['conta-sair']);
+});
+
+test('certificado (#305): na publicação dá para cancelar a espera, mas não o envio; sair da conta cancela e limpa os campos', async () => {
+  const pubs: Array<{ o: { aoAguardar: (c: () => void) => void; aoEnviar: () => void }; cancelou: number; fim: (x: unknown) => void }> = [];
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', linkedinAtivo: true,
+    chatProgresso: { inscrito: true, aulas: aulasAte(31) }, certificados: [certMock('chatgpt-no-dia-a-dia')],
+    certStub: {
+      renderCertificadoPng: async () => new Blob(['x']),
+      publicarNoLinkedin: (o: (typeof pubs)[number]['o']) => new Promise((fim) => {
+        const p = { o, cancelou: 0, fim };
+        pubs.push(p);
+        o.aoAguardar(() => { p.cancelou += 1; fim({ ok: false, motivo: 'cancelado', erro: 'Publicação cancelada. Nada foi enviado ao LinkedIn.' }); });
+      }),
+    } });
+  await flush();
+  const { 'linkedin-modal': modal, 'linkedin-modal-fechar': fechar, 'linkedin-modal-status': status, 'linkedin-modal-confirmar': confirmar } = s.els;
+  const abrir = () => s.els['curso-chatgpt-cert'].findAll((e) => e.textContent === 'Publicar no LinkedIn')[0].click();
+  abrir();
+  await flush();
+
+  for (const desistir of [() => fechar.click(), () => void s.keydown('Escape')]) {
+    s.els['linkedin-modal-form'].dispatch('submit');
+    assert.deepEqual([fechar.textContent, fechar.disabled, confirmar.disabled], ['Cancelar', false, true]);
+    assert.equal(s.activeElement(), fechar);
+    assert.match(status.textContent, /clique em Cancelar/);
+    desistir();
+    await flush();
+    assert.equal(modal.hidden, false, 'cancelar a espera mantém o texto do post na tela');
+    assert.deepEqual([pubs.at(-1)!.cancelou, fechar.textContent, confirmar.disabled], [1, 'Fechar', false]);
+    assert.match(status.textContent, /Nada foi enviado/);
+  }
+
+  s.els['linkedin-modal-form'].dispatch('submit');
+  pubs.at(-1)!.o.aoEnviar();
+  assert.equal(fechar.disabled, true);
+  s.keydown('Escape');
+  assert.deepEqual([pubs.at(-1)!.cancelou, modal.hidden], [0, false]);
+  pubs.at(-1)!.fim({ ok: false, possivelmente_publicado: true, erro: 'Confira seu perfil.' });
+  await flush();
+  assert.equal(status.textContent, 'Confira seu perfil.');
+  assert.equal(fechar.disabled, false);
+
+  s.els['linkedin-modal-form'].dispatch('submit');
+  s.els['conta-sair'].click();
+  await flush();
+  assert.deepEqual([pubs.at(-1)!.cancelou, modal.hidden, s.els['linkedin-post-texto'].value], [1, true, '']);
+  assert.equal(s.els['linkedin-modal-fallback'].getAttribute('href'), 'https://www.linkedin.com/sharing/share-offsite/');
+});
+
+test('certificado (#305): sair da conta com a janela do nome aberta apaga o nome do campo', async () => {
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', chatProgresso: { inscrito: true, aulas: aulasAte(31) } });
+  await flush();
+  s.els['curso-chatgpt-cert'].querySelector('button')!.click();
+  assert.equal(s.els['cert-nome-input'].value, 'Ana Mendes');
+  s.els['conta-sair'].click();
+  await flush();
+  assert.equal(s.els['cert-nome-input'].value, '');
+});
+
+test('certificado (#305): lista e emissão que respondem depois da troca de conta não aparecem na conta seguinte', async () => {
+  for (const atrasada of ['GET', 'POST'] as const) {
+    let responder!: (v: FetchResp) => void;
+    let segurar = true;
+    const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', fetchFn: async (url, init) => {
+      const method = init?.method ?? 'GET';
+      if (url === CERT_URL && method === atrasada && segurar) {
+        segurar = false;
+        return new Promise<FetchResp>((ok) => { responder = ok; });
+      }
+      if (url === CERT_URL) return { ok: true, status: 200, json: async () => ({ certificados: [] }) };
+      if (url === CHAT_URL) return { ok: true, status: 200, json: async () => ({ inscrito: true, aulas: aulasAte(31) }) };
+      return { ok: true, status: 200, json: async () => ({ inscrito: false, aulas: [] }) };
+    } });
+    await flush();
+    const slot = s.els['curso-chatgpt-cert'];
+    if (atrasada === 'POST') {
+      slot.querySelector('button')!.click();
+      s.els['cert-nome-input'].value = 'Pessoa Da Conta A';
+      s.els['cert-modal-form'].dispatch('submit');
+      await flush();
+    }
+    s.state.uid = 'UidB';
+    s.state.token = 'tok-B';
+    s.emitWin('guifav-auth-change');
+    await flush();
+    const cert = certMock('chatgpt-no-dia-a-dia', { nome: 'Pessoa Da Conta A' });
+    responder({ ok: true, status: 200, json: async () => ({ ok: true, certificado: cert, certificados: [cert] }) });
+    await flush();
+    assert.deepEqual(rotulos(slot), ['Emitir certificado'], atrasada);
+    assert.doesNotMatch(slot.textContent, /Conta A/, atrasada);
+  }
 });
 
 test('uma falha no ChatGPT preserva Sutskever e a resposta atrasada não muda a conta seguinte', async () => {

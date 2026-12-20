@@ -15,6 +15,7 @@
   var SALVOS_URL = API_BASE + '/conta/salvos';
   var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=';
   var CERTIFICADOS_URL = API_BASE + '/conta/certificados';
+  var LINKEDIN_SHARE_URL = 'https://www.linkedin.com/sharing/share-offsite/';
   var MATERIAL_URL = API_BASE + '/conta/material';
   var MATERIAIS_URL = API_BASE + '/conta/materiais';
   var EMAILS_URL = API_BASE + '/conta/emails';
@@ -240,7 +241,7 @@
   var certLoading = false;
   var certState = 'idle'; // idle | loading | loaded | error
   var certList = [];
-  var certElegiveis = [];
+  var certPaginaBtns = {}; // botão de tirar do ar ou republicar, por código
   var certLinkedinAtivo = false;
   var certBusy = {};
   var certModalMode = null; // null | { type: 'emit', curso: string } | { type: 'rename', cert: object }
@@ -250,6 +251,7 @@
   var linkedinModalPngBlob = null;
   var linkedinModalPngUrl = '';
   var linkedinModalSending = false;
+  var linkedinModalCancelar = null; // enquanto espera a autorização na janela do LinkedIn
   var linkedinModalFocusOrigin = null;
 
   var radarReqSeq = 0;
@@ -802,6 +804,7 @@
           toggleCertPublico(cert);
         });
         toggleBtn.disabled = busy;
+        certPaginaBtns[cert.codigo] = toggleBtn;
         links.appendChild(toggleBtn);
 
         card.appendChild(links);
@@ -827,7 +830,7 @@
     certLoading = false;
     certState = 'idle';
     certList = [];
-    certElegiveis = [];
+    certPaginaBtns = {};
     certLinkedinAtivo = false;
     certBusy = {};
     closeCertModal(false);
@@ -872,7 +875,6 @@
             return;
           }
           certList = data.certificados;
-          certElegiveis = Array.isArray(data.elegiveis) ? data.elegiveis : [];
           certLinkedinAtivo = Boolean(data.linkedin_publicacao_ativa);
           certLoadedUid = uid;
           certState = 'loaded';
@@ -948,6 +950,7 @@
     setBackgroundInert(false);
     certModalMode = null;
     certModalSending = false;
+    if (certNomeInput) certNomeInput.value = '';
     setCertModalStatus('');
     var origin = certModalFocusOrigin;
     certModalFocusOrigin = null;
@@ -1074,6 +1077,9 @@
       if (seq === sessionSeq && uid === loadedUid) {
         delete certBusy[cert.codigo];
         renderCursosProgress();
+        // O botão clicado foi refeito. Devolve o foco, a menos que a pessoa já tenha ido para outro controle.
+        var novo = certPaginaBtns[cert.codigo];
+        if (novo && (!d.activeElement || d.activeElement === d.body)) novo.focus();
       }
     });
   }
@@ -1091,6 +1097,20 @@
     linkedinPostCount.textContent = len + ' / 3.000 caracteres';
   }
 
+  // Na espera o botão é "Cancelar". Durante o envio ele fica desabilitado, porque o post já não pode ser interrompido.
+  function setLinkedinModalEspera(cancelar) {
+    linkedinModalCancelar = cancelar;
+    if (linkedinModalFecharBtn) {
+      linkedinModalFecharBtn.textContent = cancelar ? 'Cancelar' : 'Fechar';
+      linkedinModalFecharBtn.disabled = linkedinModalSending && !cancelar;
+    }
+  }
+
+  function dismissLinkedinModal() {
+    if (linkedinModalCancelar) linkedinModalCancelar();
+    else if (!linkedinModalSending) closeLinkedinModal(true);
+  }
+
   function openLinkedinModal(cert, originEl) {
     var helper = certHelper();
     if (!linkedinModal || !helper || !cert) return;
@@ -1102,7 +1122,7 @@
     }
     linkedinModalFocusOrigin = originEl || d.activeElement;
     linkedinModalSending = false;
-    if (linkedinModalFecharBtn) linkedinModalFecharBtn.disabled = false;
+    setLinkedinModalEspera(null);
     if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = true;
     if (linkedinPostTexto) linkedinPostTexto.value = helper.postSugeridoLinkedin(cert);
     updateLinkedinCounter();
@@ -1138,6 +1158,12 @@
     linkedinModalCert = null;
     linkedinModalPngBlob = null;
     linkedinModalSending = false;
+    // Sair da conta com a janela do LinkedIn aberta encerra a espera: a autorização não pode servir à conta seguinte.
+    var cancelar = linkedinModalCancelar;
+    setLinkedinModalEspera(null);
+    if (cancelar) cancelar();
+    if (linkedinPostTexto) linkedinPostTexto.value = '';
+    if (linkedinModalFallbackLink) linkedinModalFallbackLink.setAttribute('href', LINKEDIN_SHARE_URL);
     if (linkedinModalPngUrl && w.URL && typeof w.URL.revokeObjectURL === 'function') {
       w.URL.revokeObjectURL(linkedinModalPngUrl);
       linkedinModalPngUrl = '';
@@ -1167,14 +1193,25 @@
     var cert = linkedinModalCert;
     linkedinModalSending = true;
     if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = true;
-    if (linkedinModalFecharBtn) linkedinModalFecharBtn.disabled = true;
-    setLinkedinModalStatus('Aguardando autorização e enviando publicação...', '');
+    setLinkedinModalEspera(null);
+    setLinkedinModalStatus('Abrindo a janela do LinkedIn...', '');
 
     helper.publicarNoLinkedin({
       cert: cert,
       texto: texto,
       pngBlob: linkedinModalPngBlob,
-      idToken: function () { return gate.idToken(); }
+      idToken: function () { return gate.idToken(); },
+      aoAguardar: function (cancelar) {
+        setLinkedinModalEspera(cancelar);
+        setLinkedinModalStatus('Autorize na janela do LinkedIn. Se você fechou a janela, clique em Cancelar e tente de novo.', '');
+        if (linkedinModalFecharBtn) linkedinModalFecharBtn.focus();
+      },
+      aoEnviar: function () {
+        if (seq !== sessionSeq || uid !== loadedUid) return;
+        setLinkedinModalEspera(null);
+        setLinkedinModalStatus('Enviando a publicação...', '');
+        if (linkedinModalBox) linkedinModalBox.focus();
+      }
     }).then(function (res) {
       if (seq !== sessionSeq || uid !== loadedUid) return;
       if (res && res.ok) {
@@ -1182,12 +1219,13 @@
         showToast('Certificado publicado no LinkedIn.');
         return;
       }
-      setLinkedinModalStatus((res && res.erro) || 'Não foi possível publicar no LinkedIn. Use o compartilhamento comum.', 'err');
+      setLinkedinModalStatus((res && res.erro) || 'Não foi possível publicar no LinkedIn. Use o compartilhamento comum.',
+        res && res.motivo === 'cancelado' ? '' : 'err');
     }).finally(function () {
       if (seq === sessionSeq && uid === loadedUid) {
         linkedinModalSending = false;
+        setLinkedinModalEspera(null);
         if (linkedinModalConfirmBtn && linkedinModalPngBlob) linkedinModalConfirmBtn.disabled = false;
-        if (linkedinModalFecharBtn) linkedinModalFecharBtn.disabled = false;
       }
     });
   }
@@ -3226,7 +3264,7 @@
 
     if (linkedinPostTexto) linkedinPostTexto.addEventListener('input', updateLinkedinCounter);
     if (linkedinModalForm) linkedinModalForm.addEventListener('submit', onSubmitLinkedinModal);
-    if (linkedinModalFecharBtn) linkedinModalFecharBtn.addEventListener('click', function () { closeLinkedinModal(true); });
+    if (linkedinModalFecharBtn) linkedinModalFecharBtn.addEventListener('click', dismissLinkedinModal);
     if (linkedinModal) {
       linkedinModal.addEventListener('click', function (e) {
         if (e && e.target === linkedinModal && !linkedinModalSending) closeLinkedinModal(true);
@@ -3245,9 +3283,9 @@
         return;
       }
       if (linkedinModal && !linkedinModal.hidden) {
-        if (e.key === 'Escape' && !linkedinModalSending) {
+        if (e.key === 'Escape') {
           if (typeof e.preventDefault === 'function') e.preventDefault();
-          closeLinkedinModal(true);
+          dismissLinkedinModal();
         } else if (e.key === 'Tab') {
           trapTab(e, linkedinModalBox, [linkedinPostTexto, linkedinModalFecharBtn, linkedinModalFallbackLink, linkedinModalConfirmBtn]);
         }

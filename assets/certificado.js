@@ -15,7 +15,10 @@
   var NOME_MIN = 2;
   var NOME_MAX = 120;
   var TEXTO_MAX = 3000;
-  var CTRL_RE = /[\u0000-\u001F\u007F-\u009F]/;
+  // Controle, formatação e caracteres que não aparecem na tela (o mesmo teste de certificados.ts no Worker).
+  var NOME_INVALIDO_RE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+  var AUTORIZACAO_MS = 10 * 60 * 1000; // o mesmo prazo do login com LinkedIn e da página /conta/linkedin/
+  var AVISO_INCERTO = 'Não recebemos a confirmação do LinkedIn. O post pode ter sido publicado: confira seu perfil antes de publicar novamente.';
 
   var SUBTITULOS_CURSO = {
     'chatgpt-no-dia-a-dia': 'Trinta e uma aulas em texto para usar o ChatGPT em reuniões, emails, documentos e na rotina de trabalho.',
@@ -26,15 +29,19 @@
     if (typeof raw !== 'string') {
       return { ok: false, erro: 'Informe o nome completo.' };
     }
-    if (CTRL_RE.test(raw)) {
+    if (NOME_INVALIDO_RE.test(raw)) {
       return { ok: false, erro: 'O nome contém caracteres inválidos.' };
     }
     var nome = raw.trim();
-    if (nome.length < NOME_MIN) {
+    var tamanho = Array.from(nome).length;
+    if (tamanho < NOME_MIN) {
       return { ok: false, erro: 'O nome precisa ter pelo menos ' + NOME_MIN + ' caracteres.' };
     }
-    if (nome.length > NOME_MAX) {
+    if (tamanho > NOME_MAX) {
       return { ok: false, erro: 'O nome pode ter no máximo ' + NOME_MAX + ' caracteres. Encurte antes de emitir.' };
+    }
+    if (!/\p{L}/u.test(nome)) {
+      return { ok: false, erro: 'O nome precisa ter letras.' };
     }
     return { ok: true, nome: nome };
   }
@@ -476,7 +483,7 @@
     var ChannelCtor = o.BroadcastChannelCtor || (root && root.BroadcastChannel);
     var fetchFn = o.fetchFn || (root && root.fetch);
     var FormDataCtor = o.FormDataCtor || (root && root.FormData);
-    var timeoutMs = typeof o.timeoutMs === 'number' && o.timeoutMs > 0 ? o.timeoutMs : 180000;
+    var timeoutMs = typeof o.timeoutMs === 'number' && o.timeoutMs > 0 ? o.timeoutMs : AUTORIZACAO_MS;
 
     if (typeof openPopup !== 'function' || typeof ChannelCtor !== 'function' || typeof fetchFn !== 'function' || typeof FormDataCtor !== 'function') {
       return Promise.resolve({
@@ -502,15 +509,11 @@
       var settled = false;
       var ch = null;
       var authTimer = null;
-      var closeTimer = null;
-      var closeGraceTimer = null;
+      var autorizado = false;
+      var enviado = false;
 
       function cleanup() {
         if (authTimer) { clearTimeout(authTimer); authTimer = null; }
-        if (closeTimer) { clearInterval(closeTimer); closeTimer = null; }
-        // Sem cancelar esta espera, uma autorização que chega logo depois de o popup fechar
-        // publicaria o post enquanto a tela diz que a janela foi fechada antes de concluir.
-        if (closeGraceTimer) { clearTimeout(closeGraceTimer); closeGraceTimer = null; }
         if (ch && typeof ch.close === 'function') {
           try { ch.close(); } catch (e) {}
         }
@@ -522,6 +525,16 @@
         settled = true;
         cleanup();
         resolve(res);
+      }
+
+      function finishIncerto(body) {
+        finish({
+          ok: false,
+          motivo: 'post_incerto',
+          possivelmente_publicado: true,
+          fallback: true,
+          erro: (body && body.possivelmente_publicado && body.erro) || AVISO_INCERTO
+        });
       }
 
       authTimer = setTimeout(function () {
@@ -548,16 +561,10 @@
       function onMessage(ev) {
         var msg = ev && ev.data ? ev.data : ev;
         if (!msg || msg.tipo !== 'linkedin-oauth') return;
-        // Guarda obrigatória (#305): state divergente nunca chama o Worker.
-        if (msg.state !== state) {
-          finish({
-            ok: false,
-            motivo: 'state_invalido',
-            fallback: true,
-            erro: 'A resposta de autorização do LinkedIn não confere. Tente novamente ou use o compartilhamento comum.'
-          });
-          return;
-        }
+        // Guarda obrigatória (#305): state divergente nunca chama o Worker. É ignorado, e não encerra a tentativa,
+        // porque uma aba antiga do LinkedIn repete a própria mensagem por até 10 minutos.
+        if (autorizado || msg.state !== state) return;
+        autorizado = true;
         try {
           if (ch && typeof ch.postMessage === 'function') {
             ch.postMessage({ tipo: 'linkedin-oauth-ok', state: state });
@@ -574,6 +581,7 @@
         }
 
         cleanup();
+        if (typeof o.aoEnviar === 'function') o.aoEnviar();
         Promise.resolve(typeof o.idToken === 'function' ? o.idToken() : o.idToken).then(function (tok) {
           if (!tok) {
             finish({
@@ -589,6 +597,8 @@
           fd.append('texto', texto);
           fd.append('imagem', o.pngBlob, 'certificado.png');
 
+          // Daqui em diante, sem uma resposta legível do Worker não dá para saber se o post saiu.
+          enviado = true;
           return fetchFn(CERTIFICADOS_API + '/' + encodeURIComponent(cert.codigo) + '/publicar', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + tok },
@@ -601,14 +611,9 @@
                   finish({ ok: true, post_id: body.post_id || '' });
                   return;
                 }
-                if ((res && res.status === 504) || (body && body.possivelmente_publicado)) {
-                  finish({
-                    ok: false,
-                    motivo: 'post_timeout',
-                    possivelmente_publicado: true,
-                    fallback: true,
-                    erro: (body && body.erro) || 'O LinkedIn demorou para responder depois do envio. Confira seu perfil antes de publicar novamente.'
-                  });
+                var semConfirmacao = res && (res.ok || res.status === 504 || (!body && res.status >= 500));
+                if (!res || semConfirmacao || (body && body.possivelmente_publicado)) {
+                  finishIncerto(body);
                   return;
                 }
                 finish({
@@ -620,11 +625,15 @@
               });
           });
         }).catch(function () {
+          if (enviado) {
+            finishIncerto(null);
+            return;
+          }
           finish({
             ok: false,
             motivo: 'rede_erro',
             fallback: true,
-            erro: 'Falha de comunicação ao publicar no LinkedIn. Use o compartilhamento comum.'
+            erro: 'Não foi possível confirmar sua sessão, e nada foi enviado ao LinkedIn. Tente novamente.'
           });
         });
       }
@@ -635,27 +644,15 @@
         ch.onmessage = onMessage;
       }
 
-      // Se o popup fechar antes de mandar mensagem, dá uma janela curta para o BroadcastChannel entregar.
-      closeTimer = setInterval(function () {
-        if (settled) return;
-        try {
-          if (popup && popup.closed) {
-            clearInterval(closeTimer);
-            closeTimer = null;
-            closeGraceTimer = setTimeout(function () {
-              closeGraceTimer = null;
-              if (!settled) {
-                finish({
-                  ok: false,
-                  motivo: 'popup_fechado',
-                  fallback: true,
-                  erro: 'A janela do LinkedIn foi fechada antes de concluir. Tente novamente ou use o compartilhamento comum.'
-                });
-              }
-            }, 600);
-          }
-        } catch (e) {}
-      }, 350);
+      // Quem desiste é a pessoa, pelo botão Cancelar: `popup.closed` pode responder true com a janela aberta quando
+      // alguma página do LinkedIn se isola da aba que a abriu (Cross-Origin-Opener-Policy).
+      if (typeof o.aoAguardar === 'function') {
+        o.aoAguardar(function cancelar() {
+          if (settled || autorizado) return;
+          try { popup.close(); } catch (e) {}
+          finish({ ok: false, motivo: 'cancelado', fallback: true, erro: 'Publicação cancelada. Nada foi enviado ao LinkedIn.' });
+        });
+      }
     });
   }
 

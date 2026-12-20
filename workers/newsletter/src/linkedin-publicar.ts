@@ -98,6 +98,17 @@ async function fetchWithTimeout(
   }
 }
 
+/** Falha depois que o post foi enviado: o LinkedIn pode ter publicado, e repetir às cegas duplicaria. */
+function postIncerto(status: 502 | 504, etapa: string, h: Record<string, string>): Response {
+  return json(status, {
+    ok: false,
+    etapa,
+    possivelmente_publicado: true,
+    erro: 'O LinkedIn não confirmou a publicação. O post pode ter sido publicado: confira seu perfil antes de publicar novamente.',
+    fallback: true,
+  }, h);
+}
+
 export async function handlePostPublicarLinkedin(
   req: Request,
   codigo: string,
@@ -433,6 +444,7 @@ export async function handlePostPublicarLinkedin(
     if (!postRes.ok) {
       await postRes.body?.cancel().catch(() => {});
       console.error(`conta/certificados/publicar ugcPosts falhou: HTTP ${postRes.status}`);
+      if (postRes.status >= 500) return postIncerto(502, 'post', h);
       return json(502, {
         ok: false,
         etapa: 'post',
@@ -455,20 +467,6 @@ export async function handlePostPublicarLinkedin(
   } catch (e) {
     const isTimeout = (e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError';
     console.error(`conta/certificados/publicar ugcPosts erro: ${sanitizarLog(e, secretsToScrub())}`);
-    if (isTimeout) {
-      return json(504, {
-        ok: false,
-        etapa: 'post_timeout',
-        possivelmente_publicado: true,
-        erro: 'O LinkedIn demorou para responder depois do envio. Confira seu perfil antes de publicar novamente.',
-        fallback: true,
-      }, h);
-    }
-    return json(502, {
-      ok: false,
-      etapa: 'post',
-      erro: 'Falha de comunicação ao publicar no LinkedIn.',
-      fallback: true,
-    }, h);
+    return isTimeout ? postIncerto(504, 'post_timeout', h) : postIncerto(502, 'post', h);
   }
 }

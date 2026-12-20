@@ -76,6 +76,8 @@ interface Opts {
   materialHref?: string;
   /** Progresso (#221, parte 2): data-curso e data-aula no player, 30 aulas na lista, badge e contador. */
   progress?: { curso?: string; aula?: string };
+  /** Aviso de certificado (#305) na abertura do curso. */
+  certificado?: boolean;
   uid?: string | null;
   /** Respostas do fetch por método (padrão: GET 200 {inscrito:false, aulas:[]}, POST 204). */
   responses?: Partial<Record<'GET' | 'POST', Array<FakeRes | 'reject' | 'pending'>>>;
@@ -142,6 +144,10 @@ function setup(opts: Opts = {}) {
     counter.setAttribute('id', 'curso-progresso');
     counter.hidden = true;
   }
+  const cert = new El('div');
+  cert.setAttribute('id', 'curso-certificado');
+  cert.hidden = true;
+  if (opts.certificado) body.appendChild(cert);
   const fetches: FetchCall[] = [];
   const queues: Record<string, Array<FakeRes | 'reject' | 'pending'>> = { GET: [...(opts.responses?.GET ?? [])], POST: [...(opts.responses?.POST ?? [])] };
   let currentUid: string | null = opts.uid === undefined ? 'UidCurso123' : opts.uid;
@@ -235,6 +241,7 @@ function setup(opts: Opts = {}) {
     },
     iframe: () => player.children.find((c) => c.tag === 'iframe') ?? null,
     eps, fetches, posts,
+    cert,
     badge: () => badge!,
     counter: () => counter!,
     setUid: (u: string | null) => { currentUid = u; },
@@ -978,4 +985,45 @@ test('r6: duração fracionada não é truncada (80 s vistos de 100,9 s não che
   for (let t = 81; t <= 82; t++) { s.advance(1000); s.msg(info({ currentTime: t })); }
   await flush();
   assert.ok(postsDe(s).some((b) => b!.endsWith('aula=14')), JSON.stringify(postsDe(s)));
+});
+
+test('aviso de certificado (#305): diz quanto falta, oferece emitir a quem concluiu e mostra o certificado emitido', async () => {
+  const todas = Array.from({ length: 30 }, (_, i) => i + 1);
+  const links = (s: S) => s.cert.all().filter((e) => e.tag === 'a').map((e) => [e.textContent, e.attrs.href]);
+  const abrir = async (aulas: number[], certificados?: FakeRes | 'reject') => {
+    const s = setup({ logged: true, certificado: true, progress: {},
+      responses: { GET: [{ status: 200, body: { inscrito: true, aulas } }, ...(certificados ? [certificados] : [])] } });
+    await flush();
+    return s;
+  };
+  const texto = (s: S) => s.cert.all().filter((e) => e.tag === 'span').map((e) => e.textContent).join('');
+
+  const falta = await abrir(todas.slice(1));
+  assert.equal(texto(falta), 'Falta 1 aula para liberar o certificado.');
+  assert.equal(gets(falta).length, 1, 'quem não concluiu não consulta certificados');
+
+  const outro = { curso: 'chatgpt-no-dia-a-dia', publico: true, url: 'https://guifav.dev/certificados/outro' };
+  const emitir = await abrir(todas, { status: 200, body: { certificados: [outro] } });
+  assert.equal(gets(emitir)[1].url, 'https://insights.guifav.dev/conta/certificados');
+  assert.equal(gets(emitir)[1].auth, 'Bearer jwt.token');
+  assert.equal(emitir.cert.hidden, false);
+  assert.deepEqual(links(emitir), [['Emitir certificado', '/conta/#cursos']]);
+
+  const url = 'https://guifav.dev/certificados/abc';
+  const emitido = await abrir(todas, { status: 200, body: { certificados: [{ curso: 'sutskever-30', publico: true, url }] } });
+  assert.deepEqual(links(emitido), [['Ver e publicar certificado', '/conta/#cursos'], ['Abrir página pública', url]]);
+  const foraDoAr = await abrir(todas, { status: 200, body: { certificados: [{ curso: 'sutskever-30', publico: false, url }] } });
+  assert.deepEqual(links(foraDoAr), [['Ver e publicar certificado', '/conta/#cursos']]);
+});
+
+test('aviso de certificado (#305): sair ou trocar de conta apaga o aviso, e a resposta atrasada não volta', async () => {
+  const todas = Array.from({ length: 30 }, (_, i) => i + 1);
+  const s = setup({ logged: true, certificado: true, progress: {}, responses: { GET: [{ status: 200, body: { inscrito: true, aulas: todas } }, 'pending'] } });
+  await flush();
+  s.setLogged(false);
+  s.authChange();
+  await flush();
+  s.resolveFetch({ status: 200, body: { certificados: [{ curso: 'sutskever-30', publico: true, url: 'https://guifav.dev/certificados/abc' }] } });
+  await flush();
+  assert.deepEqual([s.cert.hidden, s.cert.children.length], [true, 0]);
 });

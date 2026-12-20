@@ -42,7 +42,8 @@ export const CERT_NOME_MIN = 2;
 export const CERT_NOME_MAX = 120;
 
 const CERT_ALFABETO = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-const CERT_CTRL_RE = /[\u0000-\u001F\u007F-\u009F]/;
+/** Controle, formatação (inclusive as que invertem o texto) e caracteres invisíveis. O mesmo teste de assets/certificado.js. */
+const CERT_NOME_INVALIDO_RE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 const MESES_PT = [
   'janeiro',
   'fevereiro',
@@ -146,22 +147,27 @@ function parseJsonObject(
 }
 
 /**
- * Valida o nome impresso no certificado: rejeita caracteres de controle antes de limpar pontas,
- * exige de 2 a 120 caracteres após o trim.
+ * Valida o nome impresso no certificado: rejeita caracteres de controle, de formatação e invisíveis antes de limpar
+ * as pontas, e exige de 2 a 120 caracteres após o trim, com pelo menos uma letra.
  */
 export function validarNomeCertificado(raw: unknown): { ok: true; nome: string } | { ok: false; erro: string } {
   if (typeof raw !== 'string') {
     return { ok: false, erro: 'Informe o nome completo como texto.' };
   }
-  if (CERT_CTRL_RE.test(raw)) {
+  if (CERT_NOME_INVALIDO_RE.test(raw)) {
     return { ok: false, erro: 'O nome contém caracteres inválidos.' };
   }
   const nome = raw.trim();
-  if (nome.length < CERT_NOME_MIN) {
+  // Conta caracteres como o CHECK da tabela: um emoji vale 1, e não 2.
+  const tamanho = [...nome].length;
+  if (tamanho < CERT_NOME_MIN) {
     return { ok: false, erro: `O nome precisa ter pelo menos ${CERT_NOME_MIN} caracteres.` };
   }
-  if (nome.length > CERT_NOME_MAX) {
+  if (tamanho > CERT_NOME_MAX) {
     return { ok: false, erro: `O nome pode ter no máximo ${CERT_NOME_MAX} caracteres. Encurte antes de emitir.` };
+  }
+  if (!/\p{L}/u.test(nome)) {
+    return { ok: false, erro: 'O nome precisa ter letras.' };
   }
   return { ok: true, nome };
 }

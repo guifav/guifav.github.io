@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { validarNomeCertificado } from '../src/certificados.ts';
 
 const require = createRequire(import.meta.url);
 const certMod = require('../../../assets/certificado.js') as {
@@ -58,42 +59,106 @@ function makeChannel(emitOnCreate: (emit: (msg: unknown) => void) => void, poste
   };
 }
 
-test('Obrigatório #6: state diferente no BroadcastChannel não chama o Worker e retorna fallback', async () => {
-  let fetchCalls = 0;
-  const popupOpened: string[] = [];
+/** Publicação com janela, canal e Worker controlados pelo teste. */
+function abrirFluxo(opts: Record<string, unknown> = {}) {
   const posted: unknown[] = [];
-
-  const res = await certMod.publicarNoLinkedin({
-    cert: CERT,
-    texto: 'Meu certificado',
-    pngBlob: PNG_BLOB,
-    idToken: async () => 'id-token-teste',
-    stateFn: () => 'StateEsperado_1234567890',
-    openPopup: (url: string) => {
-      popupOpened.push(url);
-      return { closed: false };
-    },
-    BroadcastChannelCtor: makeChannel((emit) => {
-      emit({
-        tipo: 'linkedin-oauth',
-        code: 'CodeValido',
-        state: 'StateDiferente_999999999',
-        error: '',
-      });
-    }, posted),
+  const s = { posts: 0, fases: [] as string[], fechou: 0, posted, emitir: (_m: unknown) => {}, cancelar: () => {}, res: null as Record<string, unknown> | null };
+  const fluxo = certMod.publicarNoLinkedin({
+    cert: CERT, texto: 'Post', pngBlob: PNG_BLOB, idToken: async () => 'tok', stateFn: () => 'State_Certo_1234567890',
+    openPopup: () => ({ closed: true, close: () => { s.fechou += 1; } }),
+    BroadcastChannelCtor: makeChannel((emit) => { s.emitir = emit; }, posted),
+    aoAguardar: (c: () => void) => { s.fases.push('aguardar'); s.cancelar = c; },
+    aoEnviar: () => { s.fases.push('enviar'); },
+    ...opts,
     fetchFn: async () => {
-      fetchCalls += 1;
-      return new Response('{}', { status: 201 });
+      s.posts += 1;
+      return (opts.fetchFn as (() => Promise<Response>) | undefined)?.() ?? new Response('{"ok":true,"post_id":"p1"}', { status: 201 });
     },
-  });
+  }).then((x) => { s.res = x; return x; });
+  return Object.assign(s, { fluxo });
+}
+const micro = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); };
+const AUTORIZADO = { tipo: 'linkedin-oauth', code: 'CodeOk', state: 'State_Certo_1234567890', error: '' };
 
-  assert.equal(popupOpened.length, 1);
-  assert.match(popupOpened[0], /state=StateEsperado_1234567890/);
-  assert.equal(fetchCalls, 0);
-  assert.deepEqual(posted, []);
-  assert.equal(res.ok, false);
-  assert.equal(res.motivo, 'state_invalido');
-  assert.equal(res.fallback, true);
+test('Obrigatório #6: state diferente não chama o Worker nem derruba a tentativa atual', async () => {
+  const s = abrirFluxo();
+  await micro();
+  for (let i = 0; i < 3; i += 1) s.emitir({ ...AUTORIZADO, code: 'CodeAlheio', state: 'State_De_Outra_Aba_1234' });
+  await micro();
+  assert.deepEqual([s.posts, s.res, s.posted.length], [0, null, 0], 'a aba antiga repete a mensagem dela e é ignorada');
+  s.emitir(AUTORIZADO);
+  s.emitir(AUTORIZADO);
+  await s.fluxo;
+  assert.equal(s.posts, 1);
+  assert.equal(s.res!.ok, true);
+});
+
+test('janela que o navegador diz fechada não encerra a espera; quem encerra é Cancelar ou o prazo', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const tarde = abrirFluxo();
+  await micro();
+  t.mock.timers.tick(9 * 60 * 1000);
+  await micro();
+  assert.equal(tarde.res, null);
+  tarde.emitir(AUTORIZADO);
+  tarde.cancelar(); // depois da autorização o post já está saindo: cancelar não pode dizer que nada foi enviado
+  await tarde.fluxo;
+  assert.deepEqual([tarde.res, tarde.posts, tarde.fases], [{ ok: true, post_id: 'p1' }, 1, ['aguardar', 'enviar']]);
+
+  const desistiu = abrirFluxo();
+  await micro();
+  desistiu.cancelar();
+  desistiu.emitir(AUTORIZADO);
+  await desistiu.fluxo;
+  assert.deepEqual([desistiu.res!.motivo, desistiu.posts, desistiu.fechou], ['cancelado', 0, 1]);
+
+  const expirou = abrirFluxo();
+  await micro();
+  t.mock.timers.tick(10 * 60 * 1000);
+  await expirou.fluxo;
+  assert.deepEqual([expirou.res!.motivo, expirou.posts], ['autorizacao_expirada', 0]);
+});
+
+test('sem confirmação depois do envio, avisa que o post pode ter saído; recusa clara não avisa', async () => {
+  const incertos: Array<[string, () => Promise<Response>]> = [
+    ['conexão caiu', async () => { throw new TypeError('Failed to fetch'); }],
+    ['201 com corpo cortado', async () => new Response('{"ok":tr', { status: 201 })],
+    ['502 sem corpo legível', async () => new Response('<html>', { status: 502 })],
+    ['504 sem corpo legível', async () => new Response('', { status: 504 })],
+    ['502 marcado pelo Worker', async () => new Response('{"ok":false,"possivelmente_publicado":true,"erro":"Confira seu perfil."}', { status: 502 })],
+  ];
+  for (const [nome, fetchFn] of incertos) {
+    const s = abrirFluxo({ fetchFn });
+    await micro();
+    s.emitir(AUTORIZADO);
+    await s.fluxo;
+    assert.equal(s.res!.possivelmente_publicado, true, nome);
+    assert.match(String(s.res!.erro), /confira seu perfil/i, nome);
+  }
+  for (const [nome, extra] of [
+    ['recusa do Worker', { fetchFn: async () => new Response('{"ok":false,"erro":"Não foi possível enviar a imagem."}', { status: 502 }) }],
+    ['sessão falhou antes do envio', { idToken: async () => { throw new Error('x'); } }],
+  ] as const) {
+    const s = abrirFluxo(extra);
+    await micro();
+    s.emitir(AUTORIZADO);
+    await s.fluxo;
+    assert.equal(s.res!.ok, false, nome);
+    assert.equal(s.res!.possivelmente_publicado, undefined, nome);
+  }
+});
+
+test('nome: conta caracteres visíveis e recusa invisíveis, texto invertido e nome sem letra', () => {
+  const ok = ['Li', 'José da Silva', "Ana D'Ávila", '李小龙', 'Ana \u{1F600}', 'A'.repeat(120)];
+  const ruim = ['\u{1F600}', '\u{1F600}\u{1F600}', '\u200B\u200B', '\u3164\u3164', 'Ana\u202Eavlis', 'Ana\u2066x', 'Ana\uFFF9x', '\u{20BB7}', 'Ana\u0007', '12', 'A'.repeat(121)];
+  for (const n of ok) {
+    assert.equal(certMod.validarNome(n).ok, true, JSON.stringify(n));
+    assert.deepEqual(validarNomeCertificado(n), { ok: true, nome: n });
+  }
+  for (const n of ruim) {
+    assert.equal(certMod.validarNome(n).ok, false, JSON.stringify(n));
+    assert.equal(validarNomeCertificado(n).ok, false, JSON.stringify(n));
+  }
 });
 
 test('permissão negada e popup bloqueado não chamam o Worker e levam ao compartilhamento comum', async () => {
@@ -219,60 +284,6 @@ test('linkedinAddToProfileUrl e postSugeridoLinkedin geram campos e texto aprova
   );
   assert.equal(certMod.validarNome('  Maria Clara  ').nome, 'Maria Clara');
   assert.equal(certMod.validarNome('A').ok, false);
-});
-
-test('autorização que chega logo depois de o popup fechar publica uma vez e não vira "janela fechada"', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const popup = { closed: false };
-  let emitir!: (msg: unknown) => void;
-  let responder!: (r: Response) => void;
-  let posts = 0;
-  let final: Record<string, unknown> | null = null;
-  const micro = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
-
-  const fluxo = certMod.publicarNoLinkedin({
-    cert: CERT,
-    texto: 'Post aprovado',
-    pngBlob: PNG_BLOB,
-    idToken: async () => 'id-token-ok',
-    stateFn: () => 'State_Corrida_1234567890',
-    openPopup: () => popup,
-    BroadcastChannelCtor: makeChannel((emit) => { emitir = emit; }),
-    fetchFn: () => { posts += 1; return new Promise<Response>((r) => { responder = r; }); },
-  }).then((r) => { final = r; });
-  await micro();
-
-  popup.closed = true;
-  t.mock.timers.tick(350); // a checagem vê a janela fechada e abre a espera de 600 ms
-  t.mock.timers.tick(450);
-  emitir({ tipo: 'linkedin-oauth', code: 'CodeTardio', state: 'State_Corrida_1234567890', error: '' });
-  await micro();
-  assert.equal(posts, 1);
-  t.mock.timers.tick(5000); // o POST ainda está em andamento
-  await micro();
-  assert.equal(final, null, 'a tela não pode encerrar enquanto o post está sendo enviado');
-
-  responder(new Response(JSON.stringify({ ok: true, post_id: 'urn:li:ugcPost:7' }), { status: 201 }));
-  await fluxo;
-  assert.deepEqual(final, { ok: true, post_id: 'urn:li:ugcPost:7' });
-  assert.equal(posts, 1);
-});
-
-test('popup fechado sem autorização continua encerrando com o compartilhamento comum', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  let posts = 0;
-  const fluxo = certMod.publicarNoLinkedin({
-    cert: CERT, texto: 'x', pngBlob: PNG_BLOB, idToken: async () => 'tok',
-    stateFn: () => 'State_Fechado_1234567890',
-    openPopup: () => ({ closed: true }),
-    BroadcastChannelCtor: makeChannel(() => {}),
-    fetchFn: async () => { posts += 1; return new Response('{}'); },
-  });
-  t.mock.timers.tick(350);
-  t.mock.timers.tick(600);
-  const res = await fluxo;
-  assert.equal(res.motivo, 'popup_fechado');
-  assert.equal(posts, 0);
 });
 
 test('texto sugerido do ChatGPT no dia a dia cita o curso certo e termina no endereço do certificado', () => {
