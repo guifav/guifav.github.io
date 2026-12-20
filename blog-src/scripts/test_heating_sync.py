@@ -2759,6 +2759,20 @@ class CursoSiteD1Test(unittest.TestCase):
         self.assertEqual(self._cursos(f), {
             "antiga@corp.com": None, "outra@corp.com": None, "ana@corp.com": ["CHATGPT_NO_DIA_A_DIA"]})
 
+    def test_cursos_usa_o_curso_corrigido_da_inscricao_na_mesma_rodada(self):
+        for errado in ("SUTSKEVER_30", None):
+            for religa in (False, True):
+                with self.subTest(errado=errado, religa=religa):
+                    f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
+                    self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))
+                    run_job(f, apply=True)
+                    next(iter(f.enrolls.values()))["curso"] = errado
+                    if religa:
+                        f.people["p1"]["emails"]["primaryEmail"] = "antiga@corp.com"
+                    run_job(f, apply=True)
+                    self.assertEqual(next(iter(f.enrolls.values()))["curso"], "CHATGPT_NO_DIA_A_DIA")
+                    self.assertEqual(self._cursos(f)["ana@corp.com"], ["CHATGPT_NO_DIA_A_DIA"])
+
     def test_curso_fora_do_ar_na_rodada_nao_esvazia_o_campo(self):
         f = Fake(people=[person("p1", "ana@corp.com")], schema=True)
         self._inscrever(f, "ana@corp.com", uid="U1", aulas=(1,))

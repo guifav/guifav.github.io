@@ -2204,15 +2204,19 @@ def run(
     # 4d) `cursos` na Pessoa: os cursos das Inscrições como ficam depois desta rodada (criadas, religadas e apagadas).
     cursos_by_pid: dict[str, set[str]] = {}
     cursos_by_new_email: dict[str, set[str]] = {}
-    pid_patch = {eid: patch["pessoaId"] for eid, patch in enrolls_to_update if "pessoaId" in patch}
-    relink_email = {eid: email for eid, email, _x, _insc, _h in enrolls_to_relink}
+    patch_by_eid = dict(enrolls_to_update)
+    relink_by_eid = {eid: (email, insc) for eid, email, _x, insc, _h in enrolls_to_relink}
     for x in existing_enrolls:
-        if x.get("deletedAt") or not x.get("curso"):
+        if x.get("deletedAt"):
             continue
-        if x["id"] in relink_email:
-            cursos_by_new_email.setdefault(relink_email[x["id"]], set()).add(x["curso"])
-        elif pid_patch.get(x["id"]) or x.get("pessoaId"):
-            cursos_by_pid.setdefault(pid_patch.get(x["id"]) or x["pessoaId"], set()).add(x["curso"])
+        if x["id"] in relink_by_eid:
+            email, insc = relink_by_eid[x["id"]]
+            cursos_by_new_email.setdefault(email, set()).add(curso_option_value(insc["slug"]))
+            continue
+        # O PATCH desta rodada pode corrigir o curso ou a Pessoa da Inscrição: vale o valor corrigido.
+        final = {**x, **patch_by_eid.get(x["id"], {})}
+        if final.get("curso") and final.get("pessoaId"):
+            cursos_by_pid.setdefault(final["pessoaId"], set()).add(final["curso"])
     for email, insc, _h in enrolls_to_create:
         persons = idx.get(email) or []
         alvo = cursos_by_pid.setdefault(persons[0]["id"], set()) if persons else cursos_by_new_email.setdefault(email, set())
