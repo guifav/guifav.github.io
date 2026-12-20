@@ -32,7 +32,7 @@
     }
    ],
    "segmento": "Equipes que avaliam modelos de pesos abertos para agentes e código em máquina local ou em infraestrutura própria, B2B e B2B2C, global.",
-   "evidencia": "Evidência direta para disponibilidade, licença, formatos e política de uso: anúncio da Meta, cartão do modelo e guia de primeiros passos no Hugging Face, e notas do Ollama 0.40.25. As avaliações, a perda média após a quantização e as estimativas de memória são medições da própria Meta, sem replicação independente.",
+   "evidencia": "Evidência direta para disponibilidade, licença, formatos e política de uso: anúncio da Meta, cartão do modelo, guia de primeiros passos e política de uso no Hugging Face, e notas do Ollama 0.40.25. As avaliações, a perda média após a quantização e as estimativas de memória são as divulgadas pela Meta, sem replicação independente.",
    "o_que_fazer": "Testar o Muse Glimmer 1.5 numa máquina com GPU de 24 GiB ou mais, ou num Mac M4 ou M5 com 32 GB, usando a variante de 4 bits adequada ao hardware, NVFP4 em GPUs Blackwell e INT4 nos demais casos, com tarefas e repositórios da própria empresa, e comparar qualidade, velocidade e memória com o modelo em uso hoje, lembrando que a velocidade ainda não é a ideal enquanto o suporte nativo não chegar aos motores de inferência. Antes de ligar o modelo a ferramentas que agem em sistemas reais, pôr confirmação humana nas ações irreversíveis, como recomenda o cartão, e levar a política de uso ao jurídico se o modelo for embutido num produto.",
    "acao": "Testar o Muse Glimmer 1.5 em 4 bits com tarefas da própria empresa e pôr confirmação humana nas ações irreversíveis antes de uso em produção.",
    "o_que_monitorar": "A incorporação do suporte nativo ao llama.cpp, ao vLLM e ao SGLang, avaliações independentes do modelo e da perda após a quantização e mudanças na política de uso.",
@@ -48,6 +48,10 @@
     {
      "nome": "Guia de primeiros passos do Muse Glimmer 1.5",
      "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/GETTING_STARTED.md"
+    },
+    {
+     "nome": "Política de uso do Muse Glimmer",
+     "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md"
     },
     {
      "nome": "Ollama 0.40.25, notas da versão",
@@ -66,7 +70,7 @@
     "hooks"
    ],
    "o_que_aconteceu": "A Anthropic publicou a versão 2.1.353 do Claude Code no fim da tarde de 18 de dezembro de 2026, no horário de Brasília. As skills fornecidas por servidores MCP, em beta desde a versão 2.1.332, passam a ter disponibilidade geral. Três mudanças de comportamento atingem quem administra o ambiente. `disableAllHooks`, `disableSkillShellExecution` e `\"skipWebFetchPreflight\": false` definidos nas configurações do usuário passam a prevalecer sobre o `.claude/settings.json` do projeto, mas não sobre o `settings.local.json`. Hooks do tipo `mcp_tool` passam, em alguns casos, a bloquear a ação que guardam quando a conexão ou a sessão do servidor cai, e `\"onFailure\": \"continue\"` no hook deixa a ação seguir. Com `ANTHROPIC_AUTH_TOKEN` e um `ANTHROPIC_BASE_URL` personalizado, o cabeçalho `x-api-key` passa a ser definido só por `ANTHROPIC_API_KEY`, `apiKeyHelper` ou um cabeçalho personalizado, e as notas pedem para definir um deles se o proxy responder 401. A versão também passa a recusar, no macOS e no Linux, comandos `find` com `-prune` e `-delete` na ferramenta Bash, que apagavam arquivos na pasta que o `-prune` deveria deixar de fora, e a avisar da aposentadoria do Claude Opus 4.1, que sai do Bedrock em 8 de janeiro de 2027 e já saiu da Vertex em 14 de setembro de 2026. As notas ainda anunciam que, a partir de 6 de janeiro de 2027, instalações nativas ficam na versão em uso quando um canal de release volta a uma versão anterior à 2.1.353, e que, no Claude Code na web, conexões de sessões na nuvem com servidores que só aceitam DSA ou o Diffie-Hellman original terminam em 4 de janeiro de 2027 ou depois.",
-   "o_que_significa": "Com a disponibilidade geral, um servidor MCP passa a distribuir skills fora da fase beta, e quem mantém esse servidor define parte das instruções que os agentes da equipe recebem. A mudança de precedência dá às configurações do usuário a palavra final sobre desligar hooks e a execução de shell em skills, mesmo quando o repositório traz outra configuração no `.claude/settings.json`; o `settings.local.json` continua acima delas. O hook `mcp_tool` que passa a bloquear quando o servidor cai favorece a segurança, mas pode parar fluxos que antes seguiam, e as notas não detalham em quais casos isso acontece. A mudança no `x-api-key` atinge quem passa o Claude Code por proxy ou gateway próprio com `ANTHROPIC_AUTH_TOKEN`: um 401 depois da atualização tem causa conhecida e correção indicada nas notas.",
+   "o_que_significa": "Com a disponibilidade geral, um servidor MCP passa a distribuir skills fora da fase beta, e quem mantém esse servidor define parte das instruções que os agentes da equipe recebem. A mudança de precedência dá às configurações do usuário a palavra final sobre desligar hooks e a execução de shell em skills, mesmo quando o repositório traz outra configuração no `.claude/settings.json`; o `settings.local.json` continua acima delas. O hook `mcp_tool` que passa a bloquear quando a conexão ou a sessão do servidor cai favorece a segurança, mas pode parar fluxos que antes seguiam, e as notas não detalham em quais casos isso acontece. A mudança no `x-api-key` atinge quem passa o Claude Code por proxy ou gateway próprio com `ANTHROPIC_AUTH_TOKEN`: um 401 depois da atualização tem causa conhecida e correção indicada nas notas.",
    "por_que_importa": [
     {
      "perfil": "Empresa pequena",
@@ -83,7 +87,7 @@
    ],
    "segmento": "Equipes que usam o Claude Code com servidores MCP, hooks, proxies ou gateways próprios, B2B e B2B2C, global.",
    "evidencia": "Evidência direta: notas oficiais da versão 2.1.353 e da 2.1.332, que trouxe as skills de servidores MCP em beta. As notas não trazem medição dos efeitos das mudanças nem detalham em quais casos os hooks `mcp_tool` passam a bloquear.",
-   "o_que_fazer": "Antes de atualizar para a 2.1.353, testar em homologação o acesso por proxy ou gateway que usa `ANTHROPIC_AUTH_TOKEN` com `ANTHROPIC_BASE_URL` personalizado e, se ele responder 401, definir `ANTHROPIC_API_KEY`, `apiKeyHelper` ou um cabeçalho personalizado. Listar os hooks `mcp_tool` e decidir, um a um, se devem bloquear quando o servidor cai ou seguir com `\"onFailure\": \"continue\"`. Revisar quais servidores MCP conectados fornecem skills e quem os mantém. Trocar o Claude Opus 4.1 por outro modelo onde ele ainda roda pelo Bedrock antes de 8 de janeiro de 2027.",
+   "o_que_fazer": "Antes de atualizar para a 2.1.353, testar em homologação o acesso por proxy ou gateway que usa `ANTHROPIC_AUTH_TOKEN` com `ANTHROPIC_BASE_URL` personalizado e, se ele responder 401, definir `ANTHROPIC_API_KEY`, `apiKeyHelper` ou um cabeçalho personalizado. Listar os hooks `mcp_tool` e decidir, um a um, se devem bloquear quando a conexão ou a sessão do servidor cai ou seguir com `\"onFailure\": \"continue\"`. Revisar quais servidores MCP conectados fornecem skills e quem os mantém. Trocar o Claude Opus 4.1 por outro modelo onde ele ainda roda pelo Bedrock antes de 8 de janeiro de 2027.",
    "acao": "Testar em homologação proxies com `ANTHROPIC_AUTH_TOKEN` e hooks `mcp_tool` antes de atualizar o Claude Code para a 2.1.353.",
    "o_que_monitorar": "Documentação sobre a precedência entre skills locais e skills de servidores MCP, os casos exatos em que os hooks `mcp_tool` bloqueiam e as próximas datas de aposentadoria de modelos.",
    "fontes": [
@@ -108,10 +112,10 @@
   ]
  },
  "ruido": [
-  "As versões 0.2.46 e 0.2.47 do editor Void, publicadas na noite de 19 de dezembro de 2026, no horário de Brasília, trazem nas notas só os links de instalação."
+  "As versões 0.2.46 e 0.2.47 do editor Void, publicadas na noite de 19 de dezembro de 2026, no horário de Brasília, trazem nas notas só os links de instalação e a instrução para tornar o AppImage executável no Linux."
  ],
  "metodo": {
-  "fontes": "Coletas automáticas de 19 de dezembro de 2026. A da manhã reuniu 945 itens: GitHub 165, arXiv 130, Hugging Face 85, blogs oficiais 217, X 140 e YouTube 208. A da noite reuniu 496 itens: GitHub 165, arXiv 246 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 23 repositórios de ferramentas de IA, dos quais 23 responderam, conferiu as versões publicadas até as 7 horas de 20 de dezembro de 2026, no horário de Brasília, e acrescentou 9 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.450 brutos, 1.260 após remover 190 itens repetidos ou já vistos, 110 na manhã e 80 na noite, 15 candidatos avaliados e dois publicados.",
+  "fontes": "Coletas automáticas de 19 de dezembro de 2026. A da manhã reuniu 945 itens: GitHub 165, arXiv 130, Hugging Face 85, blogs oficiais 217, X 140 e YouTube 208. A da noite reuniu 496 itens: GitHub 165, arXiv 246 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 23 repositórios de ferramentas de IA, dos quais 23 responderam, conferiu, na madrugada de 20 de dezembro de 2026, no horário de Brasília, as versões publicadas desde as 7 horas de 19 de dezembro de 2026 e acrescentou 9 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.450 brutos, 1.260 após remover 190 itens repetidos ou já vistos, 110 na manhã e 80 na noite, 15 candidatos avaliados e dois publicados.",
   "contagem": {
    "brutos": 1450,
    "novos": 1260,
@@ -121,7 +125,7 @@
   "limitacoes": [
    "Na coleta da noite de 19 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data de publicação consistente e os de X eram páginas de perfil, sem posts datados, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.",
    "As avaliações, a perda após a quantização e as estimativas de memória do Muse Glimmer 1.5 são as divulgadas pela Meta, sem replicação independente, e o suporte nativo nos motores de inferência ainda depende de mudanças que, segundo o guia da Meta, não foram incorporadas a esses projetos.",
-   "As notas do Claude Code 2.1.353 não detalham em quais casos os hooks `mcp_tool` passam a bloquear a ação quando a conexão com o servidor cai."
+   "As notas do Claude Code 2.1.353 não detalham em quais casos os hooks `mcp_tool` passam a bloquear a ação quando a conexão ou a sessão do servidor cai."
   ]
  },
  "correcoes": []
