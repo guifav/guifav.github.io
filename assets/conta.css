@@ -4,7 +4,7 @@
 
 .conta-main{min-height:46vh}
 .conta-main [hidden],.conta-modal[hidden],.conta-toast[hidden],.conta-toast [hidden]{display:none!important}
-.conta-main button,.conta-modal button,.conta-toast button{font:inherit}
+:where(.conta-main,.conta-modal,.conta-toast) button{font:inherit}
 .conta-main .eyebrow{color:var(--hl-text);margin-bottom:8px}
 .conta-main .btn,.conta-modal .btn,.conta-main .conta-btn{cursor:pointer}
 .conta-main .btn:disabled,.conta-modal .btn:disabled,.conta-main .conta-btn:disabled{opacity:.6;cursor:not-allowed}
@@ -121,7 +121,7 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 .conta-modal-wide{max-width:600px}
 
 /* Certificados na aba Cursos e publicação no LinkedIn (#305) */
-.conta-cert-slot{margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:10px}
+.conta-cert-slot{margin-top:10px;display:grid;gap:10px}
 .conta-cert-card{padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);display:grid;gap:8px}
 .conta-cert-meta{font-size:13px;color:var(--text-secondary);line-height:1.5}
 .conta-cert-meta strong{color:var(--text)}
