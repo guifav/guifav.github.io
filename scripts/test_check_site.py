@@ -1855,12 +1855,17 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 18 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5)
+        self.assertIn("Atualizada em 19 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 19/12: certificados e publicação no LinkedIn (#305)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
         self.assertIn("<strong>Materiais pela conta.</strong>", t)
         self.assertIn("/conta/#materiais", t)
+        # #305: certificados de conclusão e publicação pontual no LinkedIn.
+        self.assertIn("<strong>Certificados de conclusão.</strong>", t)
+        self.assertIn("<strong>Publicação no LinkedIn.</strong>", t)
+        self.assertIn("<strong>LinkedIn</strong>", t)
+        self.assertNotIn("\u2014", t)
         # #221 e 3A (09/12): o curso Sutskever 30 na seção Cursos e o player aberto das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -5115,6 +5120,9 @@ class CoursesTest(unittest.TestCase):
         # Páginas mínimas sem GA4: a regra "toda página mede" (#223) tem testes próprios.
         with mock.patch.object(C, "resolve_urls", fake_resolve), \
                 mock.patch.object(C, "check_ga_everywhere", return_value=[]):
+            self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
+            # Prefixo /certificados/<codigo> é rota de Worker (#305).
+            self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia/">Curso</a> <a href="/certificados/AbcDef1234567890123456">Cert</a>', robots=""))
             self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
             for bad in ("/cursos/chatgpt-no-dia-a-dia-errado",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):

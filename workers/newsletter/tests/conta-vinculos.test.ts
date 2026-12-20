@@ -290,6 +290,11 @@ test('Cenário 1: duas contas com curso_inscricao, curso_email_envio, curso_prog
     VALUES ('conv-a', ?, 'material_download', 'guia', '[]', ?, 1)`).run(A, t1);
   s.db.prepare('INSERT INTO site_identities (uid, email, linked_at) VALUES (?, ?, ?)').run('UidA', A, t1);
 
+  // Certificados (#305): um de cada lado para o mesmo curso.
+  const insCert = s.db.prepare('INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insCert.run('CertDaContaP0000000001', 'chatgpt-no-dia-a-dia', P, 'Ana P', t1, t2, 1);
+  insCert.run('CertDaContaA0000000002', 'chatgpt-no-dia-a-dia', A, 'Ana Silva', t2, t3, 0);
+
   const tokP = await token(P);
   const tokA = await token(A);
 
@@ -320,6 +325,12 @@ test('Cenário 1: duas contas com curso_inscricao, curso_email_envio, curso_prog
   assert.deepEqual(bodyConf.adicionais, [{ email: A, confirmado_em: NOW_ISO }]);
   // Regra 4 nunca dispara email
   assert.equal(s.sent.length, 1);
+
+  // Certificados: os dois ficam com P, sem mudar código, nome ou visibilidade.
+  assert.deepEqual(
+    rows(s.db, 'certificado').map((c) => [c.codigo, c.email, c.nome, c.publico]).sort(),
+    [['CertDaContaA0000000002', P, 'Ana Silva', 0], ['CertDaContaP0000000001', P, 'Ana P', 1]],
+  );
 
   // Conferir Regra 1: chatgpt-no-dia-a-dia
   const ciChat = s.db.prepare('SELECT * FROM curso_inscricao WHERE curso = ? AND email = ?').get('chatgpt-no-dia-a-dia', P) as Record<string, unknown>;

@@ -266,6 +266,8 @@ def completion(days, current=None):
 <h2>Você concluiu o curso <span>{len(days)}/{len(days)}</span></h2>
 <p>Agora é usar toda semana. Volte a qualquer aula quando precisar do prompt.</p>
 {action}
+<p id="certificado-emitir" hidden><a class="acao" href="/conta/#cursos">Emitir ou ver seu certificado</a></p>
+<p id="certificado-entrar">Entre com a sua conta nesta página para salvar as 31 aulas e emitir o certificado.</p>
 </section>"""
 
 
