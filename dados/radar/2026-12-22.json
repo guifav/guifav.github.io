@@ -78,10 +78,10 @@
     }
    ],
    "segmento": "Organizações que avaliam agentes para engenharia, manufatura e outros artefatos com restrição física, regulatória ou de segurança, B2B e B2B2C, global.",
-   "evidencia": "Evidência primária em preprint, com benchmark, metodologia e números no resumo público. Os resultados vêm de uma única fonte, sem replicação independente apresentada no resumo, e o recorte é engenharia física de placas, não uma medida universal de agentes de software.",
+   "evidencia": "Evidência primária em preprint, com benchmark, metodologia e números no artigo público, que também liga código e dados. Os resultados vêm de uma única equipe, sem replicação independente apresentada no artigo, e o recorte é engenharia física de placas, não uma medida universal de agentes de software.",
    "o_que_fazer": "Mapear os fluxos em que o próprio agente declara o aceite e separar execução de verificação. Definir a especificação completa antes do teste, incluir condições que uma métrica intermediária não cobre e auditar uma amostra dos resultados verdes contra essa especificação. Em artefatos de alta consequência, registrar a taxa de falso verde e impedir que o executor altere a regra ou o objeto protegido só para eliminar um diagnóstico.",
    "acao": "Exigir um verificador independente do agente e testar o aceite contra a especificação completa antes de delegar artefatos físicos.",
-   "o_que_monitorar": "A disponibilização do código e dos dados do PrimePCB, replicações independentes e a adoção de auditorias de falso verde em benchmarks de agentes de software.",
+   "o_que_monitorar": "Replicações independentes do PrimePCB, novas avaliações com seu código e seus dados públicos e a adoção de auditorias de falso verde em benchmarks de agentes de software.",
    "fontes": [
     {
      "nome": "PrimePCB, preprint no arXiv",
@@ -100,8 +100,7 @@
   ]
  },
  "ruido": [
-  "Codex 0.180.0-alpha.18 a 0.180.0-alpha.22: pré-lançamentos cujas notas trazem só o número da versão.",
-  "OpenHands 1.58.0: cartões de métricas, ajustes de interface e atualizações de dependências, sem novo mecanismo de agente nas notas."
+  "Codex 0.180.0-alpha.18 a 0.180.0-alpha.22: pré-lançamentos cujas notas trazem só o número da versão."
  ],
  "metodo": {
   "fontes": "Coletas automáticas de 21 de dezembro de 2026. A da manhã reuniu 921 itens: GitHub 165, arXiv 123, Hugging Face 85, blogs oficiais 229, X 119 e YouTube 200. A da noite reuniu 406 itens: GitHub 190, arXiv 131 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 22 de dezembro de 2026, no horário de Brasília, uma varredura das releases de 23 repositórios de ferramentas de IA, dos quais 23 responderam, conferiu as versões publicadas desde as 7 horas de 21 de dezembro de 2026 e acrescentou 15 releases que as coletas não tinham. A contagem editorial soma as coletas e a varredura: 1.342 brutos, 945 após remover 397 itens repetidos ou já vistos, 111 na manhã e 286 na noite, 8 candidatos avaliados e dois publicados.",
@@ -114,7 +113,7 @@
   "limitacoes": [
    "Na coleta da noite de 21 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais não tinham data consistente e os de X eram páginas de perfil, sem posts datados, portanto a cobertura dessas fontes é limitada. A busca adicional do GitHub reapareceu sem datas e não foi usada como evidência de novidade; o arXiv não trouxe artigos publicados depois de 18 de dezembro de 2026.",
    "As notas do Claude 5.6 e a tabela de preços não trazem avaliação independente de capacidade; as exceções de Enterprise, Bedrock Mantle e regiões sem perfil 5.6 limitam qualquer generalização sobre a migração.",
-   "O PrimePCB é um preprint de engenharia física, sem replicação independente apresentada no resumo; seus números não devem ser extrapolados para todos os agentes de software."
+   "O PrimePCB é um preprint de engenharia física, com código e dados públicos, mas sem replicação independente apresentada no artigo; seus números não devem ser extrapolados para todos os agentes de software."
   ]
  },
  "correcoes": []
