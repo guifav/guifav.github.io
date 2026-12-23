@@ -1,0 +1,172 @@
+{
+ "schema": 2,
+ "data": "2026-12-23",
+ "nome": "Revisão automática no Codex e gabaritos falhos",
+ "resumo": "Codex 0.180.0 leva aprovações elegíveis a um revisor de IA por padrão; dois estudos mostram rótulos e gabaritos que distorcem a nota de modelos.",
+ "abertura": "Os três sinais de hoje tratam de quem confere o trabalho da IA. Na noite de 22 de dezembro de 2026, no horário de Brasília, o Codex 0.180.0 passou a entregar por padrão a um revisor de IA os pedidos de aprovação das sessões elegíveis em `workspace-write` e corrigiu falhas de permissão no sandbox do Linux. Dois preprints de 20 de dezembro de 2026 olham para o outro lado da conferência, o gabarito: um encontra respostas válidas marcadas como erradas em seis benchmarks de busca de código, e o outro mostra um gabarito enviesado que passou por revisão humana integral e mudou a nota dos dois modelos avaliados. Nos três casos, vale saber quem confere e com qual critério antes de confiar no resultado.",
+ "sinais": [
+  {
+   "titulo": "Codex 0.180.0 põe um revisor de IA nas aprovações elegíveis e corrige o sandbox do Linux",
+   "ancora": "codex-0-180-0",
+   "entidades": [
+    "Codex",
+    "OpenAI",
+    "revisão automática de aprovações",
+    "sandbox",
+    "Linux"
+   ],
+   "o_que_aconteceu": "A OpenAI publicou o Codex 0.180.0 na noite de 22 de dezembro de 2026, no horário de Brasília. Pelas notas, as sessões elegíveis em `workspace-write` passam a usar por padrão a revisão automática de aprovações, respeitadas a escolha explícita de revisor e as políticas gerenciadas. O código da versão detalha a elegibilidade: nenhum revisor configurado, provedor OpenAI no endereço padrão ou numa URL reconhecida da API da OpenAI, recurso de revisão automática ligado, política de aprovação `on-request` ou granular e permissões efetivas de `workspace-write`. Fora dessas condições, o padrão continua sendo a revisão manual, salvo exigência de política gerenciada. Segundo a documentação da OpenAI, na revisão automática um revisor de IA separado avalia os pedidos elegíveis, como sair do sandbox, acessar um destino de rede que exige aprovação ou usar ferramentas MCP que pedem aprovação, e pode aprovar ou negar; se a revisão expira, a ação não roda. A versão também corrige a aplicação de permissões do sandbox no Linux através de links simbólicos e bind mounts: segundo o pull request da correção, liberar uma pasta por um link simbólico podia expor, sob outro nome, um item negado dentro dela. Execuções simultâneas do sandbox no Linux também deixam de remover pontos de montagem ainda em uso. Nas execuções locais de `codex exec`, novas opções definem por comando o revisor, o nível de serviço, a busca na web e a leitura de memórias.",
+   "o_que_significa": "Nas sessões que atendem a essas condições, o pedido de aprovação que antes ia para a pessoa passa a ir primeiro para outro modelo. O sandbox não muda por causa disso: a referência de configuração diz que a escolha do revisor não o altera. A própria OpenAI avisa que o revisor pode errar, interpretar mal a intenção ou deixar passar um risco, sobretudo em tarefas com conteúdo não confiável, e recomenda manter sandbox, monitoramento e políticas. Há uma divergência a conhecer: na madrugada de 23 de dezembro de 2026, a documentação ainda dizia que a CLI pede a revisão à pessoa, salvo configuração ou política em contrário. Para a 0.180.0, valem as notas e o código da versão.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "menos interrupções para quem trabalha com o agente, em troca de confiar a primeira decisão a um modelo que o próprio fornecedor diz que pode errar."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "se o processo interno promete aprovação humana para acesso à rede ou saída do sandbox, a atualização pode mudar essa prática nas sessões elegíveis sem que ninguém edite a configuração."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "a política gerenciada consegue exigir revisão manual ou automática, o que transforma o novo padrão numa decisão de governança a registrar antes da distribuição da versão."
+    }
+   ],
+   "segmento": "Equipes que usam o Codex com o provedor OpenAI em máquinas de desenvolvimento e em scripts locais, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta para o novo padrão, as condições e a correção do sandbox: notas completas da versão, código na tag da versão e pull request da correção. O funcionamento e os limites do revisor vêm da documentação da OpenAI. As notas não medem a taxa de erro do revisor nem o efeito em custo e latência.",
+   "o_que_fazer": "Decidir quem aprova antes de atualizar, porque a correção do sandbox e o novo padrão chegam na mesma versão. Para manter a revisão humana, definir `approvals_reviewer = \"user\"` no `config.toml`; em ambiente gerenciado, restringir `allowed_approvals_reviewers` a `user` no `requirements.toml`. Para adotar a revisão automática, começar por repositórios sem dado sensível, manter o sandbox e conferir uma amostra das decisões. No Linux, depois de atualizar, testar se um item negado continua inacessível por link simbólico e por bind mount. Em scripts locais, passar `--approvals-reviewer` de forma explícita ao `codex exec`; a opção é recusada em execuções na nuvem, em sessões remotas e no `codex exec review`.",
+   "acao": "Definir `approvals_reviewer` antes de atualizar para o Codex 0.180.0 e, no Linux, testar os caminhos negados ao sandbox.",
+   "o_que_monitorar": "A atualização da documentação da CLI, medições independentes dos erros do revisor e novas correções no sandbox do Linux.",
+   "fontes": [
+    {
+     "nome": "Codex 0.180.0, notas da versão",
+     "url": "https://github.com/openai/codex/releases/tag/rust-v0.180.0"
+    },
+    {
+     "nome": "Codex 0.180.0, código que escolhe o revisor padrão",
+     "url": "https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/config/mod.rs"
+    },
+    {
+     "nome": "Pull request da correção do sandbox no Linux",
+     "url": "https://github.com/openai/codex/pull/68907"
+    },
+    {
+     "nome": "Pull request da opção de revisor no codex exec",
+     "url": "https://github.com/openai/codex/pull/68935"
+    },
+    {
+     "nome": "Revisão automática, documentação da OpenAI",
+     "url": "https://learn.chatgpt.com/docs/sandboxing/auto-review"
+    },
+    {
+     "nome": "Referência de configuração do Codex",
+     "url": "https://learn.chatgpt.com/docs/config-file/config-reference"
+    }
+   ]
+  },
+  {
+   "titulo": "Estudo acha respostas válidas marcadas como erradas em seis benchmarks de busca de código",
+   "ancora": "positivos-ocultos-busca-de-codigo",
+   "entidades": [
+    "MegaCode",
+    "busca de código",
+    "embeddings",
+    "LLM como juiz",
+    "benchmarks"
+   ],
+   "o_que_aconteceu": "Um preprint submetido ao arXiv em 20 de dezembro de 2026, com indicação da trilha de avaliações e dados da NeurIPS 2026, auditou uma amostra de 11.861 pares de consulta e código de seis benchmarks. O GPT-5.4 julgou relevantes 1.824 pares, e 1.543 deles, ou 84,6%, tinham rótulo original negativo; por benchmark, a fração vai de 58,9% a 92,6%. Os autores revisaram à mão esses 1.543 pares e confirmaram 1.437, ou 93,1%, como relevantes. No sentido oposto, o GPT-5.4 rejeitou 67 dos 348 pares que os benchmarks davam como positivos. Para comparar modelos, o estudo adota um protocolo único, em que o Claude Opus 4.6 julga, com o mesmo prompt, os dez primeiros resultados de cada modelo. O grupo também apresenta o conjunto de treino MegaCode, com 192,9 milhões de pares, e modelos de embedding de 0,5 a 7 bilhões de parâmetros.",
+   "o_que_significa": "A escolha do rótulo pode inverter a ordem dos modelos. Na média de nDCG@10 em cinco dos benchmarks, o MegaCode de 0,5 bilhão de parâmetros com ajuste fino supera o Qwen3-Embedding-8B por 70,4 a 66,8 com o juiz único, e perde por 74,3 a 78,7 com os rótulos originais. O artigo publica as duas visões e limita cada conclusão ao seu protocolo, porque elas usam critérios de relevância diferentes. O juiz único torna o critério igual para todos os modelos, mas não o torna verdadeiro: os autores dizem que ele não é um gabarito perfeito e deixam para trabalhos futuros o teste de sensibilidade ao prompt.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um modelo pequeno descartado por um ranking público pode servir ao próprio repositório; o teste com consultas da equipe custa menos do que adotar um modelo maior por causa de uma tabela."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "a escolha de embedding para busca de código ou para um assistente interno precisa registrar qual critério de relevância sustentou a decisão, e não só a nota."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "comparações de fornecedores feitas com rótulos diferentes não são equivalentes; vale exigir o protocolo de rotulagem junto com o resultado."
+    }
+   ],
+   "segmento": "Equipes que escolhem embeddings para busca de código, navegação em repositórios e geração com recuperação sobre código, B2B e B2B2C, global.",
+   "evidencia": "Evidência primária em preprint, com amostra, tabelas e revisão manual descritas no artigo, que também liga código, dados e modelos. A revisão manual cobre só os 1.543 pares com rótulo original negativo e julgamento positivo do GPT-5.4, e não estima a precisão do juiz no restante. Os autores avaliam os próprios modelos, sem replicação independente apresentada no artigo.",
+   "o_que_fazer": "Separar um conjunto de consultas reais da equipe, juntar os dez primeiros resultados de cada modelo candidato e julgar todos com um critério escrito e igual para todos. Usar um LLM como juiz só depois de comparar uma amostra dos julgamentos com a de pessoas que conhecem o código. Recalcular a ordem com os rótulos antigos e com os novos: se ela mudar, a decisão depende do critério, e o critério precisa de dono.",
+   "acao": "Julgar com um único critério os dez primeiros resultados de cada embedding em consultas reais antes de escolher um modelo pelo ranking.",
+   "o_que_monitorar": "Replicações independentes da auditoria, testes de sensibilidade ao prompt do juiz e a correção dos rótulos pelos mantenedores dos benchmarks.",
+   "fontes": [
+    {
+     "nome": "Hidden Positives, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.33656"
+    }
+   ]
+  },
+  {
+   "titulo": "Num benchmark coreano, gabarito enviesado passou por especialistas e mudou a nota de dois modelos",
+   "ancora": "domainxiom-gabarito-enviesado",
+   "entidades": [
+    "DomainXiom",
+    "benchmark de domínio fechado",
+    "revisão por especialistas",
+    "geração com recuperação",
+    "auditoria de dados"
+   ],
+   "o_que_aconteceu": "Um preprint submetido ao arXiv em 20 de dezembro de 2026 apresenta o DomainXiom, processo para montar benchmarks a partir dos documentos de uma organização. Antes de gerar cada item, um modelo verifica se a evidência recuperada basta; depois, nove checagens automáticas aceitam, rejeitam ou mandam o item a um especialista, e uma etapa final examina o conjunto inteiro. No único caso relatado, com 583 documentos públicos de doutrina de defesa da Coreia do Sul, o processo entregou 2.100 itens, todos revisados por sete oficiais da ativa, à média de 1,02 minuto por item. Depois dessa revisão integral, a checagem do conjunto ainda achou pelo menos 47 defeitos, entre eles um gabarito desequilibrado: em 1.097 questões de múltipla escolha com o gabarito guardado como posição, a resposta certa estava na quarta posição em apenas 39. Reembaralhar as opções elevou a acurácia dos dois modelos avaliados em 2,76 pontos, quase o dobro da diferença de 1,53 ponto entre eles, que não mudou.",
+   "o_que_significa": "Há defeitos que nenhuma revisão item a item enxerga, porque só aparecem na distribuição do conjunto. O erro não trocou a ordem dos modelos, e a diferença entre eles não é estatisticamente significativa nem antes nem depois do reparo, mas mudou a nota absoluta, a que se compara com uma meta de aprovação. O registro de edições mostrou outro limite da revisão humana: dois dos sete especialistas enviaram itens em intervalos medianos de 2 a 3 segundos, contra 33 a 51 segundos dos demais, e as partes deles foram sinalizadas, mas não revisadas de novo.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um teste interno de múltipla escolha já pode ser conferido de graça: basta contar em que posição cai a resposta certa."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "quando um contrato define nota mínima para liberar um assistente, um defeito de montagem do teste pode aprovar ou reprovar o sistema sem que ele tenha mudado."
+    },
+    {
+     "perfil": "Empresa grande e setores regulados",
+     "texto": "o registro de cada checagem e de cada edição mostra se a revisão humana aconteceu de fato, o que uma assinatura de aprovação não prova."
+    }
+   ],
+   "segmento": "Organizações que avaliam LLMs sobre documentos próprios, em especial em domínios regulados ou com poucos especialistas, B2B e B2B2C, global.",
+   "evidencia": "Evidência primária em preprint de cinco páginas, com um único domínio. A organização, o corpus e os sistemas avaliados não são identificados por acordo de confidencialidade, e o artigo não isola o efeito da verificação de suficiência, da triagem em três caminhos nem da edição obrigatória. Os registros por item sobreviveram em 16 dos 55 lotes da segunda campanha.",
+   "o_que_fazer": "Acrescentar uma checagem do conjunto ao fim de qualquer benchmark interno: posição da resposta certa, identificadores repetidos, pares de paráfrases incompletos e notação das respostas. Medir o tempo e as edições de cada revisor, e revisar de novo as partes entregues rápido demais. Depois de cada reparo, rodar outra vez todos os modelos e comparar a nota absoluta com a meta, além da diferença entre eles.",
+   "acao": "Conferir a distribuição das respostas certas nos benchmarks internos e medir o tempo de cada revisor antes de usar a nota como meta.",
+   "o_que_monitorar": "Aplicação do processo em outros domínios, publicação do código e estudos que isolem o efeito de cada etapa.",
+   "fontes": [
+    {
+     "nome": "DomainXiom, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.33357"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Rótulo incompleto e gabarito enviesado",
+  "subtitulo": "Dois defeitos diferentes do teste, que pedem duas conferências diferentes.",
+  "paragrafos": [
+   "A nota de um modelo num benchmark compara as respostas dele com um gabarito, e o gabarito também tem defeitos. Rótulo incompleto é o caso da busca de código: a mesma consulta aceita várias implementações, mas o teste marca só algumas como certas, e o modelo que devolve outra resposta válida perde pontos. Gabarito enviesado é o caso da múltipla escolha: cada questão pode estar correta sozinha, mas a posição da resposta certa se distribui mal no conjunto e interage com a preferência de alguns modelos por certas posições.",
+   "As conferências são diferentes. O rótulo incompleto aparece quando alguém relê, com o mesmo critério, as respostas que o teste rejeitou. O gabarito enviesado só aparece quando se olha o conjunto inteiro, com uma contagem ou um teste estatístico, e nenhuma leitura questão a questão o revela.",
+   "Trocar o avaliador não elimina o problema. Um LLM como juiz aplica o mesmo critério a todos os modelos, mas esse critério pode estar errado; um especialista conhece o domínio, mas pode aprovar depressa demais. Na prática, a nota fica mais confiável quando vem com três informações: quem julgou, com qual critério e o que a checagem do conjunto encontrou."
+  ]
+ },
+ "ruido": [
+  "Codex 0.181.0-alpha.1 a 0.181.0-alpha.5: pré-lançamentos cujas notas trazem só o número da versão.",
+  "Claude Code 2.1.356 e 2.1.357: as notas dizem apenas que há correções de bugs e melhorias de confiabilidade.",
+  "Void 0.2.53 a 0.2.61: nove versões cujas notas trazem os links de download e a instrução para tornar o AppImage executável no Linux."
+ ],
+ "metodo": {
+  "fontes": "Coletas automáticas de 22 de dezembro de 2026, no horário de Brasília. A da manhã reuniu 839 itens: GitHub 165, arXiv 130, Hugging Face 85, blogs oficiais 252, X 97 e YouTube 110. A da noite reuniu 487 itens: GitHub 160, arXiv 242 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 23 de dezembro de 2026, uma varredura das releases de 23 repositórios de ferramentas de IA, dos quais 23 responderam, conferiu as versões publicadas desde as 7 horas de 22 de dezembro de 2026 e acrescentou 30 releases que as coletas não tinham, entre elas a do Codex 0.180.0. A contagem editorial soma as coletas e a varredura: 1.356 brutos, 985 após remover 371 itens repetidos ou já vistos, 115 na manhã e 256 na noite, 8 candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 1356,
+   "novos": 985,
+   "candidatos": 8,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Na coleta da noite de 22 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data e os de X eram páginas de perfil, sem posts datados. A cobertura dessas fontes é limitada.",
+   "A documentação do Codex foi lida na madrugada de 23 de dezembro de 2026 e ainda não refletia o novo padrão da CLI; ela pode mudar depois desta edição.",
+   "Os dois estudos são preprints sem replicação independente apresentada: o primeiro cobre busca de código e uma revisão manual restrita, e o segundo, um único domínio, com sistemas não identificados. Seus números não devem ser extrapolados para outros benchmarks."
+  ]
+ },
+ "correcoes": []
+}
