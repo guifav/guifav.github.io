@@ -4578,6 +4578,7 @@ class _AccountDom(HTMLParser):
         self.main_masks: list[str] = []
         self.form_masks: list[str] = []
         self.dialog_masks: list[str] = []
+        self.toast_masks: list[str] = []
         self.css_hrefs: list[str] = []
         self.js_srcs: list[str] = []
         self._inert = 0
@@ -4602,6 +4603,8 @@ class _AccountDom(HTMLParser):
             self.form_masks.append(a.get("data-clarity-mask", ""))
         elif a.get("role") == "dialog":
             self.dialog_masks.append(a.get("data-clarity-mask", ""))
+        elif a.get("id") == "conta-toast":
+            self.toast_masks.append(a.get("data-clarity-mask", ""))
         elif tag == "link" and "stylesheet" in a.get("rel", "").lower().split() and a.get("href"):
             self.css_hrefs.append(a["href"])
 
@@ -4650,6 +4653,8 @@ def check_account(site: Path) -> list[str]:
         problems.append(f"{ACCOUNT_PAGE}: todo <form> em /conta/ precisa de data-clarity-mask=\"true\"")
     if not dom.dialog_masks or any(v != "true" for v in dom.dialog_masks):
         problems.append(f"{ACCOUNT_PAGE}: todo diálogo (role=\"dialog\") em /conta/ precisa de data-clarity-mask=\"true\"")
+    if dom.toast_masks != ["true"]:
+        problems.append(f"{ACCOUNT_PAGE}: o aviso #conta-toast pode citar email e precisa de data-clarity-mask=\"true\"")
 
     if not (site / ACCOUNT_CSS.lstrip("/")).is_file():
         problems.append(f"{ACCOUNT_CSS.lstrip('/')}: arquivo ausente no site montado")

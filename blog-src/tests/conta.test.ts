@@ -4910,6 +4910,19 @@ test('remover o próprio login: remoção feita com a resposta perdida relê a c
   assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta vazia de adic@y.com.');
 });
 
+test('remover o próprio login: o email citado no aviso sai do DOM ao encerrar a sessão', async () => {
+  const { s, removerProprioLogin } = contaSeparavel();
+  await flush();
+  removerProprioLogin();
+  await flush();
+  assert.match(s.els['conta-toast-msg'].textContent, /adic@y\.com/);
+  s.state.logged = false;
+  s.emitWin('guifav-auth-change');
+  await flush();
+  assert.equal(s.els['conta-toast'].hidden, true);
+  assert.equal(s.els['conta-toast-msg'].textContent, '');
+});
+
 test('remover o próprio login: sem resposta e sem conseguir reler, a tela fica vazia e não grava', async () => {
   const { s, srv, removerProprioLogin } = contaSeparavel({ del: 'perde-resposta' });
   await flush();

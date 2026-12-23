@@ -7814,6 +7814,7 @@ class AccountPageTest(unittest.TestCase):
                    group: str = "conta", main_mask: str = ' data-clarity-mask="true"',
                    form_mask: str = ' data-clarity-mask="true"',
                    dialog_mask: str = ' data-clarity-mask="true"',
+                   toast_mask: str = ' data-clarity-mask="true"',
                    css: str = "/assets/conta.css?v=202612100010",
                    js: str = "/assets/conta.js?v=202612100010") -> str:
         return (
@@ -7827,6 +7828,7 @@ class AccountPageTest(unittest.TestCase):
             f'</head><body>'
             f'<main id="conta-main"{main_mask}><form id="perfil-form"{form_mask}></form></main>'
             f'<div role="dialog"{dialog_mask}></div>'
+            f'<div id="conta-toast"{toast_mask}></div>'
             f'<script src="{js}"></script></body></html>'
         )
 
@@ -7874,6 +7876,10 @@ class AccountPageTest(unittest.TestCase):
         self.seed_valid()
         self.w(C.ACCOUNT_PAGE, self.valid_html(dialog_mask=""))
         self.assertTrue(any('role="dialog"' in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
+
+        self.seed_valid()
+        self.w(C.ACCOUNT_PAGE, self.valid_html(toast_mask=""))
+        self.assertTrue(any("#conta-toast" in p and "data-clarity-mask" in p for p in C.check_account(self.site)))
 
         self.seed_valid()
         self.w(C.ACCOUNT_PAGE, self.valid_html(css="/assets/conta.css"))

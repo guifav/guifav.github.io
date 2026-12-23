@@ -376,6 +376,8 @@
     clearToastTimer();
     if (toastUndoBtn) toastUndoBtn.hidden = true;
     if (toastEl) toastEl.hidden = true;
+    // O aviso pode citar um email: escondido, não fica no DOM depois de sair ou trocar de conta.
+    if (toastMsgEl) toastMsgEl.textContent = '';
   }
 
   function showToast(msg, onUndo, opts) {
