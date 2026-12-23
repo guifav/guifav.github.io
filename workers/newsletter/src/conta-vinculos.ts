@@ -9,6 +9,7 @@
 import { bloqueadoHmac, checkBloqueado } from './bloqueio.ts';
 import type { ContaDeps, ContaEnv } from './conta.ts';
 import { DEFAULT_CONTA_FROM } from './conta.ts';
+import { condicaoConta, contaMudou, gravarNaConta, respostaContaMudou, type Trava } from './conta-esperada.ts';
 import { motivo, sha256Hex, type D1Like, type D1Stmt } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { normalizeEmail } from './email.ts';
@@ -166,12 +167,13 @@ export function vinculoConfirmacaoEmail(
 export async function handleGetVinculos(
   principal: string,
   loginEmail: string,
+  conta: string,
   db: D1Like,
   h: Record<string, string>,
 ): Promise<Response> {
   try {
     const adicionais = await listarAdicionais(db, principal);
-    return json(200, { ok: true, principal, login: loginEmail, adicionais }, h);
+    return json(200, { ok: true, conta, principal, login: loginEmail, adicionais }, h);
   } catch (e) {
     console.error(`conta/vinculos não lido: ${motivo(e)}`);
     return errJson(500, 'Falha ao carregar os emails da conta.', 'erro_interno', h);
@@ -182,6 +184,7 @@ export async function handlePostVinculos(
   req: Request,
   rawBody: Uint8Array,
   principal: string,
+  trava: Trava,
   env: ContaEnv,
   deps: ContaDeps,
   h: Record<string, string>,
@@ -229,11 +232,6 @@ export async function handlePostVinculos(
     if ((recent?.n ?? 0) >= VINCULO_MAX_PEDIDOS_24H) {
       return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
     }
-
-    await env.DB
-      .prepare('DELETE FROM conta_email_pedido WHERE expira_em < ?')
-      .bind(cleanupCutoffIso)
-      .run();
   } catch (e) {
     console.error(`conta/vinculos leitura falhou: ${motivo(e)}`);
     return errJson(500, 'Falha ao processar o pedido.', 'erro_interno', h);
@@ -252,6 +250,7 @@ export async function handlePostVinculos(
 
   const token = randomBase64UrlToken();
   const tokenHash = await sha256Hex(token);
+  const naConta = condicaoConta(trava);
   let alvoPrincipal = principal;
   try {
     for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -274,14 +273,15 @@ export async function handlePostVinculos(
           return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
         }
       }
-      const insRes = await env.DB
+      const { recusada, res: [insRes] } = await gravarNaConta(env.DB, trava, [env.DB
         .prepare(
           `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
            SELECT ?, ?, ?, ?, ?, NULL
            WHERE (SELECT count(*) FROM conta_email_pedido WHERE principal = ? AND criado_em >= ?) < ?
              AND NOT EXISTS (SELECT 1 FROM conta_email WHERE principal = ? AND email = ?)
              AND (SELECT count(*) FROM conta_email WHERE principal = ?) < ?
-             AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)`,
+             AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)
+             AND ${naConta.sql}`,
         )
         .bind(
           tokenHash,
@@ -297,14 +297,16 @@ export async function handlePostVinculos(
           alvoPrincipal,
           VINCULO_MAX_ADICIONAIS,
           alvoPrincipal,
-        )
-        .run();
+          ...naConta.args,
+        )]);
+      if (recusada) return respostaContaMudou(h);
       const changes = insRes?.meta?.changes;
       if (typeof changes !== 'number') {
         throw new Error('D1 sem contagem de linhas no INSERT de pedido');
       }
       if (changes > 0) break;
       const proxPrincipal = await resolverConta(env.DB, alvoPrincipal);
+      if (trava && proxPrincipal !== alvoPrincipal) return respostaContaMudou(h);
       if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
         alvoPrincipal = proxPrincipal;
         continue;
@@ -321,6 +323,16 @@ export async function handlePostVinculos(
   } catch (e) {
     console.error(`conta/vinculos pedido não gravado: ${motivo(e)}`);
     return errJson(500, 'Falha ao registrar o pedido.', 'erro_interno', h);
+  }
+
+  // Limpeza dos pedidos vencidos, de qualquer conta. Vem depois do INSERT para que um pedido recusado não apague nada.
+  try {
+    await env.DB
+      .prepare('DELETE FROM conta_email_pedido WHERE expira_em < ?')
+      .bind(cleanupCutoffIso)
+      .run();
+  } catch (e) {
+    console.error(`conta/vinculos limpeza falhou: ${motivo(e)}`);
   }
 
   const link = `${siteOrigin}/conta/unir/#t=${token}`;
@@ -367,6 +379,7 @@ export async function handleDeleteVinculos(
   req: Request,
   rawBody: Uint8Array,
   principal: string,
+  trava: Trava,
   db: D1Like,
   nowIso: string,
   h: Record<string, string>,
@@ -388,6 +401,7 @@ export async function handleDeleteVinculos(
     return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
   }
 
+  const naConta = condicaoConta(trava);
   try {
     let alvoPrincipal = principal;
     for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -395,20 +409,22 @@ export async function handleDeleteVinculos(
         return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
       }
       let changes: number | undefined;
-      if (typeof db.batch === 'function') {
-        const res = await db.batch([
+      if (trava || typeof db.batch === 'function') {
+        const { recusada, res } = await gravarNaConta(db, trava, [
           db
             .prepare(
               `UPDATE conta_email_pedido
                SET usado_em = ?
                WHERE principal = ? AND email = ? AND usado_em IS NULL
-                 AND EXISTS (SELECT 1 FROM conta_email WHERE email = ? AND principal = ?)`,
+                 AND EXISTS (SELECT 1 FROM conta_email WHERE email = ? AND principal = ?)
+                 AND ${naConta.sql}`,
             )
-            .bind(nowIso, alvoPrincipal, targetEmail, targetEmail, alvoPrincipal),
+            .bind(nowIso, alvoPrincipal, targetEmail, targetEmail, alvoPrincipal, ...naConta.args),
           db
-            .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
-            .bind(targetEmail, alvoPrincipal),
+            .prepare(`DELETE FROM conta_email WHERE email = ? AND principal = ? AND ${naConta.sql}`)
+            .bind(targetEmail, alvoPrincipal, ...naConta.args),
         ]);
+        if (recusada) return respostaContaMudou(h);
         changes = res?.[1]?.meta?.changes;
       } else {
         const res = await db
@@ -429,7 +445,7 @@ export async function handleDeleteVinculos(
       if (changes > 0) {
         return json(200, { ok: true }, h);
       }
-      const proxPrincipal = await resolverConta(db, alvoPrincipal);
+      const proxPrincipal = trava ? alvoPrincipal : await resolverConta(db, alvoPrincipal);
       if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
         alvoPrincipal = proxPrincipal;
         continue;
@@ -678,6 +694,7 @@ function buildUniaoStatements(
   db: D1Like,
   P: string,
   A: string,
+  trava: Trava,
   tokenHash: string,
   nowIso: string,
   adicionaisSnapshot: string[],
@@ -700,6 +717,20 @@ function buildUniaoStatements(
       )
       .bind(tokenHash, P, A, nowIso),
   );
+
+  // O login saiu da conta que informou (#350): a retirada pode ser anterior à leitura dos adicionais, e o retrato
+  // abaixo não a perceberia.
+  if (trava) {
+    const naConta = condicaoConta(trava);
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
+           SELECT 'guard:conta', 'x', 'y', 'x', 'x', NULL WHERE NOT (${naConta.sql})`,
+        )
+        .bind(...naConta.args),
+    );
+  }
 
   if (adicionaisSnapshot.length === 0) {
     stmts.push(
@@ -982,10 +1013,32 @@ function buildUniaoStatements(
   return stmts;
 }
 
+/** O email do pedido já está nesta conta: marca o pedido como usado e devolve a lista. */
+async function responderJaUnido(
+  av: { tokenHash: string; pedido: PedidoRow; nowIso: string },
+  principal: string,
+  trava: Trava,
+  db: D1Like,
+  h: Record<string, string>,
+): Promise<Response> {
+  if (av.pedido.usado_em === null) {
+    const naConta = condicaoConta(trava);
+    const { recusada } = await gravarNaConta(db, trava, [db
+      .prepare(`UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL AND ${naConta.sql}`)
+      .bind(av.nowIso, av.tokenHash, ...naConta.args)]);
+    if (recusada) return respostaContaMudou(h);
+  } else if (await contaMudou(db, trava)) {
+    return respostaContaMudou(h);
+  }
+  const adicionais = await listarAdicionais(db, principal);
+  return json(200, { ok: true, principal, adicionais }, h);
+}
+
 export async function handlePostVinculosConfirmar(
   req: Request,
   rawBody: Uint8Array,
   principal: string,
+  trava: Trava,
   env: ContaEnv,
   deps: ContaDeps,
   h: Record<string, string>,
@@ -994,14 +1047,7 @@ export async function handlePostVinculosConfirmar(
   if (!av.ok) return av.res;
   if (av.jaNaConta) {
     try {
-      if (av.pedido.usado_em === null) {
-        await env.DB
-          .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL')
-          .bind(av.nowIso, av.tokenHash)
-          .run();
-      }
-      const adicionais = await listarAdicionais(env.DB, principal);
-      return json(200, { ok: true, principal, adicionais }, h);
+      return await responderJaUnido(av, principal, trava, env.DB, h);
     } catch (e) {
       console.error(`conta/vinculos/confirmar releitura falhou: ${motivo(e)}`);
       return errJson(500, 'Falha ao confirmar a união.', 'erro_interno', h);
@@ -1020,6 +1066,7 @@ export async function handlePostVinculosConfirmar(
     env.DB,
     principal,
     emailA,
+    trava,
     av.tokenHash,
     av.nowIso,
     adicionaisSnapshot,
@@ -1032,20 +1079,12 @@ export async function handlePostVinculosConfirmar(
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     try {
+      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       const check = await env.DB
         .prepare('SELECT principal FROM conta_email WHERE email = ?')
         .bind(emailA)
         .first<{ principal: string }>();
-      if (check?.principal === principal) {
-        if (av.pedido.usado_em === null) {
-          await env.DB
-            .prepare('UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL')
-            .bind(av.nowIso, av.tokenHash)
-            .run();
-        }
-        const adicionais = await listarAdicionais(env.DB, principal);
-        return json(200, { ok: true, principal, adicionais }, h);
-      }
+      if (check?.principal === principal) return await responderJaUnido(av, principal, trava, env.DB, h);
       if (check) {
         return errJson(409, 'Este email já está unido a outra conta.', 'outra_conta', h);
       }

@@ -2,6 +2,7 @@
 // transacional. O relógio do cron é UTC, a chave do diário é de São Paulo.
 import { TTL_MS } from './token.ts';
 import { checkBloqueado } from './bloqueio.ts';
+import { condicaoConta, type Trava } from './conta-esperada.ts';
 import { sha256Hex } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, guardaCurso, PERMITIDO } from './curso-estado.ts';
 import { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, type Modelo } from './curso-email.ts';
@@ -132,12 +133,14 @@ const CONCLUI = `status NOT IN ('completed','unsubscribed','bounced')`;
 
 // No batch do POST, antes de marcar o bit e inserir a aula. Assim, nem
 // mesmo um cron logo após uma remarcação vê 31 aulas com uma opção aberta.
-export function prepararAula(env: Env, email: string, aula: number, when: string, guard: string[], sincronizar: boolean) {
+export function prepararAula(env: Env, email: string, aula: number, when: string, guard: string[], sincronizar: boolean,
+  trava: Trava = null) {
   const bit = 2 ** (aula - 1);
   const ativa = env.CURSO_EMAILS_ATIVO === '1';
-  const nova = `${CADASTRO} AND ${PERMITIDO} AND ${PRINCIPAL}
+  const naConta = condicaoConta(trava);
+  const nova = `${CADASTRO} AND ${PERMITIDO} AND ${PRINCIPAL} AND ${naConta.sql}
     AND NOT EXISTS (SELECT 1 FROM curso_progresso WHERE ${CADASTRO} AND aula=?)`;
-  const args = [CHATGPT, email, ...guard, email, CHATGPT, email, aula];
+  const args = [CHATGPT, email, ...guard, email, ...naConta.args, CHATGPT, email, aula];
   const feitas = `(SELECT count(*)+1 FROM curso_progresso WHERE ${CADASTRO} AND aula BETWEEN 1 AND ${TOTAL})`;
   const encerrar = env.DB.prepare(`UPDATE curso_inscricao SET status='completed',emails=0
     WHERE ${nova} AND ${CONCLUI} AND (emails=0 OR ?=0 OR (aulas_locais & ?)!=0)

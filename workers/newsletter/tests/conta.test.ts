@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CONTA_BODY_MAX, LGPD_COOLDOWN_MS, LGPD_FETCH_TIMEOUT_MS, LGPD_LEASE_MS, PROFILE_TEXT_MAX, normalizeCompanyWebsite } from '../src/conta.ts';
+import { contaId } from '../src/conta-esperada.ts';
 import type { D1Like } from '../src/conversoes.ts';
 import { lgpdPedidoHmac } from '../src/forget.ts';
 import { d1, rows, capturaErros } from './d1.ts';
@@ -315,7 +316,7 @@ test('CORS, OPTIONS preflight, métodos inválidos (405 + Allow), RL_CONTA (429)
     assert.equal(pre.status, 204, path);
     assert.equal(pre.headers.get('access-control-allow-origin'), 'https://guifav.dev');
     assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, PUT, POST, PATCH, DELETE');
-    assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
+    assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type, x-conta-esperada');
     assert.equal(pre.headers.get('access-control-max-age'), '600');
     assert.equal(pre.headers.get('cache-control'), 'no-store');
 
@@ -386,6 +387,7 @@ test('GET /conta/perfil vazio e preenchido, isolado por email do token', async (
   assert.equal(rEmpty.headers.get('access-control-allow-origin'), 'https://guifav.dev');
   assert.deepEqual(await rEmpty.json(), {
     email: 'ana@horizonte.com.br',
+    conta: await contaId('ana@horizonte.com.br', FORGET_KEY),
     name: '',
     role: '',
     company: '',
@@ -419,6 +421,7 @@ test('GET /conta/perfil vazio e preenchido, isolado por email do token', async (
   assert.equal(rB.status, 200);
   assert.deepEqual(await rB.json(), {
     email: 'bruno@exemplo.com',
+    conta: await contaId('bruno@exemplo.com', FORGET_KEY),
     name: '',
     role: '',
     company: '',
@@ -430,6 +433,7 @@ test('GET /conta/perfil vazio e preenchido, isolado por email do token', async (
   const rA = await s.run(req('/conta/perfil', { method: 'GET', tok: tokA }));
   assert.deepEqual(await rA.json(), {
     email: 'ana@horizonte.com.br',
+    conta: await contaId('ana@horizonte.com.br', FORGET_KEY),
     name: 'Ana Mendes',
     role: 'Head de Dados',
     company: 'Construtora Horizonte',

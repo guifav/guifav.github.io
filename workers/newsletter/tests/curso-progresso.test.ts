@@ -10,6 +10,7 @@ import { entradaCurso } from '../src/curso-links.ts';
 import { parseOrigem } from '../src/origem.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CURSOS_PROGRESSO, CURSO_BODY_MAX, cursoEsquecidoHmac } from '../src/curso-progresso.ts';
+import { contaId } from '../src/conta-esperada.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -39,23 +40,13 @@ async function token(over: Record<string, unknown> = {}): Promise<string> {
   return `${input}.${Buffer.from(sig).toString('base64url')}`;
 }
 
-function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; entreInserts?: (raw: any) => Promise<void> } = {}) {
+function setup(opts: { rlIp?: boolean; forgetKey?: string; d1Falha?: RegExp; antesDoLote?: (raw: any) => void } = {}) {
   resetJwksCache();
   const base = d1(opts.d1Falha, 'D1_ERROR: falha para leitor@exemplo.com');
-  // `entreInserts`: roda depois do primeiro INSERT em curso_progresso (a linha 0), antes do da aula.
-  let inserts = 0;
-  const db = !opts.entreInserts ? base : { ...base, prepare: (sql: string) => {
-    const st = base.prepare(sql);
-    if (!/INSERT INTO curso_progresso/.test(sql)) return st;
-    return { ...st, bind: (...v: unknown[]) => {
-      const b = st.bind(...v);
-      return { ...b, run: async () => {
-        const r = await b.run();
-        inserts += 1;
-        if (inserts === 1) await opts.entreInserts!(base.raw);
-        return r;
-      } };
-    } };
+  // `antesDoLote`: roda depois das leituras e imediatamente antes do lote que grava.
+  const db = !opts.antesDoLote ? base : { ...base, batch: async (stmts: Parameters<NonNullable<typeof base.batch>>[0]) => {
+    opts.antesDoLote!(base.raw);
+    return base.batch!(stmts);
   } };
   const rl: string[] = [];
   const emails: unknown[] = [];
@@ -165,9 +156,9 @@ test('GET devolve só o progresso do email do token, em ordem numérica', async 
   assert.equal(r.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev');
-  assert.deepEqual(await r.json(), { inscrito: true, aulas: [3, 10, 14] });
-  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'OutroUid', email: 'outra@exemplo.com' }))).json(), { inscrito: true, aulas: [7] });
-  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'Novo', email: 'nova@exemplo.com' }))).json(), { inscrito: false, aulas: [] });
+  assert.deepEqual(await r.json(), { inscrito: true, aulas: [3, 10, 14], conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
+  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'OutroUid', email: 'outra@exemplo.com' }))).json(), { inscrito: true, aulas: [7], conta: await contaId('outra@exemplo.com', FORGET_KEY) });
+  assert.deepEqual(await (await get(s, '?curso=sutskever-30', await token({ sub: 'Novo', email: 'nova@exemplo.com' }))).json(), { inscrito: false, aulas: [], conta: await contaId('nova@exemplo.com', FORGET_KEY) });
 });
 
 test('curso fora do catálogo ou aula fora de 0..30 responde 400 sem gravar', async () => {
@@ -215,14 +206,14 @@ test('oposição ao heating (gravada também pelo --forget do site) não barra o
     assert.equal((await post(s, body)).status, 204, body);
   }
   assert.deepEqual(s.prog().map((r) => r.aula), [0, 1, 2]);
-  assert.deepEqual(await (await get(s)).json(), { inscrito: true, aulas: [1, 2] });
+  assert.deepEqual(await (await get(s)).json(), { inscrito: true, aulas: [1, 2], conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
 });
 
-test('remoção do curso que entra entre a linha 0 e a aula: 409, nunca 204 com a aula não gravada', async () => {
+test('remoção do curso que entra entre a leitura e a gravação: 409 sem gravar nem a linha 0 (um lote só)', async () => {
   const esq = await cursoEsquecidoHmac('sutskever-30', 'leitor@exemplo.com', FORGET_KEY);
-  const s = setup({ entreInserts: async (raw) => { raw.prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)').run('curso:sutskever-30', esq, NOW_ISO); } });
+  const s = setup({ antesDoLote: (raw) => { raw.prepare('INSERT INTO curso_esquecido (context, email_hmac, forgotten_at) VALUES (?, ?, ?)').run('curso:sutskever-30', esq, NOW_ISO); } });
   assert.equal((await post(s, 'curso=sutskever-30&aula=7')).status, 409);
-  assert.deepEqual(s.prog().map((r) => r.aula), [0], 'a linha 0 gravou antes da marca; a aula não');
+  assert.deepEqual(s.prog(), []);
 });
 
 test('curso esquecido (--forget-curso): 409 sem gravar nesse curso; marca de outro curso não barra', async () => {
@@ -242,7 +233,7 @@ test('CORS: OPTIONS só da origem do site; outra origem ou sem origem é 403; m�
   const pre = await s.run(req({ method: 'OPTIONS' }));
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-methods'), 'GET, POST, DELETE');
-  assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type');
+  assert.equal(pre.headers.get('access-control-allow-headers'), 'authorization, content-type, x-conta-esperada');
   assert.equal((await s.run(req({ method: 'OPTIONS', origin: 'https://evil.example' }))).status, 403);
   assert.equal((await s.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), origin: 'https://evil.example' }))).status, 403);
   assert.equal((await s.run(req({ body: 'curso=sutskever-30&aula=0', tok: await token(), origin: null }))).status, 403);
@@ -499,7 +490,7 @@ test('interrupção após o POST deixa reserva recuperável e desmarcar não rea
 test('curso de texto: ler e entrar não inscrevem, primeira aula informa criação uma vez e valida a origem', async () => {
   const s = setup();
   const ler = async () => (await get(s, '?curso=' + chat)).json();
-  assert.deepEqual(await ler(), { inscrito: false, aulas: [], emails: false });
+  assert.deepEqual(await ler(), { inscrito: false, aulas: [], emails: false, conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
   assert.equal((await marcar(s, 0)).status, 400);
   assert.equal((await marcar(s, 32)).status, 400);
   assert.equal((await marcar(s, 2, '&sincronizar=0')).status, 400);
@@ -509,7 +500,7 @@ test('curso de texto: ler e entrar não inscrevem, primeira aula informa criaç�
   assert.deepEqual(await first.json(), { created: true });
   assert.deepEqual(await (await marcar(s, 1)).json(), { created: false });
   assert.deepEqual(await (await marcar(s, 31, '&sincronizar=1')).json(), { created: false });
-  assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false });
+  assert.deepEqual(await ler(), { inscrito: true, aulas: [1, 31], emails: false, conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
   assert.deepEqual(rows(s.db, 'curso_inscricao'), [{
     curso: chat, email: 'leitor@exemplo.com', status: 'active', emails: 0, fonte: 'site', nome: null,
     uid: 'UidCurso123', uid_importado: 0, criada_em: NOW_ISO, aulas_locais: 1073741825, sem_praticar: 0, proxima_aula: null, ultimo_email_em: null, opcao_em: null, opcao_versao: 0,
@@ -580,7 +571,7 @@ test('inscrição sem conta ganha uid e aula zero, preservando criação e opç�
   assert.deepEqual([i.uid, i.emails, i.proxima_aula, i.criada_em], ['UidCurso123', 1, null, inicio]);
   assert.equal(i.fonte, 'web_email_form');
   assert.equal(s.prog()[0].assistida_em, inicio);
-  assert.deepEqual(await (await get(s, '?curso=' + chat)).json(), { inscrito: true, aulas: [7], emails: true });
+  assert.deepEqual(await (await get(s, '?curso=' + chat)).json(), { inscrito: true, aulas: [7], emails: true, conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
 });
 
 test('#321 confirmação sem login mantém a fonte do formulário e a campanha', async () => {

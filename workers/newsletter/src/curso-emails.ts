@@ -10,6 +10,7 @@ import { normalizeEmail } from './email.ts';
 import { parseOrigem, type Origem } from './origem.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { checkBloqueado } from './bloqueio.ts';
+import { abrirTrava, condicaoConta, CORS_HEADERS_CONTA, gravarNaConta, respostaContaMudou, type Trava } from './conta-esperada.ts';
 import { resolverConta } from './conta-vinculos.ts';
 
 const VIGENTE = 'NOT EXISTS (SELECT 1 FROM curso_confirmacao_cancelada WHERE email_hmac=? AND cancelada_em>=?)';
@@ -42,13 +43,15 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   if (resultado === 'conflito' || resultado === 'falhou') console.error('curso: confirmação indisponível');
 }
 
-async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email) {
+async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email,
+  trava: Trava = null) {
   const db = env.DB;
   if (env.CURSO_EMAILS_ATIVO !== '1' || !db.batch) return null;
   if (emailOrigem !== email && await checkBloqueado(db, emailOrigem, env.FORGET_HMAC_KEY, deps.forgetTimeoutMs) !== 'ok') return null;
   const when = new Date(deps.now()).toISOString();
   const issuedIso = new Date(issued).toISOString();
-  const naoAdicional = 'NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?)';
+  const naConta = condicaoConta(trava);
+  const naoAdicional = `NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?) AND ${naConta.sql}`;
   let alvo = email;
 
   for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -59,11 +62,11 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
     const vigente = origemHmac ? `${VIGENTE} AND ${VIGENTE}` : VIGENTE;
     const entrada = uid ? `${PERMITIDO} AND ${naoAdicional}` : `${PERMITIDO} AND ${vigente} AND ${naoAdicional}`;
     const prova = uid
-      ? [...guard, alvo]
+      ? [...guard, alvo, ...naConta.args]
       : origemHmac
-        ? [...guard, guard[1], issuedIso, origemHmac, issuedIso, alvo]
-        : [...guard, guard[1], issuedIso, alvo];
-    const result = await db.batch([
+        ? [...guard, guard[1], issuedIso, origemHmac, issuedIso, alvo, ...naConta.args]
+        : [...guard, guard[1], issuedIso, alvo, ...naConta.args];
+    const { recusada, res: result } = await gravarNaConta(db, trava, [
       db.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,status,emails,fonte,proxima_aula,opcao_em,
           origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
         SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${entrada}
@@ -83,21 +86,21 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
           AND (opcao_em IS NULL OR ${PROXIMO_MS}>opcao_em)
           AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
         .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
-      linhaZero(env, alvo, guard),
+      linhaZero(env, alvo, guard, trava),
+      db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`).bind(...key, ...guard),
     ]);
+    if (recusada) return 'conta_mudou' as const;
     const created = result[0].meta?.changes === 1;
     if (result[2].meta?.changes === 1) return { created: false, emails: true };
     if (!created && !result[1].meta?.changes) {
-      if (tentativa < 2) {
+      if (!trava && tentativa < 2) {
         const atual = await resolverConta(db, alvo);
         if (atual !== alvo) {
           alvo = atual;
           continue;
         }
       }
-      const row = await db.prepare(`SELECT emails FROM curso_inscricao WHERE curso=? AND email=? AND ${PERMITIDO}`)
-        .bind(...key, ...guard).first<{emails: number}>();
-      return row?.emails === 1 ? { created: false, emails: true } : null;
+      return result[4].results?.[0]?.emails === 1 ? { created: false, emails: true } : null;
     }
     // O consentimento já está persistido. Uma falha no envio não o desfaz.
     try { await boasVindas(env, deps, alvo); } catch { console.error('curso: boas-vindas indisponíveis'); }
@@ -115,7 +118,7 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
   const headers = {
     'access-control-allow-origin': sair || confirmar ? '*' : env.SITE_ORIGIN,
     'access-control-allow-methods': metodos.join(', '),
-    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-headers': CORS_HEADERS_CONTA,
     'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
   };
   const vazio = (status: number) => new Response(null, { status, headers });
@@ -152,13 +155,18 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
     const v = await verifyIdToken(token, deps);
     if (!v.ok) return vazio(401);
     const principal = await resolverConta(env.DB, v.email);
+    // Só esta rota tem uma conta aberta na página (#350). Os links assinados dos emails valem para o endereço.
+    const trava = await abrirTrava(req, v.email, principal, env.FORGET_HMAC_KEY);
+    if (trava === false) return respostaContaMudou(headers);
     if (form.get('emails') === '0') {
-      await pararCurso(env, principal, new Date(deps.now()).toISOString(), 'unsubscribed', v.email);
+      const quando = new Date(deps.now()).toISOString();
+      if (!await pararCurso(env, principal, quando, 'unsubscribed', v.email, 'pedido', trava)) return respostaContaMudou(headers);
       return Response.json({ created: false, emails: false }, { headers });
     }
     if (form.get('emails') !== '1') return vazio(400);
     if (env.CURSO_EMAILS_ATIVO !== '1') return vazio(503);
-    const r = await ativar(env, deps, principal, v.uid, parseOrigem(form), deps.now());
+    const r = await ativar(env, deps, principal, v.uid, parseOrigem(form), deps.now(), principal, trava);
+    if (r === 'conta_mudou') return respostaContaMudou(headers);
     return r ? Response.json(r, { headers }) : vazio(409);
   } catch {
     console.error('curso: opção de email indisponível');
