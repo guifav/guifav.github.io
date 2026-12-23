@@ -4950,6 +4950,14 @@ test('remover o próprio login: remoção que não aconteceu mostra o erro e dev
   assert.equal(s.els['perfil-salvar'].disabled, false);
 });
 
+test('remover o próprio login: toda gravação da página passa pela lista que a remoção espera', () => {
+  // Um envio direto por w.fetch escaparia da espera e poderia cair na conta separada.
+  const diretos = [...CONTA_SRC.matchAll(/w\.fetch\(/g)].map((m) => CONTA_SRC.slice(m.index, m.index + 160));
+  const foraDaLista = diretos.filter((t) => !/^w\.fetch\(url, init\)/.test(t) && !/^w\.fetch\([^{]*\{\s*method: 'GET'/.test(t));
+  assert.deepEqual(foraDaLista, []);
+  assert.equal([...CONTA_SRC.matchAll(/return enviarGravacao\(/g)].length, 11);
+});
+
 test('remover o próprio login: gravação sem resposta no prazo impede a remoção', async () => {
   const { s, srv, removerProprioLogin, deletes } = contaSeparavel();
   await flush();
