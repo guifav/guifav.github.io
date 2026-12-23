@@ -261,10 +261,12 @@ inscrição existir. A remoção do curso elimina todas as chaves.
 
 O aviso sai depois da fila das aulas, no mesmo cron, até 20 pessoas por
 rodada. Ficam fora os descadastrados, os emails inválidos, os adicionais de
-uma conta, quem pediu remoção e os bloqueados no CRM. Se a lista de bloqueio
-não puder ser lida, nada sai. A chave `aviso:2026-12` em
+uma conta, quem pediu remoção e os bloqueados no CRM. Também fica fora quem
+concluiu com opção de email registrada e sem o email de conclusão enviado
+nela, porque até a versão 3 a conclusão apagava o descadastro. Se a lista de
+bloqueio não puder ser lida, nada sai. A chave `aviso:2026-12` em
 `curso_email_envio` impede a repetição e é gravada antes da chamada ao Resend.
-Uma falha repete com a mesma chave até quatro vezes, só nas 24 horas em que o
+Marcar ou desmarcar aulas não cancela a nova tentativa. Uma falha repete com a mesma chave até quatro vezes, só nas 24 horas em que o
 Resend reconhece a repetição. O aviso não religa os lembretes nem muda o
 status da inscrição. O link de saída é o mesmo dos outros emails.
 

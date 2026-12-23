@@ -14,9 +14,13 @@ const LEASE = 300000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 // Quem entrou depois já conheceu o curso no site. O bloqueio do CRM é
-// conferido pelo HMAC em enviarResend, antes da reserva.
+// conferido pelo HMAC em enviarResend, antes da reserva. Até a versão 3 dos
+// emails, concluir apagava a saída. Na dúvida, fica fora quem concluiu com
+// opção registrada e sem o email de conclusão enviado nessa mesma opção.
 const ELEGIVEL = `i.curso='${CHATGPT}' AND i.criada_em<'2026-12-17T00:00:00.000Z'
   AND i.status NOT IN ('unsubscribed','bounced')
+  AND (i.status!='completed' OR i.opcao_em IS NULL OR EXISTS (SELECT 1 FROM curso_email_envio f
+    WHERE f.curso=i.curso AND f.email=i.email AND f.chave='conclusao' AND f.estado='enviado' AND f.opcao_versao=i.opcao_versao))
   AND NOT EXISTS (SELECT 1 FROM conta_email c WHERE c.email=i.email)`;
 // O Resend guarda a chave de idempotência por 24 horas. Depois disso, repetir
 // uma chamada sem resposta poderia entregar o aviso duas vezes.

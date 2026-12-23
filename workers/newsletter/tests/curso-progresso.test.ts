@@ -409,6 +409,18 @@ test('desmarcar e remarcar durante falha na consulta cancela a autorização pen
   }
 });
 
+test('desmarcar uma aula cancela as mensagens da sequência, mas não o aviso único', async () => {
+  const s = setup();
+  comOpcao(s, 2);
+  const inserir = s.db.prepare(`INSERT INTO curso_email_envio
+    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,versao_email,aulas_marcadas) VALUES (?,?,?,'falhou',1,?,?,3,2147483647)`);
+  for (const chave of ['aula:2', 'aviso:2026-12']) inserir.run(chat, 'leitor@exemplo.com', chave, NOW_ISO, NOW_ISO);
+  assert.equal((await desmarcar(s, 2)).status, 204);
+  assert.equal((await marcar(s, 2)).status, 200);
+  const inicio = Object.fromEntries(rows(s.db, 'curso_email_envio').map(e => [e.chave, e.iniciado_em]));
+  assert.deepEqual(inicio, { 'aula:2': null, 'aviso:2026-12': NOW_ISO });
+});
+
 test('dois POSTs simultâneos da primeira marcação disputam uma única reserva', async () => {
   for (const aula of [2, 31]) {
     const s = setup();

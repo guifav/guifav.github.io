@@ -154,6 +154,20 @@ test('falha repete com a mesma chave e o mesmo corpo, até quatro vezes e só na
   assert.equal(t.mensagens.length, 1);
 });
 
+test('concluída com opção registrada só recebe com o email de conclusão enviado naquela opção', async () => {
+  // Até a versão 3, concluir apagava o descadastro e o email inválido.
+  const s = montar('inscritos');
+  for (const [nome, opcao, envio] of [['importou', null, null], ['terminou', 1, 1], ['saiu', 1, null], ['saiudepois', 2, 1], ['falhou', 1, 1]] as const) {
+    const email = nome + '@example.org';
+    s.inscrever(email, 'completed');
+    if (opcao) s.raw.prepare("UPDATE curso_inscricao SET opcao_em='2026-12-20T10:00:00.000Z',opcao_versao=? WHERE email=?").run(opcao, email);
+    if (envio) s.raw.prepare(`INSERT INTO curso_email_envio(curso,email,chave,estado,tentativas,atualizado_em,opcao_versao)
+      VALUES (?,?,'conclusao',?,1,'2026-12-20T10:00:00.000Z',?)`).run(CHATGPT, email, nome === 'falhou' ? nome : 'enviado', envio);
+  }
+  await s.rodada();
+  assert.deepEqual(s.para(), ['importou@example.org', 'terminou@example.org']);
+});
+
 test('aula marcada depois de uma falha não cancela a repetição, mas a saída cancela', async () => {
   for (const saiu of [false, true]) {
     const s = montar('inscritos');
