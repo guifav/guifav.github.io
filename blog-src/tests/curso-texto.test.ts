@@ -1643,3 +1643,46 @@ test('#350 leitura sem a conta é falha; leitura antiga que chega tarde não vai
   await s.el('[data-marcar]').onclick();
   assert.equal(s.contas.at(-1),'POST/conta-b');
 });
+
+test('#350 operação antiga não puxa o foco nem escreve aviso depois de trocar de conta e voltar',async()=>{
+  for (const [sel,recusa] of [['[data-marcar]',false],['[data-marcar]',true],['#preferencia',true]] as const) {
+    const gravacao=deferred<Response>(), releitura=deferred<Response>();
+    let leituras=0;
+    const s=lesson({request:m=>m!=='GET'?gravacao.promise:++leituras===2 && recusa?releitura.promise:undefined});
+    await s.change('A');
+    const botao=s.el(sel);
+    botao.focus();
+    const p=botao.onclick();
+    await flush();
+    const conflito=Response.json({codigo:'conta_mudou'},{status:409});
+    // Sem recusa, a troca acontece durante a gravação; com recusa, durante a releitura.
+    if (recusa) { gravacao.resolve(conflito); await flush(); }
+    await s.change('B');
+    await s.change('A');
+    s.body.focus();
+    if (recusa) releitura.resolve(Response.json({aulas:[],emails:false}));
+    else gravacao.resolve(Response.json({created:false}));
+    await p;
+    assert.equal(s.focus(),s.body,sel+recusa);
+    assert.equal(s.el('.emails [role=status]').textContent,'');
+  }
+});
+
+test('#350 "Tentar de novo" recusado devolve o foco à aula, salvo se a pessoa trocou de conta e voltou',async()=>{
+  for (const troca of [false,true]) {
+    const recusa=deferred<Response>();
+    let posts=0;
+    const s=lesson({request:m=>m!=='POST'?undefined:++posts===1?Promise.resolve(new Response(null,{status:503})):recusa.promise});
+    await s.change('A');
+    await s.el('[data-marcar]').onclick();
+    const retry=s.el('#tentar-aula');
+    retry.focus();
+    const p=retry.onclick();
+    await flush();
+    if (troca) { await s.change('B'); await s.change('A'); s.body.focus(); }
+    recusa.resolve(Response.json({codigo:'conta_mudou'},{status:409}));
+    await p;
+    assert.equal(posts,2);
+    assert.equal(s.focus(),troca?s.body:s.el('[data-marcar]'));
+  }
+});

@@ -618,7 +618,7 @@
         batch?.size ? 'Aulas sincronizadas com sua conta.' : '');
     } catch (error) {
       if (!current(session)) return;
-      if (error.accountChanged) return sync(accountChanged);
+      if (error.accountChanged) return reread();
       repeat = notice ? () => sync(notice) : sync;
       report(!owner ? 'Não consegui ler seu progresso neste navegador. Confira se ele permite salvar dados e tente de novo.'
         : done ? 'Não consegui sincronizar todas as aulas. Tente de novo para enviar as que faltam.'
@@ -629,6 +629,14 @@
         paint();
       } else if (session === generation) sync();
     }
+  }
+
+  // Devolve a sessão da releitura: o foco e o aviso só valem se ela ainda for a atual.
+  async function reread() {
+    const work = sync(accountChanged);
+    const session = generation;
+    await work;
+    return session;
   }
 
   async function save(aula, remove) {
@@ -646,7 +654,7 @@
       reportProgress((remove ? 'Aula desmarcada' : 'Aula salva') + (owner ? ' na sua conta.' : ' neste navegador.'));
     } catch (error) {
       if (!current(session)) return;
-      if (error.accountChanged) return sync(accountChanged);
+      if (error.accountChanged) return reread();
       repeat = () => save(aula,remove);
       report((remove ? 'Não consegui desmarcar a aula.' : 'Não consegui marcar a aula como concluída.') +
         (owner ? '' : ' Confira se o navegador permite salvar dados.') + ' Tente de novo.');
@@ -663,10 +671,9 @@
     const remove = done?.has(aula);
     if (markBlocked(remove) || owner !== uid()) return;
     const focused = document.activeElement === mark;
-    const account = owner;
-    await save(aula,remove);
-    // A releitura da mesma conta também devolve o foco.
-    if (focused && account === uid()) focusAfter(mark,retryAction() ? retryLesson : mark);
+    const started = generation;
+    const session = await save(aula,remove) ?? started;
+    if (focused && current(session)) focusAfter(mark,retryAction() ? retryLesson : mark);
   };
   for (const button of [retry, retryLesson]) {
     if (!button) continue;
@@ -674,9 +681,10 @@
       const action = retryAction();
       if (busy || !action || owner !== uid()) return;
       const focused = document.activeElement === button;
-      const account = owner;
-      await action();
-      if (focused && account === uid()) focusAfter(button,retryAction() ? button : button === retry ? count : mark);
+      const work = action();
+      const started = generation;
+      const session = await work ?? started;
+      if (focused && current(session)) focusAfter(button,retryAction() ? button : button === retry ? count : mark);
     };
   }
 
@@ -788,9 +796,7 @@
       message.textContent = emails ? 'Você vai receber as aulas por email.' : 'Envio de aulas interrompido.';
     } catch (error) {
       if (current(session) && error.accountChanged) {
-        const account = owner;
-        await sync(accountChanged);
-        if (account !== uid()) return;
+        if (!current(await reread())) return;
         message.textContent = accountChanged;
         if (focused) focusAfter(opt,opt.hidden ? message : opt);
         return;
