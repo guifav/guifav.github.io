@@ -3,6 +3,7 @@ title: "Data Governance e Quality Management: O Custo Oculto de Dados Não Confi
 description: "Como dados não confiáveis custam 15-25% da receita: frameworks de governance, quality management, automação de qualidade e estruturas de compliance."
 summary: "Estudos citados no texto estimam que dados de baixa qualidade custam às organizações de 15% a 25% da receita e consomem de 20% a 30% do tempo de analistas com limpeza e validação. A resposta proposta trata governança de dados como iniciativa de negócio, com papéis e responsabilidades definidos e monitoramento automatizado de qualidade, implantada primeiro nos domínios de maior valor."
 date: 2025-10-13T03:00:00.000Z
+updated: 2026-12-23T12:00:00.000Z
 slug: data-governance-custo-dados-nao-confiaveis
 cover: img/data-governance-custo-dados-nao-confiaveis/capa.jpg
 type: newsletter
@@ -138,6 +139,8 @@ Dados mestres - dados de referência autoritativos sobre entidades-chave de neg�
 Gestão de dados mestres (MDM) estabelece fonte única de verdade para entidades críticas, implementa processos para manter precisão, e distribui dados autoritativos para sistemas consumidores. MDM eficaz dramaticamente reduz duplicação, inconsistência e confusão que deriva de múltiplas versões conflitantes da mesma informação.
 
 Implementações de MDM balanceiam controle centralizado que garante consistência com propriedade distribuída que aproveita expertise de domínio. Abordagens híbridas cada vez mais utilizam virtualização de dados que fornece visão unificada sem requerer consolidação física de todos os dados.
+
+A memória dos meus agentes de IA segue a mesma lógica, numa escala bem menor. Desde dezembro de 2026 eles registram tudo num único repositório Git, o gui-brain, e uma consolidação diária une as notas sobre a mesma pessoa, o mesmo projeto ou a mesma decisão, preservando a origem de cada uma. A nota repetida ou vencida sai da busca e continua guardada, com o destino e o motivo; [contei como isso funciona](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 ### Linhagem de dados e análise de impacto
 
