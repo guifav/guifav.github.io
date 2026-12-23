@@ -163,7 +163,7 @@
    "publicados": 3
   },
   "limitacoes": [
-   "Na coleta da noite de 22 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data e os de X eram páginas de perfil, sem posts datados. A cobertura dessas fontes é limitada.",
+   "Na coleta da noite de 22 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem campo de data, e os da busca por X misturavam páginas de perfil, alguns posts e páginas de outros sites. A cobertura dessas fontes é limitada.",
    "A documentação do Codex foi lida na madrugada de 23 de dezembro de 2026 e ainda não refletia o novo padrão da CLI; ela pode mudar depois desta edição.",
    "Os dois estudos são preprints sem replicação independente apresentada: o primeiro cobre busca de código e uma revisão manual restrita, e o segundo, um único domínio, com sistemas não identificados. Seus números não devem ser extrapolados para outros benchmarks."
   ]
