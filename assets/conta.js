@@ -305,6 +305,8 @@
   var vinculosErrorMsg = '';
   var vinculosAdding = false;
   var vinculosRemoving = false;
+  var gravacoesPendentes = [];
+  var GRAVACAO_ESPERA_MS = 15000;
   var vinculoRemoveTarget = '';
   var vinculoLastFocus = null;
 
@@ -1036,7 +1038,7 @@
       var method = isRename ? 'PATCH' : 'POST';
       var body = isRename ? { nome: vNome.nome } : { curso: mode.curso, nome: vNome.nome };
 
-      return w.fetch(url, {
+      return enviarGravacao(url, {
         method: method,
         headers: {
           Authorization: 'Bearer ' + token,
@@ -1085,7 +1087,7 @@
         showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(CERTIFICADOS_URL + '/' + encodeURIComponent(cert.codigo), {
+      return enviarGravacao(CERTIFICADOS_URL + '/' + encodeURIComponent(cert.codigo), {
         method: 'PATCH',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -1656,7 +1658,7 @@
       var gaIds = readGaIdsForRequest();
       if (gaIds.ga_cid) payload.ga_cid = gaIds.ga_cid;
       if (gaIds.ga_sid) payload.ga_sid = gaIds.ga_sid;
-      return w.fetch(MATERIAL_URL, {
+      return enviarGravacao(MATERIAL_URL, {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -1944,7 +1946,7 @@
         showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(EMAILS_URL, {
+      return enviarGravacao(EMAILS_URL, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -2232,10 +2234,10 @@
       syncLgpdModalState();
       renderVinculos();
       syncProfileDependentTabs();
-      return;
+      return Promise.resolve();
     }
 
-    Promise.resolve(gate.idToken()).then(function (token) {
+    return Promise.resolve(gate.idToken()).then(function (token) {
       if (reqSeq !== vinculosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
         vinculosLoading = false;
@@ -2952,7 +2954,7 @@
         showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(SALVOS_URL, {
+      return enviarGravacao(SALVOS_URL, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -3026,7 +3028,7 @@
       if (typeof removed.saved_at === 'string' && removed.saved_at) {
         payload.saved_at = removed.saved_at;
       }
-      return w.fetch(SALVOS_URL, {
+      return enviarGravacao(SALVOS_URL, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -3109,7 +3111,7 @@
         showToast('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(SALVOS_URL + '?slug=' + encodeURIComponent(item.slug), {
+      return enviarGravacao(SALVOS_URL + '?slug=' + encodeURIComponent(item.slug), {
         method: 'DELETE',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {
@@ -3293,6 +3295,8 @@
       closeVinculoModal(false);
       clearPersonalData();
     }
+    // Remoção do próprio login em andamento: quem relê a conta é o desfecho dela.
+    if (vinculosRemoving) return;
     if (!profileLoaded && !profileLoading) loadProfile(uid);
     if (vinculosState !== 'loaded' && !vinculosLoading) loadVinculos(uid);
   }
@@ -3337,7 +3341,7 @@
         setVinculosFormStatus('Sua sessão expirou. Entre novamente.', 'err');
         return;
       }
-      return w.fetch(VINCULOS_URL, {
+      return enviarGravacao(VINCULOS_URL, {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -3372,13 +3376,77 @@
     });
   }
 
+  // Gravações já enviadas e ainda sem resposta. Remover o próprio login troca a conta por trás da mesma sessão:
+  // uma gravação que chegasse ao servidor depois da remoção cairia na conta recém-separada.
+  function enviarGravacao(url, init) {
+    var envio = Promise.resolve(w.fetch(url, init));
+    var fim = function () {
+      var i = gravacoesPendentes.indexOf(envio);
+      if (i >= 0) gravacoesPendentes.splice(i, 1);
+    };
+    gravacoesPendentes.push(envio);
+    envio.then(fim, fim);
+    return envio;
+  }
+
+  // true quando todas terminaram; false se alguma passou do prazo (aí a remoção não é enviada).
+  function esperarGravacoes() {
+    if (!gravacoesPendentes.length) return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () { resolve(false); }, GRAVACAO_ESPERA_MS);
+      var nada = function () {};
+      Promise.all(gravacoesPendentes.map(function (p) { return p.then(nada, nada); })).then(function () {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+  }
+
+  // Depois de tentar remover o próprio login, só o servidor sabe qual é a conta atual: a remoção pode ter valido
+  // mesmo sem resposta. Limpa a tela e relê perfil e vínculos; "Salvar" só volta com o perfil confirmado.
+  function recarregarAposRemocao(uid, targetEmail, errMsg) {
+    var okMsg = 'Email removido. Você está agora na conta vazia de ' + targetEmail + '.';
+    sessionSeq += 1;
+    profileReqSeq += 1;
+    profileLoaded = false;
+    profileLoading = false;
+    profileError = false;
+    saving = false;
+    sendingLgpd = false;
+    vinculosRemoving = false;
+    if (saveBtn) saveBtn.disabled = true;
+    clearPersonalData();
+    closeVinculoModal(true);
+    if (!errMsg) showToast(okMsg);
+    var seq = sessionSeq;
+    loadProfile(uid);
+    loadVinculos(uid).then(function () {
+      if (!errMsg || seq !== sessionSeq || uid !== loadedUid) return;
+      if (vinculosState === 'loaded' && vinculosData && vinculosData.principal === targetEmail) showToast(okMsg);
+      else if (vinculosState === 'loaded' && vinculosFormEl && !vinculosFormEl.hidden) setVinculosFormStatus(errMsg, 'err');
+      else showToast(errMsg);
+    });
+  }
+
   function onConfirmVinculoRemover() {
     if (vinculosRemoving || !vinculoRemoveTarget || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
 
+    var targetEmail = vinculoRemoveTarget;
+    var proprioLogin = Boolean(vinculosData && targetEmail === vinculosData.login);
+    if (proprioLogin) {
+      // Invalida já as gravações que ainda esperam o token e fecha o "Salvar" até a conta ser relida.
+      sessionSeq += 1;
+      profileReqSeq += 1;
+      profileLoaded = false;
+      if (saveBtn) saveBtn.disabled = true;
+    }
     var seq = sessionSeq;
     var uid = loadedUid;
-    var targetEmail = vinculoRemoveTarget;
+    var falhar = function (msg) {
+      if (proprioLogin) recarregarAposRemocao(uid, targetEmail, msg);
+      else setVinculoModalStatus(msg);
+    };
     vinculosRemoving = true;
     if (vinculoModal) vinculoModal.setAttribute('aria-busy', 'true');
     if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = true;
@@ -3386,13 +3454,17 @@
     if (vinculoModalBox && typeof vinculoModalBox.focus === 'function') vinculoModalBox.focus();
     setVinculoModalStatus('');
 
-    Promise.resolve(gate.idToken()).then(function (token) {
+    Promise.resolve(proprioLogin ? esperarGravacoes() : true).then(function (livre) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!livre) throw new Error('gravação pendente');
+      return gate.idToken();
+    }).then(function (token) {
       if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
       if (!token) {
-        setVinculoModalStatus('Sua sessão expirou. Entre novamente.');
+        falhar('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(VINCULOS_URL, {
+      return enviarGravacao(VINCULOS_URL, {
         method: 'DELETE',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -3404,36 +3476,23 @@
         return parseJsonSafe(res).then(function (data) {
           if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
           if (res && res.ok) {
-            var removedLogin = Boolean(vinculosData && targetEmail === vinculosData.login);
+            if (proprioLogin) {
+              recarregarAposRemocao(uid, targetEmail, '');
+              return;
+            }
             vinculosRemoving = false;
             if (vinculoModal) vinculoModal.removeAttribute('aria-busy');
             if (vinculoConfirmBtn) vinculoConfirmBtn.disabled = false;
             if (vinculoCancelBtn) vinculoCancelBtn.disabled = false;
-            if (removedLogin) {
-              sessionSeq += 1;
-              profileReqSeq += 1;
-              profileLoaded = false;
-              profileLoading = false;
-              profileError = false;
-              saving = false;
-              sendingLgpd = false;
-              if (saveBtn) saveBtn.disabled = true;
-              clearPersonalData();
-              closeVinculoModal(true);
-              showToast('Email removido. Você está agora na conta vazia de ' + targetEmail + '.');
-              loadProfile(uid);
-              loadVinculos(uid);
-            } else {
-              if (vinculosData && Array.isArray(vinculosData.adicionais)) {
-                vinculosData.adicionais = vinculosData.adicionais.filter(function (it) {
-                  return it.email !== targetEmail;
-                });
-              }
-              syncLgpdModalState();
-              renderVinculos();
-              closeVinculoModal(true);
-              showToast('Email adicional removido.');
+            if (vinculosData && Array.isArray(vinculosData.adicionais)) {
+              vinculosData.adicionais = vinculosData.adicionais.filter(function (it) {
+                return it.email !== targetEmail;
+              });
             }
+            syncLgpdModalState();
+            renderVinculos();
+            closeVinculoModal(true);
+            showToast('Email adicional removido.');
             return;
           }
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
@@ -3441,12 +3500,12 @@
             : (res && res.status === 401
               ? 'Sua sessão expirou. Entre novamente.'
               : 'Não foi possível remover o email agora. Tente novamente em instantes.');
-          setVinculoModalStatus(errMsg);
+          falhar(errMsg);
         });
       });
     }).catch(function () {
       if (seq !== sessionSeq || uid !== loadedUid) return;
-      setVinculoModalStatus('Não foi possível remover o email agora. Confira sua conexão e tente novamente.');
+      falhar('Não foi possível remover o email agora. Confira sua conexão e tente novamente.');
     }).finally(function () {
       if (seq !== sessionSeq || uid !== loadedUid) return;
       vinculosRemoving = false;
@@ -3483,7 +3542,7 @@
         setSaveStatus('Sua sessão expirou. Entre novamente.', 'err');
         return;
       }
-      return w.fetch(PERFIL_URL, {
+      return enviarGravacao(PERFIL_URL, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -3554,7 +3613,7 @@
         setModalStatus('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(LGPD_URL, {
+      return enviarGravacao(LGPD_URL, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (res) {

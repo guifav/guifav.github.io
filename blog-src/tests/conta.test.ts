@@ -4780,13 +4780,11 @@ test('PR 2B (#304): remover o próprio login invalida sessionSeq, descarta PUT a
   remBtn.dispatch('click');
   s.els['vinculo-remover-confirmar'].dispatch('click');
   await flush();
+  const deletes = () => s.fetchCalls.filter((c) => c.url === VINCULOS_URL && c.init?.method === 'DELETE').length;
+  assert.equal(deletes(), 0, 'a remoção espera a gravação que já saiu');
+  assert.equal(s.els['vinculo-remover-modal'].getAttribute('aria-busy'), 'true');
 
-  assert.equal(s.els['conta-email'].textContent, '');
-  assert.equal(s.els['f-email'].value, '');
-  assert.equal(s.els['f-nome'].value, '');
-  assert.equal(s.els['perfil-erro-load'].hidden, false);
-
-  // Resposta tardia do PUT antigo precisa ser descartada pelo sessionSeq incrementado.
+  // A resposta do PUT libera a remoção e não pode repovoar a tela.
   resolveSlowPut!({
     ok: true,
     status: 200,
@@ -4799,9 +4797,162 @@ test('PR 2B (#304): remover o próprio login invalida sessionSeq, descarta PUT a
     }),
   });
   await flush();
+  assert.equal(deletes(), 1);
+  assert.equal(s.els['conta-email'].textContent, '');
+  assert.equal(s.els['f-email'].value, '');
+  assert.equal(s.els['perfil-erro-load'].hidden, false);
   assert.equal(s.els['f-nome'].value, '', 'PUT anterior não pode repovoar a conta recém-separada');
   assert.equal(s.els['f-cargo'].value, '');
   assert.equal(s.els['f-emp'].value, '');
+});
+
+// Servidor com estado: cada gravação cai na conta que o login resolve no momento em que chega.
+function contaSeparavel(opts: { del?: 'ok' | 'perde-resposta' | 'falha-antes' } = {}) {
+  const srv = {
+    unida: true,
+    perfis: { 'p@x.com': 'Conta Antiga', 'adic@y.com': '' } as Record<string, string>,
+    pedidos: [] as string[],
+    perfilFora: false,
+    segurarToken: false,
+    soltarToken: [] as Array<() => void>,
+    putPreso: false,
+    segurarResposta: false,
+    soltarResposta: () => {},
+  };
+  const principal = () => (srv.unida ? 'p@x.com' : 'adic@y.com');
+  const ok = (corpo: unknown): FetchResp => ({ ok: true, status: 200, json: async () => corpo });
+  const s = setupConta({
+    logged: true,
+    uid: 'UidSep2',
+    hash: '#perfil',
+    idTokenFn: () => (srv.segurarToken
+      ? new Promise<string>((r) => { srv.soltarToken.push(() => r('tok')); })
+      : Promise.resolve('tok')),
+    fetchFn: async (url, init) => {
+      const m = init?.method ?? 'GET';
+      if (url === PERFIL_URL && m === 'GET') {
+        if (srv.perfilFora) return { ok: false, status: 500, json: async () => ({}) };
+        return ok({ email: principal(), name: srv.perfis[principal()], role: '', company: '', company_website: '', updated_at: '2026-12-10' });
+      }
+      if (url === PERFIL_URL && m === 'PUT') {
+        if (srv.putPreso) return new Promise<FetchResp>(() => {});
+        srv.perfis[principal()] = (JSON.parse(init?.body ?? '{}') as { name: string }).name;
+        return ok({ name: srv.perfis[principal()] });
+      }
+      if (url === VINCULOS_URL && m === 'GET') {
+        return ok({
+          ok: true,
+          principal: principal(),
+          login: 'adic@y.com',
+          adicionais: srv.unida ? [{ email: 'adic@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }] : [],
+        });
+      }
+      if (url === VINCULOS_URL && m === 'POST') {
+        srv.pedidos.push(principal());
+        return ok({ ok: true });
+      }
+      if (url === VINCULOS_URL && m === 'DELETE') {
+        if (opts.del === 'falha-antes') throw new Error('rede');
+        srv.unida = false;
+        if (opts.del === 'perde-resposta') throw new Error('rede');
+        if (srv.segurarResposta) await new Promise<void>((r) => { srv.soltarResposta = r; });
+        return ok({ ok: true });
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  const removerProprioLogin = () => {
+    s.els['vinculos-lista'].findAll((el) => el.getAttribute('data-action') === 'remover-vinculo')[0].dispatch('click');
+    s.els['vinculo-remover-confirmar'].dispatch('click');
+  };
+  const deletes = () => s.fetchCalls.filter((c) => c.url === VINCULOS_URL && c.init?.method === 'DELETE').length;
+  return { s, srv, removerProprioLogin, deletes };
+}
+
+test('remover o próprio login: gravação que ainda espera o token não cai na conta separada', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel();
+  await flush();
+  srv.segurarToken = true;
+  s.els['f-nome'].value = 'Nome Da Conta Antiga';
+  s.els['perfil-form'].dispatch('submit');
+  s.els['vinculos-novo-email'].value = 'mais@z.com';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  assert.equal(srv.soltarToken.length, 2, 'as duas gravações esperam o token');
+  srv.segurarToken = false;
+  srv.segurarResposta = true;
+  removerProprioLogin();
+  await flush();
+  // O servidor já separou a conta, a resposta ainda está a caminho e só agora os tokens chegam.
+  assert.equal(srv.unida, false);
+  for (const soltar of srv.soltarToken) soltar();
+  await flush();
+  assert.equal(srv.perfis['adic@y.com'], '');
+  assert.deepEqual(srv.pedidos, []);
+  srv.soltarResposta();
+  await flush();
+  assert.deepEqual(srv.perfis, { 'p@x.com': 'Conta Antiga', 'adic@y.com': '' });
+  assert.deepEqual(srv.pedidos, []);
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['perfil-salvar'].disabled, false);
+});
+
+test('remover o próprio login: remoção feita com a resposta perdida relê a conta antes de liberar o Salvar', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel({ del: 'perde-resposta' });
+  await flush();
+  removerProprioLogin();
+  await flush();
+  assert.equal(srv.unida, false);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta vazia de adic@y.com.');
+});
+
+test('remover o próprio login: sem resposta e sem conseguir reler, a tela fica vazia e não grava', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel({ del: 'perde-resposta' });
+  await flush();
+  srv.perfilFora = true;
+  removerProprioLogin();
+  await flush();
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['f-email'].value, '');
+  assert.equal(s.els['perfil-salvar'].disabled, true);
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.equal(s.fetchCalls.filter((c) => c.init?.method === 'PUT').length, 0);
+});
+
+test('remover o próprio login: remoção que não aconteceu mostra o erro e devolve a conta como estava', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel({ del: 'falha-antes' });
+  await flush();
+  removerProprioLogin();
+  await flush();
+  assert.equal(srv.unida, true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['vinculos-status'].textContent, 'Não foi possível remover o email agora. Confira sua conexão e tente novamente.');
+  assert.equal(s.els['conta-email'].textContent, 'p@x.com');
+  assert.equal(s.els['f-nome'].value, 'Conta Antiga');
+  assert.equal(s.els['perfil-salvar'].disabled, false);
+});
+
+test('remover o próprio login: gravação sem resposta no prazo impede a remoção', async () => {
+  const { s, srv, removerProprioLogin, deletes } = contaSeparavel();
+  await flush();
+  srv.putPreso = true;
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  removerProprioLogin();
+  await flush();
+  const prazo = s.timers.find((t) => t.ms === 15000 && !t.cleared);
+  assert.ok(prazo, 'há prazo para a espera');
+  prazo.fn();
+  await flush();
+  assert.equal(deletes(), 0);
+  assert.equal(srv.unida, true);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.match(s.els['vinculos-status'].textContent, /^Não foi possível remover o email agora\./);
 });
 
 test('LGPD revalida GET /conta/vinculos a cada abertura e bloqueia confirmação até atualizar lista', async () => {
