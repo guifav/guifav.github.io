@@ -1,163 +1,101 @@
-# Notas de 1:1 — sandbox fictício
+# Notas de 1:1 do terceiro trimestre
 
-**SANDBOX FICTÍCIO — use isto se não puder trazer material da empresa.**
-Pessoas, eventos e métricas são inventados. Há padrões plantados pro
-exercício do Dia 24 detectar — não leia o "Padrões plantados" no
-[README do sandbox](README.md) antes de fazer o exercício.
+A empresa e as pessoas deste arquivo são inventadas.
 
-Time fictício de 6 pessoas reportando direto pra você (gerência de
-Operações + Growth). Notas curtas, 4 semanas de cobertura.
+Notas de quem dirige a operação de uma empresa de software que ajuda lojas a acompanhar entregas. Cada nota foi escrita logo depois da conversa, entre julho e setembro.
 
----
+## Pedro, atendimento ao cliente
 
-## Pedro — Head de Customer Success
+### 8 de julho
+- O time do Pedro responde ao cliente em 3,5 horas, dentro do limite de 4.
+- Ele conhece cada grande cliente pelo nome de quem atende lá, e disse que não sobra tempo para visitar nenhum.
+- Pediu uma pessoa a mais no atendimento.
+- Prometi ver com o Marcos se alguém do time de produto pode reforçar o atendimento.
 
-### 1on1-pedro-2026-04-08.md
-- TransLogix continua resistente; eles querem desconto de 15% pra
-  renovar. Pedro acha que vale segurar — concordamos.
-- NPS Tier 1 caiu de novo (de 48 pra 42). Pedro: "TMA tá ruim e o time
-  não tá conseguindo escalar."
-- **Acordamos:** vou ver com Marcos se Hub libera headcount de CS pra
-  Tier 1 esse mês.
+### 5 de agosto
+- A TransLogix ficou insatisfeita depois que negamos o desconto. Pedro ligou para eles duas vezes nesta semana.
+- A satisfação dos grandes clientes caiu de 48 para 45.
+- Pedro propôs visitar os cinco maiores clientes em setembro. Aprovei.
 
-### 1on1-pedro-2026-04-22.md
-- Tier 1: TransLogix vai cancelar. Pedro está mal — sentia que poderia
-  ter segurado se tivesse 1 SDR a mais pra acompanhar.
-- Pediu pra eu segurar o anúncio interno até a próxima semana.
-- **Próximo passo:** ver com Lia o motivo do SDR não ter sido contratado.
+### 2 de setembro
+- A TransLogix cancelou em 20 de agosto. Pedro acha que uma pessoa dedicada aos grandes clientes teria percebido o risco antes.
+- Tempo de resposta em 3,2 horas. Satisfação dos grandes clientes em 42.
+- As visitas aos cinco maiores clientes ficaram para a segunda quinzena de setembro.
 
-### 1on1-pedro-2026-05-06.md
-- Pedro sugeriu mudar o modelo de cobrança pra reduzir surpresa de
-  reajuste — quer rodar com Tier 2 primeiro.
-- Pedi pra ele rascunhar a proposta antes de irmos pra Marcus (CFO).
-- NPS subiu 1pp; muito cedo pra dizer se é tendência.
+## Lia, marketing e vendas novas
 
-### 1on1-pedro-2026-05-13.md
-- Rascunho da proposta saiu bom. Vou pegar pra revisar antes de mandar
-  pro Marcus.
-- Mencionou que está cansado — não vai tirar férias ainda mas quer
-  combinar pra julho. Anotado.
+### 9 de julho
+- Três candidatos a vendedor foram reprovados na checagem de referências. Nenhuma das cinco vagas está preenchida.
+- Lia acha que o questionário de referências reprova gente boa por detalhe.
+- Prometi perguntar ao Jurídico se o questionário está exigente demais.
+- Os contatos novos seguem acima do alvo de 800 por mês.
 
----
+### 6 de agosto
+- Quarto candidato reprovado na checagem de referências.
+- Lia disse: “não consigo mais”. Ela faz vendas, planejamento e criação sozinha.
+- A campanha do Portal do Cliente saiu em 1º de agosto, combinada com o Marcos.
+- Ela pediu uma vaga de vendedor experiente, para assumir as vendas. Prometi levar o pedido à diretoria.
 
-## Lia — Head de Growth
+### 3 de setembro
+- Lia perguntou: “Você falou que ia levar para a diretoria. Levou?” Eu ainda não tinha levado.
+- Foi uma conversa tensa. Prometi uma resposta até a nossa próxima reunião.
 
-### 1on1-lia-2026-04-09.md
-- 4 candidatos a SDR reprovados em referência. Lia parecia frustrada.
-- Pedi pra ela me passar o playbook de referência atual — talvez seja
-  ele que esteja filtrando demais.
-- **Disse pra ela:** vou checar com Jurídico se o template de referência
-  está exagerando em compliance.
+### 17 de setembro
+- Levei o pedido à reunião da diretoria de 10 de setembro, que aprovou uma vaga. Comuniquei a ela hoje.
+- Combinamos que ela reserva duas horas por dia para criação até a pessoa nova chegar.
+- Contatos novos em 920 por mês, para um alvo de 800.
 
-### 1on1-lia-2026-04-23.md
-- Lia trouxe tema da sobrecarga do squad de growth — disse que está
-  fazendo SDR sozinha + planejamento + criativo. "Não consigo mais."
-- Reconheci que ela tem razão. Disse que ia escalar com a diretoria.
-- MQL acima da meta mesmo assim.
+### 24 de setembro (mensagem, sem reunião)
+- Lia avisou que a Júlia aceitou a proposta e começa em 1º de outubro. Foi a Lia que conduziu as entrevistas e a checagem de referências.
+- É a única contratação de vendas do trimestre, para um alvo de cinco.
 
-### 1on1-lia-2026-05-07.md
-- Lia voltou ao tema da sobrecarga. Não tive resposta concreta da
-  diretoria ainda. Ela: "Você falou que ia escalar. Falou?"
-- **Foi tenso.** Eu prometi resposta até a próxima.
-- Mencionou que recebeu mensagem no LinkedIn de recrutador. Não vou
-  ler como ameaça — vou ler como sinal.
+## Marcos, produto
 
-### 1on1-lia-2026-05-14.md
-- Lia não veio bem. Eu não fui claro com ela na anterior.
-- Tive resposta da diretoria: aprovaram 1 vaga adicional pra growth.
-  Comuniquei mas ela ficou cética — "essa é a vaga de SDR que não
-  conseguimos preencher, né?". Sim.
-- **Combinamos:** ela trava 2 horas/dia bloqueadas pra criação até
-  contratarmos.
+### 10 de julho
+- O Portal do Cliente está previsto para 12 de agosto. Marcos acha que consegue antes.
+- Ele pediu que eu revise o texto de anúncio do Portal para o time. Revisei na hora, ficou bom.
 
----
+### 31 de julho
+- O Portal entrou no ar em 29 de julho, duas semanas antes do previsto.
+- Marcos quer começar a segunda versão. Pedi que espere o primeiro mês de uso.
 
-## Marcos — Head de Produto
+### 11 de setembro
+- 27% dos grandes clientes usam o Portal. O alvo do trimestre é 40%.
+- Marcos começou a segunda versão em setembro, depois do primeiro mês de uso.
 
-### 1on1-marcos-2026-04-10.md
-- Hub vai lançar na semana 4 — Marcos confiante.
-- Pediu pra eu rever a copy do anúncio pro time interno. Ficou bom.
+## Aline, operações
 
-### 1on1-marcos-2026-04-24.md
-- Hub lançou! 50% mais rápido que estimado. Marcos comemorando.
-- Adoção semana 1 baixa (12%) mas dentro do esperado.
-- Tem ideia de cobrar pelo Hub como add-on — quer pesquisar com Pedro
-  antes.
+### 11 de julho
+- Aline pediu um plano de carreira. O assunto está na minha lista desde o trimestre passado.
+- Prometi fechar o plano com ela na 1:1 de agosto.
 
-### 1on1-marcos-2026-05-08.md
-- Adoção subiu pra 27%. Tendência boa.
-- Marcos quer começar a planejar versão 2 — eu pedi pra ele segurar 2
-  semanas até consolidar a v1.
-- Ele concordou (a contragosto).
-
-### 1on1-marcos-2026-05-15.md
-- v1 estabilizou; bug crítico encontrado e corrigido em 1h.
-- Pode começar planejamento da v2 agora. Combinamos checkpoint em 2 sem.
-
----
-
-## Aline — Líder de Operações
-
-### 1on1-aline-2026-04-11.md
-- Time dela rodando bem. Aline pediu pra implantar OKR pessoal
-  (carreira); estava na minha lista mas atrasei.
-- Combinei próximo 1:1 + 1h dedicada pra fechar.
-
-### 1on1-aline-2026-04-25.md
-- Plano de carreira da Aline fechado. Foco: liderança técnica de
-  operações + carga de gestão menor (ela prefere assim).
+### 8 de agosto
+- Plano de carreira da Aline fechado. Ela quer liderar a parte técnica das operações e ter menos gente para gerir.
 - Boa conversa.
 
-### 1on1-aline-2026-05-09.md
-- TransLogix gerou reclamações operacionais — Aline está absorvendo
-  bem. Coordenando com Pedro pra dar saída.
-- Sem novidades pessoais.
+### 12 de setembro
+- Aline propôs um teste para reduzir o tempo de resposta ao cliente. Aprovei.
 
-### 1on1-aline-2026-05-16.md
-- Aline trouxe ideia de processo novo pra reduzir TMA. Quer rodar
-  piloto. Aprovei.
-- Boa execução, baixa ansiedade. Estou subutilizando essa pessoa.
+## Felipe, designer
 
----
+### 30 de julho
+- Felipe estava aliviado com o Portal no ar. Disse: “valeu a correria”.
+- Ele quer entrevistar dez clientes que já usam o Portal. Aprovei.
 
-## Felipe — Designer sênior (lead de Hub)
+### 10 de setembro
+- Felipe apresentou ao time o que ouviu nas dez entrevistas.
+- Ele perguntou qual é o próximo passo da carreira dele. Eu não tinha resposta pronta.
+- Prometi uma resposta em outubro.
 
-### 1on1-felipe-2026-04-12.md
-- Felipe estressado com cronograma do Hub. Reconhecida pressão.
-- Pediu pra eu trazer mais designers ao projeto — disse que ia ver mas
-  não conseguimos prioridade.
+## Roberta, análise de dados
 
-### 1on1-felipe-2026-04-26.md
-- Pós-lançamento: Felipe satisfeito. "Valeu a corrida."
-- Pediu pra fazer pesquisa qualitativa com adopters. Aprovei (R$ 8k).
+### 16 de julho
+- Roberta pediu acesso às notas de satisfação separadas por cliente.
+- Prometi liberar o acesso até o fim da semana.
 
-### 1on1-felipe-2026-05-10.md
-- Pesquisa rodou. Felipe trouxe 3 insights pra v2.
-- Quer apresentar pro time todo na semana que vem.
+### 14 de agosto
+- O acesso foi liberado em 18 de julho e a análise saiu. Os grandes clientes que usam o Portal dão nota 68. A média de todos os grandes clientes é 45.
+- Ela sugeriu um aviso automático quando um grande cliente passa duas semanas sem abrir o Portal. Aprovei.
 
-### 1on1-felipe-2026-05-17.md
-- Apresentação foi boa. Time engajou.
-- Felipe perguntou sobre próximo step de carreira (sênior → principal).
-  **Disse que vamos olhar isso no review de Q4.** Não tinha nada pronto
-  pra falar.
-
----
-
-## Roberta — Analista de Dados
-
-### 1on1-roberta-2026-04-12.md
-- Roberta pediu acesso a dados de tier 1 pra fazer análise de churn.
-  Concordei; ela vai pedir formalmente.
-
-### 1on1-roberta-2026-04-26.md
-- Análise saiu — TMA é correlato dominante de churn. Roberta sugere
-  alerta automático quando TMA passa de 6 min.
-- Aprovei. Ela vai implementar com a Aline.
-
-### 1on1-roberta-2026-05-10.md
-- Alerta no ar. Já disparou 4 vezes; equipe de Aline reagindo bem.
-- Roberta quer fazer análise similar pra MQL conversion.
-
-### 1on1-roberta-2026-05-17.md
-- Análise de conversion saindo. Promessa pra próxima semana.
-- Sem fricção.
+### 18 de setembro
+- O aviso está funcionando e já disparou quatro vezes.

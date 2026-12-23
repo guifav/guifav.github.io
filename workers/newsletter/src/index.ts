@@ -15,8 +15,12 @@
 //   GET  /conta/materiais         histórico de downloads comprovados do titular (ID token -> conversions, #284 corte 4)
 //   GET|PUT /conta/emails         preferências de Expert Insights e AI Intelligence Radar ao vivo no Resend (#284 corte 5)
 //   GET|POST|DELETE /conta/vinculos e POST /conta/vinculos/{pedido,confirmar} união de emails da conta (#304, Entrega 2)
-//   GET  /linkedin/autorizar      inicia fluxo OAuth2/OIDC com o LinkedIn (302, #304)
-//   POST /linkedin/entrar         troca o código do LinkedIn pelo id_token e exige email verificado (#304)
+//   GET|POST /conta/certificados                   certificados de conclusão de curso e elegíveis (#305)
+//   PATCH    /conta/certificados/<codigo>          edita nome ou visibilidade pública (#305)
+//   POST     /conta/certificados/<codigo>/publicar publica certificado diretamente no LinkedIn (#305)
+//   GET      /certificados/<codigo>                página pública HTML do certificado (#305)
+//   GET      /linkedin/autorizar                   inicia fluxo OAuth2 com o LinkedIn (302; #304 entrar, #305 publicar)
+//   POST     /linkedin/entrar                      troca o código do LinkedIn pelo id_token e exige email verificado (#304)
 // Desde a issue #114, a inscrição e o pedido de material levam a origem da visita (src/origem.ts) até a conversão.
 // Desde a issue #214, email bloqueado no Twenty (campo Bloqueado da Pessoa; src/bloqueio.ts) não
 // recebe confirmação nem material e não confirma inscrição; se a lista não puder ser lida, o envio também não sai.
@@ -38,6 +42,7 @@ import { handleCursoEmails } from './curso-emails.ts';
 import { rodadaCurso } from './curso-envio.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
 import { handleConta } from './conta.ts';
+import { handleGetCertificadoPublico } from './certificados.ts';
 import { handleLinkedinAutorizar, handleLinkedinEntrar } from './linkedin.ts';
 import { enviarMaterial } from './material-envio.ts';
 import { RESEND_API as RESEND, contactPath, inSegment } from './resend-contacts.ts';
@@ -67,7 +72,7 @@ export interface Env {
   DRIP_HMAC_SECRET?: string;
   /** Chave do HMAC-SHA256 da tabela `forgotten` (issue #134; 32 caracteres ou mais, igual no wrapper da KVM). */
   FORGET_HMAC_KEY: string;
-  /** Destino das mensagens de `contact@guifav.dev` no Email Worker (#253): segredo, nunca no wrangler.toml (repo público). */
+  /** Destino verificado de contact@ e cursos@. Segredo, nunca no wrangler.toml. */
   CONTACT_FORWARD_TO?: string;
   FROM: string;
   MATERIAL_FROM: string;
@@ -102,9 +107,9 @@ export interface Env {
   RESEND_HEATING_WEBHOOK_SECRET?: string;
   /** Remetentes (endereços separados por vírgula) cujo engajamento no heating entra no contexto `site`. */
   HEATING_REMETENTES_SITE?: string;
-  /** Slugs dos cursos (separados por vírgula) com engajamento próprio no heating (`<slug>@guifav.dev` -> `curso:<slug>`). */
+  /** Slugs permitidos no remetente legado ou na tag curso do remetente compartilhado. */
   HEATING_CURSOS?: string;
-  /** Credenciais do app no LinkedIn (wrangler secret, issue #304). */
+  /** Credenciais do app no LinkedIn (wrangler secret, issues #304 e #305). */
   LINKEDIN_CLIENT_ID?: string;
   LINKEDIN_CLIENT_SECRET?: string;
 }
@@ -127,7 +132,7 @@ export interface Deps {
   jwksTimeoutMs?: number;
   /** Prazo máximo do envio ao Resend em POST /conta/lgpd-remocao (#284); em produção usa LGPD_FETCH_TIMEOUT_MS (< LGPD_LEASE_MS). */
   lgpdTimeoutMs?: number;
-  /** Prazo máximo da troca do código no LinkedIn em POST /linkedin/entrar (#304); em produção usa LINKEDIN_TIMEOUT_MS. */
+  /** Prazo máximo das chamadas à API do LinkedIn (#304 POST /linkedin/entrar e #305 publicação); em produção usa o padrão do módulo. */
   linkedinTimeoutMs?: number;
 }
 
@@ -413,6 +418,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   if (url.pathname === '/curso/progresso') {
     return handleCursoProgresso(req, env, deps);
   }
+  if (url.pathname === '/certificados' || url.pathname.startsWith('/certificados/')) {
+    return handleGetCertificadoPublico(req, env);
+  }
   if (url.pathname === '/linkedin/autorizar') {
     return handleLinkedinAutorizar(req, env);
   }
@@ -429,6 +437,8 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     || url.pathname === '/conta/vinculos'
     || url.pathname === '/conta/vinculos/pedido'
     || url.pathname === '/conta/vinculos/confirmar'
+    || url.pathname === '/conta/certificados'
+    || /^\/conta\/certificados\/[^/]+(?:\/publicar)?$/.test(url.pathname)
   ) {
     return handleConta(req, env, deps);
   }
@@ -464,7 +474,7 @@ export function entrypoint(file?: Deps['file']) {
         pausa: () => new Promise(resolve => setTimeout(resolve, 125)),
       }, event.scheduledTime));
     },
-    // Email Worker da rota de contact@guifav.dev (#253): encaminha e depois registra só os metadados da resposta.
+    // contact@ e cursos@ (#253, #321) usam o mesmo encaminhamento. A rota é configurada no Email Routing.
     email: async (msg: EmailMensagem, env: Env) => {
       await handleEmail(msg, env, Date.now);
     },

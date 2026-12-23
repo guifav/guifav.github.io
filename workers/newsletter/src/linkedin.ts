@@ -10,6 +10,7 @@ import { readBoundedBytes } from './resend-webhook.ts';
 export const LINKEDIN_AUTH_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 export const LINKEDIN_TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 export const LINKEDIN_SCOPE = 'openid profile email';
+export const LINKEDIN_PUBLISH_SCOPE = 'openid profile w_member_social';
 export const LINKEDIN_STATE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 export const LINKEDIN_BODY_MAX = 4096;
 export const LINKEDIN_CODE_MAX = 2048;
@@ -102,7 +103,7 @@ export async function handleLinkedinAutorizar(req: Request, env: LinkedinEnv): P
   // Chamada sem `finalidade` fica reservada para a publicação de certificados (#305).
   const finalidade = url.searchParams.get('finalidade');
   const state = url.searchParams.get('state') ?? '';
-  if (finalidade !== 'entrar' || !LINKEDIN_STATE_RE.test(state)) {
+  if ((finalidade !== 'entrar' && finalidade !== null) || !LINKEDIN_STATE_RE.test(state)) {
     return plain(400, 'parâmetros inválidos');
   }
 
@@ -111,7 +112,7 @@ export async function handleLinkedinAutorizar(req: Request, env: LinkedinEnv): P
   dest.searchParams.set('client_id', creds.clientId);
   dest.searchParams.set('redirect_uri', redirectUri(env));
   dest.searchParams.set('state', state);
-  dest.searchParams.set('scope', LINKEDIN_SCOPE);
+  dest.searchParams.set('scope', finalidade === 'entrar' ? LINKEDIN_SCOPE : LINKEDIN_PUBLISH_SCOPE);
 
   return new Response(null, {
     status: 302,

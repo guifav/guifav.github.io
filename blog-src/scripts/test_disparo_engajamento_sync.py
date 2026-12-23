@@ -358,6 +358,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.f.people["p2"]["disparosEngajados"], "1 de 1")
         self.assertEqual(self.f.disparos["d1"]["engResponderam"], 1)
 
+    def test_resposta_do_curso_nao_alimenta_disparo_nem_ultimo_engajamento_da_pessoa(self):
+        self.f.db.execute(
+            "INSERT INTO engagement_events (id, context, email, signal, source, occurred_at, recorded_at, campanha, mensagem) "
+            "VALUES ('rp:curso', 'curso:chatgpt-no-dia-a-dia', 'b@corp.com', 'email_respondido', 'resposta', ?, ?, ?, '<c@ses>')",
+            (st(T0), st(T0), B1))
+        E.run(clients(self.f), apply=True, out=io.StringIO())
+        self.assertIsNone(self.f.people["p2"].get("emailUltimoEngajamento"))
+        self.assertEqual(self.f.links["l2"]["engajamento"], "ENTREGUE")
+        self.assertEqual(self.f.people["p2"]["disparosEngajados"], "0 de 1")
+        self.assertEqual(self.f.disparos["d1"]["engResponderam"], 0)
+
     def test_troca_do_email_principal_desmarca(self):
         E.run(clients(self.f), apply=True, out=io.StringIO())
         self.assertIs(self.f.people["p3"]["emailInvalido"], True)

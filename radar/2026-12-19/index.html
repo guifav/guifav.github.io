@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Mistral 5 Nano e Flash saem com pesos abertos e licença com limites; SDK Python da Anthropic traz imagens em resultados MCP."/>
+  <title>Pesos abertos com licença e ferramentas contidas | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Pesos abertos com licença e ferramentas contidas | Guilherme Favaron">
+  <meta property="og:description" content="Mistral 5 Nano e Flash saem com pesos abertos e licença com limites; SDK Python da Anthropic traz imagens em resultados MCP.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-19/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-19T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-19T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Pesos abertos com licença e ferramentas contidas | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Mistral 5 Nano e Flash saem com pesos abertos e licença com limites; SDK Python da Anthropic traz imagens em resultados MCP."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-19/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-19T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-19/#edicao","headline":"Pesos abertos com licença e ferramentas contidas: AI Intelligence Radar, 19 de dezembro de 2026","description":"Mistral 5 Nano e Flash saem com pesos abertos e licença com limites; SDK Python da Anthropic traz imagens em resultados MCP.","url":"https://guifav.dev/radar/2026-12-19/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-19/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-19/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-19T07:00:00-03:00","dateModified":"2026-12-19T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://mistral.ai/news/mistral-5/","https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview","https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview","https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.23.0","https://github.com/anthropics/anthropic-sdk-python/blob/v2.23.0/src/anthropic/types/beta/beta_mcp_tool_result_content.py"],"about":[{"@type":"Thing","name":"Mistral 5"},{"@type":"Thing","name":"NemoChonk"},{"@type":"Thing","name":"NVIDIA"},{"@type":"Thing","name":"mistura de especialistas"},{"@type":"Thing","name":"licença de pesos abertos"},{"@type":"Thing","name":"Anthropic"},{"@type":"Thing","name":"SDK Python"},{"@type":"Thing","name":"MCP"},{"@type":"Thing","name":"ferramentas locais de agente"},{"@type":"Thing","name":"cabeçalhos beta"}],"keywords":"Mistral 5, NemoChonk, NVIDIA, mistura de especialistas, licença de pesos abertos, Anthropic, SDK Python, MCP, ferramentas locais de agente, cabeçalhos beta"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-19/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Pesos abertos com licença e ferramentas contidas","item":"https://guifav.dev/radar/2026-12-19/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Pesos abertos com licença e ferramentas contidas</div>
+      <article>
+        <h1>Pesos abertos com licença e ferramentas contidas</h1>
+        <p class="meta"><time datetime="2026-12-19">19 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Os dois sinais do dia pedem leitura do contrato antes da adoção. Em 17 de dezembro de 2026, a Mistral apresentou em prévia o Mistral 5 Nano e o Mistral 5 Flash, modelos de mistura de especialistas com pesos abertos no Hugging Face, sob uma licença que exige acordo comercial à parte quando a empresa ou uma afiliada opera modelo como serviço ou quando a receita somada com a das afiliadas passa de 1 bilhão de dólares em 12 meses consecutivos. Na tarde de 18 de dezembro de 2026, no horário de Brasília, a versão 2.23.0 do SDK Python da Anthropic passou a admitir, nos tipos beta e com um cabeçalho novo, imagens nos resultados de ferramentas MCP, e restringiu as ferramentas locais que o SDK executa para agentes. O fio comum é que, nos dois casos, o que decide a adoção está nos termos: na licença de um modelo aberto e no tipo de retorno de uma ferramenta.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="mistral-5-nano-flash">
+            <h3>1. Mistral 5 Nano e Flash têm pesos abertos, mas a licença limita empresas grandes e provedores</h3>
+            <p><strong>O que aconteceu.</strong> A Mistral anunciou em 17 de dezembro de 2026 a prévia da família Mistral 5, com dois modelos de pesos abertos no Hugging Face, desenvolvidos com a NVIDIA na Nemotron Coalition: o pré-treino foi feito em parceria entre as equipes de pré-treino da Mistral e do Nemotron, e o pós-treino, pela Mistral. Segundo os cartões dos modelos, o Mistral 5 Nano tem 95,2 bilhões de parâmetros no total e 6,7 bilhões ativos e roda numa única GPU H100 ou H200; o Mistral 5 Flash tem 422,1 bilhões no total e 24,1 bilhões ativos e pede 8 H100, 4 H200, 2 B200 ou 2 B300. Os dois recebem texto e imagem, respondem em texto, têm janela de contexto de 1 milhão de tokens e três níveis de esforço de raciocínio, baixo, alto e máximo. O caminho de inferência recomendado é um fork do vLLM mantido pela Mistral, que os cartões chamam de implementação de referência. Na API da Mistral, a prévia custa, por milhão de tokens, US$ 0,21 de entrada, US$ 0,025 de entrada em cache e US$ 0,60 de saída no Flash, e US$ 0,105, US$ 0,0125 e US$ 0,30 no Nano. A licença, Mistral 5 Ecosystem Open-Weight, é uma versão modificada da licença MIT: se o licenciado ou alguma afiliada opera um negócio de modelo como serviço, ou se a receita do licenciado somada com a das afiliadas passa de 1 bilhão de dólares em quaisquer 12 meses consecutivos, é preciso uma licença comercial à parte antes de usar o modelo ou seus derivados para qualquer fim. Ficam fora dessa exigência o uso interno temporário só para testar, avaliar ou comparar o modelo, sem disponibilizá-lo a terceiros, e o uso pelos produtos oficiais da Mistral.</p>
+            <p><strong>O que isso significa.</strong> Os pesos são abertos, mas o uso livre tem fronteira. A licença chama de modelo como serviço dar a terceiros acesso ao modelo ou a derivados para inferência ou pós-treino com controle relevante sobre entradas, parâmetros ou dados de treino, e tira dessa definição os produtos para o usuário final em que as capacidades do modelo ficam embutidas somente em funções ou estruturas de execução específicas, além do simples repasse de pedidos a modelos hospedados por outros. Quem fica abaixo do limite de receita e não opera esse tipo de serviço, nem por meio de afiliada, pode rodar os modelos na própria infraestrutura; quem passa do limite ou opera, ou tem afiliada que opera, modelo como serviço pode testá-los internamente, por um período, mas precisa do acordo antes de qualquer outro uso, ou pode usá-los nos serviços hospedados da Mistral, sob os termos deles. A arquitetura de mistura de especialistas ajuda a entender a diferença de hardware: a computação por token acompanha os parâmetros ativos, mas a memória acompanha o total, e por isso o Flash, com 24,1 bilhões ativos, ainda pede várias GPUs. Os resultados de desempenho divulgados, em índices de terceiros e em avaliações internas, são os da própria Mistral e se referem a versões de prévia, que a empresa diz que vão melhorar.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> o Nano é um modelo de pesos abertos com contexto de 1 milhão de tokens que, segundo o cartão, roda numa única H100 ou H200, e também pode ser usado pela API da Mistral, sem infraestrutura própria.</li><li><strong>Empresa média e B2B com dado sensível:</strong> rodar o modelo na própria nuvem ou no próprio datacenter mantém prompts e documentos dentro da empresa, desde que nem a empresa nem uma afiliada opere modelo como serviço e a receita somada com a das afiliadas fique abaixo do limite da licença.</li><li><strong>Empresa grande e B2B2C:</strong> com receita somada à das afiliadas acima de 1 bilhão de dólares em 12 meses consecutivos, só o teste interno temporário e o uso pelos produtos oficiais da Mistral dispensam o acordo comercial, e uma plataforma que dá a clientes controle relevante sobre entradas ou parâmetros do modelo entra na definição de modelo como serviço.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que escolhem modelos de pesos abertos para rodar em infraestrutura própria ou por API, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta para disponibilidade, tamanhos, hardware pedido nos cartões, preços e licença: anúncio oficial, cartões dos modelos e texto da licença no Hugging Face. Os números de desempenho, em índices de terceiros e em avaliações internas, são os que a Mistral divulga, sobre versões de prévia e sem replicação independente.</p>
+            <p><strong>O que fazer.</strong> Antes de qualquer piloto, levar o texto da licença ao jurídico com três perguntas: a receita da empresa somada com a das afiliadas passou de 1 bilhão de dólares em algum período de 12 meses consecutivos, a empresa ou alguma afiliada opera um negócio de modelo como serviço, e o uso pretendido dá a terceiros controle relevante sobre entradas, parâmetros ou dados de treino. Se a resposta for não às três, testar o Nano numa única H100 ou H200 com o fork do vLLM indicado nos cartões, com tarefas e dados da própria empresa, comparando qualidade e custo com o modelo em uso hoje e com a API da Mistral. Se for sim a alguma, limitar o uso a testes internos temporários, sem acesso de terceiros, ou aos serviços hospedados da Mistral até fechar o acordo comercial.</p>
+            <p><strong>O que monitorar.</strong> A versão final que vai suceder a prévia, avaliações independentes dos dois modelos, o suporte no vLLM principal e em outros servidores de inferência e mudanças nos termos da licença.</p>
+            <p class="fontes">Fontes: <a href="https://mistral.ai/news/mistral-5/" target="_blank" rel="noopener">Mistral 5, anúncio oficial</a> · <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview" target="_blank" rel="noopener">Mistral 5 Nano no Hugging Face, cartão do modelo e licença</a> · <a href="https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview" target="_blank" rel="noopener">Mistral 5 Flash no Hugging Face, cartão do modelo</a></p>
+          </div>
+          <div class="sinal" id="anthropic-sdk-python-2-23-0">
+            <h3>2. SDK Python da Anthropic 2.23.0 traz imagens em resultados MCP e restringe ferramentas locais</h3>
+            <p><strong>O que aconteceu.</strong> A Anthropic publicou a versão 2.23.0 do SDK Python na tarde de 18 de dezembro de 2026, no horário de Brasília. Com o cabeçalho beta <code>mcp-client-2026-11-21</code>, que substitui os cabeçalhos beta de MCP anteriores, os itens de conteúdo dos resultados de ferramentas MCP que a API devolve, os blocos <code>mcp_tool_result</code>, passam a ser, nos tipos beta, blocos de texto ou de imagem, e as notas avisam que o código que supõe texto precisa conferir o tipo de cada item. As ferramentas locais que o SDK oferece para agentes ficaram mais restritas: <code>read</code>, <code>write</code>, <code>edit</code>, <code>glob</code> e <code>grep</code> recusam caminhos que passam por um link simbólico absoluto ou que contêm caracteres de controle ou de direção de texto, enquanto links relativos que ficam dentro de <code>workdir</code> ou de um dos <code>allowed_roots</code> continuam funcionando; <code>write</code> e <code>edit</code> substituem o arquivo em vez de alterá-lo no lugar, de modo que ele passa a pertencer ao usuário do processo, e os arquivos e diretórios que <code>write</code> cria ficam privados a esse usuário. Fora do Windows, o <code>grep</code> roda o <code>rg</code> com limite de 60 segundos e só com as variáveis de localidade, <code>TZ</code> e <code>TMPDIR</code>, e no Windows usa sempre a busca própria; a ferramenta <code>bash</code> também encerra os processos em grupo próprio ao expirar, ser cancelada ou fechada, limita stdout e stderr a 8 MiB cada e descarta entradas relativas do <code>PATH</code> e as variáveis do carregador. Uma skill instalada precisa ser um zip que se desempacota em no máximo 1 GiB e 10 mil arquivos e diretórios, e os arquivos instalados ficam legíveis só pelo dono. A versão ainda remove valores antigos de cabeçalho beta, como <code>prompt-caching-2024-07-31</code> e <code>token-counting-2024-11-01</code>, e as notas pedem para tirá-los das requisições; <code>files-api-2025-04-14</code> e <code>skills-2025-10-02</code> devem seguir sendo passados como texto até a migração descrita nos guias.</p>
+            <p><strong>O que isso significa.</strong> Para quem chama servidores MCP pela API com o novo cabeçalho, um resultado de ferramenta deixa de ser só texto, e o código que lê esses resultados precisa conferir o tipo de cada item, como dizem as notas; o suporte segue em beta. As restrições das ferramentas locais valem para agentes que leem, escrevem e rodam comandos pelo próprio SDK: a correção tem como objetivo declarado manter as ferramentas de arquivo nas suas pastas mesmo quando links simbólicos mudam, e, fora do Windows, o <code>rg</code> deixa de herdar o restante do ambiente do processo. Fluxos que dependiam de links simbólicos absolutos, de <code>BashSession()</code> com os argumentos antigos ou de <code>resolve_path</code>, agora obsoleto, precisam de ajuste. As notas não trazem avaliação de segurança independente das novas restrições.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem já usa ferramentas MCP pela API pode passar a receber imagens devolvidas pelas ferramentas no mesmo resultado, desde que o código trate cada item pelo tipo.</li><li><strong>Empresa média e B2B com dado sensível:</strong> os arquivos e diretórios que o agente cria com <code>write</code> ficam privados ao usuário do processo e as skills instaladas ficam legíveis só pelo dono, o que reduz a exposição a outros usuários do mesmo servidor.</li><li><strong>Empresa grande e B2B2C:</strong> plataformas que executam agentes com o SDK ganham, no próprio pacote, limite de tempo no <code>rg</code> que o <code>grep</code> usa fora do Windows, limite de saída na <code>bash</code>, limites de tamanho na instalação de skills e a recusa de um diretório de skills que sai da pasta de trabalho.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que constroem agentes com o SDK Python da Anthropic, com servidores MCP ou ferramentas locais de arquivo e de shell, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas oficiais da versão e os tipos do pacote na tag v2.23.0, em que o conteúdo de <code>mcp_tool_result</code> passa a aceitar bloco de imagem. O suporte a imagem é beta, e as notas não trazem teste independente das novas restrições.</p>
+            <p><strong>O que fazer.</strong> Antes de ativar o cabeçalho <code>mcp-client-2026-11-21</code>, localizar no código os pontos que leem <code>mcp_tool_result</code> e tratar cada item pelo tipo, texto ou imagem, com um teste que use uma ferramenta que devolve imagem. Antes de atualizar para a 2.23.0 os agentes que usam as ferramentas locais do SDK, rodar em homologação os fluxos com links simbólicos, skills e comandos longos: links absolutos passam a ser recusados, <code>BashSession()</code> muda de argumentos e as notas indicam <code>BashSession.start()</code>, e <code>resolve_path</code> fica obsoleto. Tirar das requisições os valores antigos de cabeçalho beta listados nas notas e seguir os guias de migração da Files API e das Skills.</p>
+            <p><strong>O que monitorar.</strong> A saída da fase beta do suporte a imagem em resultados MCP, mudanças equivalentes nos outros SDKs da Anthropic e novas restrições nas ferramentas locais de agente.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.23.0" target="_blank" rel="noopener">SDK Python da Anthropic 2.23.0, notas da versão</a> · <a href="https://github.com/anthropics/anthropic-sdk-python/blob/v2.23.0/src/anthropic/types/beta/beta_mcp_tool_result_content.py" target="_blank" rel="noopener">Tipo do conteúdo de mcp_tool_result na tag v2.23.0</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Parâmetros ativos e parâmetros totais</h2>
+          <p class="sub">A mistura de especialistas barateia o token, não a memória.</p>
+          <p>Num modelo denso, cada token passa por todos os pesos da rede. Num modelo de mistura de especialistas (mixture of experts, MoE), as camadas têm vários blocos alternativos, os especialistas, e um roteador escolhe poucos deles para cada token. Os cartões do Mistral 5 descrevem 512 especialistas roteados, dos quais o roteador usa 10, mais um especialista compartilhado. Daí as duas contagens dos modelos: o total de parâmetros guardados e os parâmetros ativos, os usados para processar cada token.</p><p>A conta de computação acompanha os parâmetros ativos: o Flash usa 24,1 bilhões por token, e por isso a computação de cada token fica muito abaixo da que o total sugere. A conta de memória acompanha o total: os 422,1 bilhões de parâmetros precisam estar carregados para que o roteador possa escolher qualquer especialista, o que ajuda a entender por que o cartão do Flash pede de 2 a 8 GPUs, conforme o modelo da placa, enquanto o Nano, com 95,2 bilhões no total, cabe numa só.</p><p>Na prática, a escolha de hardware para um modelo assim começa pela memória que o total de parâmetros ocupa, na precisão em que ele roda, mais a memória que o contexto ocupa durante a inferência. Depois vêm a vazão e o custo por token, que dependem dos parâmetros ativos, do servidor de inferência e da carga. Comparar modelos só pelos parâmetros ativos subestima a infraestrutura; comparar só pelo total superestima o custo de cada resposta.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Os pré-lançamentos 0.180.0-alpha.7 e 0.180.0-alpha.8 do Codex, publicados na tarde e na noite de 18 de dezembro de 2026, no horário de Brasília, trazem no corpo só o nome da versão.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Coletas automáticas de 18 de dezembro de 2026. A da manhã reuniu 854 itens: GitHub 163, arXiv 122, Hugging Face 85, blogs oficiais 253, X 108 e YouTube 123. A da noite reuniu 378 itens: GitHub 163, arXiv 130 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Uma varredura adicional das releases de 22 repositórios de ferramentas de IA, dos quais 22 responderam, conferiu as versões publicadas até as 7 horas de 19 de dezembro de 2026, no horário de Brasília, e acrescentou 9 releases que as coletas não tinham. A contagem editorial soma as duas coletas e a varredura: 1.241 brutos, 1.055 após remover 186 itens repetidos ou já vistos, 108 na manhã e 78 na noite, 17 candidatos avaliados e dois publicados.</li><li>1241 itens brutos, 1055 novos depois de remover repetidos, 17 candidatos avaliados, 2 publicados.</li><li>Limitação: Na coleta da noite de 18 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens de blogs oficiais vieram sem data de publicação e os de X eram páginas de perfil, sem posts datados, portanto a cobertura dessas fontes é limitada; a busca adicional do GitHub segue ausente desde 6 de dezembro de 2026.</li><li>Limitação: Os modelos Mistral 5 são prévias, e os números de desempenho são os divulgados pela Mistral, sem replicação independente.</li><li>Limitação: O suporte a imagem em resultados de ferramentas MCP do SDK Python da Anthropic está em beta e pode mudar antes da versão estável.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-18/"><small>&#8592; Edição anterior, 18 de dezembro de 2026</small>Permissões por parâmetro e prova do Signal</a><a class="next" href="/radar/2026-12-20/"><small>Próxima edição, 20 de dezembro de 2026 &#8594;</small>Agente na máquina e skills por MCP</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>

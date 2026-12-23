@@ -4,7 +4,7 @@
 
 .conta-main{min-height:46vh}
 .conta-main [hidden],.conta-modal[hidden],.conta-toast[hidden],.conta-toast [hidden]{display:none!important}
-.conta-main button,.conta-modal button,.conta-toast button{font:inherit}
+:where(.conta-main,.conta-modal,.conta-toast) button{font:inherit}
 .conta-main .eyebrow{color:var(--hl-text);margin-bottom:8px}
 .conta-main .btn,.conta-modal .btn,.conta-main .conta-btn{cursor:pointer}
 .conta-main .btn:disabled,.conta-modal .btn:disabled,.conta-main .conta-btn:disabled{opacity:.6;cursor:not-allowed}
@@ -112,12 +112,54 @@ section.conta-panel{padding:28px 0 56px;border-top:0}
 
 /* Modal LGPD */
 .conta-modal{position:fixed;inset:0;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:16px;z-index:1000}
-.conta-modal-box{background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:460px;width:100%;padding:24px;box-shadow:var(--shadow)}
+.conta-modal-box{background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:460px;width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:24px;box-shadow:var(--shadow)}
 .conta-modal-box h2{font-size:18px;font-weight:700;margin-bottom:10px}
 .conta-modal-box p{font-size:14px;color:var(--text-secondary);margin-bottom:10px;line-height:1.55}
 .conta-modal-box strong{color:var(--text)}
 .conta-modal-status{font-size:13px;margin-top:8px}
 .conta-modal-acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+.conta-modal-wide{max-width:600px}
+
+/* Certificados na aba Cursos e publicação no LinkedIn (#305) */
+.conta-cert-slot{margin-top:10px;display:grid;gap:10px}
+.conta-cert-card{padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);display:grid;gap:8px}
+.conta-cert-meta{font-size:13px;color:var(--text-secondary);line-height:1.5}
+.conta-cert-meta strong{color:var(--text)}
+.conta-cert-url{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;color:var(--text)}
+.conta-cert-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.conta-cert-links{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.conta-cert-form{display:grid;gap:8px}
+.conta-cert-form label{font-size:13px;font-weight:600;color:var(--text)}
+.conta-cert-form input,.conta-cert-form textarea{width:100%;font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.conta-cert-form textarea:read-only{color:var(--text-secondary)}
+.conta-cert-form input:focus-visible,.conta-cert-form textarea:focus-visible{outline:2px solid var(--hl-text);outline-offset:2px;border-color:var(--hl-text)}
+.conta-cert-notice{padding:10px 12px;border-radius:8px;background:var(--tag-bg);border:1px solid var(--border);font-size:13px;color:var(--text-secondary);line-height:1.5}
+.conta-lk-preview{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)}
+.conta-lk-preview img{width:120px;height:84px;object-fit:contain;border:1px solid var(--border);border-radius:6px;background:#fff;flex-shrink:0}
+.cert-print-sheet{display:none}
+
+@page{size:A4 landscape;margin:12mm}
+@media print{
+  /* Só troca a página pela folha quando há um certificado nela; senão a conta imprime normalmente. */
+  body:has(.cert-print-card) :is(#conta-page,.conta-modal,.conta-toast){display:none!important}
+  body:has(.cert-print-card){background:#fff!important;color:#171717!important}
+  .cert-print-sheet{display:block!important}
+  .cert-print-card{background:#fff;border:1.5px solid #d4d4d4;border-radius:12px;overflow:hidden}
+  .cert-print-bar{height:8px;background:#FFBE00;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .cert-print-inner{padding:36px 44px}
+  .cert-print-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}
+  .cert-print-eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.6px;color:#525252}
+  .cert-print-site{font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;background:#f5f5f5;border:1px solid #e5e5e5;color:#171717}
+  .cert-print-lead{font-size:15px;color:#525252;margin-bottom:6px}
+  .cert-print-name{font-size:36px;font-weight:800;letter-spacing:-1px;line-height:1.15;color:#171717;margin-bottom:14px}
+  .cert-print-stmt{font-size:17px;line-height:1.55;color:#171717;margin-bottom:8px}
+  .cert-print-sub{font-size:14px;color:#525252;margin-bottom:28px}
+  .cert-print-foot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding-top:18px;border-top:1px solid #e5e5e5}
+  .cert-print-k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:#525252;margin-bottom:4px}
+  .cert-print-v{font-size:14px;font-weight:600;color:#171717}
+  .cert-print-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+  .cert-print-note{font-size:12px;color:#525252;margin-top:18px}
+}
 
 /* Vínculos de emails e página /conta/unir/ (#304) */
 .conta-vinculo-form{margin-top:16px}

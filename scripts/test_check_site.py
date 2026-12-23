@@ -1855,12 +1855,17 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 17 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 17/12: união de contas de emails diferentes (#304, PR 2B)
+        self.assertIn("Atualizada em 22 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 19/12: certificados e publicação no LinkedIn (#305); 22/12: união de contas de emails diferentes (#304, PR 2B)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
         self.assertIn("<strong>Materiais pela conta.</strong>", t)
         self.assertIn("/conta/#materiais", t)
+        # #305: certificados de conclusão e publicação pontual no LinkedIn.
+        self.assertIn("<strong>Certificados de conclusão.</strong>", t)
+        self.assertIn("<strong>Publicação no LinkedIn.</strong>", t)
+        self.assertIn("<strong>LinkedIn</strong>", t)
+        self.assertNotIn("\u2014", t)
         # #221 e 3A (09/12): o curso Sutskever 30 na seção Cursos e o player aberto das aulas no item do YouTube.
         self.assertIn('O curso gratuito "Sutskever 30", em <a href="/cursos/sutskever-30/">guifav.dev/cursos/sutskever-30</a>, usa o mesmo login do site', t)
         self.assertLess(t.index('id="cursos"'), t.index('"Sutskever 30"'))
@@ -5046,6 +5051,43 @@ class CoursesTest(unittest.TestCase):
                 got = C.check_courses_footer("portfolio/index.html", doc(body))
                 self.assertTrue(any(needle in p for p in got), got)
 
+    COURSE_TRAIL = ('<nav class="trilha-topo" aria-label="Caminho da página">'
+                    '<a href="/cursos/">Cursos</a><span aria-hidden="true">/</span>'
+                    '<span aria-current="page">Curso</span></nav>')
+
+    def test_course_breadcrumb_in_main(self):
+        for trail in (self.COURSE_TRAIL, self.COURSE_TRAIL.replace("trilha-topo", "extra trilha-topo")):
+            with self.subTest(trail=trail):
+                body = self.NAV + f'<main class="curso-texto">{trail}</main>' + self.FOOT_COURSES
+                self.assertEqual(C.check_courses_footer("index.html", body), [])
+
+    def test_course_breadcrumb_keeps_other_navs_strict(self):
+        trail = self.COURSE_TRAIL
+        menu = '<nav aria-label="Principal"><a href="https://guifav.dev/cursos/">Cursos</a></nav>'
+        for name, body in (
+            ("fora do main", trail + "<main></main>"),
+            ("só classe", '<main>' + trail.replace(' aria-label="Caminho da página"', '') + '</main>'),
+            ("só rótulo", '<main>' + trail.replace(' class="trilha-topo"', '') + '</main>'),
+            ("outra classe", '<main>' + trail.replace('trilha-topo', 'trilha-topo-extra') + '</main>'),
+            ("rótulo do menu", '<main>' + trail.replace('Caminho da página', 'Principal') + '</main>'),
+            ("menu antes", menu + f"<main>{trail}</main>"),
+            ("outro nav no main", f'<main>{trail}<nav><a href="/cursos/">Cursos</a></nav></main>'),
+            ("menu aninhado", '<main>' + trail.replace('</nav>', menu + '</nav>') + '</main>'),
+        ):
+            with self.subTest(case=name):
+                problems = C.check_courses_footer("index.html", body + self.FOOT_COURSES)
+                self.assertTrue(any("menu principal" in p for p in problems), problems)
+
+    def test_course_breadcrumb_does_not_replace_footer_link(self):
+        body = f"<main>{self.COURSE_TRAIL}</main>"
+        self.assertEqual(C.check_courses_footer("index.html", body + "<footer></footer>"),
+                         ["index.html: rodapé precisa do link /cursos/ uma vez, tem 0"])
+
+    def test_course_breadcrumb_does_not_exempt_materials(self):
+        trail = self.COURSE_TRAIL.replace("/cursos/", "/materiais/").replace("Cursos", "Materiais")
+        problems = C.check_materials_footer("index.html", f"<main>{trail}</main>" + MaterialsIndexTest.FOOT)
+        self.assertTrue(any("menu principal" in p for p in problems), problems)
+
     def test_curso_sem_node(self):
         # Garante a validação dos links do curso mesmo em ambientes sem Node (mock do resolvedor WHATWG).
         from urllib.parse import urljoin, urlsplit
@@ -5078,6 +5120,9 @@ class CoursesTest(unittest.TestCase):
         # Páginas mínimas sem GA4: a regra "toda página mede" (#223) tem testes próprios.
         with mock.patch.object(C, "resolve_urls", fake_resolve), \
                 mock.patch.object(C, "check_ga_everywhere", return_value=[]):
+            self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
+            # Prefixo /certificados/<codigo> é rota de Worker (#305).
+            self.w("cursos/index.html", page('<a href="/cursos/chatgpt-no-dia-a-dia/">Curso</a> <a href="/certificados/AbcDef1234567890123456">Cert</a>', robots=""))
             self.assertEqual(C.check(self.site, posts, pre_cutover=False), [])
             for bad in ("/cursos/chatgpt-no-dia-a-dia-errado",
                         "/cursos/chatgpt-no-dia-a-dia/aula-1", "/cursos/academia-ia"):
@@ -6366,7 +6411,7 @@ class PrioritySourcesTest(unittest.TestCase):
             "Para isso, guardo um registro com o seu email, o tipo de sinal, a data e de onde ele veio. Quando você "
             "clica num link de um email, guardo também o endereço da página aberta, sem os parâmetros que vêm depois "
             "dele (como as etiquetas de campanha), para saber quais indicações interessam a quem me acompanha. Dos "
-            "emails, não guardo o que você leu, o seu endereço IP nem o navegador que você usou: no clique, guardo só se "
+            "emails, não guardo o que você leu, o seu endereço IP nem o navegador que você usou. No clique, guardo só se "
             "ele parece um navegador comum ou um filtro automático de segurança.",
             # #250 (sinais do Resend, corte A): devolução definitiva, descadastro/reinscrição e envio de origem registrados.
             # A finalidade (filtro de clique, nota e marcação no CRM) entra no texto com os cortes que a implementam (#251, #252).
@@ -6378,9 +6423,17 @@ class PrioritySourcesTest(unittest.TestCase):
             "abertura e o clique nos emails dos Expert Insights, do AI Intelligence Radar e dos materiais e as respostas a esses emails. Se você "
             "entrar no site com a sua conta (Google ou LinkedIn) e aceitar os cookies, entram também as suas visitas ao site, como "
             "descrito abaixo. Cada sinal vale pontos",
-            "e de qual envio veio cada sinal. Quando você responde um dos meus emails, registro que você respondeu, a "
-            "data e a qual envio, sem guardar o assunto nem o texto da sua mensagem; respostas automáticas, como as de "
-            "férias, não entram na conta.",
+            # #321: encaminhamento, limites do registro e separação entre a nota do site e a do curso.
+            "O Cloudflare encaminha sua mensagem pra minha caixa de email mesmo quando não consigo identificar o envio original.",
+            "Quando identifico a qual email você respondeu, guardo no registro de engajamento seu endereço de email, "
+            "a data e a identificação do envio. O assunto, o texto e os anexos ficam fora desse registro.",
+            "Respostas automáticas, como avisos de férias, também ficam de fora.",
+            "Pra registrar sua resposta a um email do ChatGPT no dia a dia, preciso identificar o envio original e "
+            "conferir se você respondeu pelo mesmo endereço em que recebeu a mensagem.",
+            "Guardo seu email, a data e a identificação do envio no Cloudflare por 12 meses. Esse registro fica fora do meu CRM.",
+            "Responder não muda a nota do curso nem a prioridade de contato do site.",
+            "Se você pedir pra ficar fora da pontuação, continuo recebendo suas mensagens e deixo de registrar as respostas.",
+            "Apago também os registros das suas respostas aos emails do curso.",
             # #252: engajamento por envio, último engajamento e email inválido no CRM.
             "A nota, a faixa e os três sinais que mais pesaram ficam também no meu CRM. No CRM ficam também, para cada "
             "envio, se o email foi entregue, aberto, clicado (com as páginas abertas), respondido, devolvido ou marcado "

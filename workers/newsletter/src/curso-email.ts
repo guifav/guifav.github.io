@@ -1,144 +1,154 @@
-// Modelos ativos de academia-ia@2486ae9 (#306). Os mesmos blocos geram HTML e texto.
+// #321. Os números de aula são internos. Nos emails, o dia e o título
+// seguem o catálogo usado para gerar as páginas do curso.
+import { CHATGPT, CURSOS_PROGRESSO, EMAIL_CURSOS } from './curso-estado.ts';
 import programa from '../../../dados/chatgpt-no-dia-a-dia.json' with { type: 'json' };
 
 export const CURSO_URL = 'https://guifav.dev/cursos/chatgpt-no-dia-a-dia/';
+const urlDia = (id: string) => CURSO_URL + 'dia/' + id + '/';
+const total = CURSOS_PROGRESSO[CHATGPT];
+
 export const AULAS = programa.weeks.flatMap(w => w.days.map(d => ({
-  aula: d.aula, id: d.id, titulo: d.title, dia: d.weekdayLabel, tema: w.theme, url: CURSO_URL + 'dia/' + d.id + '/',
-})));
+  aula: d.aula, id: d.id, titulo: d.title, dia: d.weekdayLabel, url: urlDia(d.id),
+  durationMinutes: d.durationMinutes, orientacao: d.subtitle, regra: d.rule,
+}))).sort((a, b) => a.aula - b.aula);
 
 export const MODELOS = ['boas-vindas', 'aula', 'nudge', 'urgency', 'fomo', 'self-investment', 'farewell', 'conclusao'] as const;
 export type Modelo = typeof MODELOS[number];
 type Mensagem = { subject: string; html: string; text: string };
-type Bloco = { tipo: 'titulo' | 'paragrafo' | 'destaque' | 'rotulo' | 'nota'; texto: string }
-  | { tipo: 'botao' | 'secundario'; texto: string; url: string };
-const titulo = (texto: string): Bloco => ({ tipo: 'titulo', texto });
-const p = (texto: string): Bloco => ({ tipo: 'paragrafo', texto });
-const destaque = (texto: string): Bloco => ({ tipo: 'destaque', texto });
-const rotulo = (texto: string): Bloco => ({ tipo: 'rotulo', texto });
-const nota = (texto: string): Bloco => ({ tipo: 'nota', texto });
-const botao = (texto: string, url: string, secundario = false): Bloco =>
-  ({ tipo: secundario ? 'secundario' : 'botao', texto, url });
 
-const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-const marca = 'ChatGPT no dia a dia';
-const subtitulo = '30 dias para sair do chat e fazer a IA trabalhar com você';
-const motivo = 'Você recebeu este email porque pediu as lições diárias do curso ChatGPT no dia a dia.';
-const parar = 'Quero parar de receber';
-const independente = 'Curso independente, sem vínculo com a OpenAI.';
-const serie = 'Série 30x10 — Gestores';
-const etiqueta = 'font-size:11px;font-weight:700;letter-spacing:1.7px;text-transform:uppercase;color:#ab3500';
-const estilos = {
-  titulo: 'font-size:24px;font-weight:700;line-height:1.25',
-  paragrafo: 'font-size:15px;line-height:1.6',
-  destaque: 'font-size:16px;line-height:1.5;font-weight:600',
-  rotulo: etiqueta,
-  nota: 'font-size:13px;line-height:1.55;color:#594139',
-};
-
-function blocoHtml(b: Bloco) {
-  if ('url' in b) {
-    const colors = b.tipo === 'botao' ? 'color:#fff;background:#ab3500' : 'color:#ab3500;background:#fff';
-    return `<a style="display:inline-block;margin:0 8px 16px 0;padding:12px 18px;border:1px solid #ab3500;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none;${colors}" href="${esc(b.url)}">${esc(b.texto)}</a>`;
-  }
-  const tag = b.tipo === 'titulo' ? 'h1' : 'p';
-  return `<${tag} style="margin:0 0 16px;${estilos[b.tipo]}">${esc(b.texto)}</${tag}>`;
+// Endereço público já usado pelo curso. A versão inclui a ordem dos campos
+// do JSON e o destino de um clique, mesmo que mude a configuração do site.
+export const REMETENTE = `Guilherme Favaron | ChatGPT no dia a dia <${EMAIL_CURSOS}>`;
+const descadastroPost = 'https://insights.guifav.dev/curso/descadastro?';
+export function payloadCurso(email: string, tipo: Modelo | 'confirmacao', msg: Mensagem, sair: string) {
+  return JSON.stringify({
+    from: REMETENTE, to: [email], reply_to: EMAIL_CURSOS,
+    subject: msg.subject, html: msg.html, text: msg.text,
+    tags: [{ name: 'curso', value: CHATGPT }, { name: 'tipo', value: tipo }],
+    headers: { 'List-Unsubscribe': '<' + descadastroPost + sair + '>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  });
 }
 
-function montar(subject: string, preview: string, blocos: Bloco[], sair: string, aviso = motivo): Mensagem {
-  const text = [marca, subtitulo, ...blocos.map(b => 'url' in b ? b.texto + '\n' + b.url : b.texto),
-    aviso, parar + '\n' + sair, independente, serie].join('\n\n');
+const marca = 'ChatGPT no dia a dia';
+const descadastro = 'Descadastrar dos emails do curso';
+const independente = 'Curso independente, sem vínculo com a OpenAI.';
+const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+
+type Acao = { texto: string; url: string };
+function montar(subject: string, paragrafos: string[], acoes: Acao[], sair: string,
+  motivo = 'Você pediu para receber as aulas deste curso por email.'): Mensagem {
+  const text = [marca, subject, ...paragrafos, ...acoes.flatMap(a => [a.texto, a.url]),
+    'Guilherme Favaron', motivo, descadastro, sair, independente].join('\n\n');
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:28px 12px;background:#fff8f6;color:#261814;font-family:Inter,Arial,sans-serif">
-<div style="display:none;max-height:0;overflow:hidden">${esc(preview)}</div>
-<div style="max-width:560px;margin:auto;border:1px solid #e1bfb5;border-radius:6px;background:white;overflow:hidden">
-<div style="padding:32px 28px 12px">
-<p style="margin:0 0 5px;${etiqueta}">${marca}</p>
-<p style="margin:0 0 24px;font-size:13px;line-height:1.5;color:#594139">${subtitulo}</p>
-${blocos.map(blocoHtml).join('\n')}</div>
-<div style="padding:22px 28px;background:#fff1ed;color:#594139;font-size:13px;line-height:1.55;border-top:1px solid #e1bfb5">
-${aviso} <a href="${esc(sair)}" style="color:#594139">${parar}</a>
-<p style="margin:8px 0;font-size:12px">${independente}</p>
-<span style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase">${serie}</span>
+<body style="margin:0;padding:12px;background:#fafafa;color:#171717;font-family:Arial,sans-serif;font-size:16px;line-height:1.55">
+<div style="max-width:560px;margin:auto;background:#ffffff;overflow-wrap:break-word">
+<div style="padding:20px">
+<p style="margin:0 0 12px;color:#525252;font-size:16px">${marca}</p>
+<h1 style="margin:0 0 16px;font-size:23px;line-height:1.3">${esc(subject)}</h1>
+${paragrafos.map(p => `<p style="margin:0 0 16px;font-size:16px">${esc(p)}</p>`).join('\n')}
+${acoes.map(a => `<a href="${esc(a.url)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 16px;background:#ffbe00;color:#171717;border-radius:8px;font-size:16px;font-weight:bold;text-decoration:none">${esc(a.texto)}</a>`).join('\n')}
+<p style="margin:20px 0 0;font-size:16px">Guilherme Favaron</p></div>
+<div style="padding:20px;color:#525252;background:#f5f5f5;font-size:16px">
+<p style="margin:0">${esc(motivo)}</p>
+<a href="${esc(sair)}" style="display:inline-block;padding:12px 0;color:#171717;font-size:18px;font-weight:bold;text-decoration:underline">${descadastro}</a>
+<p style="margin:0">${independente}</p>
 </div></div></body></html>`;
   return { subject, html, text };
 }
 
-export function cursoEmail(modelo: Modelo, aula: number, feitas: number, sair: string): Mensagem {
-  const dia = AULAS[aula - 1];
-  const total = AULAS.length;
-  if (!dia || dia.aula !== aula || !Number.isInteger(feitas) || feitas < 0 || feitas > total) {
+// Só os campos públicos que este modelo usa. Nunca guardar o objeto
+// completo do catálogo, a URL, o email renderizado ou dados da inscrição.
+type Rotulo = { dia: string; titulo: string };
+type Referencia = {
+  id: string;
+  dados: Rotulo & { durationMinutes: number; concluida?: Rotulo; orientacao?: string; regra?: string };
+};
+function rotulo({dia, titulo}: Rotulo): Rotulo {
+  return { dia, titulo };
+}
+
+export function referenciaAula(modelo: Modelo, aula: number, proxima: number): Referencia {
+  const destino = AULAS[proxima - 1];
+  if (destino?.aula !== proxima || AULAS[aula - 1]?.aula !== aula) throw new RangeError('aula inválida');
+  const dados: Referencia['dados'] = { ...rotulo(destino), durationMinutes: destino.durationMinutes };
+  if (modelo === 'aula') dados.concluida = rotulo(AULAS[aula - 1]);
+  if (modelo === 'nudge' || modelo === 'boas-vindas') {
+    dados.orientacao = destino.orientacao;
+    dados.regra = destino.regra;
+  }
+  return { id: destino.id, dados };
+}
+
+const lembretes = {
+  urgency: ['Sua próxima aula', 'Abra a aula com uma tarefa de hoje na mão e use o prompt nela. Você sai com a tarefa adiantada e a regra aprendida.'],
+  fomo: ['Comece pelo texto que está travado', 'Escolha o email ou documento que você vem adiando e faça a aula com ele. Treinar com trabalho de verdade ensina mais do que qualquer exercício.'],
+  'self-investment': ['Marque um horário', 'Ponha a próxima aula na agenda de amanhã, antes da primeira reunião. Estudo sem hora marcada fica para depois.'],
+  farewell: ['Último lembrete', 'Os lembretes param por aqui. A aula continua aberta neste link, sem prazo.'],
+};
+
+function progresso(feitas: number | null) {
+  if (feitas === null) return [];
+  const frase = feitas === 0 ? 'Nenhuma aula marcada como concluída'
+    : feitas === 1 ? '1 aula marcada como concluída' : `${feitas} aulas marcadas como concluídas`;
+  return [`${frase} (${feitas} de ${total}).`];
+}
+
+const identificar = (d: Rotulo) => `${d.dia} · ${d.titulo}`;
+
+// A notificação identifica a marcação no assunto. O botão sempre aponta
+// para a primeira pendência ou, sem conta, para o dia da sequência.
+export function cursoEmail(modelo: Modelo, aula: number, feitas: number | null, sair: string,
+  proxima = aula, referencia?: Referencia): Mensagem {
+  if (!Number.isInteger(aula) || aula < 1 || aula > total
+    || (feitas !== null && (!Number.isInteger(feitas) || feitas < 0 || feitas > total))
+    || (modelo === 'conclusao') !== (feitas === total)
+    || (modelo === 'aula' && (!feitas || aula === total || aula === proxima))) {
     throw new RangeError('progresso inválido');
   }
-  const enviar = (assunto: string, resumo: string, ...blocos: Bloco[]) => montar(assunto, resumo, blocos, sair);
-  const progresso = `${feitas}/${total}`;
-  switch (modelo) {
-    case 'boas-vindas':
-      return enviar(`Bem-vindo ao curso ChatGPT no dia a dia: começamos pelo ${dia.dia}`,
-        `Sua lição de hoje: ${dia.titulo}`, titulo('Você entrou. Bem-vindo.'),
-        p('Vou te mandar uma lição por dia, sempre de manhã. Cada uma leva 10 a 20 minutos. Sem teoria abstrata — exercícios para aplicar com seu trabalho real.'),
-        destaque(`Hoje começamos pelo ${dia.dia}: ${dia.titulo}.`), botao('Abrir lição de hoje', dia.url),
-        p('Se perder uma lição, basta abrir o curso e continuar de onde parou.'));
-    case 'aula': {
-      const pct = Math.round(feitas * 100 / total);
-      const faltam = total - feitas;
-      return enviar(`Aula concluída: ${dia.titulo} (${pct}% do programa)`, `Progresso: ${progresso} aulas`,
-        rotulo('Aula concluída'), destaque(dia.titulo), titulo(`Progresso: ${progresso} (${pct}%)`),
-        p(`Mais ${faltam === 1 ? 'uma aula' : faltam + ' aulas'} e você fecha o programa. Cada uma leva 10 a 20 minutos.`),
-        botao('Continuar na plataforma', CURSO_URL));
-    }
-    case 'nudge':
-      return enviar(`Sua aula de hoje: ${dia.titulo}`, '10 a 20 minutos que podem mudar como você trabalha hoje.',
-        rotulo('Sua aula de hoje'), titulo(dia.titulo), destaque(`Tema da semana: ${dia.tema}`),
-        p(`10 a 20 minutos que podem mudar como você trabalha hoje. Você já completou ${feitas} de ${total} aulas.`),
-        botao('Fazer a aula de hoje', dia.url));
-    case 'urgency':
-      return enviar('Seu ritmo tava ótimo — não perde agora', '2 dias sem praticar. A próxima aula espera por você.',
-        rotulo('2 dias sem praticar'), titulo('Seu ritmo tava ótimo, não perde.'),
-        p(`Você já completou ${feitas} de ${total} aulas. A próxima espera por você.`),
-        destaque(dia.titulo), botao('Retomar agora (10–20 min)', dia.url));
-    case 'fomo':
-      return enviar('Outros alunos estão avançando — e você?', '3 dias sem praticar. O programa continua.',
-        rotulo('3 dias sem praticar'), titulo('Enquanto isso, outros alunos estão avançando.'),
-        p('O programa continua. Quem está praticando já está aplicando IA no dia a dia do trabalho. Você também pode — falta pouco.'),
-        p(`Seu progresso: ${progresso}. Próxima aula:`), destaque(dia.titulo), botao('Voltar ao programa', dia.url));
-    case 'self-investment':
-      return enviar('Não se abandone — você começou por um motivo', 'Investir em si mesmo é uma decisão diária.',
-        titulo('Não se abandone.'),
-        p('Você começou o curso ChatGPT no dia a dia por um motivo. Talvez quisesse usar IA de verdade no trabalho. Talvez quisesse sair do chat e fazer algo prático. O motivo ainda existe.'),
-        p(`Já completou ${feitas} de ${total} aulas. Isso não é pouco. Cada aula leva entre 10 e 20 minutos.`),
-        p('Investir em si mesmo é uma decisão diária. Hoje pode ser o dia que você retoma.'),
-        botao('Retomar de onde parei', CURSO_URL),
-        nota('Se você não retomar, este será nosso penúltimo email. Não queremos encher sua caixa — só queremos que você não desista de você.'));
-    case 'farewell':
-      return enviar('Vamos parar de enviar emails', 'Quando quiser voltar, a plataforma continua lá.',
-        titulo('Vamos parar de enviar emails.'),
-        p('Respeitamos seu tempo. Como não houve atividade nos últimos dias, não vamos mais enviar lembretes.'),
-        p(`Você completou ${feitas} de ${total} aulas — e o que aprendeu até aqui já vale.`),
-        p('Quando quiser voltar, a plataforma continua lá. Sem prazo, sem pressão.'),
-        botao('Acessar a plataforma', CURSO_URL, true));
-    case 'conclusao': {
-      const url = encodeURIComponent(CURSO_URL);
-      const mensagem = encodeURIComponent('Acabei de concluir os 30 dias do curso ChatGPT no dia a dia: 30 exercícios práticos pra sair do chat e fazer a IA trabalhar.');
-      return enviar('Você concluiu os 30 dias do curso ChatGPT no dia a dia',
-        'Compartilhe sua jornada e continue recebendo os Expert Insights.', titulo('Trinta dias. Concluído.'),
-        p('Você fez todos os exercícios.'),
-        p('Dois pedidos pra fechar.'), destaque('1. Conta pra alguém'),
-        botao('Compartilhar no LinkedIn', `https://www.linkedin.com/sharing/share-offsite/?url=${url}&summary=${mensagem}`, true),
-        botao('Compartilhar no X', `https://x.com/intent/tweet?text=${mensagem}%20${url}`, true),
-        destaque('2. Continue recebendo'),
-        p('O curso ChatGPT no dia a dia foi a entrada. A continuação é semanal: novos exercícios, ferramentas e estudos de caso de IA aplicada à gestão.'),
-        botao('Assinar os Expert Insights', 'https://guifav.dev/blog/assinar/'));
-    }
+
+  if (modelo === 'conclusao') {
+    const url = encodeURIComponent(CURSO_URL);
+    return montar(`Você marcou as ${total} aulas como concluídas`, [
+      'Você terminou o curso. Escolha um dos prompts que aprendeu e use de novo nesta semana, numa tarefa de verdade.',
+      'Os emails param aqui e as aulas continuam abertas. Se o curso ajudou, compartilhe no LinkedIn ou no X com um exemplo do que mudou no seu trabalho.',
+      'Para continuar aprendendo comigo, assine o Expert Insights.',
+    ], [
+      { texto: 'Compartilhar no LinkedIn', url: 'https://www.linkedin.com/sharing/share-offsite/?url=' + url },
+      { texto: 'Compartilhar no X', url: 'https://x.com/intent/tweet?url=' + url },
+      { texto: 'Conhecer o Expert Insights', url: 'https://guifav.dev/blog/assinar/' },
+    ], sair);
   }
+
+  if (!Number.isInteger(proxima) || proxima < 1 || proxima > total) throw new RangeError('aula inválida');
+  const { id, dados } = referencia ?? referenciaAula(modelo, aula, proxima);
+  const nome = identificar(dados);
+  const abrir = (assunto: string, ...corpo: string[]) =>
+    montar(assunto, [...corpo, `A aula leva ${dados.durationMinutes} min.`, ...progresso(feitas)],
+      [{ texto: `Abrir a aula do ${dados.dia}`, url: urlDia(id) }], sair);
+
+  if (modelo === 'aula') {
+    if (!dados.concluida) throw new RangeError('marcação ausente');
+    return abrir(`Aula concluída · ${identificar(dados.concluida)}`, `A próxima é ${nome}.`);
+  }
+  if (modelo === 'boas-vindas' || modelo === 'nudge') {
+    if (!dados.orientacao || !dados.regra) throw new RangeError('orientação ausente');
+    const corpo = [dados.orientacao, 'A regra de hoje · ' + dados.regra];
+    if (modelo === 'nudge') return abrir(nome, ...corpo);
+    // O título fica no corpo para o assunto caber inteiro na lista de mensagens do celular.
+    return abrir(`Inscrição confirmada · aula do ${dados.dia}`, 'A partir de agora, você recebe as aulas por email.',
+      `Comece por ${nome}.`, ...corpo);
+  }
+  const [assunto, corpo] = lembretes[modelo];
+  return abrir(`${assunto} · ${nome}`, corpo);
 }
 
 export function confirmacaoCurso(link: string, sair: string) {
-  return montar('Confirme seu email para receber as aulas', 'Seu link vale por 48 horas.', [
-    titulo('Quer receber as aulas por email?'),
-    p('Confirme seu pedido para receber as aulas de ChatGPT no dia a dia. O link vale por 48 horas.'),
-    botao('Confirmar meu email', link),
-    nota('Se você não fez o pedido, pode ignorar esta mensagem.'),
-  ], sair, 'Este endereço foi informado no formulário do curso ChatGPT no dia a dia.');
+  return montar('Confirme seu email para receber as aulas', [
+    'Recebemos um pedido para enviar as aulas de ChatGPT no dia a dia a este endereço.',
+    'Para receber as aulas, abra o link e confirme o pedido na página. O link vale por 48 horas.',
+    'Se você não fez o pedido, pode ignorar este email.',
+  ], [{ texto: 'Confirmar meu email', url: link }], sair, 'Este endereço foi informado no formulário de inscrição do curso.');
 }

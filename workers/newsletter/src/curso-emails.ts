@@ -4,7 +4,7 @@ import type { Env, Deps } from './index.ts';
 import { CHATGPT, cursoEsquecidoHmac, guardaCurso, PERMITIDO, linhaZero, pararCurso } from './curso-estado.ts';
 import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from './curso-links.ts';
 import { boasVindas, enviarResend } from './curso-envio.ts';
-import { confirmacaoCurso, CURSO_URL } from './curso-email.ts';
+import { confirmacaoCurso, CURSO_URL, payloadCurso } from './curso-email.ts';
 import { extractBearer, verifyIdToken } from './identidade.ts';
 import { normalizeEmail } from './email.ts';
 import { parseOrigem, type Origem } from './origem.ts';
@@ -13,6 +13,7 @@ import { checkBloqueado } from './bloqueio.ts';
 import { resolverConta } from './conta-vinculos.ts';
 
 const VIGENTE = 'NOT EXISTS (SELECT 1 FROM curso_confirmacao_cancelada WHERE email_hmac=? AND cancelada_em>=?)';
+const PROXIMO_MS = "strftime('%Y-%m-%dT%H:%M:%fZ', opcao_em, '+0.001 seconds')";
 
 type Verificar = (token: string, ip: string, env: Env, deps: Deps) => Promise<boolean>;
 
@@ -26,16 +27,19 @@ async function solicitar(env: Env, deps: Deps, ip: string, form: URLSearchParams
   const guard = await guardaCurso(principal, env);
   const now = deps.now();
   const opcao = () => env.DB.prepare(`SELECT (SELECT opcao_versao FROM curso_inscricao WHERE curso=? AND email=?) AS versao
-    WHERE ${PERMITIDO} AND ${VIGENTE} AND NOT EXISTS (
-      SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
-    .bind(CHATGPT, principal, ...guard, guard[1], new Date(now).toISOString(), CHATGPT, principal).first<{ versao: number | null }>();
+    WHERE ${PERMITIDO} AND ${VIGENTE}
+      AND coalesce((SELECT principal FROM conta_email WHERE email=?),?)=? AND NOT EXISTS (
+        SELECT 1 FROM curso_inscricao WHERE curso=? AND email=? AND (emails=1 OR status IN ('completed','bounced')))`)
+    .bind(CHATGPT, principal, ...guard, guard[1], new Date(now).toISOString(), email, email, principal, CHATGPT, principal)
+    .first<{ versao: number | null }>();
   const antes = await opcao();
   if (!antes) return;
   const link = CURSO_URL + 'confirmar/#' + await entradaCurso(email, env.CONFIRM_SECRET, now, parseOrigem(form));
   const sair = await saidaCurso(email, env.CONFIRM_SECRET);
   const msg = confirmacaoCurso(link, CURSO_URL + 'unsubscribe/?' + sair);
-  await enviarResend(env, deps, email, 'confirmar:' + now, msg, sair,
+  const resultado = await enviarResend(env, deps, email, null, payloadCurso(email, 'confirmacao', msg, sair),
     async () => (await opcao())?.versao === antes.versao);
+  if (resultado === 'conflito' || resultado === 'falhou') console.error('curso: confirmação indisponível');
 }
 
 async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o: Origem, issued: number, emailOrigem = email) {
@@ -64,15 +68,19 @@ async function ativar(env: Env, deps: Deps, email: string, uid: string | null, o
           origin_channel,origin_source,utm_source,utm_medium,utm_campaign,landing_path)
         SELECT ?,?,?,?,'active',1,?,?,?,?,?,?,?,?,? WHERE ${entrada}
         ON CONFLICT(curso,email) DO NOTHING`)
-        .bind(...key, uid, when, uid ? 'google_login' : 'web_email_form', uid ? null : 1, when,
+        .bind(...key, uid, when, uid ? 'site' : 'web_email_form', uid ? null : 1, when,
           o.canal, o.fonte, o.utmSource, o.utmMedium, o.utmCampaign, o.entrada, ...prova),
       // Separar primeira adesão de reativação, inclusive para quem saiu
       // no app antigo e ainda não tem histórico de envios no D1.
+      // Na reativação, opcao_em deve superar a saída mesmo com o relógio
+      // parado ou atrasado. Sem próximo ms representável, manter a saída.
       ...["status IN ('lead','active') AND opcao_em IS NULL", "status NOT IN ('completed','bounced')"].map(elegivel =>
-        db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0, opcao_em=?, opcao_versao=opcao_versao+1,
+        db.prepare(`UPDATE curso_inscricao SET emails=1, status='active', sem_praticar=0,
+          opcao_em=max(?,coalesce(${PROXIMO_MS},'')), opcao_versao=opcao_versao+1,
           uid=coalesce(uid,?), proxima_aula=CASE WHEN coalesce(uid,?) IS NULL THEN
             CASE WHEN proxima_aula>31 THEN 1 ELSE coalesce(proxima_aula,1) END END
         WHERE curso=? AND email=? AND emails=0 AND ${elegivel}
+          AND (opcao_em IS NULL OR ${PROXIMO_MS}>opcao_em)
           AND (opcao_em IS NULL OR opcao_em<? OR ? IS NOT NULL) AND ${entrada}`)
         .bind(when, uid, uid, ...key, issuedIso, uid, ...prova)),
       linhaZero(env, alvo, guard),

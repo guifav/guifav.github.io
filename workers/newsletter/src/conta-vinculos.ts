@@ -821,7 +821,10 @@ function buildUniaoStatements(
          )
          SELECT
            src.curso, ?, src.chave, src.estado, src.tentativas, src.atualizado_em,
-           src.modelo, src.aula, src.feitas, src.iniciado_em,
+           src.modelo, src.aula, src.feitas,
+           -- #321. A chave do Resend inclui o endereço. A reserva de A protege
+           -- contra duplicatas em P, mas nunca autoriza transporte para P.
+           CASE WHEN src.curso='${CHATGPT}' AND src.estado<>'enviado' THEN NULL ELSE src.iniciado_em END,
            CASE
              WHEN src.dia_envio IS NOT NULL AND EXISTS (
                SELECT 1 FROM curso_email_envio AS p
@@ -898,6 +901,10 @@ function buildUniaoStatements(
       )
       .bind(P),
   );
+
+  // 3b. certificado (#305): passa para P com os mesmos códigos e endereços. Se as duas contas
+  //     tiverem certificado do mesmo curso, os dois continuam válidos (índice não único).
+  stmts.push(db.prepare('UPDATE certificado SET email = ? WHERE email = ?').bind(P, A));
 
   // 4. Curso completo: marcar como completed (sem disparar email) para cada curso de CURSOS_PROGRESSO.
   for (const [curso, total] of Object.entries(CURSOS_PROGRESSO)) {

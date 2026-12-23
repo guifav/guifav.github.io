@@ -78,7 +78,7 @@ const Blocked = {
   },
 };
 
-function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heatingUid?: unknown; heatingLink?: unknown; heatingLogin?: unknown; authIdentified?: () => boolean;
+function setup(opts: { lang?: string; pathname?: string; course?: string; stored?: unknown; heatingUid?: unknown; heatingLink?: unknown; heatingLogin?: unknown; authIdentified?: () => boolean;
   storage?: Storage | typeof Blocked; gtag?: boolean; cookies?: string; clarityLoaded?: boolean } = {}) {
   const calls: unknown[][] = [];
   const cookieWrites: string[] = [];
@@ -87,6 +87,7 @@ function setup(opts: { lang?: string; pathname?: string; stored?: unknown; heati
   let reloads = 0;
   const html = new Node('html');
   html.attrs.lang = opts.lang ?? 'pt-BR';
+  if (opts.course !== undefined) html.attrs['data-curso-texto'] = opts.course;
   let activeEl: Node | null = null;
   const setFocus = (n: Node) => { activeEl = n; };
   const mk = (t: string) => new Node(t, setFocus);
@@ -207,6 +208,53 @@ test('sem escolha: card de entrada em português com Aceitar, Recusar e link da 
   assert.equal(leg.banner()!.attrs['aria-modal'], undefined);
   assert.equal(leg.activeElement(), leg.body, 'barra não modal não rouba o foco ao abrir');
   assert.equal(leg.keydown('Tab'), false, 'barra não modal não prende Tab');
+});
+
+const course = 'chatgpt-no-dia-a-dia';
+const coursePage = { course, pathname: '/cursos/' + course + '/' };
+
+test('O curso mostra o card no centro da tela, como o resto do site', () => {
+  for (const path of ['', 'dia/week-1-day-0/', 'sandbox/']) {
+    const s = setup({ course, pathname: coursePage.pathname + path });
+    const b = s.banner()!;
+    assert.equal(b.attrs.class, 'consent');
+    assert.equal(b.attrs.role, 'dialog');
+    assert.equal(b.attrs['aria-modal'], 'true');
+    assert.equal(s.body.children.at(-1), b);
+    assert.equal(s.activeElement(), s.btn('consent-yes'));
+    // Recusar fica no mesmo card, a um Tab de distância.
+    s.btn('consent-no').focus();
+    s.click(s.btn('consent-no'));
+    assert.ok(b.hidden);
+    assert.equal(JSON.parse(s.storage.getItem('consent-v1')!).v, 'denied');
+  }
+});
+
+test('O curso mantém validade, sinais de anúncios, evento, Clarity e limpeza de cookies', () => {
+  for (const v of ['granted', 'denied']) {
+    assert.equal(setup({ ...coursePage, stored: { v, t: NOW - 365 * DAY + 1 } }).banner(), null);
+    assert.equal(setup({ ...coursePage, stored: { v, t: NOW - 365 * DAY } }).banner()!.attrs.class, 'consent');
+  }
+  for (const mark of [{}, { heatingLogin: { t: NOW } }, { heatingLink: { v: 'granted', uid: 'Teste', t: NOW } },
+    { authIdentified: () => true }]) {
+    const s = setup({ ...coursePage, ...mark });
+    const identified = Object.keys(mark).length > 0;
+    s.click(s.btn('consent-yes'));
+    assert.deepEqual(JSON.parse(s.storage.getItem('consent-v1')!), { v: 'granted', t: NOW });
+    assert.deepEqual(s.calls, [['consent', 'update', identified ? IDENTIFIED_GRANTED : GRANTED],
+      ['set', 'allow_google_signals', !identified], ['set', 'allow_ad_personalization_signals', !identified]]);
+    assert.deepEqual(s.consentEvents, ['granted']);
+    assert.equal(s.clarity.length, 1);
+  }
+  const s = setup({ ...coursePage, stored: { v: 'granted', t: NOW }, cookies: '_ga=1; _clck=2; theme=dark', clarityLoaded: true });
+  s.click(s.cookieLink);
+  s.click(s.btn('consent-no'));
+  assert.deepEqual(JSON.parse(s.storage.getItem('consent-v1')!), { v: 'denied', t: NOW });
+  assert.deepEqual(s.calls, [['consent', 'update', DENIED]]);
+  assert.deepEqual(s.consentEvents, ['denied']);
+  assert.deepEqual([...new Set(s.cookieWrites.map(w => w.split('=')[0]))].sort(), ['_clck', '_ga']);
+  assert.equal(s.clarity.length, 0);
+  assert.equal(s.reloads(), 1);
 });
 
 test('modal: move o foco ao abrir, prende Tab/Shift+Tab dentro do diálogo e devolve o foco ao fechar', () => {
@@ -482,7 +530,8 @@ const MATERIAIS = [
   'ferramentas/mapa-decisao-ia',
   'materiais/livro-desbloqueando-a-inteligencia-artificial',
 ].flatMap((m) => [`${m}/index.html`, `${m}/enviado/index.html`]);
-for (const rel of ['index.html', 'portfolio/index.html', 'consultoria/index.html', 'ferramentas/index.html', 'ferramentas/llm-ranking/index.html', 'cursos/index.html', 'materiais/index.html', 'privacidade/index.html', 'termos/index.html', ...MATERIAIS, 'Base.astro']) {
+const COURSE_PAGES = ['', 'dia/week-1-day-0/', 'sandbox/'].map(path => 'cursos/' + course + '/' + path + 'index.html');
+for (const rel of ['index.html', 'portfolio/index.html', 'consultoria/index.html', 'ferramentas/index.html', 'ferramentas/llm-ranking/index.html', 'cursos/index.html', 'materiais/index.html', 'privacidade/index.html', 'termos/index.html', ...MATERIAIS, ...COURSE_PAGES, 'Base.astro']) {
   test(`${rel}: padrão negado antes do config; aceite válido vira update granted e lê o vínculo e o uid antes do config`, () => {
     const names = (l: unknown[][]) => l.map((c) => `${c[0]}:${c[0] === 'consent' ? c[1] : ''}`);
     const none = runInline(rel, undefined);

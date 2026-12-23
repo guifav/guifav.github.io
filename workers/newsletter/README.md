@@ -8,7 +8,7 @@ Inscrição da newsletter do blog guifav.dev (issue #21, parte A). Recebe o form
 | `GET /confirm` | Valida o link (HMAC-SHA256, 48 h), consulta o marcador `forgotten` (#134) para recusar links emitidos antes ou no instante da remoção (em falha ou prazo estourado do D1, devolve 502 sem chamar o Resend), consulta a lista de emails bloqueados (#214; bloqueado: `/blog/inscricao-invalida/` sem tocar no Resend nem no D1; lista ilegível: 502), cria ou reativa o contato no segmento, grava a propriedade `site_confirmed_at` e a conversão `newsletter_confirm` (issue #97), com a origem que veio no link (#114), e redireciona para `/blog/inscricao-confirmada/`. Link inválido, expirado ou anterior à remoção: `/blog/inscricao-invalida/`. Link do Radar (`l=radar`, #261): inscreve também no tópico do Radar, grava os interesses `EXPERT_INSIGHTS` e `AI_RADAR` e usa `/radar/inscricao-confirmada/` e `/radar/inscricao-invalida/`. |
 | `POST /material` | Formulário das páginas de material (`/ferramentas/planilha-custos-ia/`, `/ferramentas/mapa-decisao-ia/`, `/materiais/livro-desbloqueando-a-inteligencia-artificial/`). Confere a origem, o limite por IP, o Turnstile, o email, o limite por endereço (chave `material:<email>`) e a lista de emails bloqueados (#214; email bloqueado, ou lista ilegível, não recebe o email e não grava nada, com a mesma resposta), grava a conversão `material_request` (email ainda não comprovado, `verified = 0`, com o `ga_client_id` do campo `ga_cid` quando válido, issue #99, e a origem da visita, issue #114) e manda pelo Resend, de `MATERIAL_FROM`, um email com um link assinado por arquivo (7 dias) e, só se a caixa `insights=sim` veio marcada, o link de confirmação da lista. Não cria contato. Responde 303 para `<pagina>enviado/`, exceto com Turnstile reprovado (`<pagina>#erro-verificacao`), onde `<pagina>` vem do catálogo (`src/materiais.ts`). |
 | `GET /material/download` | Confere o link (HMAC-SHA256 com prefixo `m1` e o id do arquivo: nunca vale como confirmação, e o link de um arquivo não abre outro), consulta o marcador `forgotten` (#134) para recusar links emitidos antes ou no instante da remoção (em falha ou prazo estourado do D1, entrega o arquivo sem gravar conversão nem mandar evento ao GA4), lê o arquivo do bundle ou em stream do bucket R2 `MATERIAIS_R2`, grava a conversão `material_download` (issue #97) com `request_id` apontando para o pedido, `file` com o arquivo baixado e a origem herdada do pedido (#114), manda ao GA4 o evento `material_download` pelo Measurement Protocol (issue #99) e devolve o arquivo como anexo, sem cache (com `content-length` nos arquivos do R2). Link inválido, expirado ou anterior à remoção: `<pagina>#link-expirado`. |
-| `POST /resend/webhook` | Terceiro endpoint de webhook da conta do Resend (épico #197, independente do webhook do curso). Exige `RESEND_HEATING_WEBHOOK_SECRET` no formato svix (`whsec_` + base64; ausente ou inválido responde `503 webhook não configurado` sem ler o corpo), corpo até 64 KiB (`413` acima disso; recusa antes de ler quando `Content-Length` já excede) e assinatura svix válida (`svix-id`, `svix-timestamp` dentro de ±5 min e `svix-signature` `v1,<base64>` em tempo constante, calculada sobre `svix-id.svix-timestamp.` concatenado aos bytes brutos do corpo; a decodificação UTF-8 continua exigida para o JSON; falha responde `401`). Mapeia `email.delivered` -> `email_entregue`, `email.opened` -> `email_aberto`, `email.clicked` -> `email_clicado` e `email.complained` -> `email_spam` em `engagement_events` (`source = 'resend'`, `ref = data.email_id`, id idempotente `rs:` + SHA-256 de `svix-id\nemail`), de forma síncrona antes de responder 200. No `email_clicado`, grava também `link` (migração `0017_engagement_link.sql`, #226): esquema, host e caminho do destino, sem consulta, fragmento nem usuário e senha (as UTMs ficam de fora); nulo quando o caminho tem `@`, literal ou codificado (inclusive codificado de novo, como `%2540` ou `%25%34%30`), quando a URL não é http(s) ou quando fica fora de 10 a 2048 caracteres (os limites do CHECK da 0017), e o sinal é gravado do mesmo jeito. Nos outros sinais, `link` é nulo. Extrai o remetente de `data.from` de forma estrita (endereço puro ou `Nome <endereco>` com um único par `<>`, `>` como último caractere, sem `@`, `,` ou `;` antes do `<` e endereço validado como email, comparado em minúsculas): grava `curso:<slug>` só quando o remetente é `<slug>@guifav.dev` com o slug em `HEATING_CURSOS` (`wrangler.toml`, slugs `[a-z0-9][a-z0-9-]{0,63}` separados por vírgula; slugs fora do padrão e slugs cujo `<slug>@guifav.dev` também esteja em `HEATING_REMETENTES_SITE` são recusados da lista de cursos com log curto de contagem, mantendo o remetente como `site`), e `site` só quando o endereço está em `HEATING_REMETENTES_SITE` (`wrangler.toml`, endereços separados por vírgula; endereços fora do formato de email são ignorados com log curto); qualquer outro remetente (inclusive ausente ou malformado) não grava, responde `200 {"ok":true,"ignorado":"remetente_desconhecido"}` e loga só a contagem. Abertura (`email.opened`) e clique (`email.clicked`) só gravam quando a lista `to` inteira tem exatamente um item (contando inválidos; com mais de um, respondem `200 {"ok":true,"ignorado":"varios_destinatarios"}` sem gravar); entrega e spam continuam gravando por destinatário. Ignora outros tipos (`200 {"ok":true,"ignorado":"<tipo>"}`), cliques sem URL http(s) válida, links de descadastro (`resend.com`, `resend.dev` ou caminho com `unsubscribe`/`descadastr`) e links para `/prioridade` em `guifav.dev` ou `insights.guifav.dev` (página e rota removidas em 28/11; links antigos em emails já enviados continuam ignorados e não gravam nada). Também ignora (`ignorado: confirmacao`, #261) o clique no link de confirmação da inscrição (`insights.guifav.dev/confirm`) e a abertura e o clique de qualquer email com a tag `tipo=confirmacao`, que o `POST /subscribe` grava em toda confirmação; a devolução desse email continua gravando. Consulta `heating_optout` (HMAC com `FORGET_HMAC_KEY` e prefixo `heating-optout-v1\n`) na mesma instrução SQL do `INSERT`, evitando corrida com a oposição gravada pelo `heating_sync.py --optout`, e não grava quando há oposição (`gravados` conta só as linhas inseridas, por `meta.changes`). Falha do D1 responde `500` para o Resend reenviar, com log curto sem email. Sinais do Resend, corte A (#250, migração `0020_resend_sinais.sql`): `email.bounced` com `bounce.type = Permanent` grava `email_bounce` (um destinatário só, como abertura e clique; `Transient` responde `ignorado: bounce_temporario`; a mensagem do servidor de destino nunca é gravada); todo evento de email grava `campanha` (o `broadcast_id`, UUID em minúsculas) e `mensagem` (o Message-ID, 5 a 300 caracteres ASCII visíveis `<...@...>`), nulos quando faltam ou saem do formato; o clique grava `ua_classe` (`navegador`, `scanner` ou `desconhecido`, por regra fixa sobre `click.userAgent`), nunca o user agent nem o IP. Eventos de contato, sem remetente, entram no contexto `site` com `ref` de escopo: `contact.topics.updated` no tópico `TOPIC_ID` grava `email_descadastro` (`opt_out`) ou `email_reinscricao` (`opt_in`) com `ref = topico` (outro tópico: `ignorado: outro_topico`); `contact.updated` com `unsubscribed: true` grava `email_descadastro` com `ref = conta`, exceto email em `email_bloqueado` (`ignorado: bloqueado_no_crm`, o descadastro veio do sync de bloqueio), e `unsubscribed: false` grava `email_reinscricao` só se o último estado da conta registrado até o instante do evento for `email_descadastro` (`ignorado: sem_descadastro`). Falha ao ler `email_bloqueado` responde `500`. Os sinais novos nunca pontuam; desde a régua v2 (#251) descadastro e devolução bloqueiam os sinais de email no `heating_sync.py`, e `ua_classe = scanner` descarta o clique. |
+| `POST /resend/webhook` | Webhook da conta do Resend para o site e os cursos (#197, #306 e #321). Exige `RESEND_HEATING_WEBHOOK_SECRET` no formato svix (`whsec_` + base64; ausente ou inválido responde `503 webhook não configurado` sem ler o corpo), corpo até 64 KiB (`413` acima disso; recusa antes de ler quando `Content-Length` já excede) e assinatura svix válida (`svix-id`, `svix-timestamp` dentro de ±5 min e `svix-signature` `v1,<base64>` em tempo constante, calculada sobre `svix-id.svix-timestamp.` concatenado aos bytes brutos do corpo; a decodificação UTF-8 continua exigida para o JSON; falha responde `401`). Mapeia `email.delivered` -> `email_entregue`, `email.opened` -> `email_aberto`, `email.clicked` -> `email_clicado` e `email.complained` -> `email_spam` em `engagement_events` (`source = 'resend'`, `ref = data.email_id`, id idempotente `rs:` + SHA-256 de `svix-id\nemail`), de forma síncrona antes de responder 200. No `email_clicado`, grava também `link` (migração `0017_engagement_link.sql`, #226): esquema, host e caminho do destino, sem consulta, fragmento nem usuário e senha (as UTMs ficam de fora); nulo quando o caminho tem `@`, literal ou codificado (inclusive codificado de novo, como `%2540` ou `%25%34%30`), quando a URL não é http(s) ou quando fica fora de 10 a 2048 caracteres (os limites do CHECK da 0017), e o sinal é gravado do mesmo jeito. Nos outros sinais, `link` é nulo. Extrai o remetente de `data.from` de forma estrita (endereço puro ou `Nome <endereco>` com um único par `<>`, `>` como último caractere, sem `@`, `,` ou `;` antes do `<` e endereço validado como email, comparado em minúsculas): reserva `cursos@guifav.dev` para as [tags do curso](#webhook-e-respostas-do-curso-321). Grava também `curso:<slug>` quando o remetente é `<slug>@guifav.dev` com o slug em `HEATING_CURSOS` (`wrangler.toml`, slugs `[a-z0-9][a-z0-9-]{0,63}` separados por vírgula; slugs fora do padrão e slugs cujo `<slug>@guifav.dev` também esteja em `HEATING_REMETENTES_SITE` são recusados da lista de cursos com log curto de contagem, mantendo o remetente como `site`), e `site` só quando o endereço está em `HEATING_REMETENTES_SITE` (`wrangler.toml`, endereços separados por vírgula; endereços fora do formato de email são ignorados com log curto); qualquer outro remetente (inclusive ausente ou malformado) não grava, responde `200 {"ok":true,"ignorado":"remetente_desconhecido"}` e loga só a contagem. Abertura (`email.opened`) e clique (`email.clicked`) só gravam quando a lista `to` inteira tem exatamente um item (contando inválidos; com mais de um, respondem `200 {"ok":true,"ignorado":"varios_destinatarios"}` sem gravar); entrega e spam continuam gravando por destinatário. Ignora outros tipos (`200 {"ok":true,"ignorado":"<tipo>"}`), cliques sem URL http(s) válida, links de descadastro (`resend.com`, `resend.dev` ou caminho com `unsubscribe`/`descadastr`) e links para `/prioridade` em `guifav.dev` ou `insights.guifav.dev` (página e rota removidas em 28/11; links antigos em emails já enviados continuam ignorados e não gravam nada). Também ignora (`ignorado: confirmacao`, #261) o clique no link de confirmação da inscrição (`insights.guifav.dev/confirm`) e a abertura e o clique de qualquer email com a tag `tipo=confirmacao`, que o `POST /subscribe` grava em toda confirmação; a devolução desse email continua gravando. Consulta `heating_optout` (HMAC com `FORGET_HMAC_KEY` e prefixo `heating-optout-v1\n`) na mesma instrução SQL do `INSERT`, evitando corrida com a oposição gravada pelo `heating_sync.py --optout`, e não grava quando há oposição (`gravados` conta só as linhas inseridas, por `meta.changes`). Falha do D1 responde `500` para o Resend reenviar, com log curto sem email. Sinais do Resend, corte A (#250, migração `0020_resend_sinais.sql`): `email.bounced` com `bounce.type = Permanent` grava `email_bounce` (um destinatário só, como abertura e clique; `Transient` responde `ignorado: bounce_temporario`; a mensagem do servidor de destino nunca é gravada); todo evento de email grava `campanha` (o `broadcast_id`, UUID em minúsculas) e `mensagem` (o Message-ID, 5 a 300 caracteres ASCII visíveis `<...@...>`), nulos quando faltam ou saem do formato; o clique grava `ua_classe` (`navegador`, `scanner` ou `desconhecido`, por regra fixa sobre `click.userAgent`), nunca o user agent nem o IP. Eventos de contato, sem remetente, entram no contexto `site` com `ref` de escopo: `contact.topics.updated` no tópico `TOPIC_ID` grava `email_descadastro` (`opt_out`) ou `email_reinscricao` (`opt_in`) com `ref = topico` (outro tópico: `ignorado: outro_topico`); `contact.updated` com `unsubscribed: true` grava `email_descadastro` com `ref = conta`, exceto email em `email_bloqueado` (`ignorado: bloqueado_no_crm`, o descadastro veio do sync de bloqueio), e `unsubscribed: false` grava `email_reinscricao` só se o último estado da conta registrado até o instante do evento for `email_descadastro` (`ignorado: sem_descadastro`). Falha ao ler `email_bloqueado` responde `500`. Os sinais novos nunca pontuam; desde a régua v2 (#251) descadastro e devolução bloqueiam os sinais de email no `heating_sync.py`, e `ua_classe = scanner` descarta o clique. |
 | `POST /identidade` | Vínculo `uid -> email` das sessões logadas no site e no curso (épico #197, corte 2). Aceita `POST` e preflight `OPTIONS` com CORS restrito a `Origin: https://guifav.dev` (sem credenciais/cookies; `Origin` diferente responde `403`), corpo opcional `application/x-www-form-urlencoded` de até 1 KiB com os campos da origem da visita (`origem_canal`, `origem_fonte`, `utm_source`, `utm_medium`, `utm_campaign`, `origem_entrada`, os mesmos dos formulários e revalidados por `parseOrigem`; acima disso `413`, UTF-8 inválido `400`), limite por IP (`RL_IP`, `429`) e `Authorization: Bearer <ID token do Firebase>`. Verifica o ID token via WebCrypto RS256 com o JWKS do securetoken (cache em memória pelo `max-age` do `Cache-Control`, prazo de 3 s na busca), exigindo `alg = RS256`, `kid` no JWKS, `iss = https://securetoken.google.com/mindapps`, `aud = mindapps`, `exp` no futuro (folga zero) e `iat` no passado (folga de 5 min), `sub` de 1 a 128 em `[0-9A-Za-z]`, `email_verified === true`, email válido e `firebase.tenant === "guifav-dev-g6dp4"`. Qualquer falha na verificação responde `401` sem detalhe e loga motivo curto sem email nem token. Com oposição em `heating_optout` (mesma instrução SQL, sem corrida; detectada por `meta.changes = 0`), não grava e responde `409` sem corpo, com CORS, e o `assets/auth.js` desliga o vínculo naquele navegador e tira o `user_id`; senão faz upsert em `site_identities` (`uid`, `email`, `linked_at`), grava a conversão `site_login` em `conversions` só quando a chamada traz corpo (o `assets/auth.js` atual sempre manda, no mínimo `origem_canal=desconhecida`; a chamada sem corpo é de um `auth.js` antigo em cache durante a publicação e grava só o vínculo, então a conversão nunca nasce sem a origem que o cliente novo manda) (comprovada, `verified = 1`, sem material, `interests = '[]'`, com a origem da visita; id SHA-256 de `site_login\n<email>`, então uma por pessoa, e a repetição é ignorada; na mesma guarda de `heating_optout`) e responde `204`. O `conversoes_sync.py` cria a Pessoa no Twenty a partir dela, como num download (épico #197, decisão do Gui de 27/11). Falha ao gravar a conversão responde `500` (o site tenta de novo na página seguinte; o upsert é idempotente). Falha do D1, ou resposta do D1 sem `meta.changes`, responde `500` com log curto sem email. |
 | `GET`/`POST`/`DELETE /curso/progresso` | Progresso pelo email verificado no token do site. O GET lê, o POST grava e o DELETE desmarca uma aula apenas no curso de texto. Limite próprio por IP `RL_CURSO` (60/min). Ver os contratos de cada curso abaixo. |
 | `GET`/`PUT /conta/perfil` | Perfil opcional da área logada `/conta/` (issue #284, tabela `user_profiles`, migração `0023_conta_perfil_lgpd.sql`). Usa a mesma verificação RS256 do ID token do Firebase de `/identidade` (tenant `guifav-dev-g6dp4`, `email_verified === true`; o email do titular vem só do token, nunca do corpo), CORS restrita a `Origin: https://guifav.dev` (sem credenciais/cookies; `OPTIONS` libera `GET, PUT, POST, DELETE`; outra origem responde `403`, método inválido `405` com `Allow`), `cache-control: no-store` em todas as respostas e limite por IP próprio, `RL_CONTA` (60 por minuto, namespace `2104`, separado de `RL_IP` e `RL_CURSO`). `GET` lê `user_profiles` para o email do token e responde `200` com `{email, name, role, company, company_website, updated_at}` (strings vazias e `updated_at: null` quando ainda não há linha). `PUT` exige `content-type: application/json` e corpo de até 4 KiB (`413` acima disso; UTF-8/JSON inválido, campo não texto ou acima do limite responde `400`), limpa caracteres de controle e espaços em `name`, `role` e `company` (até 200 caracteres cada), valida e normaliza `company_website` como host público sem esquema, porta, caminho, credenciais nem `www.` redundante (até 255 caracteres; rejeita `localhost`, sufixos internos, IPs literais e esquemas fora de http/https; vazio salva `null`), faz upsert preservando as colunas `crm_*` e devolve `200` com o perfil salvo. Token ausente ou inválido responde `401`; falha do D1 responde `500` com log curto sem email. |
@@ -17,6 +17,10 @@ Inscrição da newsletter do blog guifav.dev (issue #21, parte A). Recebe o form
 | `POST /conta/material` | Envio de material por email pela área logada `/conta/#materiais` (issue #284, corte 4), sem Turnstile e sem caixa dos Expert Insights (`confirmLink` sempre `null`, tag `insights=nao`), compartilhando `enviarMaterial()` (`src/material-envio.ts`) com o `POST /material` público. Usa a mesma verificação RS256 do ID token de `/identidade` (tenant `guifav-dev-g6dp4`, `email_verified === true`; email extraído exclusivamente do token), CORS restrita a `Origin: https://guifav.dev` (`OPTIONS` libera `GET, PUT, POST, DELETE`; outra origem responde `403`, método inválido `405` com `Allow: POST, OPTIONS`), `cache-control: no-store`, limite por IP `RL_CONTA` (`429`) e limite de corpo de 4 KiB (`413`). Exige `content-type: application/json` e objeto JSON `{material, ga_cid?, ga_sid?, canal?, fonte?, utm_source?, utm_medium?, utm_campaign?, entrada?}` (UTF-8/JSON inválido ou `material` fora de `src/materiais.ts` responde `400`; `ga_cid`/`ga_sid` e origem revalidados como no fluxo público). Sem `CONFIRM_SECRET`/`FORGET_HMAC_KEY` válidas (>= 32 caracteres) ou `RESEND_API_KEY`/`MATERIAL_FROM`/`WORKER_URL`/`REPLY_TO`, responde `500`. Aplica o limite por endereço compartilhado `RL_EMAIL` (`material:<email>`, respondendo `429` JSON sem gravar nem chamar o Resend) e a trava `email_bloqueado` (#214, fail-closed sem gravar nem enviar: quando o email está em `email_bloqueado`, devolve `200` indistinguível para não expor bloqueio do CRM; em falha ou timeout do D1 ao ler a lista, responde `503` JSON). Quando liberado, assina os links com `MATERIAL_TTL_MS` (7 dias, preservando `GET /material/download` e `--forget`) e envia pelo Resend de `MATERIAL_FROM`: se o Resend recusar (HTTP não-2xx) ou falhar na rede, responde `502` JSON sem gravar `material_request` nem emitir `generate_lead`; quando o Resend aceita, grava `material_request` (`verified = 0`, id `requestId(m.id, email, materialExp(now))`, `ga_cid`/`ga_sid` e origem) em `conversions`, envia `generate_lead` ao GA4 apenas quando `recordConversion` retornar `'inserted'` (PR #283) e responde `200` (`{ok: true, mensagem: "Enviamos o link para <email>. Ele vale por 7 dias."}` ou plural para materiais com mais de um arquivo). Token ausente ou inválido responde `401`. |
 | `GET /conta/materiais` | Histórico de downloads comprovados de materiais do titular para os selos da aba `/conta/#materiais` (issue #284, corte 4). Usa a mesma verificação RS256 do ID token de `/identidade` (email extraído exclusivamente do token), CORS restrita a `Origin: https://guifav.dev` (outra origem responde `403`, método inválido `405` com `Allow: GET, OPTIONS`), `cache-control: no-store` e limite por IP `RL_CONTA` (`429`). Consulta `conversions` no D1 para o email do token com `action = 'material_download' AND verified = 1 AND material IS NOT NULL`, agrupado por `material` (`MAX(occurred_at)`), ignorando `material_request` não comprovado e outros emails, e responde `200` com `{downloads: {"<material_id>": "<iso_utc>", ...}}`. Token ausente ou inválido responde `401`; falha do D1 responde `500` com log curto sem email. |
 | `GET`/`PUT /conta/emails` | Preferências de email da área logada `/conta/#emails` e do interruptor rápido do Radar em `/conta/#inicio` (issue #284, corte 5, `src/conta-emails.ts` e `src/resend-contacts.ts`), sem double opt-in. Usa a mesma verificação RS256 do ID token de `/identidade` (tenant `guifav-dev-g6dp4`, `email_verified === true`; email extraído exclusivamente do token), CORS restrita a `Origin: https://guifav.dev` (`OPTIONS` libera `GET, PUT, POST, DELETE`; outra origem responde `403`, método inválido `405` com `Allow: GET, PUT, OPTIONS`), `cache-control: no-store`, limite por IP `RL_CONTA` (`429`), limite de corpo de 4 KiB (`413` em `PUT`) e logs sanitizados sem email. Sem `RESEND_API_KEY`, `SEGMENT_ID`, `TOPIC_ID`, `RADAR_TOPIC_ID` ou `FORGET_HMAC_KEY` válida (>= 32 caracteres), responde `500`. `GET` consulta `email_bloqueado` (#214; erro responde `502`, bloqueado devolve `200 {expert_insights: false, radar: false, bloqueado: true}` sem chamar o Resend) e lê ao vivo no Resend (`GET /contacts/<email>` via `contactPath`, `inSegment` paginado em `SEGMENT_ID` e `GET /contacts/<id>/topics` paginado em até 20 páginas de 100): `404`, `unsubscribed: true` ou fora do segmento devolvem `200` com ambos `false`; ativo devolve os booleanos reais de `TOPIC_ID` e `RADAR_TOPIC_ID`; falha de rede/JSON/5xx/cursor inválido responde `502` e `429` do Resend no contato ou nos tópicos responde `503` (nos segmentos, `502`), nunca inventando estado. `PUT` exige `content-type: application/json` e `{lista: 'expert_insights' \| 'radar', ativo: boolean, canal?, fonte?, utm_source?, utm_medium?, utm_campaign?, entrada?}` (UTF-8/JSON inválido, `lista` fora da lista ou `ativo` não booleano respondem `400`; origem revalidada via `parseOrigemJson`) e serializa mutações por email no isolate via `withEmailLock`. Ao desligar (`ativo: false`), nunca envia `unsubscribed: true`: `404` é no-op `200`, e para qualquer contato existente (inclusive com `unsubscribed: true` ou fora do segmento) aplica `PATCH /contacts/<id>/topics` com `opt_out` apenas no tópico pedido, preservando o outro tópico e sem gravar conversão. Ao ligar (`ativo: true`), consulta `email_bloqueado` (erro `502`; bloqueado `403 {ok: false, bloqueado: true, erro}`) e lê o estado ao vivo no Resend: ao ligar `radar`, ativa `TOPIC_ID` junto só se o contato nunca teve `opt_out` registrado nesse tópico (`eiPrev !== 'opt_out'`); ao ligar `expert_insights`, mantém `RADAR_TOPIC_ID: opt_in` apenas se já estava efetivamente ativo no segmento (nunca ressuscita tópico dormente). Quando o(s) tópico(s) já estão ativos no segmento, responde `200` como no-op puro sem tocar no D1 nem no Resend. Na transição real desligado -> ligado, grava a prova write-ahead em `conversions` antes de mutar o Resend (`action = 'newsletter_confirm'`, `verified = 1`, id determinístico HEX64 `SHA-256('conta_newsletter_confirm\n<email>\n<topicos_ordenados>\n<AAAA-MM-DD>')`, 1 retry imediato em `'error'`; persistindo erro, responde `502` mantendo o Resend intacto). Em seguida aplica no Resend: se `!activeInSeg`, faz upsert com os 2 tópicos explícitos, `unsubscribed: false`, `SEGMENT_ID` e `properties.site_confirmed_at` (com fallback 409/422 aplicando `PATCH /topics` antes de `PATCH /contacts` e `POST /segments/<id>` + `safeInSegment`); se `activeInSeg`, grava `PATCH /contacts/<email>` com `{unsubscribed: false, properties: {site_confirmed_at}}` antes do `PATCH /topics` parcial contendo apenas os tópicos em transição para `opt_in`. Em falha do Resend com erro de rede ambíguo ou prova `'inserted'`, confirma o estado ao vivo em 3 estados (`'ativo'`, `'inativo'` ou `'indeterminado'`): `'ativo'` preserva a prova (executando o upsert monotônico se `'duplicate'`) e responde `200`; `'inativo'` faz rollback condicional `DELETE FROM conversions WHERE id = ? AND occurred_at = ? AND synced_at IS NULL` apenas quando o Passo 1 retornou `'inserted'` e responde `502`/`503`; `'indeterminado'` nunca executa rollback (e executa o upsert monotônico se `'duplicate'`) respondendo `502`/`503`. Se o Passo 1 retornou `'duplicate'` e o Resend confirmou sucesso, executa um upsert atômico monotônico (`ON CONFLICT(id) DO UPDATE SET occurred_at = ... WHERE synced_at IS NULL`) para recriar a linha ou avançar `occurred_at` estritamente além do timestamp da tentativa anterior, tornando inócuo um rollback atrasado de outro isolate mesmo no mesmo milissegundo ou com clock skew. Devolve `200 {ok: true, expert_insights, radar, expert_insights_ligado_junto}`. Token ausente ou inválido responde `401`. |
+| `GET`/`POST /conta/certificados` | Certificados de conclusão da área logada `/conta/#cursos` (#305, `src/certificados.ts`, tabela `certificado`, migração `0027_certificados.sql`). Mesma verificação do ID token, CORS, `no-store`, `RL_CONTA` e corpo de 4 KiB das demais rotas de `/conta/`. O `GET` devolve `certificados`, `elegiveis` e `linkedin_publicacao_ativa`. O `POST` recebe `curso` e `nome` e só emite com 100% das aulas em `curso_progresso` (30 no Sutskever 30, 31 no ChatGPT no dia a dia); com aula faltando responde `409`. Emitir de novo devolve o certificado existente (`200`). O nome tem de 2 a 120 caracteres, pelo menos uma letra e nenhum caractere invisível ou de controle. |
+| `PATCH /conta/certificados/<codigo>` | Edita o `nome` ou tira do ar e republica a página (`publico`). Certificado de outra conta responde `404`. |
+| `POST /conta/certificados/<codigo>/publicar` | Publica o certificado no LinkedIn da pessoa (`src/linkedin-publicar.ts`) com a autorização dada na janela do LinkedIn. `multipart/form-data` com `code`, `texto` (até 3.000 caracteres) e `imagem` (PNG até 2 MB). Exige certificado público e os segredos `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`. O token é usado uma vez e não é gravado. Quando o post foi enviado e o LinkedIn não confirmou (prazo, erro de rede ou 5xx na última etapa), a resposta traz `possivelmente_publicado: true`, e a tela pede para conferir o perfil antes de tentar de novo. |
+| `GET /certificados/<codigo>` | Página pública do certificado em `guifav.dev/certificados/*` (rota de zona no `wrangler.toml`), com nome, curso e data, sem email. `noindex` e `no-store`. Código inexistente, malformado ou fora do ar recebe o mesmo `404`. |
 
 Os materiais ficam em dois lugares, sem cópia pública no site: arquivos pequenos ficam em `materiais/` e entram no Worker como módulos de dados (`[[rules]]` no `wrangler.toml`, ligados em `src/worker.ts`); arquivos grandes (como o PDF do livro) ficam no bucket R2 privado `blog-materiais` (binding `MATERIAIS_R2` no `wrangler.toml`) e são lidos em stream a cada download sem carregar o arquivo inteiro em memória. O catálogo (id, página, título, arquivos com `r2Key` opcional, interesses) está em `src/materiais.ts`. Para trocar um arquivo do bundle, substitua-o em `materiais/` e faça o deploy; para trocar um arquivo do R2, envie o objeto novo pelo Wrangler (comando abaixo). O registro de quem pediu cada material é o log de envios do Resend, com as tags `material` e `insights`.
 
@@ -71,70 +75,62 @@ autorizar emails. O POST devolve `created` para o navegador emitir
 `course_signup` só na criação. A sincronização usa `sincronizar=1`.
 O DELETE é idempotente e preserva a inscrição. Uma remoção por
 `heating_sync.py --forget-curso` bloqueia gravações e apaga progresso,
-inscrição e envios daquele curso, inclusive na limpeza diária.
+inscrição, envios e certificados daquele curso, inclusive na limpeza diária.
 O `--forget` do site não apaga o curso.
 
-### Implantação e simulação da entrega 2 de #306
+### Dados do curso após a #306
 
-Após merge, aplique a 0025 a partir de `workers/admin` com
-`npx wrangler@4 d1 migrations apply blog-admin --remote`, antes do próximo
-heating e do deploy manual do Worker. A origem do heating continua no
-Firestore até a virada. A migração cria tabelas e índices novos. Em rollback,
-restaure o Worker e reverta o PR, preservando as tabelas e os dados.
+O ChatGPT no dia a dia usa o D1 do site. A tabela `curso_inscricao` guarda
+a inscrição e a opção de emails. A tabela `curso_progresso` guarda as aulas
+marcadas e `curso_email_envio` registra os envios. O login continua no
+Firebase Auth. O UID histórico da inscrição e os 31 IDs de dia do
+[catálogo](../../dados/chatgpt-no-dia-a-dia.json) mantêm o vínculo dos
+eventos de progresso mesmo após uma troca de login.
 
-Em `blog-src`, rode `python3 scripts/importar_curso.py` para simular.
-São necessárias as variáveis do D1 usadas no heating, `FORGET_HMAC_KEY`
-literal e acesso de leitura ao Firestore e ao Identity Platform nos dois
-conjuntos de contas. O leitor usa `HEATING_GCP_SA_FILE` quando configurado
-ou a sessão do gcloud. A conta do heating sozinha não tem permissão de
-consulta de identidades. Na simulação em duas máquinas, resolva os UIDs
-com a sessão autorizada no Mac e transmita pelo canal SSH ao processo do
-heating só o mapa verificado em memória. Rejeite mudanças no conjunto de
-UIDs. Não envie tokens nem grave o mapa.
+A migração e o desligamento terminaram na #306. O leitor da origem antiga,
+a importação, o desligamento e seus testes específicos ficaram no histórico
+Git de `blog-src/scripts`. Não há importação nem sincronização com o app
+antigo na publicação. Mantenha a validação dos links de descadastro já
+enviados e o [proxy do login e dos links antigos](../academia-ia-proxy/README.md).
 
-Só na virada da entrega 5, com a simulação conferida, execute duas vezes
-`python3 scripts/importar_curso.py --apply --checkpoint "$CURSO_CHECKPOINT"`
-com o mesmo caminho privado fora do checkout. Não alterne a origem antes
-do sucesso da primeira execução. O arquivo contém apenas o marcador
-`inicial` durante o primeiro lote ou a data de leitura do último sucesso.
-Em caso de falha, continue com o mesmo arquivo. Para o delta, a varredura
-de metadados usa updateTime do servidor. O script lê os documentos
-alterados e as contrapartes necessárias para unir UIDs e verificar a
-identidade. Os números do delta representam o lote, não o total do D1.
-É possível começar com inscrições criadas na prévia. O primeiro UID
-verificado na origem passa a identificar também as aulas da prévia. O
-campo `uid_importado` preserva esse UID nas passagens seguintes.
-Cada bit de `aulas_locais` registra uma aula marcada ou desmarcada no site.
-O delta respeita essa escolha mesmo se o app tiver alterado a aula desde o
-início da importação. Uma conta pendente fica isolada. O comando termina
-com erro sem avançar o checkpoint, mesmo que já tenha importado inscrições
-válidas. Resolva as pendências antes de repetir a operação e fazer a virada.
+A oposição ao heating preserva o progresso. A exclusão do curso bloqueia
+novas gravações pelo Worker. O teste de `--forget-curso` em
+[test_heating_sync.py](../../blog-src/scripts/test_heating_sync.py) também
+confere a limpeza de uma gravação tardia. O CI roda essa prova com SQLite
+em memória e mantém os testes de identidade, progresso e opção de emails.
 
-### Emails do ChatGPT no dia a dia (#306)
+### Emails do ChatGPT no dia a dia (#306 e #321)
 
-[Prévia dos oito modelos](docs/curso-emails.png). A entrega 3 foi publicada com
-`CURSO_EMAILS_ATIVO = "0"`. O cron, os lembretes de progresso e o formulário
-não enviam nada nessa configuração. O descadastro continua disponível.
+A entrega 5 da #321 prepara os oito modelos e a confirmação. **A publicação
+deste código já troca o remetente dos envios ativos.** A configuração do
+repositório tem `CURSO_EMAILS_ATIVO = "1"`. Esta entrega não altera a chave,
+a agenda, as demais listas nem o roteamento. Para liberar o novo remetente
+à base, seguir a seção
+[Recebimento ativo e liberação do remetente](#recebimento-ativo-e-liberação-do-remetente).
+A [imagem da #306](docs/curso-emails.png) é histórica e não serve para
+aprovar as novas mensagens.
 
-1. Depois do merge, confira a lista remota em `workers/admin` e aplique
-   a 0026 antes do deploy. Ela acrescenta a opção de email e os dados
-   necessários para repetir o mesmo modelo na mesma aula. Preserve as
-   colunas em caso de rollback.
-2. Configure o segredo `DRIP_HMAC_SECRET` com o valor do app antigo, usando
-   entrada padrão, sem exibir o conteúdo. Ele só verifica pedidos de saída
-   assinados no app. Os links novos usam `CONFIRM_SECRET` com finalidades
-   distintas para entrada e saída.
-3. Publique o Worker com a chave em zero e confira a agenda. No ambiente
-   local, aplique as migrações em `workers/admin` com
-   `wrangler d1 migrations apply blog-admin --local --persist-to <diretório>`.
-   Use a mesma pasta absoluta em `workers/newsletter` com
-   `wrangler dev --test-scheduled --persist-to <diretório>` e acesse
-   `/cdn-cgi/local/scheduled?cron=*/10+12+*+*+*`. Para testar os fluxos de
-   envio com relógio, banco e Resend simulados, use `npm test`.
-4. Teste um único modelo no endereço confirmado do Gui, fora do cron e
-   sem criar inscrição. A entrega 5 muda a chave para um,
-   depois da aprovação dos modelos e da virada. Para interromper a fila,
-   publique novamente com a chave em zero.
+Para validar localmente em `workers/newsletter`, rode `npm test` no Node 22.
+Os testes usam as migrações do painel em SQLite em memória, relógio controlado
+e respostas simuladas. Para inspecionar os dois formatos sem disparar emails,
+este exemplo gera uma prévia local com links de confirmação e saída inertes.
+Use `null` no lugar de uma contagem para ver a sequência sem login.
+Na notificação de aula, o quinto argumento é a primeira aula pendente.
+
+```sh
+node --input-type=module <<'JS'
+import { MODELOS, cursoEmail, confirmacaoCurso } from './src/curso-email.ts';
+const mensagens = [
+  confirmacaoCurso('#confirmar', '#sair'),
+  ...MODELOS.map(tipo => tipo === 'aula' ? cursoEmail(tipo, 5, 1, '#sair', 1)
+    : cursoEmail(tipo, 1, tipo === 'conclusao' ? 31 : 0, '#sair')),
+];
+for (const { html, text } of mensagens) console.log(html, text);
+JS
+```
+
+Os links novos usam `CONFIRM_SECRET` com finalidades distintas para entrada
+e saída. `DRIP_HMAC_SECRET` continua verificando os descadastros do app antigo.
 
 Com login, o GET de progresso devolve a opção atual. `PUT /curso/emails`
 recebe o ID token e `emails=1` ou `emails=0`. Sem login, `POST /curso/emails`
@@ -150,12 +146,101 @@ O link de saída não expira e só
 sessão. O webhook assinado suspende os envios em caso de denúncia de spam
 ou devolução permanente, mesmo se a pessoa tiver recusado a pontuação.
 
+O POST grava a aula e a reserva da notificação elegível na mesma transação.
+O envio continua em `waitUntil` sem atrasar a resposta. Desmarcar uma aula
+cancela as tentativas pendentes baseadas no progresso anterior, mesmo que
+a pessoa volte ao mesmo conjunto de aulas. Remarcar
+preserva as chaves e não cria outra notificação. A sincronização continua
+sem envio imediato. Marcar a aula 31 avulsa não envia notificação. Só há
+conclusão com as 31 marcações, qualquer que seja a última aula marcada.
+
+O catálogo fornece o dia público (`weekdayLabel`, Dia 0 a Dia 30) e o
+título literal. A coluna `aula` vai de 1 a 31 e é interna. A orientação
+do diário vem do subtítulo, da síntese ou de uma dica sobre a atividade
+da aula. Enquanto a Semana 3 tiver aviso de atualização, o email que leva
+a uma dessas aulas inclui a alternativa para quem não encontra os GPTs.
+
+Com conta, o assunto da notificação identifica a aula marcada e o botão
+abre a primeira pendente, mesmo fora de ordem. O progresso conta marcações
+de um total de 31. Sem conta, o botão segue `proxima_aula` e o email omite
+o progresso. Boas-vindas às 8h55 permitem o diário das 9h para quem tem
+conta. Sem conta, só há outra aula no dia seguinte. Uma marcação às 8h55
+com notificação entregue permite o diário das 9h. A sincronização sem
+envio mantém a pausa de 24 horas desde a prática.
+
 O cron roda das 9h às 9h50 de Brasília, de dez em dez minutos. Atende até
-20 pessoas em sequência por rodada. A chave de idempotência inclui o
-curso, o email e o tipo de envio com o identificador da aula ou a data
-local, quando aplicável. Reservas vencidas e falhas podem ser repetidas
-até três vezes dentro das primeiras 24 horas. A limpeza mantém os
-diários por 30 dias mesmo com o envio desligado. A reserva do diário
+20 pessoas em sequência por rodada. Um bloqueio confirmado no CRM desliga
+os emails do curso e invalida as reservas daquela opção, sem ocupar vaga
+nem apagar progresso. Se a consulta falhar ou exceder o prazo, o Worker
+mantém a opção e a reserva, sem chamar o Resend nem consumir uma tentativa.
+A contagem das 9h50 exclui bloqueios confirmados e conclusões já encerradas.
+
+A chave de idempotência inclui o curso, o email e o tipo de envio com o
+identificador da aula ou a data local, quando aplicável. Após cinco minutos,
+a fila pode retomar uma reserva abandonada ou uma falha com a mesma chave.
+São até quatro solicitações ao Resend nas 24 horas a partir da reserva
+original. Uma solicitação que pode ter saído antes de uma interrupção
+conta nesse limite.
+
+Somente uma resposta HTTP de sucesso confirma transporte e permite avançar
+a sequência. `409 concurrent_idempotent_requests` admite nova tentativa.
+`409 invalid_idempotent_request` registra falha e fecha a janela de repetição
+daquela chave, como no cancelamento de uma aula. Nunca troque a chave para
+forçar uma entrega. A confirmação do formulário fica fora da fila. A chave
+usa o hash do pedido renderizado, que já incorpora o instante e a atribuição
+assinada. Repetir o mesmo pedido no mesmo milissegundo produz a mesma chave.
+Duas atribuições que geram assinaturas diferentes usam chaves diferentes.
+O HTTP 202 do formulário apenas acusa o recebimento do pedido.
+
+A migração aditiva [0029](../admin/migrations/0029_curso_email_render.sql)
+acrescenta cinco campos opcionais em `curso_email_envio`. A reserva guarda
+`versao_email` e `aulas_marcadas` (um bit por aula, nulo sem login). A
+autorização final grava `payload_sha256` sobre os bytes exatos do JSON
+antes da primeira chamada. Se há aula de destino, também grava `dia_id` e
+`dados_aula` com os campos públicos usados na mensagem. São dia e título
+do destino, dia e título da marcação quando houver, orientação quando
+usada e indicador de aviso quando aplicável. Não guarda dados do formulário,
+texto privado, HTML, links assinados, assinaturas ou cópia do endereço.
+
+Os gatilhos da 0029 descartam mapa, destino, dados editoriais e hash na
+mesma transação do sucesso, conflito terminal, quarta falha ou cancelamento
+por mudança de progresso ou de opção. A primeira rodada após 24 horas
+fecha a janela das reservas versionadas pendentes com `iniciado_em=NULL`
+e aciona a mesma limpeza, inclusive com o envio desativado. Assim um recuo
+do relógio não reabre a janela. A quarta chamada interrompida perde os
+dados transitórios na primeira rodada após o prazo de cinco minutos.
+A versão segue a retenção e a remoção da reserva. Na união #304,
+as chaves de um adicional continuam impedindo duplicatas, mas a janela de
+tentativas daquele endereço fecha e seus dados de renderização não migram.
+
+Após a primeira autorização, a versão 1 reconstrói a mensagem com os campos
+da reserva e seus endereços públicos fixos. A repetição independe do catálogo
+do novo deploy, de memória local e do `REPLY_TO` do site. A última escrita
+verifica inscrição, opção, progresso, reserva, metadados e hash. A divergência
+impede o transporte. O alerta de versão incompatível traz só a contagem.
+Não registrar payload, link, assinatura, chave ou destinatário em evidências.
+
+Para mudar o modelo, layout, URLs, assinatura, remetente, tags ou serialização,
+registre uma nova versão em `formatos`. Preserve o código da versão anterior,
+inclusive suas constantes, o vetor de bytes do teste e a geração dos links,
+até a última janela ficar vazia. Mantenha `CONFIRM_SECRET` estável e preserve
+a validação dos links de saída já emitidos. Um formato desconhecido nunca
+é substituído pelo atual. A primeira troca, a partir de reservas sem versão,
+exige a verificação abaixo.
+
+Como o banco exige `tentativas >= 1`, se a primeira consulta falhar, a
+mesma linha fica na etapa `:autorizar` (por exemplo, `conclusao:autorizar`).
+O número 1 identifica a primeira tentativa ainda disponível. Ao autorizar
+o envio, o Worker retoma a chave original na mesma linha, sem alterar
+`iniciado_em`. O sufixo nunca entra na chave de idempotência do Resend.
+
+Com 31 aulas, a inscrição passa a `completed` com `emails=0` também quando
+a entrega se esgota, expira ou perde a validade por mudança de opção.
+A rodada normal recupera inscrições antigas nessas condições sem registrar
+um envio fictício.
+
+A limpeza mantém os diários por 30 dias mesmo com o envio desligado.
+A reserva do diário
 também ocupa o dia efetivo da tentativa, incluindo quando a repetição
 acontece no dia seguinte. As demais chaves impedem repetições enquanto a
 inscrição existir. A remoção do curso elimina todas as chaves.
@@ -174,6 +259,15 @@ Exceção: quando o site passa a depender de um comportamento novo do Worker e o
 4. Só então fazer o merge na `main` para o GitHub Pages publicar o menu global, o botão nos posts e `/conta/`.
 
 O `--forget` (`blog-src/scripts/conversoes_sync.py --forget --apply`) conta e apaga também as linhas do email em `user_profiles`, `lgpd_pedidos` e `saved_articles` (além das demais tabelas do site), então as migrações `0023` e `0024` precisam estar aplicadas antes de rodar o `--forget` atualizado. Em rollback do Worker, a `0023` e a `0024` criam apenas tabelas novas e não alteram tabelas existentes, então reverter o Worker não exige desfazer as migrações.
+
+**Certificados (#305):** a migração e o Worker também entram **antes do merge**, nesta ordem:
+
+1. Aplicar a `0027_certificados.sql`, a partir de `workers/admin/`: `npx wrangler@4 d1 migrations apply blog-admin --remote`. Ela só cria a tabela `certificado` e é compatível com o Worker e os scripts anteriores. A partir do merge, o `heating_sync.py` lê essa tabela quando há alguém em `curso_esquecido`, e o `--forget-curso` sempre apaga dela: sem a migração, os dois falham, inclusive a rodada diária das 13:53 UTC.
+2. Publicar o Worker a partir do SHA aprovado: `npx wrangler@4 deploy`. Ele responde ao site anterior sem mudança. Publicado sem a tabela, quebraria também a união de contas.
+3. Conferir sem token e com `Origin: https://guifav.dev` que `GET https://insights.guifav.dev/conta/certificados` responde `401`, e que `https://guifav.dev/certificados/inexistente` responde o `404` do Worker, com `x-robots-tag: noindex, nofollow`.
+4. Fazer o merge, que publica a área de certificados em `/conta/`.
+
+Em rollback do Worker, a tabela pode ficar.
 
 **Livro no R2 (issue #183):** o bucket privado `blog-materiais` e o objeto `livro/desbloqueando-a-inteligencia-artificial.pdf` já existem na conta Cloudflare. O deploy do Worker (`npx wrangler@4 deploy`) precisa rodar logo depois do merge: sem ele, o formulário da página do livro responde `400 material desconhecido`. Para substituir o PDF no R2:
 
@@ -202,9 +296,9 @@ O que acontece em cada ordem errada:
 **Heating de contatos e oposição (épico #197, corte 1):** o engajamento de cada curso é separado do engajamento no site (decisão do Gui, 2026-11-27). Cada linha de `engagement_events` e `heating` pertence a um `context`: `site` (conversões, emails da newsletter e dos materiais, blog e site) ou `curso:<slug>` (cadastro, aulas e emails do próprio curso, com `<slug>` de 1 a 64 caracteres em `[a-z0-9-]` começando por letra ou número); em `heating`, a chave primária é `(context, email)`. A oposição em `heating_optout` vale para todos os contextos: quem se opõe não é pontuado no site nem em curso algum. Desde 28/11 (decisão do Gui), a oposição é pedida por email a `contact@guifav.dev` e gravada com `blog-src/scripts/heating_sync.py --optout`; a página `/prioridade/` e a rota `POST /prioridade` foram removidas.
 
 - **Remetentes do site (`HEATING_REMETENTES_SITE` no `wrangler.toml`):** endereços separados por vírgula, comparados em minúsculas (valor inicial `insights@guifav.dev,insights@expert.guifav.dev`: o remetente dos materiais e da confirmação neste Worker e o dos broadcasts dos Expert Insights em `blog-src/scripts/newsletter_draft.py`; desde a #261, também `radar@expert.guifav.dev`, o remetente do AI Intelligence Radar, que conta no heating do site por decisão do Gui). O contexto `site` só é gravado quando `data.from` corresponde a um endereço dessa lista. Endereços fora do formato de email na variável são ignorados com log curto. **Um remetente novo do site** precisa entrar em `HEATING_REMETENTES_SITE` (com novo deploy do Worker).
-- **Lista de cursos (`HEATING_CURSOS` no `wrangler.toml`):** slugs separados por vírgula (valor inicial `chatgpt-no-dia-a-dia`). Quando o webhook do Resend recebe um evento cujo remetente (`data.from`) é `<slug>@guifav.dev` e `<slug>` está nessa lista, o evento entra em `curso:<slug>`. Slugs fora do padrão do CHECK ou cujo `<slug>@guifav.dev` também esteja em `HEATING_REMETENTES_SITE` são recusados da lista de cursos com log curto de contagem (no conflito, o remetente continua `site`). **Cada curso novo** precisa de um remetente próprio `<slug>@guifav.dev` e do slug adicionado em `HEATING_CURSOS` (com novo deploy do Worker).
-- **Remetente desconhecido:** qualquer remetente fora de `HEATING_REMETENTES_SITE` e de `HEATING_CURSOS` (inclusive `from` ausente ou fora do formato estrito `endereco` / `Nome <endereco>`) não grava nada, responde `200 {"ok":true,"ignorado":"remetente_desconhecido"}` e registra apenas a contagem no log.
-- **Job diário no Twenty e no D1 (`blog-src/scripts/heating_sync.py`):** calcula as notas por contexto, grava a tabela `heating` no D1 e leva para o Twenty os campos `heating*` na Pessoa e o objeto `courseEnrollment` ("Inscrição em curso"). No Twenty, `heatingCalculadoEm` (rótulo "Heating: nota mudou em") e `calculadoEm` na Inscrição (rótulo "Nota mudou em") só mudam quando a nota ou o estado muda, para não reescrever registros todo dia; a data do último cálculo diário fica em `heating.computed_at` no D1 (exibida no painel `/admin/contatos?ordem=heating`). Se algum desses campos já existir no Twenty com outro rótulo, o script não o renomeia. Na troca da tabela `heating` no D1, o script usa o `batch` da API REST da Cloudflare, cuja documentação garante transação apenas no `batch()` do binding em Workers (risco aceito: se a troca falhar no meio sem rollback, a rodada seguinte refaz a tabela inteira).
+- **Lista de cursos (`HEATING_CURSOS` no `wrangler.toml`):** slugs separados por vírgula (valor inicial `chatgpt-no-dia-a-dia`). Quando o webhook do Resend recebe um evento cujo remetente (`data.from`) é `<slug>@guifav.dev` e `<slug>` está nessa lista, o evento entra em `curso:<slug>`. Slugs fora do padrão do CHECK ou cujo `<slug>@guifav.dev` também esteja em `HEATING_REMETENTES_SITE` são recusados da lista de cursos com log curto de contagem (no conflito, o remetente continua `site`). A exceção reservada é `cursos@guifav.dev`, descrita abaixo. Mantenha o slug legado na lista mesmo depois da troca.
+- **Remetente desconhecido:** fora do endereço reservado, qualquer remetente fora de `HEATING_REMETENTES_SITE` e de `HEATING_CURSOS` (inclusive `from` ausente ou fora do formato estrito `endereco` / `Nome <endereco>`) não grava nada, responde `200 {"ok":true,"ignorado":"remetente_desconhecido"}` e registra apenas a contagem no log.
+- **Job diário no Twenty e no D1 (`blog-src/scripts/heating_sync.py`):** calcula as notas por contexto, grava a tabela `heating` no D1 e leva para o Twenty os campos `heating*` na Pessoa, o objeto `courseEnrollment` ("Inscrição em curso") e o campo `cursos` na Pessoa, de múltipla escolha, que repete os cursos das Inscrições dela para filtrar People (a Inscrição é a fonte; edição à mão é desfeita). No Twenty, `heatingCalculadoEm` (rótulo "Heating: nota mudou em") e `calculadoEm` na Inscrição (rótulo "Nota mudou em") só mudam quando a nota ou o estado muda, para não reescrever registros todo dia; a data do último cálculo diário fica em `heating.computed_at` no D1 (exibida no painel `/admin/contatos?ordem=heating`). Se algum desses campos já existir no Twenty com outro rótulo, o script não o renomeia. Na troca da tabela `heating` no D1, o script usa o `batch` da API REST da Cloudflare, cuja documentação garante transação apenas no `batch()` do binding em Workers (risco aceito: se a troca falhar no meio sem rollback, a rodada seguinte refaz a tabela inteira).
 
 A ordem obrigatória em produção é:
 
@@ -235,25 +329,211 @@ O que acontece fora dessa ordem:
 
 O formulário (`NEWSLETTER_FORM_ENABLED` e a chave pública do Turnstile em `blog-src/src/consts.ts`) foi ligado no PR #34, junto com o primeiro deploy, em 2026-11-11.
 
-**Respostas aos emails (épico #197, corte D, issue #253):** o Worker também é o Email Worker da rota de `contact@guifav.dev` (o `reply_to` dos disparos), pelo handler `email` (`src/resposta.ts`). Ordem fixa: encaminha a mensagem inteira, sem alterar nada, para `CONTACT_FORWARD_TO` (segredo, nunca no `wrangler.toml`: o repositório é público; tem de ser o mesmo destino verificado no Email Routing) e só depois registra. Sem `CONTACT_FORWARD_TO` válido, ou com falha no encaminhamento, o handler lança antes de registrar (o Cloudflare devolve erro temporário ao remetente em vez de perder a mensagem). Falha no registro nunca lança: loga `resposta: falha ao registrar` sem o email.
+## Webhook e respostas do curso (#321)
 
-- Grava `email_respondido` (origem `resposta`, contexto `site`, migração `0021_email_respondido.sql`) só quando um Message-ID de `In-Reply-To` ou `References` (até 20, na ordem do cabeçalho, In-Reply-To primeiro) é a `mensagem` de um envio do site já gravado pelo webhook do Resend; vale o primeiro citado que estiver no registro, com a `mensagem` e a `campanha` dele (entre as linhas desse envio, a que tem campanha). Email novo para o contato não grava. O instante gravado é o da chegada, lido antes do encaminhamento.
-- Só metadados: remetente do cabeçalho `From` normalizado, instante de chegada, envio respondido e disparo. Assunto, corpo e anexos nunca são lidos.
-- Resposta automática não conta (mas é encaminhada): remetente do envelope nulo (`<>`, avisos de entrega), `Content-Type: multipart/report` (DSN e confirmação de leitura), `Auto-Submitted` com valor diferente de `no`, `Precedence` `bulk`/`junk`/`list`/`auto_reply`/`auto-reply` (cada valor, quando o cabeçalho se repete), `X-Autoreply`, `X-Autorespond` ou `List-Id`.
-- Respeita `heating_optout` na mesma instrução do `INSERT`. Id `rp:` + SHA-256 de (Message-ID da resposta, ou `Date` + primeiro Message-ID citado quando falta) + email: reentrega não duplica. `From` com vários endereços (`a@x.com, Nome <b@y.com>`) não grava.
-- No heating vale 30 pontos (teto 1 por dia), conta mesmo com descadastro e não força a faixa (régua v2, #251). No CRM, o destinatário do disparo fica "Respondeu" (#252).
+O webhook da entrega 4 aceita o endereço antigo `chatgpt-no-dia-a-dia@guifav.dev`
+e o novo contrato. O código da entrega 5 usa
+`Guilherme Favaron | ChatGPT no dia a dia <cursos@guifav.dev>` e
+`reply_to: cursos@guifav.dev` só no curso, inclusive na confirmação.
+A prova real de recebimento e resposta continua pendente.
 
-Ativação (depois do merge, nesta ordem; plano, limite, rollback e verificação postados na issue antes):
-1. Migração `0021` no D1 remoto (a partir de `workers/admin/`: `migrations list`, `migrations apply`, conferir o CHECK).
-2. `npx wrangler@4 secret put CONTACT_FORWARD_TO` com o destino atual da regra de `contact@guifav.dev` (ler a regra pela API do Email Routing antes).
-3. `npx wrangler@4 deploy`.
-4. Trocar a ação da regra de `contact@guifav.dev` no Email Routing de "encaminhar para o destino" para "enviar ao Worker `blog-newsletter`".
-5. Prova real: responder um envio de teste e conferir que a mensagem chegou ao destino e que a linha `email_respondido` apareceu ligada ao disparo.
+### Contrato do Resend
 
-**Rollback:** voltar a ação da regra de `contact@guifav.dev` para o encaminhamento direto ao mesmo destino (a regra antiga fica registrada na issue antes da troca). O Worker e a migração podem ficar: sem a rota, o handler `email` não recebe nada.
+Verifique a assinatura svix nos bytes originais antes de usar qualquer campo.
+Cada evento traz sua própria identificação, inclusive se chegar antes de
+`email.delivered`. A entrega registra `data.message_id` em `mensagem` e
+`data.email_id` em `ref`, como os demais sinais. Sem Message-ID válido,
+o evento pode ser registrado, mas não serve de vínculo para uma resposta.
+
+| Remetente em `data.from` | Contexto |
+| --- | --- |
+| Um endereço de `HEATING_REMETENTES_SITE` | `site` |
+| `<slug>@guifav.dev` permitido | `curso:<slug>`, mesmo sem tags e para eventos anteriores à troca |
+| `cursos@guifav.dev` | Só `curso:chatgpt-no-dia-a-dia`, com as duas tags válidas abaixo |
+| Desconhecido ou malformado | Ignorado |
+
+O envio usa uma lista de pares em `POST /emails`.
+
+```json
+{"tags":[{"name":"curso","value":"chatgpt-no-dia-a-dia"},{"name":"tipo","value":"aula"}]}
+```
+
+No webhook assinado, o contrato esperado é um objeto, conforme os exemplos de
+[entrega](https://resend.com/docs/webhooks/emails/delivered) e
+[devolução](https://resend.com/docs/webhooks/emails/bounced).
+
+```json
+{"data":{"from":"cursos@guifav.dev","tags":{"curso":"chatgpt-no-dia-a-dia","tipo":"aula"},"message_id":"<envio@example.org>","email_id":"em_exemplo"}}
+```
+
+- O slug deve corresponder exatamente a `chatgpt-no-dia-a-dia`, estar em
+  `HEATING_CURSOS` e passar pelas validações de formato e conflito com o site.
+  Reserve `cursos` fora da lista de slugs e `cursos@guifav.dev` fora da lista
+  do site. O compartilhado tem precedência sobre as duas listas.
+- `tipo` aceita `confirmacao` e os nomes de `MODELOS` em `src/curso-email.ts`,
+  `boas-vindas`, `aula`, `nudge`, `urgency`, `fomo`, `self-investment`,
+  `farewell` e `conclusao`. Abertura e clique de confirmação são ignorados.
+  A tag de curso nunca muda o contexto de outro remetente.
+- No compartilhado, tags ausentes, lista no lugar do objeto, chaves duplicadas,
+  valores inválidos ou conflito de configuração devolvem 200 com
+  `ignorado=tags_curso_invalidas`. Conte essas ocorrências no log operacional.
+  Não há atribuição, pontuação ou supressão por inferência. Nunca logue o
+  payload, as tags, os endereços ou os identificadores.
+- O identificador svix e o destinatário deduplicam o evento. A oposição
+  impede o registro de engajamento. Devolução permanente suspende o endereço
+  atingido e denúncia de spam suspende a conta principal, inclusive quando
+  vem de um adicional (#304). Isso vale até para a confirmação e independe da
+  oposição. A devolução permanente impede a reativação. Entregas atrasadas
+  não reativam envios.
+- A primeira denúncia suspende os emails mesmo se a hora assinada coincidir
+  com a adesão. Ao reativar, o Worker grava em `opcao_em` o maior valor entre
+  a hora atual e a opção anterior mais 1 ms, no mesmo UPDATE que incrementa
+  `opcao_versao`. Assim, a reentrega da denúncia anterior não cancela a nova
+  opção nem altera sua versão, mesmo sem histórico de heating. Esse ajuste
+  não muda os horários de envio. Cada descadastro explícito continua
+  invalidando confirmações pendentes, inclusive no mesmo milissegundo.
+
+### Recebimento e privacidade (#253 e #321)
+
+`contact@guifav.dev` e `cursos@guifav.dev` usam o mesmo handler `email`.
+Primeiro ele encaminha a mensagem inteira para `CONTACT_FORWARD_TO`, segredo
+que corresponde ao destino verificado no Email Routing. Sem destino válido
+ou se o encaminhamento falhar, lança erro genérico antes de acessar o D1.
+Falha no registro após encaminhar só gera um aviso sem dados pessoais.
+
+O Worker procura até 20 Message-IDs distintos em `In-Reply-To` e `References`,
+nessa ordem, apenas entre registros de origem `resend`. A caixa de entrada
+não define o contexto. Mensagens novas, automáticas, de lista, com remetente
+inválido, com mais de 20 IDs distintos ou com referências a contextos diferentes
+seguem para o destino sem registro. O filtro inclui envelope nulo, avisos de entrega, `Auto-Submitted`,
+`Precedence`, `X-Autoreply`, `X-Autorespond` e `List-Id`.
+
+- No site vale o primeiro Message-ID conhecido, mesmo quando a pessoa responde
+  de outro endereço. Se os eventos desse ID divergirem em destinatário ou
+  `ref`, ou indicarem campanhas diferentes, o Worker só encaminha a resposta,
+  sem tentar outro ID. Se apenas parte dos eventos tiver campanha, vale a
+  campanha conhecida. A resposta registrada vale 30 pontos, no máximo uma por dia UTC.
+- No curso, o `From` normalizado deve ser o próprio destinatário. Todas as
+  referências conhecidas precisam apontar para um único envio do ChatGPT no
+  dia a dia, sem conflito de destinatário, campanha ou identificador. Vale
+  também para respostas a mensagens antigas recebidas em `contact@`.
+  A resposta não altera nenhuma nota nem alimenta o resumo de disparos do CRM.
+- Qualquer sinal desse envio com Message-ID pode comprovar o vínculo antes de
+  `delivered`. Se a resposta chegar antes de qualquer prova, ela é encaminhada
+  sem registro. Não há fila de mensagens sem vínculo. Uma reentrega da
+  resposta depois da prova pode registrar o evento uma única vez.
+
+A mesma instrução SQL verifica o vínculo, `heating_optout` e, no curso,
+`curso_esquecido`, e grava `email_respondido` com origem `resposta`. Guarda só
+o endereço do remetente, contexto, instante de chegada e identificadores do
+envio e da campanha, quando disponível. A chave `rp:` usa SHA-256 do Message-ID
+da resposta e do email. Sem ID válido, usa a data do cabeçalho e o primeiro
+ID citado no lugar dele. A chave vale para as duas rotas, inclusive em paralelo.
+O registro não recebe assunto, corpo, anexos ou cabeçalhos crus. O destino
+privado nunca entra no registro ou nos logs.
+
+### Recebimento ativo e liberação do remetente
+
+**Roteamento ativo em produção.** Em 18/12/2026, após a integração e a
+publicação da #325, a coordenação confirmou que a regra exata de
+`cursos@guifav.dev` já encaminhava diretamente ao mesmo destino privado
+verificado de `contato@`. Com autorização específica, alterou apenas a ação
+da regra para encaminhar ao Worker `blog-newsletter`. Duas releituras
+confirmaram a nova ação. O matcher, a prioridade, as outras três regras,
+o catch-all desligado, o DNS, os registros MX e o `REPLY_TO` global
+permaneceram inalterados.
+
+Na próxima fase, conferir se a regra exata continua ativa e aponta para
+`blog-newsletter`. Em caso de divergência, interromper a verificação sem
+alterar a regra. Não expor o destino em evidências ou no repositório.
+
+**Liberação do remetente à base.** Os textos dos emails estão aprovados.
+O aceite da configuração de roteamento não autoriza envios de teste.
+O envio controlado ainda não foi autorizado e não há comprovação de envio
+real. A liberação à base depende da comprovação das tags e da resposta real
+conforme o plano abaixo, salvo decisão expressa posterior do responsável
+pelo projeto.
+
+A prova se aplica apenas à liberação do remetente à base. O merge técnico e
+a migração autorizada (0029) não ativam o novo remetente e podem ocorrer
+independentemente dessa prova.
+
+**Até a liberação, manter o Worker atual em produção.** Com
+`CURSO_EMAILS_ATIVO = "1"`, o deploy da entrega 5 já troca o remetente dos
+envios à base. Não publicar diretamente essa versão com a troca ativa.
+
+**Plano de teste, somente após autorização específica.** Usar a recepção da
+#325, com a política e o sincronizador compatíveis. Não publicar o Worker
+da entrega 5 para realizar o teste.
+
+1. Para o envio controlado, fora da fila, usar uma caixa de teste,
+   remetente e resposta em `cursos@guifav.dev` só nesse envio e as tags acima.
+   Conferir no webhook real assinado a presença, formato e valores de
+   `data.tags`, `data.message_id` e `data.email_id`, a entrega no contexto
+   correto e a deduplicação. Validar também os eventos de abertura, clique,
+   devolução permanente e spam em testes controlados do provedor.
+2. Responder de verdade pela caixa de teste ao envio controlado. Conferir
+   recebimento no destino verificado, um único `email_respondido` no contexto
+   do curso, nenhuma mudança nas notas e ausência de conteúdo nos registros.
+   Testar também uma mensagem sem vínculo e uma resposta de site em `contact@`.
+   Registrar só o resultado agregado.
+
+**Publicação da entrega 5.** Só a coordenação publica, após duas revisões
+aprovadas no mesmo head, CI verde, merge e liberação do remetente à base.
+
+1. Depois do merge e **antes do deploy**, aplicar no D1 `blog-admin` somente
+   a migração 0029, a única aprovada para esta entrega. Conferir as cinco
+   colunas e os três gatilhos. O Worker anterior continua compatível e deixa
+   a versão nula.
+2. Após a liberação, programar a troca fora do cron, sem sobrepor execuções.
+   Deixar o Worker anterior atender a fila nos horários normais. Desligar o
+   envio para a fila expirar pode perder pedidos e notificações.
+   **Só trocar com a janela vazia.**
+   Esperar também as respostas em voo do formulário e os `waitUntil` dos
+   POSTs, que podem começar fora do cron. Repetir esta consulta agregada
+   imediatamente antes e depois da troca.
+
+```sql
+WITH relogio AS (
+  SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AS corte,
+         strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes') AS lease
+)
+SELECT versao_email, estado, count(*) AS pendentes
+FROM curso_email_envio, relogio
+WHERE curso='chatgpt-no-dia-a-dia' AND estado IN ('reservado','falhou')
+  AND ((iniciado_em>corte AND tentativas<4)
+       OR (estado='reservado' AND atualizado_em>=lease))
+GROUP BY versao_email, estado;
+```
+
+Antes da troca, qualquer linha adia a virada. Depois, conferir se só aparecem
+reservas da versão nova. Reconciliar as contagens de falhas, conflitos,
+expirações e tentativas esgotadas na transição. Uma queda na fila por
+expiração não comprova envio. Se aparecer uma versão incompatível, interromper
+a transição e manter ou restaurar um executor compatível dentro da janela,
+sem sobrepor versões nem recriar chaves. Reservas antigas que podem ter
+chegado ao provedor ficam protegidas contra reenvio pelo novo remetente.
+Só `:autorizar` com primeira chamada comprovadamente disponível pode usar o
+novo formato após revalidação. Preservar chaves e datas de envio. Não alterar
+domínio, MX, DNS ou configurações globais.
+
+**Rollback do código.** Manter a 0029 e as reservas. Não recolocar o Worker
+antigo com envios ativos enquanto houver tentativas versionadas em aberto,
+pois ele ignora a versão e o hash. Aplicar a mesma verificação de janela
+vazia, com a versão compatível concluindo as tentativas. Se uma emergência
+exigir a pausa pelo controle existente, contabilizar as pendências antes,
+restabelecer o formato compatível a tempo de recuperá-las e registrar
+perdas por expiração separadamente. O descadastro continua disponível.
+
+**Rollback do roteamento.** Na mesma regra exata de `cursos@guifav.dev`,
+restaurar apenas a ação anterior de encaminhamento direto ao mesmo destino
+privado verificado correspondente a `CONTACT_FORWARD_TO`. Reler a configuração.
+**Nunca apagar a regra.** Preservar o matcher, a prioridade, as outras três regras,
+o catch-all desligado, o DNS, os registros MX e o `REPLY_TO` global. Manter
+a leitura dos eventos legados.
 
 ## Remetente
 
-A confirmação sai de `insights@guifav.dev`. Esse domínio está verificado no Resend e com rastreamento de abertura e clique desligado, então o link chega sem redirecionamento. A newsletter (parte B) usa `expert.guifav.dev`, com rastreamento ligado.
+A confirmação da newsletter do site sai de `insights@guifav.dev`. Esse domínio está verificado no Resend e com rastreamento de abertura e clique desligado, então o link chega sem redirecionamento. A newsletter (parte B) usa `expert.guifav.dev`, com rastreamento ligado.
 
 A confirmação da inscrição no AI Intelligence Radar (#261) sai de `RADAR_FROM` (`radar@expert.guifav.dev`), o remetente do Radar decidido pelo Gui. Como `expert.guifav.dev` tem rastreamento ligado (subdomínio `links`), o link de confirmação passa pelo redirecionamento do Resend e chega ao `/confirm` com a query intacta (a assinatura continua valendo). O webhook do heating ignora a abertura e o clique desse email (tag `tipo=confirmacao`) e o clique no link de confirmação (`ignorado: confirmacao`): abrir o pedido não é engajamento, e a confirmação já vira a conversão `newsletter_confirm`.

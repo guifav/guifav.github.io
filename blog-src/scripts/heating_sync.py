@@ -7,11 +7,15 @@ Grava apenas com --apply.
 Contextos separados (decisão do Gui, 2026-11-27):
 - `site`: conversões do site, emails da newsletter e dos materiais, e eventos do site vindos do export do GA4 no
   BigQuery (corte 2). A nota vai para a tabela `heating` no D1 e para os quatro campos `heating*` na Person do Twenty.
-- `curso:<slug>`: cadastro, aulas concluídas, emails do próprio curso e, no app do curso (#224), aulas abertas e prompts
-  copiados depois que a visita ficou ligada à inscrição (login ou inscrição; as visitas anônimas de antes ficam fora).
+- O contexto `curso:<slug>` considera cadastro, aulas concluídas e emails do próprio curso.
+  Abrir uma aula ou copiar um prompt não pontua.
   A nota vai para `heating` no D1 e para o objeto `courseEnrollment` ("Inscrição em curso") ligado à Person no Twenty,
   que guarda também a origem da visita da inscrição (`origemCanal`, `origemFonte`, `utm*`, `paginaEntrada`), só
-  crescendo: uma origem gravada nunca é sobrescrita.
+  crescendo: uma origem gravada nunca é sobrescrita. Guarda ainda a próxima aula (`proximaAula`, texto "Dia 07" ou
+  "Aula 07", vazio para quem chegou ao fim) e se a pessoa recebe os emails do curso (`recebeEmails`).
+- `cursos` na Person (MULTI_SELECT) repete os cursos das Inscrições dela. Existe porque o Twenty não filtra People pela
+  relação "Inscrições em cursos" (só filtra relação que aponta para um registro). A Inscrição é a fonte: o job recalcula
+  o campo em toda rodada, então uma edição à mão é desfeita.
 
 Campos no Twenty (criados se faltarem; campos já existentes no Twenty nunca são renomeados nem alterados):
 - `heatingSinais` na Person e `sinais` na Inscrição em curso guardam só os rótulos dos três principais sinais, em
@@ -44,7 +48,7 @@ Decisões registradas do desenho:
   para qualquer marca nova desde a leitura inicial.
 - Id do evento de aula (`curso_aula`): usa `cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`, incluindo os 16 primeiros
   hex do SHA-256 do email normalizado para que dois documentos com o mesmo `googleUid` e emails diferentes não colidam.
-  Como ainda não há evento de curso gravado em produção, não precisa de migração de ids.
+  O curso de texto mantém o UID da inscrição e o ID de cada dia para não duplicar os eventos da #306.
 - Engajamento no site pelo export do GA4 no BigQuery (corte 2): ativado apenas quando `HEATING_GA4_DESDE` (`AAAA-MM-DD`)
   está definida no ambiente (ausente = fonte desligada e nada é lido). Como o GA4 atualiza a tabela diária por até
   3 dias, cada rodada relê os 3 dias até o marcador `heating_ga4_ultimo_dia` (D1 `meta`) além dos dias novos até ontem
@@ -272,16 +276,19 @@ CONV_SIGNAL_MAP: dict[str, str] = {
 
 # Catálogo de cursos: manter alinhado com HEATING_CURSO_LABELS em workers/admin/src/painel.ts e HEATING_CURSOS no Worker.
 # Os cursos usam o D1. O total de aulas acompanha CURSOS_PROGRESSO no Worker.
+# `numeracao` é o nome e o número que a primeira aula tem no site: a aula 1 do ChatGPT no dia a dia é o "Dia 0".
 CURSOS: dict[str, dict] = {
     "chatgpt-no-dia-a-dia": {
         "rotulo": "ChatGPT no dia a dia",
         "fonte": "d1",
         "aulas": 31,
+        "numeracao": ("Dia", 0),
     },
     "sutskever-30": {
         "rotulo": "Sutskever 30",
         "fonte": "d1",
         "aulas": 30,
+        "numeracao": ("Aula", 1),
     },
 }
 
@@ -341,6 +348,9 @@ PERSON_HEATING_FIELDS = OrderedDict([
 ])
 
 
+PERSON_CURSOS_FIELD = "cursos"
+
+
 def curso_option_value(slug: str) -> str:
     return slug.upper().replace("-", "_")
 
@@ -351,6 +361,17 @@ def _curso_options() -> list[dict]:
         for i, (slug, cfg) in enumerate(CURSOS.items())
     ]
 
+
+PERSON_CURSOS_SPEC = {
+    "type": "MULTI_SELECT",
+    "label": "Cursos",
+    "icon": "IconSchool",
+    "description": (
+        "Cursos em que a pessoa tem inscrição, para filtrar e agrupar. Gravado pelo heating_sync.py a partir de "
+        "Inscrições em cursos; não edite à mão."
+    ),
+    "options": _curso_options(),
+}
 
 ENROLL_OBJ = {
     "nameSingular": "courseEnrollment",
@@ -380,6 +401,11 @@ ENROLL_FIELDS = OrderedDict([
     ("entrada", {"type": "DATE_TIME", "label": "Entrada", "icon": "IconCalendarEvent"}),
     ("aulasConcluidas", {"type": "NUMBER", "label": "Aulas concluídas", "icon": "IconCheckbox"}),
     ("ultimaAula", {"type": "DATE_TIME", "label": "Última aula", "icon": "IconClockCheck"}),
+    ("proximaAula", {"type": "TEXT", "label": "Próxima aula", "icon": "IconPlayerTrackNext", "description": (
+        "Primeira aula ainda não concluída. Para quem só recebe por email, a próxima a ser enviada. "
+        "Vazio para quem chegou ao fim.")}),
+    ("recebeEmails", {"type": "BOOLEAN", "label": "Recebe emails", "icon": "IconMail", "description": (
+        "Se a pessoa recebe as aulas e os lembretes por email. Vazio nos cursos sem emails.")}),
     ("nota", {"type": "NUMBER", "label": "Nota", "icon": "IconFlame"}),
     ("faixa", {"type": "SELECT", "label": "Faixa", "icon": "IconTemperature", "options": FAIXA_OPTIONS}),
     ("sinais", {"type": "TEXT", "label": "Sinais", "icon": "IconListDetails"}),
@@ -431,6 +457,7 @@ RUN_COUNT_KEYS = (
     "pessoas_atualizadas",
     "pessoas_limpas",
     "pessoas_criadas",
+    "pessoas_cursos_atualizadas",
     "inscricoes_criadas",
     "inscricoes_atualizadas",
     "inscricoes_unidas_apagadas",
@@ -461,6 +488,12 @@ FORGET_CURSO_AVISO_D1 = (
     "Aviso: a Pessoa no Twenty e a conta de login do site (Identity Platform, tenant guifav-dev-g6dp4) não foram "
     "apagadas; o conversoes_sync.py --forget apaga os dados do site, mas não a conta, que sai pelo console do Firebase."
 )
+FORGET_CURSO_AVISO_LIXEIRA = (
+    "Aviso: há Pessoa na lixeira do Twenty com este curso no campo Cursos, que este comando não altera. Apague a Pessoa "
+    "de vez no Twenty, ou restaure e espere a rodada diária, que tira o curso do campo."
+)
+
+
 class CursoIndisponivel(Exception):
     """Leitura indisponível para este curso."""
 
@@ -678,6 +711,19 @@ def d1_batch(c: TS.Clients, stmts: list[tuple[str, list | None]]) -> list[list[d
 
 # ------------------------------------------------------------------ Leitura dos cursos no D1
 
+def proxima_aula(slug: str, feitas) -> int | None:
+    """Primeira aula ainda não concluída, como no curso e nos emails; None para quem terminou."""
+    return next((n for n in range(1, CURSOS[slug]["aulas"] + 1) if n not in feitas), None)
+
+
+def rotulo_aula(slug: str, aula: int | None) -> str | None:
+    """Nome da aula no site, com dois dígitos para o CRM ordenar o texto: "Dia 07" ou "Aula 07"."""
+    if aula is None:
+        return None
+    nome, primeira = CURSOS[slug]["numeracao"]
+    return f"{nome} {aula - 1 + primeira:02d}"
+
+
 def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
     """Uma linha por inscrição, inclusive para quem recebe só por email.
 
@@ -689,13 +735,14 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
     dias = {dia["aula"]: dia["id"] for semana in programa["weeks"] for dia in semana["days"]}
     if set(dias) != set(range(1, CURSOS[slug]["aulas"] + 1)) or len(set(dias.values())) != len(dias):
         raise SyncError("numeração do curso inválida")
-    sql = """SELECT i.email, i.uid, i.status, i.nome, i.fonte, i.criada_em,
+    sql = """SELECT i.email, i.uid, i.status, i.nome, i.fonte, i.criada_em, i.emails, i.proxima_aula,
         i.origin_channel, i.origin_source, i.utm_source, i.utm_medium, i.utm_campaign, i.landing_path,
         p.aula, p.assistida_em
         FROM curso_inscricao i LEFT JOIN curso_progresso p
           ON p.curso=i.curso AND p.email=i.email AND p.aula>0
         WHERE i.curso=? ORDER BY i.email,p.aula"""
     docs = {}
+    feitas: dict[str, set[int]] = {}
     for r in c.d1(sql, [slug]):
         email = r["email"]
         if email not in docs:
@@ -705,20 +752,29 @@ def _ler_chatgpt_d1(c, slug: str) -> list[dict]:
                                   (r[k] for k in CS.ORIGEM_COLS)))
             docs[email] = {"email": email, "googleUid": r["uid"], "name": r["nome"],
                            "status": r["status"], "createdAt": r["criada_em"], "source": r["fonte"],
-                           "origem": origem, "aulas": []}
+                           "origem": origem, "aulas": [], "recebeEmails": r["emails"] == 1}
+            feitas[email] = set()
+            if not r["uid"]:
+                # Sem conta não há progresso: vale a posição na sequência de emails (total + 1 = recebeu todas).
+                enviar = r["proxima_aula"] or 1
+                feitas[email].update(range(1, enviar))
         if r["aula"] is not None:
             if r["aula"] not in dias or not r["uid"]:
                 raise SyncError("aula sem identificação no D1")
             docs[email]["aulas"].append({"dayId": dias[r["aula"]], "updatedAt": r["assistida_em"], "completed": True})
+            feitas[email].add(r["aula"])
+    for email, doc in docs.items():
+        doc["proximaAula"] = proxima_aula(slug, feitas[email])
     return list(docs.values())
 
 
 def ler_curso_d1(c, slug: str) -> list[dict]:
     """Lê `curso_progresso` de um curso do site no formato comum das inscrições (#221, parte 2).
 
-    Uma inscrição por email: `createdAt` é a linha da aula 0 (ou a mais antiga, se faltar), `googleUid` o uid dessa
-    linha, `aulas` as aulas de 1 ao total como concluídas. Status (decisão 5A do Gui): `completed` com todas as aulas,
-    senão `active`; o curso não manda emails, então não há `unsubscribed` nem `bounced`.
+    O ChatGPT no dia a dia usa o estado e o UID de `curso_inscricao`, inclusive sem aula marcada.
+    No Sutskever 30, a linha da aula 0 ou a mais antiga disponível define a data de entrada e o UID.
+    As demais aulas contam como concluídas. O estado passa de `active` para `completed` quando a pessoa
+    termina todas as aulas (decisão 5A do Gui). Esse curso não envia emails.
     """
     cfg = CURSOS.get(slug)
     if not cfg or cfg.get("fonte") != "d1":
@@ -742,7 +798,8 @@ def ler_curso_d1(c, slug: str) -> list[dict]:
         if aula >= 1:
             doc["aulas"].append({"dayId": str(aula), "completed": True, "updatedAt": r.get("assistida_em")})
     for doc in por_email.values():
-        if len({a["dayId"] for a in doc["aulas"]}) >= total:
+        doc["proximaAula"] = proxima_aula(slug, {int(a["dayId"]) for a in doc["aulas"]})
+        if doc["proximaAula"] is None:
             doc["status"] = "completed"
     return list(por_email.values())
 
@@ -926,7 +983,8 @@ def read_metadata(c: TS.Clients) -> dict:
         raise SyncError("metadados do Twenty em formato inesperado") from e
     if enroll and enroll.get("namePlural") != ENROLL_PLURAL:
         raise SyncError("objeto courseEnrollment com plural inesperado")
-    for spec, have in ((PERSON_HEATING_FIELDS, meta["person"]), (ENROLL_FIELDS, meta["enroll"])):
+    for spec, have in ((PERSON_HEATING_FIELDS, meta["person"]), ({PERSON_CURSOS_FIELD: PERSON_CURSOS_SPEC}, meta["person"]),
+                       (ENROLL_FIELDS, meta["enroll"])):
         for k, f in spec.items():
             if k in have and have[k]["type"] != f["type"]:
                 raise SyncError(f"campo {k} existe com outro tipo")
@@ -945,7 +1003,7 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
     def create_field(object_id: str, name: str, spec: dict) -> dict:
         f = {"objectMetadataId": object_id, "name": name, "isNullable": True,
              **{k: v for k, v in spec.items() if k != "options"}}
-        if spec["type"] == "SELECT":
+        if spec["type"] in ("SELECT", "MULTI_SELECT"):
             f["options"] = spec["options"]
         data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar campo")
         return data["data"]["createOneField"]
@@ -980,24 +1038,26 @@ def ensure_schema(c: TS.Clients, meta: dict, *, need_person: bool, need_enroll: 
             }
             data = c.twenty("POST", "/metadata", {"query": fm, "variables": {"input": {"field": f}}}, op="criar relação")
             meta["enroll"][ENROLL_RELATION["name"]] = data["data"]["createOneField"]
-        # Se um curso novo entrou no catálogo depois de `curso` existir no CRM, acrescenta a opção preservando as antigas.
-        curso_field = meta["enroll"]["curso"]
-        have_vals = set(CS._option_values(curso_field))
-        add = [
-            {"value": curso_option_value(slug), "label": cfg["rotulo"],
-             "color": CS.COLORS[(len(have_vals) + i) % len(CS.COLORS)], "position": len(have_vals) + i}
-            for i, (slug, cfg) in enumerate((s, cf) for s, cf in CURSOS.items() if curso_option_value(s) not in have_vals)
-        ]
-        if add:
-            um = "mutation($input: UpdateOneFieldMetadataInput!){ updateOneField(input:$input){ id options } }"
-            options = list(curso_field.get("options") or []) + add
-            data = c.twenty(
-                "POST",
-                "/metadata",
-                {"query": um, "variables": {"input": {"id": curso_field["id"], "update": {"options": options}}}},
-                op="criar opção",
-            )
-            curso_field["options"] = data["data"]["updateOneField"]["options"]
+        if PERSON_CURSOS_FIELD not in meta["person"]:
+            meta["person"][PERSON_CURSOS_FIELD] = create_field(meta["person_id"], PERSON_CURSOS_FIELD, PERSON_CURSOS_SPEC)
+        # Se um curso novo entrou no catálogo depois de o campo existir no CRM, acrescenta a opção preservando as antigas.
+        for curso_field in (meta["enroll"]["curso"], meta["person"][PERSON_CURSOS_FIELD]):
+            have_vals = set(CS._option_values(curso_field))
+            add = [
+                {"value": curso_option_value(slug), "label": cfg["rotulo"],
+                 "color": CS.COLORS[(len(have_vals) + i) % len(CS.COLORS)], "position": len(have_vals) + i}
+                for i, (slug, cfg) in enumerate((s, cf) for s, cf in CURSOS.items() if curso_option_value(s) not in have_vals)
+            ]
+            if add:
+                um = "mutation($input: UpdateOneFieldMetadataInput!){ updateOneField(input:$input){ id options } }"
+                options = list(curso_field.get("options") or []) + add
+                data = c.twenty(
+                    "POST",
+                    "/metadata",
+                    {"query": um, "variables": {"input": {"id": curso_field["id"], "update": {"options": options}}}},
+                    op="criar opção",
+                )
+                curso_field["options"] = data["data"]["updateOneField"]["options"]
 
 
 # ------------------------------------------------------------------ Régua de pontuação
@@ -1266,11 +1326,11 @@ def calcular_heating_contexto(
 # ------------------------------------------------------------------ Leitura e parsing de curso
 
 def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[str, dict]:
-    """Valida documentos de `drip_subscribers` + `progress`, devolvendo estado consolidado por email normalizado.
+    """Valida as inscrições e aulas do D1 e consolida o estado por email normalizado.
 
     O id de evento `curso_aula` inclui os 16 primeiros hex do SHA-256 do email normalizado
-    (`cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`) para evitar colisão entre documentos com o mesmo `googleUid` e
-    emails diferentes. Como ainda não há evento de curso gravado em produção, não precisa de migração de ids.
+    (`cu:<slug>:aula:<googleUid>:<sha16>:<dayId>`) para distinguir emails com o mesmo `googleUid`.
+    O UID da inscrição e o ID original do dia preservam os eventos históricos.
     """
     by_email: dict[str, dict] = {}
     for d in raw_docs:
@@ -1342,12 +1402,16 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
                 "googleUid": uid,
                 "aulas": aulas_ok,
                 "origem": origem,
+                "proximaAula": d.get("proximaAula"),
+                "recebeEmails": d.get("recebeEmails"),
             }
         else:
             # Mesmo email duplicado na coleção: mantém a entrada mais recente, nome se faltar e união das aulas.
             if created_iso >= prev_rec["entrada"]:
                 prev_rec["status"] = status
                 prev_rec["entrada"] = created_iso
+                prev_rec["proximaAula"] = d.get("proximaAula")
+                prev_rec["recebeEmails"] = d.get("recebeEmails")
                 if name:
                     prev_rec["name"] = name
                 if uid:
@@ -1364,9 +1428,11 @@ def _parse_curso_docs(slug: str, raw_docs: list[dict], counts: Counter) -> dict[
 
 
 def _parse_origem_curso(raw, counts: Counter) -> dict | None:
-    """Origem gravada na inscrição pelo app (`drip_subscribers.origem`, guifav/academia-ia#86) -> campos da Inscrição em
-    curso no Twenty, com as mesmas listas e formatos da Conversão do site. Ausente: None. Fora do formato: None e
-    `curso_origem_invalida` (a inscrição segue sem origem)."""
+    """Converte a origem de `curso_inscricao` para os campos da Inscrição no Twenty.
+
+    Usa as listas e os formatos da Conversão do site. Se a origem faltar, devolve None.
+    Se for inválida, conta `curso_origem_invalida` e mantém a inscrição sem origem.
+    """
     if raw is None:
         return None
     try:
@@ -1420,6 +1486,16 @@ def _person_heating_patch(p: dict, want: dict | None, now_iso: str) -> dict:
     }
 
 
+def _cursos_da_pessoa(valores, campo: dict | None) -> list[str] | None:
+    """Opções de `cursos` na ordem do catálogo; None (campo vazio) para quem não tem inscrição.
+
+    Curso que saiu do catálogo continua no fim da lista enquanto houver Inscrição e a opção existir em `campo`."""
+    tem = set(valores)
+    catalogo = [curso_option_value(s) for s in CURSOS]
+    antigos = [v for v in CS._option_values(campo) if v not in catalogo]
+    return [v for v in catalogo + antigos if v in tem] or None
+
+
 def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
     aulas = insc["aulas"]
     ultima = max((u for _, u in aulas.values()), default=None)
@@ -1432,6 +1508,8 @@ def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
         "entrada": insc["entrada"],
         "aulasConcluidas": len(aulas),
         "ultimaAula": ultima,
+        "proximaAula": rotulo_aula(insc["slug"], insc["proximaAula"]),
+        "recebeEmails": insc["recebeEmails"],
         "pessoaId": pid,
         **(insc.get("origem") or dict.fromkeys(ENROLL_ORIGEM_KEYS)),
     }
@@ -1449,7 +1527,7 @@ def _enroll_desired(insc: dict, pid: str, h: dict | None, now_iso: str) -> dict:
 
 def _enroll_patch(existing: dict, desired: dict) -> dict:
     """Devolve apenas os campos alterados da Inscrição; `calculadoEm` só muda quando nota, faixa ou sinais mudam (ou falta/sobra)."""
-    meta_keys = ("curso", "status", "entrada", "aulasConcluidas", "ultimaAula", "pessoaId")
+    meta_keys = ("curso", "status", "entrada", "aulasConcluidas", "ultimaAula", "proximaAula", "recebeEmails", "pessoaId")
     score_keys = ("nota", "faixa", "sinais")
     out: dict = {}
     for k in (*meta_keys, *score_keys):
@@ -1732,7 +1810,11 @@ def run(
     # #306. Mesmo antes da virada da fonte para D1, uma remoção pode
     # ter sido interrompida sem haver evento nem aula (inscrição por email).
     if forgotten_courses:
-        for r in c.d1("SELECT curso, email FROM curso_inscricao UNION SELECT curso, email FROM curso_progresso"):
+        for r in c.d1(
+            "SELECT curso, email FROM curso_inscricao"
+            " UNION SELECT curso, email FROM curso_progresso"
+            " UNION SELECT curso, email FROM certificado"
+        ):
             ctx = "curso:" + r["curso"]
             if is_curso_esquecido(ctx, r["email"]):
                 esquecido_d1_delete.add((ctx, r["email"]))
@@ -2133,6 +2215,33 @@ def run(
     counts["inscricoes_criadas"] = len(enrolls_to_create)
     counts["inscricoes_atualizadas"] = len(enrolls_to_update) + len(enrolls_to_relink)
 
+    # 4d) `cursos` na Pessoa: os cursos das Inscrições como ficam depois desta rodada (criadas, religadas e apagadas).
+    cursos_by_pid: dict[str, set[str]] = {}
+    cursos_by_new_email: dict[str, set[str]] = {}
+    patch_by_eid = dict(enrolls_to_update)
+    relink_by_eid = {eid: (email, insc) for eid, email, _x, insc, _h in enrolls_to_relink}
+    for x in existing_enrolls:
+        if x.get("deletedAt"):
+            continue
+        if x["id"] in relink_by_eid:
+            email, insc = relink_by_eid[x["id"]]
+            cursos_by_new_email.setdefault(email, set()).add(curso_option_value(insc["slug"]))
+            continue
+        # O PATCH desta rodada pode corrigir o curso ou a Pessoa da Inscrição: vale o valor corrigido.
+        final = {**x, **patch_by_eid.get(x["id"], {})}
+        if final.get("curso") and final.get("pessoaId"):
+            cursos_by_pid.setdefault(final["pessoaId"], set()).add(final["curso"])
+    for email, insc, _h in enrolls_to_create:
+        persons = idx.get(email) or []
+        alvo = cursos_by_pid.setdefault(persons[0]["id"], set()) if persons else cursos_by_new_email.setdefault(email, set())
+        alvo.add(curso_option_value(insc["slug"]))
+    cursos_updates: list[tuple[str, list[str] | None]] = []
+    for p in sorted((x for x in people if not x.get("deletedAt")), key=lambda x: x["id"]):
+        want_cursos = _cursos_da_pessoa(cursos_by_pid.get(p["id"], ()), meta["person"].get(PERSON_CURSOS_FIELD))
+        if set(p.get(PERSON_CURSOS_FIELD) or ()) != set(want_cursos or ()):
+            cursos_updates.append((p["id"], want_cursos))
+    counts["pessoas_cursos_atualizadas"] = len(cursos_updates)
+
     # ------------------------------------------------------------------ 5) Escritas (somente com --apply)
     if apply:
         need_person_schema = bool(
@@ -2140,7 +2249,7 @@ def run(
             or person_clears
             or any(e in site_scores for e in people_to_create)
         )
-        need_enroll_schema = bool(enrolls_to_create or enrolls_to_update or enrolls_to_relink)
+        need_enroll_schema = bool(enrolls_to_create or enrolls_to_update or enrolls_to_relink or cursos_updates)
         if need_person_schema or need_enroll_schema:
             ensure_schema(c, meta, need_person=need_person_schema, need_enroll=need_enroll_schema)
 
@@ -2151,6 +2260,8 @@ def run(
             body: dict = {"emails": {"primaryEmail": email, "additionalEmails": add_emails}}
             if info["name"] is not None:
                 body["name"] = info["name"]
+            if email in cursos_by_new_email:
+                body[PERSON_CURSOS_FIELD] = _cursos_da_pessoa(cursos_by_new_email[email], meta["person"][PERSON_CURSOS_FIELD])
             if email in site_scores:
                 h = site_scores[email]
                 body.update({
@@ -2196,6 +2307,10 @@ def run(
             if patch:
                 c.twenty("PATCH", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(eid)}", patch, op="atualizar inscrição em curso")
                 updated_enroll_patches[eid] = patch
+
+        # `cursos` na Pessoa sai depois das Inscrições, que são a fonte do campo.
+        for pid, want_cursos in cursos_updates:
+            c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(pid)}", {PERSON_CURSOS_FIELD: want_cursos}, op="atualizar cursos da pessoa")
 
         # 5d) Atualiza `engagement_events` no D1: insere novos condicionalmente (WHERE NOT EXISTS heating_optout),
         #     grava GA4 dia por dia (só avançando `heating_ga4_ultimo_dia` após gravar os eventos do dia),
@@ -2509,7 +2624,7 @@ def optout(
 
 
 _DADOS_CURSO = {"curso_email_envio": "envios_apagados", "curso_inscricao": "inscricoes_apagadas",
-                "curso_progresso": "progresso_apagado"}
+                "curso_progresso": "progresso_apagado", "certificado": "certificados_apagados"}
 
 
 def _apagar_dados_curso(c, slug, email):
@@ -2545,15 +2660,33 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
     heat_count = int(c.d1("SELECT count(*) AS n FROM heating WHERE context = ? AND email = ?", [context, norm])[0]["n"])
 
     meta = read_metadata(c)
-    enrolls = [x for x in CS.list_records(c, ENROLL_PLURAL) if x.get("inscricaoId") == iid] if meta["enroll_id"] else []
+    all_enrolls = CS.list_records(c, ENROLL_PLURAL) if meta["enroll_id"] else []
+    enrolls = [x for x in all_enrolls if x.get("inscricaoId") == iid]
 
     counts["eventos_apagados"] = ev_count
     counts["notas_apagadas"] = heat_count
     for tabela, campo in _DADOS_CURSO.items():
         counts[campo] = int(c.d1(f"SELECT count(*) AS n FROM {tabela} WHERE curso = ? AND email = ?", [slug, norm])[0]["n"])
     counts["inscricoes_no_crm"] = len(enrolls)
+    campo_cursos = meta["person"].get(PERSON_CURSOS_FIELD)
+    donos = {x.get("pessoaId") for x in enrolls}
+    # Também pelo email: a Inscrição pode já ter sido apagada numa tentativa anterior ou estar em outra Pessoa dele.
+    pessoas = [p for p in CS.list_records(c, "people") if p["id"] in donos or norm in TS._emails(p)] if campo_cursos else []
+    na_lixeira = sum(bool(p.get("deletedAt")) and curso_option_value(slug) in (p.get(PERSON_CURSOS_FIELD) or ()) for p in pessoas)
+    counts["pessoas_na_lixeira_com_curso"] = na_lixeira
 
     if apply:
+        # Tira o curso do campo `cursos` antes de apagar a Inscrição: se o Twenty falhar no meio, rodar de novo refaz os dois.
+        for p in pessoas:
+            if p.get("deletedAt"):
+                continue
+            restantes = _cursos_da_pessoa(
+                (x["curso"] for x in all_enrolls
+                 if x.get("pessoaId") == p["id"] and x.get("inscricaoId") != iid and not x.get("deletedAt") and x.get("curso")),
+                campo_cursos)
+            if set(restantes or ()) != set(p.get(PERSON_CURSOS_FIELD) or ()):
+                c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(p['id'])}", {PERSON_CURSOS_FIELD: restantes},
+                         op="atualizar cursos da pessoa")
         for x in enrolls:
             c.twenty("DELETE", f"/rest/{ENROLL_PLURAL}/{urllib.parse.quote(x['id'])}", op="apagar inscrição em curso")
         if meta["enroll_id"] and any(x.get("inscricaoId") == iid for x in CS.list_records(c, ENROLL_PLURAL)):
@@ -2568,6 +2701,8 @@ def forget_curso(c: TS.Clients, slug: str, email: str, *, apply: bool = False, o
 
     for k in sorted(counts):
         print(f"{k}: {counts[k]}", file=out)
+    if na_lixeira:
+        print(FORGET_CURSO_AVISO_LIXEIRA, file=out)
     print(FORGET_CURSO_AVISO_D1, file=out)
     print("curso removido" if apply else "simulação: nada foi apagado (use --apply)", file=out)
     return counts

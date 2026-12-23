@@ -1,7 +1,8 @@
 // Área logada /conta/ (issue #284, cortes 1, 3, 4 e 5): restaura sessão via window.guifavAuthGate, lê e salva perfil no D1
 // (GET|PUT /conta/perfil), envia pedido de remoção LGPD (POST /conta/lgpd-remocao) com modal acessível, gerencia artigos
 // salvos (GET|PUT|DELETE /conta/salvos + /blog/catalogo.json com busca, filtros, lido/não lido e Desfazer), acompanha
-// progresso no Sutskever 30 (GET /curso/progresso), lê a edição mais recente do AI Intelligence Radar (/radar/rss.xml via
+// progresso nos cursos (GET /curso/progresso), emite, baixa e compartilha os certificados de conclusão
+// (GET|POST|PATCH /conta/certificados, #305), lê a edição mais recente do AI Intelligence Radar (/radar/rss.xml via
 // DOMParser seguro), envia materiais por email (GET /conta/materiais e POST /conta/material) e gerencia preferências de
 // email (GET|PUT /conta/emails) e une contas de emails diferentes (GET|POST|DELETE /conta/vinculos).
 // O email principal exibido no perfil vem de GET /conta/perfil; o email de login usado em Materiais e Emails vem de GET /conta/vinculos (nunca de auth.js).
@@ -14,6 +15,8 @@
   var LGPD_URL = API_BASE + '/conta/lgpd-remocao';
   var SALVOS_URL = API_BASE + '/conta/salvos';
   var CURSO_PROGRESSO_URL = API_BASE + '/curso/progresso?curso=';
+  var CERTIFICADOS_URL = API_BASE + '/conta/certificados';
+  var LINKEDIN_SHARE_URL = 'https://www.linkedin.com/sharing/share-offsite/';
   var MATERIAL_URL = API_BASE + '/conta/material';
   var MATERIAIS_URL = API_BASE + '/conta/materiais';
   var EMAILS_URL = API_BASE + '/conta/emails';
@@ -160,7 +163,27 @@
 
   // Aba Cursos (#cursos)
   var cursosPanel = d.getElementById('p-cursos');
-
+  var certModal = d.getElementById('cert-modal');
+  var certModalBox = d.getElementById('cert-modal-box');
+  var certModalTitulo = d.getElementById('cert-modal-titulo');
+  var certModalSub = d.getElementById('cert-modal-sub');
+  var certModalForm = d.getElementById('cert-modal-form');
+  var certNomeInput = d.getElementById('cert-nome-input');
+  var certModalAviso = d.getElementById('cert-modal-aviso');
+  var certModalStatus = d.getElementById('cert-modal-status');
+  var certModalCancelBtn = d.getElementById('cert-modal-cancelar');
+  var certModalConfirmBtn = d.getElementById('cert-modal-confirmar');
+  var linkedinModal = d.getElementById('linkedin-modal');
+  var linkedinModalBox = d.getElementById('linkedin-modal-box');
+  var linkedinModalForm = d.getElementById('linkedin-modal-form');
+  var linkedinPostTexto = d.getElementById('linkedin-post-texto');
+  var linkedinPostCount = d.getElementById('linkedin-post-count');
+  var linkedinPreviewImg = d.getElementById('linkedin-preview-img');
+  var linkedinModalStatus = d.getElementById('linkedin-modal-status');
+  var linkedinModalFecharBtn = d.getElementById('linkedin-modal-fechar');
+  var linkedinModalFallbackLink = d.getElementById('linkedin-modal-fallback');
+  var linkedinModalConfirmBtn = d.getElementById('linkedin-modal-confirmar');
+  var certPrintSheet = d.getElementById('cert-print-sheet');
 
   // Aba Materiais e ferramentas (#materiais)
   var materiaisPanel = d.getElementById('p-materiais');
@@ -233,6 +256,24 @@
     curso.state = 'idle';
     curso.el = function (suffix) { return d.getElementById('curso-' + curso.prefix + '-' + suffix); };
   });
+
+  var certReqSeq = 0;
+  var certLoadedUid = null;
+  var certLoading = false;
+  var certState = 'idle'; // idle | loading | loaded | error
+  var certList = [];
+  var certPaginaBtns = {}; // botão de tirar do ar ou republicar, por código
+  var certLinkedinAtivo = false;
+  var certBusy = {};
+  var certModalMode = null; // null | { type: 'emit', curso: string } | { type: 'rename', cert: object }
+  var certModalSending = false;
+  var certModalFocusOrigin = null;
+  var linkedinModalCert = null;
+  var linkedinModalPngBlob = null;
+  var linkedinModalPngUrl = '';
+  var linkedinModalSending = false;
+  var linkedinModalCancelar = null; // enquanto espera a autorização na janela do LinkedIn
+  var linkedinModalFocusOrigin = null;
 
   var radarReqSeq = 0;
   var radarState = 'idle'; // idle | loading | loaded | error
@@ -415,6 +456,7 @@
     if (chosen === 'inicio') {
       renderPerfilNota();
       loadCursos(loadedUid);
+      if (certLoadedUid !== loadedUid && !certLoading) loadCertificados(loadedUid);
       if (radarState === 'idle') loadRadar();
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
       if (emailsLoadedUid !== loadedUid && !emailsLoading && (emailsState === 'idle' || emailsDirty)) loadEmails(loadedUid);
@@ -422,6 +464,7 @@
       if (salvosLoadedUid !== loadedUid && !salvosLoading) loadSalvos(loadedUid);
     } else if (chosen === 'cursos') {
       loadCursos(loadedUid);
+      if (certLoadedUid !== loadedUid && !certLoading) loadCertificados(loadedUid);
     } else if (chosen === 'materiais') {
       syncProfileDependentTabs();
       if (isProfileTabsReady() && materiaisLoadedUid !== loadedUid && !materiaisLoading) loadMateriais(loadedUid);
@@ -549,8 +592,15 @@
 
     var act = d.createElement('div');
     act.setAttribute('class', 'conta-row-act');
+    if (summary.completed && certState === 'loaded') {
+      var certLink = d.createElement('a');
+      certLink.setAttribute('class', 'conta-btn btn-primary');
+      certLink.setAttribute('href', '#cursos');
+      certLink.textContent = certsDoCurso(curso.slug).length ? 'Ver certificado' : 'Emitir certificado';
+      act.appendChild(certLink);
+    }
     var cta = d.createElement('a');
-    cta.setAttribute('class', 'conta-btn btn-primary');
+    cta.setAttribute('class', summary.completed ? 'conta-btn' : 'conta-btn btn-primary');
     cta.setAttribute('href', summary.href);
     cta.textContent = summary.completed ? 'Rever curso' : 'Continuar';
     act.appendChild(cta);
@@ -588,16 +638,635 @@
         : '';
       var cta = el('cta');
       if (cta) {
-        cta.setAttribute('class', show ? 'conta-btn btn-primary' : 'conta-btn');
+        cta.setAttribute('class', show && !summary.completed ? 'conta-btn btn-primary' : 'conta-btn');
         cta.setAttribute('href', show ? summary.href : curso.root);
         cta.textContent = show ? (summary.completed ? 'Rever curso' : 'Continuar') : 'Começar';
         setHidden(cta, !summary);
       }
+      renderCertificados(curso, summary);
     });
     setHidden(inicioCursoLoadingEl, !pending);
     setHidden(inicioCursoErrEl, !failed);
     setHidden(inicioCursoListEl, !started);
     setHidden(inicioCursoEmptyEl, started || failed || !cursos.every(function (c) { return c.state === 'loaded'; }));
+  }
+
+  // ---- Certificados de conclusão (#305), um bloco por curso em #cursos ----
+
+  function certHelper() {
+    return w.guifavCertificado || null;
+  }
+
+  function certsDoCurso(slug) {
+    return certList.filter(function (cert) { return cert && cert.curso === slug; });
+  }
+
+  function makeCertBtn(label, primary, onClick) {
+    var btn = d.createElement('button');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('class', primary ? 'conta-btn btn-primary' : 'conta-btn');
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function makeCertLnk(label, onClick) {
+    var btn = d.createElement('button');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('class', 'conta-lnk');
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function renderCertificados(curso, summary) {
+    var slot = curso.el('cert');
+    if (!slot) return;
+    clearChildren(slot);
+    var certs = certsDoCurso(curso.slug);
+    // Quem já emitiu continua com o certificado à mão mesmo se o progresso não carregar.
+    if (!summary && certs.length === 0) {
+      setHidden(slot, true);
+      return;
+    }
+
+    if (certs.length === 0 && !summary.completed) {
+      var falta = summary.total - summary.count;
+      var msgFalta = d.createElement('div');
+      msgFalta.setAttribute('class', 'conta-row-m');
+      msgFalta.textContent = summary.count === 0
+        ? 'Conclua as ' + summary.total + ' aulas para emitir o certificado.'
+        : falta === 1
+          ? 'Falta 1 aula para emitir o certificado.'
+          : 'Faltam ' + falta + ' aulas para emitir o certificado.';
+      slot.appendChild(msgFalta);
+      setHidden(slot, false);
+      return;
+    }
+
+    if (certs.length === 0 && certState !== 'loaded' && certState !== 'error') {
+      var loadingMsg = d.createElement('div');
+      loadingMsg.setAttribute('class', 'conta-row-m');
+      loadingMsg.textContent = 'Verificando certificado...';
+      slot.appendChild(loadingMsg);
+      setHidden(slot, false);
+      return;
+    }
+
+    if (certs.length === 0 && certState === 'error') {
+      var errWrap = d.createElement('div');
+      errWrap.setAttribute('class', 'conta-cert-acts');
+      var errTxt = d.createElement('span');
+      errTxt.setAttribute('class', 'conta-row-m');
+      errTxt.textContent = 'Não foi possível carregar seu certificado agora.';
+      errWrap.appendChild(errTxt);
+      errWrap.appendChild(makeCertBtn('Tentar novamente', false, function () {
+        if (loadedUid) loadCertificados(loadedUid);
+      }));
+      slot.appendChild(errWrap);
+      setHidden(slot, false);
+      return;
+    }
+
+    if (certs.length === 0) {
+      var emitWrap = d.createElement('div');
+      emitWrap.setAttribute('class', 'conta-cert-acts');
+      emitWrap.appendChild(makeCertBtn('Emitir certificado', true, function (e) {
+        openCertModal({ type: 'emit', curso: curso.slug, titulo: curso.title }, e && e.currentTarget);
+      }));
+      var emitHint = d.createElement('span');
+      emitHint.setAttribute('class', 'conta-row-m');
+      emitHint.textContent = 'Você concluiu as ' + summary.total + ' aulas e já pode emitir seu certificado.';
+      emitWrap.appendChild(emitHint);
+      slot.appendChild(emitWrap);
+      setHidden(slot, false);
+      return;
+    }
+
+    var helper = certHelper();
+    for (var i = 0; i < certs.length; i++) {
+      (function (cert) {
+        var busy = Boolean(certBusy[cert.codigo]);
+        var card = d.createElement('div');
+        card.setAttribute('class', 'conta-cert-card');
+
+        var meta = d.createElement('div');
+        meta.setAttribute('class', 'conta-cert-meta');
+        var nomeStrong = d.createElement('strong');
+        nomeStrong.textContent = cert.nome;
+        meta.appendChild(nomeStrong);
+        meta.appendChild(d.createTextNode(' \u00B7 Concluído em ' + cert.concluido_em_sp + ' \u00B7 '));
+        meta.appendChild(d.createTextNode(cert.publico ? 'Página pública ativa' : 'Fora do ar'));
+        card.appendChild(meta);
+
+        var urlEl = d.createElement('div');
+        urlEl.setAttribute('class', 'conta-cert-url');
+        urlEl.textContent = cert.url;
+        card.appendChild(urlEl);
+
+        var acts = d.createElement('div');
+        acts.setAttribute('class', 'conta-cert-acts');
+
+        var pngBtn = makeCertBtn('Baixar certificado', true, function () {
+          if (!helper) return;
+          pngBtn.disabled = true;
+          helper.baixarCertificadoPng(cert, d, w).catch(function () {
+            showToast('Não foi possível gerar a imagem agora. Tente salvar em PDF.');
+          }).finally(function () {
+            pngBtn.disabled = false;
+          });
+        });
+        pngBtn.disabled = busy;
+        acts.appendChild(pngBtn);
+
+        var pdfBtn = makeCertBtn('Salvar em PDF', false, function () {
+          if (!helper || !certPrintSheet) return;
+          helper.imprimirCertificadoPdf(cert, certPrintSheet, d, w);
+        });
+        pdfBtn.disabled = busy;
+        acts.appendChild(pdfBtn);
+
+        if (certLinkedinAtivo && cert.publico) {
+          var pubBtn = makeCertBtn('Publicar no LinkedIn', false, function (e) {
+            openLinkedinModal(cert, e && e.currentTarget);
+          });
+          pubBtn.disabled = busy;
+          acts.appendChild(pubBtn);
+        } else if (helper && cert.publico) {
+          var shareLink = d.createElement('a');
+          shareLink.setAttribute('class', 'conta-btn');
+          shareLink.setAttribute('href', helper.linkedinShareFallbackUrl(cert));
+          shareLink.setAttribute('target', '_blank');
+          shareLink.setAttribute('rel', 'noopener');
+          shareLink.textContent = 'Compartilhar no LinkedIn';
+          acts.appendChild(shareLink);
+        }
+
+        if (helper && cert.publico) {
+          var addLink = d.createElement('a');
+          addLink.setAttribute('class', 'conta-btn');
+          addLink.setAttribute('href', helper.linkedinAddToProfileUrl(cert));
+          addLink.setAttribute('target', '_blank');
+          addLink.setAttribute('rel', 'noopener');
+          addLink.textContent = 'Adicionar ao perfil do LinkedIn';
+          acts.appendChild(addLink);
+        }
+
+        card.appendChild(acts);
+
+        var links = d.createElement('div');
+        links.setAttribute('class', 'conta-cert-links');
+
+        if (cert.publico) {
+          var openPub = d.createElement('a');
+          openPub.setAttribute('class', 'conta-more');
+          openPub.setAttribute('href', cert.url);
+          openPub.setAttribute('target', '_blank');
+          openPub.setAttribute('rel', 'noopener');
+          openPub.textContent = 'Abrir página pública';
+          links.appendChild(openPub);
+        }
+
+        var editBtn = makeCertLnk('Editar nome', function (e) {
+          openCertModal({ type: 'rename', cert: cert }, e && e.currentTarget);
+        });
+        editBtn.disabled = busy;
+        links.appendChild(editBtn);
+
+        var toggleBtn = makeCertLnk(cert.publico ? 'Tirar do ar (despublicar)' : 'Publicar página novamente', function () {
+          toggleCertPublico(cert);
+        });
+        toggleBtn.disabled = busy;
+        certPaginaBtns[cert.codigo] = toggleBtn;
+        links.appendChild(toggleBtn);
+
+        card.appendChild(links);
+        slot.appendChild(card);
+      })(certs[i]);
+    }
+
+    setHidden(slot, false);
+  }
+
+  // O bloco é refeito a cada mudança: sem isto o foco do teclado cairia no início da página.
+  function focusCertificado(slug) {
+    cursos.forEach(function (curso) {
+      var slot = curso.slug === slug ? curso.el('cert') : null;
+      var btn = slot && typeof slot.querySelector === 'function' ? slot.querySelector('button') : null;
+      if (btn && typeof btn.focus === 'function') btn.focus();
+    });
+  }
+
+  function clearCertState() {
+    certReqSeq += 1;
+    certLoadedUid = null;
+    certLoading = false;
+    certState = 'idle';
+    certList = [];
+    certPaginaBtns = {};
+    certLinkedinAtivo = false;
+    certBusy = {};
+    closeCertModal(false);
+    closeLinkedinModal(false);
+    // Tira do HTML o nome e o link de quem saiu, inclusive da folha que o navegador imprime.
+    if (certPrintSheet) clearChildren(certPrintSheet);
+    renderCursosProgress();
+  }
+
+  function loadCertificados(uid) {
+    if (!inicioPanel && !cursosPanel) return;
+    var reqSeq = ++certReqSeq;
+    var seq = sessionSeq;
+    certLoading = true;
+    certState = 'loading';
+    renderCursosProgress();
+
+    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
+      certLoading = false;
+      certState = 'error';
+      renderCursosProgress();
+      return;
+    }
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        certState = 'error';
+        renderCursosProgress();
+        return;
+      }
+      return w.fetch(CERTIFICADOS_URL, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token }
+      }).then(function (res) {
+        if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (!res || !res.ok || !data || !Array.isArray(data.certificados)) {
+            certState = 'error';
+            renderCursosProgress();
+            return;
+          }
+          certList = data.certificados;
+          certLinkedinAtivo = Boolean(data.linkedin_publicacao_ativa);
+          certLoadedUid = uid;
+          certState = 'loaded';
+          renderCursosProgress();
+        });
+      });
+    }).catch(function () {
+      if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      certState = 'error';
+      renderCursosProgress();
+    }).finally(function () {
+      if (reqSeq === certReqSeq && seq === sessionSeq) {
+        certLoading = false;
+        if (certState === 'loading') {
+          certState = 'error';
+          renderCursosProgress();
+        }
+      }
+    });
+  }
+
+  function setCertModalStatus(msg) {
+    if (!certModalStatus) return;
+    certModalStatus.textContent = msg || '';
+    certModalStatus.hidden = !msg;
+  }
+
+  function prefillNomeCertificado() {
+    var n = (currentProfile && typeof currentProfile.name === 'string' && currentProfile.name.trim())
+      ? currentProfile.name.trim()
+      : '';
+    if (!n && gate && typeof gate.displayName === 'function') {
+      var dn = gate.displayName();
+      if (typeof dn === 'string' && dn.indexOf('@') < 0) n = dn.trim();
+    }
+    return n;
+  }
+
+  function openCertModal(mode, originEl) {
+    if (!certModal || !mode) return;
+    certModalMode = mode;
+    certModalFocusOrigin = originEl || d.activeElement;
+    setCertModalStatus('');
+    if (mode.type === 'rename' && mode.cert) {
+      if (certModalTitulo) certModalTitulo.textContent = 'Editar nome no certificado';
+      if (certModalSub) certModalSub.textContent = 'O endereço público do certificado continua o mesmo.';
+      if (certNomeInput) certNomeInput.value = mode.cert.nome || '';
+      if (certModalAviso) certModalAviso.hidden = true;
+      if (certModalConfirmBtn) certModalConfirmBtn.textContent = 'Salvar nome';
+    } else {
+      if (certModalTitulo) certModalTitulo.textContent = 'Emitir certificado';
+      if (certModalSub) certModalSub.textContent = 'Confira como seu nome aparecerá no certificado do curso ' + mode.titulo + '.';
+      var nomePrefill = prefillNomeCertificado();
+      if (certNomeInput) certNomeInput.value = nomePrefill;
+      if (certModalAviso) certModalAviso.hidden = false;
+      if (certModalConfirmBtn) certModalConfirmBtn.textContent = 'Emitir certificado';
+      if (nomePrefill.length > 120) {
+        setCertModalStatus('O nome do seu perfil passa de 120 caracteres. Encurte antes de emitir.');
+      }
+    }
+    certModalSending = false;
+    if (certModalCancelBtn) certModalCancelBtn.disabled = false;
+    if (certModalConfirmBtn) certModalConfirmBtn.disabled = false;
+    setHidden(certModal, false);
+    setBackgroundInert(true);
+    if (certNomeInput && typeof certNomeInput.focus === 'function') certNomeInput.focus();
+    else if (certModalBox && typeof certModalBox.focus === 'function') certModalBox.focus();
+  }
+
+  function closeCertModal(restoreFocus) {
+    if (!certModal || certModal.hidden) return;
+    setHidden(certModal, true);
+    setBackgroundInert(false);
+    certModalMode = null;
+    certModalSending = false;
+    if (certNomeInput) certNomeInput.value = '';
+    setCertModalStatus('');
+    var origin = certModalFocusOrigin;
+    certModalFocusOrigin = null;
+    if (restoreFocus && origin && typeof origin.focus === 'function' && d.contains(origin)) {
+      origin.focus();
+    }
+  }
+
+  function upsertCertInList(cert) {
+    if (!cert || !cert.codigo) return;
+    var found = false;
+    for (var i = 0; i < certList.length; i++) {
+      if (certList[i] && certList[i].codigo === cert.codigo) {
+        certList[i] = cert;
+        found = true;
+        break;
+      }
+    }
+    if (!found) certList.push(cert);
+  }
+
+  function onSubmitCertModal(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (certModalSending || !certModalMode || !gate || !gate.logged()) return;
+    var helper = certHelper();
+    var rawNome = certNomeInput ? String(certNomeInput.value || '') : '';
+    var vNome = helper ? helper.validarNome(rawNome) : { ok: rawNome.trim().length >= 2 && rawNome.trim().length <= 120, nome: rawNome.trim(), erro: 'Informe um nome entre 2 e 120 caracteres.' };
+    if (!vNome.ok) {
+      setCertModalStatus(vNome.erro);
+      if (certNomeInput && typeof certNomeInput.focus === 'function') certNomeInput.focus();
+      return;
+    }
+
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    var mode = certModalMode;
+    certModalSending = true;
+    if (certModalCancelBtn) certModalCancelBtn.disabled = true;
+    if (certModalConfirmBtn) certModalConfirmBtn.disabled = true;
+    setCertModalStatus('');
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        setCertModalStatus('Sua sessão expirou. Entre novamente.');
+        return;
+      }
+      var isRename = mode.type === 'rename' && mode.cert;
+      var url = isRename ? CERTIFICADOS_URL + '/' + encodeURIComponent(mode.cert.codigo) : CERTIFICADOS_URL;
+      var method = isRename ? 'PATCH' : 'POST';
+      var body = isRename ? { nome: vNome.nome } : { curso: mode.curso, nome: vNome.nome };
+
+      return w.fetch(url, {
+        method: method,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+          if (res && res.ok && data && data.certificado) {
+            upsertCertInList(data.certificado);
+            certState = 'loaded';
+            closeCertModal(false);
+            renderCursosProgress();
+            focusCertificado(data.certificado.curso);
+            showToast(isRename ? 'Nome atualizado no certificado.' : 'Certificado emitido.');
+            return;
+          }
+          setCertModalStatus((data && data.erro) || 'Não foi possível concluir agora. Tente novamente.');
+        });
+      });
+    }).catch(function () {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      setCertModalStatus('Falha de conexão. Tente novamente.');
+    }).finally(function () {
+      if (seq === sessionSeq && uid === loadedUid) {
+        certModalSending = false;
+        if (certModalCancelBtn) certModalCancelBtn.disabled = false;
+        if (certModalConfirmBtn) certModalConfirmBtn.disabled = false;
+      }
+    });
+  }
+
+  function toggleCertPublico(cert) {
+    if (!cert || !cert.codigo || certBusy[cert.codigo] || !gate || !gate.logged()) return;
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    var novoPublico = !cert.publico;
+    certBusy[cert.codigo] = true;
+    renderCursosProgress();
+
+    Promise.resolve(gate.idToken()).then(function (token) {
+      if (seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
+      if (!token) {
+        showToast('Sua sessão expirou. Entre novamente.');
+        return;
+      }
+      return w.fetch(CERTIFICADOS_URL + '/' + encodeURIComponent(cert.codigo), {
+        method: 'PATCH',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ publico: novoPublico })
+      }).then(function (res) {
+        if (seq !== sessionSeq || uid !== loadedUid) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (seq !== sessionSeq || uid !== loadedUid) return;
+          if (res && res.ok && data && data.certificado) {
+            upsertCertInList(data.certificado);
+            showToast(novoPublico ? 'Página pública do certificado ativada.' : 'Certificado tirado do ar.');
+          } else {
+            showToast((data && data.erro) || 'Não foi possível atualizar o certificado.');
+          }
+        });
+      });
+    }).catch(function () {
+      if (seq === sessionSeq && uid === loadedUid) showToast('Falha de conexão ao atualizar o certificado.');
+    }).finally(function () {
+      if (seq === sessionSeq && uid === loadedUid) {
+        delete certBusy[cert.codigo];
+        renderCursosProgress();
+        // O botão clicado foi refeito. Devolve o foco, a menos que a pessoa já tenha ido para outro controle.
+        var novo = certPaginaBtns[cert.codigo];
+        if (novo && (!d.activeElement || d.activeElement === d.body)) novo.focus();
+      }
+    });
+  }
+
+  function setLinkedinModalStatus(msg, kind) {
+    if (!linkedinModalStatus) return;
+    linkedinModalStatus.textContent = msg || '';
+    linkedinModalStatus.setAttribute('class', 'conta-modal-status' + (kind ? ' is-' + kind : ''));
+    linkedinModalStatus.hidden = !msg;
+  }
+
+  function updateLinkedinCounter() {
+    if (!linkedinPostTexto || !linkedinPostCount) return;
+    var len = String(linkedinPostTexto.value || '').length;
+    linkedinPostCount.textContent = len + ' / 3.000 caracteres';
+  }
+
+  // Na espera o botão é "Cancelar". Durante o envio ele fica desabilitado, porque o post já não pode ser interrompido.
+  function setLinkedinModalEspera(cancelar) {
+    linkedinModalCancelar = cancelar;
+    if (linkedinModalFecharBtn) {
+      linkedinModalFecharBtn.textContent = cancelar ? 'Cancelar' : 'Fechar';
+      linkedinModalFecharBtn.disabled = linkedinModalSending && !cancelar;
+    }
+  }
+
+  function dismissLinkedinModal() {
+    if (linkedinModalCancelar) linkedinModalCancelar();
+    else if (!linkedinModalSending) closeLinkedinModal(true);
+  }
+
+  function openLinkedinModal(cert, originEl) {
+    var helper = certHelper();
+    if (!linkedinModal || !helper || !cert) return;
+    linkedinModalCert = cert;
+    linkedinModalPngBlob = null;
+    if (linkedinModalPngUrl && w.URL && typeof w.URL.revokeObjectURL === 'function') {
+      w.URL.revokeObjectURL(linkedinModalPngUrl);
+      linkedinModalPngUrl = '';
+    }
+    linkedinModalFocusOrigin = originEl || d.activeElement;
+    linkedinModalSending = false;
+    setLinkedinModalEspera(null);
+    if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = true;
+    if (linkedinPostTexto) linkedinPostTexto.value = helper.postSugeridoLinkedin(cert);
+    updateLinkedinCounter();
+    if (linkedinModalFallbackLink) {
+      linkedinModalFallbackLink.setAttribute('href', helper.linkedinShareFallbackUrl(cert));
+    }
+    if (linkedinPreviewImg) linkedinPreviewImg.removeAttribute('src');
+    setLinkedinModalStatus('Gerando prévia da imagem...', '');
+    setHidden(linkedinModal, false);
+    setBackgroundInert(true);
+    if (linkedinPostTexto && typeof linkedinPostTexto.focus === 'function') linkedinPostTexto.focus();
+    else if (linkedinModalBox && typeof linkedinModalBox.focus === 'function') linkedinModalBox.focus();
+
+    helper.renderCertificadoPng(cert, d).then(function (blob) {
+      if (!linkedinModal || linkedinModal.hidden || linkedinModalCert !== cert) return;
+      linkedinModalPngBlob = blob;
+      if (w.URL && typeof w.URL.createObjectURL === 'function' && linkedinPreviewImg) {
+        linkedinModalPngUrl = w.URL.createObjectURL(blob);
+        linkedinPreviewImg.setAttribute('src', linkedinModalPngUrl);
+      }
+      setLinkedinModalStatus('', '');
+      if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = false;
+    }).catch(function () {
+      if (!linkedinModal || linkedinModal.hidden || linkedinModalCert !== cert) return;
+      setLinkedinModalStatus('Não foi possível gerar a imagem PNG agora. Use o compartilhamento comum.', 'err');
+    });
+  }
+
+  function closeLinkedinModal(restoreFocus) {
+    if (!linkedinModal || linkedinModal.hidden) return;
+    setHidden(linkedinModal, true);
+    setBackgroundInert(false);
+    linkedinModalCert = null;
+    linkedinModalPngBlob = null;
+    linkedinModalSending = false;
+    // Sair da conta com a janela do LinkedIn aberta encerra a espera: a autorização não pode servir à conta seguinte.
+    var cancelar = linkedinModalCancelar;
+    setLinkedinModalEspera(null);
+    if (cancelar) cancelar();
+    if (linkedinPostTexto) {
+      linkedinPostTexto.value = '';
+      linkedinPostTexto.readOnly = false;
+    }
+    if (linkedinModalFallbackLink) linkedinModalFallbackLink.setAttribute('href', LINKEDIN_SHARE_URL);
+    if (linkedinModalPngUrl && w.URL && typeof w.URL.revokeObjectURL === 'function') {
+      w.URL.revokeObjectURL(linkedinModalPngUrl);
+      linkedinModalPngUrl = '';
+    }
+    if (linkedinPreviewImg) linkedinPreviewImg.removeAttribute('src');
+    setLinkedinModalStatus('', '');
+    var origin = linkedinModalFocusOrigin;
+    linkedinModalFocusOrigin = null;
+    if (restoreFocus && origin && typeof origin.focus === 'function' && d.contains(origin)) {
+      origin.focus();
+    }
+  }
+
+  function onSubmitLinkedinModal(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    var helper = certHelper();
+    if (linkedinModalSending || !linkedinModalCert || !linkedinModalPngBlob || !helper || !gate || !gate.logged()) return;
+    var texto = linkedinPostTexto ? String(linkedinPostTexto.value || '').trim() : '';
+    if (!texto || texto.length > helper.TEXTO_MAX) {
+      setLinkedinModalStatus('O texto deve ter entre 1 e 3.000 caracteres.', 'err');
+      if (linkedinPostTexto && typeof linkedinPostTexto.focus === 'function') linkedinPostTexto.focus();
+      return;
+    }
+
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    var cert = linkedinModalCert;
+    linkedinModalSending = true;
+    // O post sai com o texto deste clique: editar durante a espera daria a impressão de ter mudado a publicação.
+    if (linkedinPostTexto) linkedinPostTexto.readOnly = true;
+    if (linkedinModalConfirmBtn) linkedinModalConfirmBtn.disabled = true;
+    setLinkedinModalEspera(null);
+    setLinkedinModalStatus('Abrindo a janela do LinkedIn...', '');
+
+    helper.publicarNoLinkedin({
+      cert: cert,
+      texto: texto,
+      pngBlob: linkedinModalPngBlob,
+      idToken: function () { return gate.idToken(); },
+      aoAguardar: function (cancelar) {
+        setLinkedinModalEspera(cancelar);
+        setLinkedinModalStatus('Autorize na janela do LinkedIn. Se você fechou a janela, clique em Cancelar e tente de novo.', '');
+        if (linkedinModalFecharBtn) linkedinModalFecharBtn.focus();
+      },
+      aoEnviar: function () {
+        if (seq !== sessionSeq || uid !== loadedUid) return;
+        setLinkedinModalEspera(null);
+        setLinkedinModalStatus('Enviando a publicação...', '');
+        if (linkedinModalBox) linkedinModalBox.focus();
+      }
+    }).then(function (res) {
+      if (seq !== sessionSeq || uid !== loadedUid) return;
+      if (res && res.ok) {
+        closeLinkedinModal(true);
+        showToast('Certificado publicado no LinkedIn.');
+        return;
+      }
+      setLinkedinModalStatus((res && res.erro) || 'Não foi possível publicar no LinkedIn. Use o compartilhamento comum.',
+        res && res.motivo === 'cancelado' ? '' : 'err');
+    }).finally(function () {
+      if (seq === sessionSeq && uid === loadedUid) {
+        linkedinModalSending = false;
+        if (linkedinPostTexto) linkedinPostTexto.readOnly = false;
+        setLinkedinModalEspera(null);
+        if (linkedinModalConfirmBtn && linkedinModalPngBlob) linkedinModalConfirmBtn.disabled = false;
+      }
+    });
   }
 
   function clearCursoState() {
@@ -1685,6 +2354,7 @@
     clearVinculosState();
     clearSalvosState();
     clearCursoState();
+    clearCertState();
     clearMateriaisState();
     clearEmailsState();
     syncProfileDependentTabs();
@@ -1702,6 +2372,21 @@
     if (lgpdModal && !lgpdModal.hidden) return lgpdModal;
     if (vinculoModal && !vinculoModal.hidden) return vinculoModal;
     return null;
+  }
+
+  // Mantém o Tab dentro da janela aberta. `itens` vem na ordem em que aparecem na tela.
+  function trapTab(e, box, itens) {
+    var focusables = itens.filter(function (el) { return el && !el.disabled; });
+    var active = d.activeElement;
+    var alvo = null;
+    if (focusables.length === 0) alvo = box;
+    else if (focusables.length === 1) alvo = focusables[0];
+    else if (focusables.indexOf(active) < 0) alvo = e.shiftKey ? focusables[focusables.length - 1] : focusables[0];
+    else if (e.shiftKey && active === focusables[0]) alvo = focusables[focusables.length - 1];
+    else if (!e.shiftKey && active === focusables[focusables.length - 1]) alvo = focusables[0];
+    else return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
   }
 
   function closeModal(restoreFocus) {
@@ -2983,6 +3668,7 @@
         return;
       }
       loadCursoProgresso(curso, uid);
+      if (certState === 'error' || certLoadedUid !== uid) loadCertificados(uid);
     });
   });
 
@@ -3144,11 +3830,11 @@
   if (lgpdCancelBtn) lgpdCancelBtn.addEventListener('click', function () { closeModal(true); });
   if (lgpdConfirmBtn) lgpdConfirmBtn.addEventListener('click', onConfirmLgpd);
 
-  if (lgpdModal) {
-    lgpdModal.addEventListener('click', function (e) {
-      if (e && e.target === lgpdModal) closeModal(true);
-    });
-  }
+    if (lgpdModal) {
+      lgpdModal.addEventListener('click', function (e) {
+        if (e && e.target === lgpdModal) closeModal(true);
+      });
+    }
 
   if (vinculoCancelBtn) vinculoCancelBtn.addEventListener('click', function () { closeVinculoModal(true); });
   if (vinculoConfirmBtn) vinculoConfirmBtn.addEventListener('click', onConfirmVinculoRemover);
@@ -3159,8 +3845,43 @@
     });
   }
 
-  d.addEventListener('keydown', function (e) {
-    if (!e) return;
+    if (certModalForm) certModalForm.addEventListener('submit', onSubmitCertModal);
+    if (certModalCancelBtn) certModalCancelBtn.addEventListener('click', function () { closeCertModal(true); });
+    if (certModal) {
+      certModal.addEventListener('click', function (e) {
+        if (e && e.target === certModal && !certModalSending) closeCertModal(true);
+      });
+    }
+
+    if (linkedinPostTexto) linkedinPostTexto.addEventListener('input', updateLinkedinCounter);
+    if (linkedinModalForm) linkedinModalForm.addEventListener('submit', onSubmitLinkedinModal);
+    if (linkedinModalFecharBtn) linkedinModalFecharBtn.addEventListener('click', dismissLinkedinModal);
+    if (linkedinModal) {
+      linkedinModal.addEventListener('click', function (e) {
+        if (e && e.target === linkedinModal && !linkedinModalSending) closeLinkedinModal(true);
+      });
+    }
+
+    d.addEventListener('keydown', function (e) {
+      if (!e) return;
+      if (certModal && !certModal.hidden) {
+        if (e.key === 'Escape' && !certModalSending) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          closeCertModal(true);
+        } else if (e.key === 'Tab') {
+          trapTab(e, certModalBox, [certNomeInput, certModalCancelBtn, certModalConfirmBtn]);
+        }
+        return;
+      }
+      if (linkedinModal && !linkedinModal.hidden) {
+        if (e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          dismissLinkedinModal();
+        } else if (e.key === 'Tab') {
+          trapTab(e, linkedinModalBox, [linkedinPostTexto, linkedinModalFecharBtn, linkedinModalFallbackLink, linkedinModalConfirmBtn]);
+        }
+        return;
+      }
     var openDlg = activeModal();
     if (!openDlg && e.key === 'Escape' && toastEl && !toastEl.hidden && toastHasFocus()) {
       if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -3179,30 +3900,7 @@
       if (isVinculoDlg) closeVinculoModal(true);
       else closeModal(true);
     } else if (e.key === 'Tab') {
-      var focusables = [];
-      if (cancelBtn && !cancelBtn.disabled) focusables.push(cancelBtn);
-      if (confirmBtn && !confirmBtn.disabled) focusables.push(confirmBtn);
-      if (focusables.length === 0) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (boxEl && typeof boxEl.focus === 'function') boxEl.focus();
-        return;
-      }
-      if (focusables.length === 1) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (typeof focusables[0].focus === 'function') focusables[0].focus();
-        return;
-      }
-      var active = d.activeElement;
-      if (focusables.indexOf(active) < 0) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        (e.shiftKey ? focusables[focusables.length - 1] : focusables[0]).focus();
-      } else if (e.shiftKey && active === focusables[0]) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        focusables[focusables.length - 1].focus();
-      } else if (!e.shiftKey && active === focusables[focusables.length - 1]) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        focusables[0].focus();
-      }
+      trapTab(e, boxEl, [cancelBtn, confirmBtn]);
     }
   });
 

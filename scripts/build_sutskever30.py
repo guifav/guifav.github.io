@@ -170,6 +170,8 @@ CSS = """
     .player img,.player iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
     .aula-login,.aula-status{font-size:13px;color:var(--text-secondary);margin-top:10px}
     .curso-progresso{font-size:13px;font-weight:650;color:var(--hl-text);margin-top:6px}
+    .curso-cert{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;font-size:13px;color:var(--text-secondary)}
+    .curso-cert .btn{padding:6px 12px;font-size:13px}
     .aula-assistida{color:var(--hl-text);font-weight:650}.aula-assistida::before{content:"\\2713\\00a0"}
     .ep.assistida .dur::before{content:"\\2713\\00a0";color:var(--hl-text);font-weight:700}
     .sr-assistida{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -272,6 +274,7 @@ def course_head(snap: dict, total: str, landing: bool) -> str:
           {name}
           <p class="sub">{E(SUB)}</p>
           <p class="curso-progresso" id="curso-progresso" role="status" hidden></p>
+          <div class="curso-cert" id="curso-certificado" hidden></div>
         </div>
         <div class="course-chips"><span class="pill">{NIVEL}</span><span class="pill">Gratuito</span><span class="pill">{len(snap['aulas'])} aulas</span><span class="pill">{total}</span></div>
       </header>

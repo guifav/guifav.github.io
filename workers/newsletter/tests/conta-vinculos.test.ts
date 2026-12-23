@@ -290,6 +290,11 @@ test('Cenário 1: duas contas com curso_inscricao, curso_email_envio, curso_prog
     VALUES ('conv-a', ?, 'material_download', 'guia', '[]', ?, 1)`).run(A, t1);
   s.db.prepare('INSERT INTO site_identities (uid, email, linked_at) VALUES (?, ?, ?)').run('UidA', A, t1);
 
+  // Certificados (#305): um de cada lado para o mesmo curso.
+  const insCert = s.db.prepare('INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insCert.run('CertDaContaP0000000001', 'chatgpt-no-dia-a-dia', P, 'Ana P', t1, t2, 1);
+  insCert.run('CertDaContaA0000000002', 'chatgpt-no-dia-a-dia', A, 'Ana Silva', t2, t3, 0);
+
   const tokP = await token(P);
   const tokA = await token(A);
 
@@ -320,6 +325,12 @@ test('Cenário 1: duas contas com curso_inscricao, curso_email_envio, curso_prog
   assert.deepEqual(bodyConf.adicionais, [{ email: A, confirmado_em: NOW_ISO }]);
   // Regra 4 nunca dispara email
   assert.equal(s.sent.length, 1);
+
+  // Certificados: os dois ficam com P, sem mudar código, nome ou visibilidade.
+  assert.deepEqual(
+    rows(s.db, 'certificado').map((c) => [c.codigo, c.email, c.nome, c.publico]).sort(),
+    [['CertDaContaA0000000002', P, 'Ana Silva', 0], ['CertDaContaP0000000001', P, 'Ana P', 1]],
+  );
 
   // Conferir Regra 1: chatgpt-no-dia-a-dia
   const ciChat = s.db.prepare('SELECT * FROM curso_inscricao WHERE curso = ? AND email = ?').get('chatgpt-no-dia-a-dia', P) as Record<string, unknown>;
@@ -1122,4 +1133,39 @@ test('Regressão Codex P2 #2 (rodada 4): escrita concorrente com união P->C em 
   assert.equal(raceCurso, true);
   assert.deepEqual(rows(sCurso.db, 'curso_inscricao').map((x) => x.email), [C]);
   assert.deepEqual(rows(sCurso.db, 'curso_progresso').map((x) => [x.email, x.aula]), [[C, 0], [C, 1]]);
+});
+
+test('#321 unir o único cadastro ao principal não transfere tentativas nem libera um segundo diário', async () => {
+  for (const etapa of ['autorizacao', 'transporte']) {
+    const s = setup();
+    const principal = 'principal@example.org';
+    const adicional = 'adicional@example.org';
+    s.db.prepare(`INSERT INTO curso_inscricao (curso,email,status,emails,fonte,criada_em,proxima_aula)
+      VALUES ('chatgpt-no-dia-a-dia',?,'active',1,'web_email_form',?,1)`).run(adicional, NOW_ISO);
+    if (etapa === 'autorizacao') s.env.RESEND_API_KEY = '';
+    await capturaErros(() => rodadaCurso(s.env, { ...s.deps, fetch: async () => new Response(null, { status: 503 }) }));
+    const [origem] = rows(s.db, 'curso_email_envio');
+    assert.equal(origem.chave.endsWith(':autorizar'), etapa === 'autorizacao');
+    assert.equal(origem.versao_email, 2);
+    assert.equal(origem.payload_sha256 === null, etapa === 'autorizacao');
+    s.env.RESEND_API_KEY = 're_teste';
+    const tok = await token(principal);
+    await s.run(reqJson('/conta/vinculos', 'POST', tok, { email: adicional }));
+    const link = extractLinkToken(s.sent[0]);
+    assert.equal((await s.run(reqJson('/conta/vinculos/confirmar', 'POST', tok, { token: link }))).status, 200);
+    const [reserva] = rows(s.db, 'curso_email_envio');
+    assert.equal(reserva.email, principal);
+    assert.equal(reserva.chave, origem.chave);
+    assert.equal(reserva.dia_envio, origem.dia_envio);
+    assert.equal(reserva.iniciado_em, null);
+    assert.equal(reserva.payload_sha256, null);
+    const antes = s.sent.length;
+    s.setNow(NOW + 600000);
+    await rodadaCurso(s.env, s.deps);
+    assert.equal(s.sent.length, antes);
+    s.setNow(NOW + 86400000);
+    await rodadaCurso(s.env, s.deps);
+    assert.equal(s.sent.length, antes + 1);
+    assert.deepEqual(s.sent[antes].to, [principal]);
+  }
 });

@@ -218,6 +218,8 @@ interface FakeUser {
   emailVerified?: boolean;
   photoURL?: string | null;
   getIdToken?: () => Promise<string>;
+  getIdTokenResult?: () => Promise<{ token: string; signInProvider?: string | null }>;
+  providerData?: { providerId: string }[];
 }
 
 type FakeIdbMode =
@@ -2973,12 +2975,282 @@ type Gate = {
   displayName: () => string | null;
   uid: () => string | null;
   idToken: () => Promise<string | null>;
+  idTokenResult: () => Promise<{ token: string; signInProvider: string | null } | null>;
 };
 const gateOf = (s: { win: Record<string, unknown> }) => s.win.guifavAuthGate as Gate;
 const boxGoogleBtn = (s: { body: El }) =>
   s.body.findAll((e) => e.attrs.role === 'dialog')[0]?.findAll((e) => e.tag === 'button' && e.textContent === 'Entrar com Google')[0] ?? null;
 const boxCancelBtn = (s: { body: El }) =>
   s.body.findAll((e) => e.attrs.role === 'dialog')[0]?.findAll((e) => e.tag === 'button' && e.textContent === 'Cancelar')[0] ?? null;
+
+const cursoTexto = '/cursos/chatgpt-no-dia-a-dia/';
+
+test('#321 login do curso respeita hidden em Tentar novamente com o SDK pronto', async () => {
+  const s = await setupAuth({ pathname: cursoTexto, consent: { v: 'denied', t: NOW }, initialUser: null });
+  const login = gateOf(s).require();
+  await flush();
+  const dialog = s.findClass('guifav-auth-dialog')!;
+  const buttons = dialog.findAll(e => e.tag === 'button');
+  const retry = buttons.find(e => e.textContent === 'Tentar novamente')!;
+  assert.equal(retry.hidden, true);
+  assert.equal(retry.attrs.class, 'guifav-auth-provider-btn');
+  assert.deepEqual(buttons.filter(b => !b.hidden && !b.disabled).map(b => b.textContent),
+    ['Entrar com Google', 'Entrar com LinkedIn', 'Cancelar']);
+  const css = s.head.findAll(e => e.attrs.id === 'guifav-auth-style')[0].textContent;
+  assert.ok(css.includes('.guifav-auth-provider-btn[hidden]{display:none}'),
+    'O estilo de hidden precisa vencer o display flex dos botões');
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(await login, false);
+  await s.advance(450);
+  assert.equal(s.findClass('guifav-auth-backdrop')!.hidden, true);
+});
+
+async function falhaNoLoginDoCabecalho() {
+  const opts: SetupOpts = { pathname: cursoTexto, consent: { v: 'denied', t: NOW }, initialUser: null, firebaseFail: true };
+  const s = await setupAuth(opts);
+  const entrar = s.findClass('guifav-auth-btn')!;
+  entrar.focus();
+  await s.click(entrar);
+  const caixa = s.findClass('guifav-auth-backdrop')!;
+  const status = s.findClass('guifav-auth-dialog-status')!;
+  const cancelar = boxCancelBtn(s)!;
+  const retry = s.body.findAll(e => e.tag === 'button' && e.textContent === 'Tentar novamente')[0];
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.disabled, false);
+  assert.equal(boxGoogleBtn(s)!.disabled, true);
+  assert.match(status.textContent, /tente novamente/i);
+  assert.doesNotMatch(status.textContent, /recarregue/i);
+  assert.ok(s.activeElement() === cancelar);
+  assert.equal(s.keydown('Tab'), true);
+  assert.ok(s.activeElement() === retry);
+
+  // Ao ocultar o controle focado ou a janela, o navegador pode devolver o foco ao body.
+  for (const el of [retry, caixa]) {
+    let hidden = el.hidden;
+    Object.defineProperty(el, 'hidden', {
+      get: () => hidden,
+      set(value: boolean) {
+        hidden = value;
+        if (value && el.contains(s.activeElement())) s.body.focus();
+      },
+    });
+  }
+  return { s, opts, entrar, caixa, status, cancelar, retry };
+}
+
+test('#321 login pelo cabeçalho mantém o foco na nova falha e Escape volta a Entrar', async () => {
+  const { s, entrar, caixa, cancelar, retry } = await falhaNoLoginDoCabecalho();
+  const tentativa = s.click(retry);
+  assert.equal(retry.hidden, true);
+  assert.ok(s.activeElement() === cancelar, 'Cancelar recebe o foco durante a tentativa');
+  await tentativa;
+  assert.equal(retry.hidden, false);
+  assert.ok(s.activeElement() === retry);
+  assert.equal(s.keydown('Escape'), true);
+  assert.equal(caixa.hidden, true);
+  assert.ok(s.activeElement() === entrar);
+});
+
+test('#321 login pelo cabeçalho orienta recarregar a página só após nova falha nas mesmas URLs', async () => {
+  const { s, status, retry } = await falhaNoLoginDoCabecalho();
+  const urls = s.firebaseImports.slice();
+  await s.click(retry);
+  assert.deepEqual(s.firebaseImports, [...urls, ...urls]);
+  assert.match(status.textContent, /recarregue a página/i);
+});
+
+test('#321 login pelo cabeçalho respeita Escape enquanto a nova tentativa carrega', async () => {
+  const { s, opts, entrar, caixa, retry } = await falhaNoLoginDoCabecalho();
+  opts.firebaseFail = false;
+  const tentativa = s.click(retry);
+  assert.equal(s.keydown('Escape'), true);
+  await tentativa;
+  assert.equal(caixa.hidden, true);
+  assert.ok(s.activeElement() === entrar);
+});
+
+test('#321 login pelo cabeçalho foca Google ao recuperar e Escape volta a Entrar', async () => {
+  const { s, opts, entrar, status, retry } = await falhaNoLoginDoCabecalho();
+  opts.firebaseFail = false;
+  await s.click(retry);
+  assert.equal(retry.hidden, true);
+  assert.equal(boxGoogleBtn(s)!.disabled, false);
+  assert.ok(s.activeElement() === boxGoogleBtn(s));
+  assert.equal(status.hidden, true);
+  assert.equal(s.keydown('Escape'), true);
+  assert.ok(s.activeElement() === entrar);
+});
+
+test('#321 login pelo cabeçalho recupera o foco se o SDK ficou pronto depois do prazo', async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const s = await setupAuth({ pathname: cursoTexto, initialUser: null, firebaseImportGate: promise });
+  const entrar = s.findClass('guifav-auth-btn')!;
+  s.body.focus();
+  await s.click(entrar);
+  await s.advance(15000);
+  assert.equal(s.keydown('Tab'), true);
+  const retry = s.activeElement()!;
+  assert.equal(retry.textContent, 'Tentar novamente');
+  resolve();
+  await flush();
+  await s.click(retry);
+  assert.equal(retry.hidden, true);
+  assert.ok(s.activeElement() === boxGoogleBtn(s));
+  assert.equal(s.findClass('guifav-auth-dialog-status')!.hidden, true);
+  assert.equal(s.keydown('Escape'), true);
+  assert.ok(s.activeElement() === entrar);
+});
+
+for (const falha of [true, false]) {
+  test(`#321 login pelo cabeçalho preserva o foco em outro controle após ${falha ? 'nova falha' : 'recuperação'}`, async () => {
+    const { s, opts, retry } = await falhaNoLoginDoCabecalho();
+    opts.firebaseFail = falha;
+    const tentativa = s.click(retry);
+    s.themeToggle!.focus();
+    await tentativa;
+    assert.equal(retry.hidden, !falha);
+    assert.ok(s.activeElement() === s.themeToggle);
+    assert.equal(s.keydown('Escape'), true);
+    assert.ok(s.activeElement() === s.themeToggle);
+  });
+}
+
+for (const v of ['granted', 'denied'] as const) {
+  test(`#321 abertura do curso com cookies ${v} dispensa Firebase e GIS até o login`, async () => {
+    const consent = { v, t: NOW - 1000 };
+    for (const pathname of [cursoTexto, cursoTexto + 'dia/week-1-day-0/', cursoTexto + 'sandbox/']) {
+      const s = await setupAuth({ pathname, consent, initialUser: null });
+      assert.equal(await gateOf(s).ready(), false);
+      const custo = () => [s.firebaseImports.length, s.gisScripts().length];
+      assert.deepEqual(custo(), [0, 0], pathname);
+      await s.emitConsent('denied');
+      await s.emitStorage('consent-v1', JSON.stringify({ v: 'granted', t: NOW }));
+      assert.deepEqual(custo(), [0, 0]);
+      const login = gateOf(s).require();
+      await flush();
+      assert.deepEqual(custo(), [2, 0]);
+      assert.ok(boxGoogleBtn(s));
+      await s.click(boxCancelBtn(s)!);
+      assert.equal(await login, false);
+    }
+  });
+
+  test(`#321 outros cursos mantêm Firebase e One Tap com cookies ${v}`, async () => {
+    for (const pathname of ['/cursos/sutskever-30/', '/cursos/chatgpt-no-dia-a-dia-extra/']) {
+      const s = await setupAuth({ pathname, consent: { v, t: NOW }, initialUser: null });
+      assert.deepEqual([s.firebaseImports.length, s.gisScripts().length], [2, 1]);
+      await s.finishGisLoad();
+      assert.equal(s.oneTapPrompts.length, 1);
+    }
+  });
+}
+
+test('#321 o curso restaura as duas persistências do Firebase e o login de outra aba', async () => {
+  for (const idbMode of ['session', 'missing'] as const) {
+    const local = new Storage();
+    if (idbMode === 'missing') local.setItem(IDB_USER_KEY, JSON.stringify({ uid: UID }));
+    const s = await setupAuth({ pathname: cursoTexto, local, idbMode, initialUser: makeUser() });
+    assert.equal(await gateOf(s).ready(), true);
+    assert.equal(gateOf(s).uid(), UID);
+    assert.equal(await gateOf(s).require(), true);
+    assert.equal(s.signInPopupCalls.length, 0);
+    assert.equal(s.gisScripts().length, 0);
+  }
+  const tab = await setupAuth({ pathname: cursoTexto, consent: { v: 'denied', t: NOW }, initialUser: makeUser() });
+  assert.equal(await gateOf(tab).ready(), false);
+  await tab.emitStorage('heating-login-v1', JSON.stringify({ t: NOW }));
+  assert.equal(await gateOf(tab).ready(), true);
+  assert.equal(gateOf(tab).uid(), UID);
+});
+
+test('#321 o curso limpa o identificador de uma sessão encerrada e respeita a recusa sem SDK', async () => {
+  const s = await setupAuth({ pathname: cursoTexto, consent: { v: 'granted', t: NOW }, initialUser: null,
+    heatingLink: linkOk(NOW), heatingUid: { uid: UID, t: NOW } });
+  assert.equal(s.local.getItem('heating-uid-v1'), null);
+  assert.deepEqual(s.gtagCalls, [['set', { user_id: null }]]);
+  assert.equal(s.gisScripts().length, 0);
+  const tab = await setupAuth({ pathname: cursoTexto });
+  tab.local.setItem('heating-uid-v1', JSON.stringify({ uid: UID, t: NOW }));
+  await tab.emitConsent('denied');
+  assert.equal(tab.local.getItem('heating-uid-v1'), null);
+  assert.deepEqual(tab.gtagCalls, [['set', { user_id: null }]]);
+  assert.equal(tab.firebaseImports.length, 0);
+});
+
+for (const via of ['guifav-consent', 'storage'] as const) {
+  const aceitar = (s: Awaited<ReturnType<typeof setupAuth>>) => via === 'guifav-consent'
+    ? s.emitConsent('granted')
+    : s.emitStorage('consent-v1', JSON.stringify({ v: 'granted', t: NOW }));
+
+  test(`#321 Sim via ${via} no curso só libera sinais após confirmar a saída da conta`, async () => {
+    const local = new Storage();
+    const marca = JSON.stringify({ t: NOW - 1000 });
+    local.setItem('heating-login-v1', marca);
+    const s = await setupAuth({ pathname: cursoTexto, local });
+    assert.equal(s.firebaseImports.length, 0);
+    await aceitar(s);
+    assert.equal(s.initializeAuthCalls.length, 1);
+    assert.equal(local.getItem('heating-login-v1'), marca);
+    const limpeza = via === 'storage' ? [['set', { user_id: null }]] : [];
+    assert.deepEqual(s.gtagCalls, limpeza);
+
+    await s.emitAuth(null);
+    assert.equal(local.getItem('heating-login-v1'), null);
+    assert.deepEqual(s.gtagCalls, [
+      ...limpeza,
+      ['consent', 'update', AD_CONSENT_GRANTED],
+      ['set', 'allow_google_signals', true],
+      ['set', 'allow_ad_personalization_signals', true],
+    ]);
+    assert.equal(s.fetchCalls.length, 0);
+    assert.equal(s.gisScripts().length, 0);
+  });
+
+  test(`#321 Sim via ${via} no curso confere o UID pendente e mantém sinais bloqueados com vínculo ativo`, async () => {
+    const s = await setupAuth({ pathname: cursoTexto, heatingLink: linkOk(NOW), initialUser: null });
+    s.local.setItem('heating-uid-v1', JSON.stringify({ uid: UID, t: NOW }));
+    await aceitar(s);
+    assert.equal(s.initializeAuthCalls.length, 1);
+    assert.equal(s.local.getItem('heating-uid-v1'), null);
+    assert.deepEqual(s.gtagCalls, []);
+    assert.equal(s.fetchCalls.length, 0);
+  });
+
+  test(`#321 Sim via ${via} sem marcas nem sessão adia o login só no curso`, async () => {
+    for (const pathname of [cursoTexto, '/blog/']) {
+      const s = await setupAuth({ pathname, initialUser: null });
+      assert.equal(s.firebaseImports.length, 0);
+      await aceitar(s);
+      assert.deepEqual([s.firebaseImports.length, s.gisScripts().length], pathname === cursoTexto ? [0, 0] : [2, 1]);
+    }
+  });
+}
+
+test('#321 provedor e token vêm juntos da sessão da conta vinculada e expiram na troca', async () => {
+  const s = await setupAuth({ pathname: cursoTexto, idbMode: 'session' });
+  const gate = gateOf(s);
+  const providerData = [{ providerId: 'google.com' }, { providerId: 'oidc.linkedin' }];
+  for (const signInProvider of ['oidc.linkedin', 'google.com', undefined]) {
+    await s.emitAuth(makeUser({ providerData, getIdTokenResult: async () => ({ token: 'atual', signInProvider }) }));
+    const result = await gate.idTokenResult();
+    assert.equal(result?.token, 'atual');
+    assert.equal(result?.signInProvider, signInProvider ?? null);
+  }
+  let release!: (r: { token: string; signInProvider: string }) => void;
+  await s.emitAuth(makeUser({ getIdTokenResult: () => new Promise(resolve => { release = resolve; }) }));
+  const pending = gate.idTokenResult();
+  await s.emitAuth(makeUser({ uid: 'OutraConta' }));
+  release({ token: 'anterior', signInProvider: 'google.com' });
+  assert.equal(await pending, null);
+  await s.emitAuth(makeUser({ tenantId: 'outro', getIdTokenResult: async () => ({ token: 'fora' }) }));
+  assert.equal(await gate.idTokenResult(), null);
+  await s.emitAuth(makeUser({ providerData }));
+  const fallback = await gate.idTokenResult();
+  assert.equal(fallback?.token, await gate.idToken());
+  assert.equal(fallback?.signInProvider, null);
+  await s.emitAuth(makeUser({ getIdToken: undefined }));
+  assert.equal(await gate.idTokenResult(), null);
+});
 
 test('#221: guifavAuthGate existe em guifav.dev, avisa a página pelo evento guifav-auth-gate e não existe fora de guifav.dev nem em /admin', async () => {
   const eventos: string[] = [];
