@@ -32,12 +32,14 @@ async function avisar(env: Env, deps: Clock, email: string) {
   const body = await mensagem(env, email);
   let when = '';
   // Uma só escrita confere a inscrição e reserva a tentativa. Sem ela, nada sai.
+  // O aviso não depende do progresso: com os 31 bits ligados, marcar uma aula não
+  // cancela a repetição. Mudar a opção de emails ainda cancela (0029).
   const resultado = await enviarResend(env, deps, email, AVISO, body, async () => {
     const now = deps.now();
     when = iso(now);
     const r = await env.DB.prepare(`INSERT INTO curso_email_envio AS e
-      (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,opcao_versao,versao_email)
-      SELECT i.curso,i.email,?,'reservado',1,?,?,i.opcao_versao,${VERSAO} FROM curso_inscricao i
+      (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,opcao_versao,versao_email,aulas_marcadas)
+      SELECT i.curso,i.email,?,'reservado',1,?,?,i.opcao_versao,${VERSAO},2147483647 FROM curso_inscricao i
       WHERE i.email=? AND ${ELEGIVEL} AND ${PERMITIDO}
       ON CONFLICT(curso,email,chave) DO UPDATE SET
         estado='reservado', tentativas=e.tentativas+1, atualizado_em=excluded.atualizado_em

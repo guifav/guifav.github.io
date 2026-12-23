@@ -238,7 +238,8 @@ o envio, o Worker retoma a chave original na mesma linha, sem alterar
 Com 31 aulas, a inscrição passa a `completed` com `emails=0` também quando
 a entrega se esgota, expira ou perde a validade por mudança de opção.
 A rodada normal recupera inscrições antigas nessas condições sem registrar
-um envio fictício.
+um envio fictício. Quem se descadastrou ou tem email inválido mantém esse
+estado mesmo com as 31 aulas, para a saída nunca se perder.
 
 A limpeza mantém os diários por 30 dias mesmo com o envio desligado.
 A reserva do diário

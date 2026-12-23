@@ -142,7 +142,7 @@ test('descadastro após falhas nas 31 aulas impede novas tentativas e encerra se
   s.avancar(LEASE + 1);
   await s.rodada();
   const [i] = s.inscricoes();
-  assert.deepEqual([i.status, i.emails, i.ultimo_email_em], ['completed', 0, null]);
+  assert.deepEqual([i.status, i.emails, i.ultimo_email_em], ['unsubscribed', 0, null]);
   assert.equal(s.mensagens.length, 31);
   assert.deepEqual(s.envios(), falhas.map(e => ({
     ...e, iniciado_em: null, aulas_marcadas: null, dia_id: null, dados_aula: null, payload_sha256: null,
@@ -726,7 +726,7 @@ test('uma prática durante o envio preserva a data de entrega sem avançar a seq
   assert.equal(i.status, 'active');
 });
 
-test('conclusão silenciosa após saída, inclusive se só a rodada detectar as 31 aulas', async () => {
+test('31 aulas depois da saída não geram email nem apagam o descadastro, inclusive se só a rodada detectar', async () => {
   for (const cron of [false, true]) {
     const s = montar();
     s.inscrever();
@@ -736,7 +736,7 @@ test('conclusão silenciosa após saída, inclusive se só a rodada detectar as 
       s.raw.prepare('INSERT INTO curso_progresso VALUES (?,?,?,?,?)').run(CHATGPT,um,31,'Conta1',new Date(START).toISOString());
       await s.rodada();
     } else await s.aula(31);
-    assert.equal(s.inscricoes()[0].status, 'completed');
+    assert.equal(s.inscricoes()[0].status, 'unsubscribed');
     assert.equal(s.inscricoes()[0].emails, 0);
     assert.equal(s.mensagens.length, 0);
   }

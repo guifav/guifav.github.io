@@ -4,8 +4,8 @@ import { d1, rows, capturaErros } from './d1.ts';
 import { entrypoint, handle, type Env } from '../src/index.ts';
 import { AVISO, rodadaAviso } from '../src/curso-aviso.ts';
 import { CURSO_URL } from '../src/curso-email.ts';
-import { rodadaCurso } from '../src/curso-envio.ts';
-import { CHATGPT, cursoEsquecidoHmac, pararCurso } from '../src/curso-estado.ts';
+import { prepararAula, rodadaCurso } from '../src/curso-envio.ts';
+import { CHATGPT, cursoEsquecidoHmac, guardaCurso, pararCurso } from '../src/curso-estado.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 
 const START = Date.UTC(2026, 11, 28, 12);
@@ -36,7 +36,10 @@ function montar(modo?: string) {
   const inscrever = (email: string, status = 'churned', emails = 0, criada = '2026-05-18T10:00:00.000Z') =>
     raw.prepare(`INSERT INTO curso_inscricao(curso,email,uid,criada_em,fonte,status,emails) VALUES (?,?,?,?,'site',?,?)`)
       .run(CHATGPT, email, 'Conta' + email.replace(/\W/g, ''), criada, status, emails);
-  return { env, deps, raw, mensagens, inscrever,
+  const marcar = (email: string, aula: number) =>
+    raw.prepare('INSERT INTO curso_progresso(curso,email,aula,uid,assistida_em) VALUES (?,?,?,?,?)')
+      .run(CHATGPT, email, aula, 'Conta' + email.replace(/\W/g, ''), new Date(ms).toISOString());
+  return { env, deps, raw, mensagens, inscrever, marcar,
     rodada: () => rodadaAviso(env, deps), avancar: (n = RODADA) => ms += n,
     responder: (fn: typeof resposta) => resposta = fn,
     para: () => mensagens.map(m => m.para).sort(),
@@ -96,6 +99,25 @@ test('inscritos: sai uma vez para cada um, fora quem saiu, voltou como inválido
   assert.deepEqual(rows(s.raw, 'curso_inscricao'), antes);
 });
 
+test('quem saiu ou tem email inválido continua fora depois de marcar as 31 aulas, no cron e no site', async () => {
+  for (const status of ['unsubscribed', 'bounced']) for (const pelaConta of [false, true]) {
+    const s = montar('inscritos');
+    const email = 'a@example.org';
+    s.inscrever(email, status);
+    for (let aula = 1; aula <= 31; aula++) {
+      if (aula === 31 && pelaConta) {
+        const guard = await guardaCurso(email, s.env);
+        await s.env.DB.batch!(prepararAula(s.env, email, 31, new Date(START).toISOString(), guard, false));
+      }
+      s.marcar(email, aula);
+    }
+    await rodadaCurso(s.env, s.deps);
+    await s.rodada();
+    assert.equal(s.mensagens.length, 0, status);
+    assert.equal((rows(s.raw, 'curso_inscricao')[0] as any).status, status);
+  }
+});
+
 test('cada rodada atende 20 pessoas, sem contar as bloqueadas', async () => {
   const s = montar('inscritos');
   for (let n = 10; n < 35; n++) s.inscrever(`p${n}@example.org`);
@@ -130,6 +152,22 @@ test('falha repete com a mesma chave e o mesmo corpo, até quatro vezes e só na
   t.responder(() => new Response('{}'));
   await t.rodada();
   assert.equal(t.mensagens.length, 1);
+});
+
+test('aula marcada depois de uma falha não cancela a repetição, mas a saída cancela', async () => {
+  for (const saiu of [false, true]) {
+    const s = montar('inscritos');
+    s.inscrever('a@example.org');
+    s.responder(() => new Response(null, { status: 503 }));
+    await capturaErros(s.rodada);
+    s.marcar('a@example.org', 5);
+    if (saiu) await pararCurso(s.env, 'a@example.org', new Date(START + 1000).toISOString(), 'unsubscribed');
+    s.responder(() => new Response('{}'));
+    s.avancar();
+    await s.rodada();
+    assert.equal(s.mensagens.length, saiu ? 1 : 2);
+    assert.equal(new Set(s.mensagens.map(m => m.id + m.bytes)).size, 1);
+  }
 });
 
 test('conflito de idempotência encerra a tentativa sem repetir', async () => {
