@@ -5,6 +5,7 @@
 // (GET|POST|PATCH /conta/certificados, #305), lê a edição mais recente do AI Intelligence Radar (/radar/rss.xml via
 // DOMParser seguro), envia materiais por email (GET /conta/materiais e POST /conta/material) e gerencia preferências de
 // email (GET|PUT /conta/emails) e une contas de emails diferentes (GET|POST|DELETE /conta/vinculos).
+// Cada gravação leva no cabeçalho a conta que as leituras devolveram, exceto material e emails (#350).
 // O email principal exibido no perfil vem de GET /conta/perfil; o email de login usado em Materiais e Emails vem de GET /conta/vinculos (nunca de auth.js).
 (function () {
   var d = document;
@@ -296,6 +297,13 @@
   var emailsErrorMsg = '';
   var emailsMutOp = null;
 
+  // Conta que a tela mostra, como o servidor a devolve em cada leitura. Fica só na memória e volta no cabeçalho das
+  // gravações: se o login já resolve para outra conta, o servidor recusa (409 conta_mudou) em vez de gravar nela (#350).
+  var contaTela = '';
+  var ROTAS_SEM_CONTA = [MATERIAL_URL, EMAILS_URL];
+  var CONTA_MUDOU_MSG = 'A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.';
+  var CONTA_RELIDA_MSG = 'A conta deste login mudou. Os dados na tela foram atualizados.';
+
   var VINCULO_MAX_ADICIONAIS = 3;
   var vinculosReqSeq = 0;
   var vinculosLoadedUid = null;
@@ -481,6 +489,20 @@
   function parseJsonSafe(res) {
     if (!res || typeof res.json !== 'function') return Promise.resolve(null);
     return Promise.resolve(res.json()).catch(function () { return null; });
+  }
+
+  function temConta(data) {
+    return Boolean(data && typeof data.conta === 'string' && data.conta);
+  }
+
+  // Chamada só com a leitura já conferida (mesma sessão e pedido atual). A primeira define a conta da tela; uma leitura
+  // de outra conta não entra ao lado dos dados da anterior: a tela relê tudo.
+  function conferirConta(data, uid) {
+    if (!contaTela) contaTela = data.conta;
+    if (data.conta === contaTela) return true;
+    relerConta(uid);
+    showToast(CONTA_RELIDA_MSG);
+    return false;
   }
 
   function formatShortDate(iso) {
@@ -906,11 +928,12 @@
         if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
           if (reqSeq !== certReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-          if (!res || !res.ok || !data || !Array.isArray(data.certificados)) {
+          if (!res || !res.ok || !temConta(data) || !Array.isArray(data.certificados)) {
             certState = 'error';
             renderCursosProgress();
             return;
           }
+          if (!conferirConta(data, uid)) return;
           certList = data.certificados;
           certLinkedinAtivo = Boolean(data.linkedin_publicacao_ativa);
           certLoadedUid = uid;
@@ -1242,6 +1265,7 @@
       cert: cert,
       texto: texto,
       pngBlob: linkedinModalPngBlob,
+      conta: contaTela,
       idToken: function () { return gate.idToken(); },
       aoAguardar: function (cancelar) {
         setLinkedinModalEspera(cancelar);
@@ -1259,6 +1283,10 @@
       if (res && res.ok) {
         closeLinkedinModal(true);
         showToast('Certificado publicado no LinkedIn.');
+        return;
+      }
+      if (res && res.motivo === 'conta_mudou') {
+        aoMudarConta(uid);
         return;
       }
       setLinkedinModalStatus((res && res.erro) || 'Não foi possível publicar no LinkedIn. Use o compartilhamento comum.',
@@ -1308,7 +1336,8 @@
       });
       var data = await parseJsonSafe(res);
       if (!current()) return;
-      if (!res || !res.ok || !data || !Array.isArray(data.aulas)) throw new Error('progresso');
+      if (!res || !res.ok || !temConta(data) || !Array.isArray(data.aulas)) throw new Error('progresso');
+      if (!conferirConta(data, uid)) return;
       curso.summary = summarizeCurso(curso, data);
       curso.state = 'loaded';
     } catch (_) {
@@ -2260,7 +2289,7 @@
           var valid = Boolean(
             res
             && res.ok
-            && data
+            && temConta(data)
             && typeof data.principal === 'string'
             && data.principal.trim()
             && typeof data.login === 'string'
@@ -2282,6 +2311,7 @@
             syncProfileDependentTabs();
             return;
           }
+          if (!conferirConta(data, uid)) return;
           var adicionais = [];
           for (var i = 0; i < data.adicionais.length; i++) {
             var it = data.adicionais[i];
@@ -2341,6 +2371,7 @@
   }
 
   function clearPersonalData() {
+    contaTela = '';
     currentProfile = { email: '', name: '', role: '', company: '', company_website: '' };
     if (greetingEl) greetingEl.textContent = 'Minha conta';
     if (emailEl) emailEl.textContent = '';
@@ -2810,7 +2841,7 @@
         var res = pair[0];
         return parseJsonSafe(res).then(function (data) {
           if (reqSeq !== salvosReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-          if (!res || !res.ok || !data || !Array.isArray(data.salvos)) {
+          if (!res || !res.ok || !temConta(data) || !Array.isArray(data.salvos)) {
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
               : (res && res.status === 401
@@ -2819,6 +2850,7 @@
             showSalvosError(errMsg);
             return;
           }
+          if (!conferirConta(data, uid)) return;
           salvosItems = sortSalvos(data.salvos);
           salvosLoadedUid = uid;
           salvosLoading = false;
@@ -3206,7 +3238,7 @@
         if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
           if (reqSeq !== profileReqSeq || seq !== sessionSeq || uid !== loadedUid || !gate || !gate.logged()) return;
-          if (!res || !res.ok || !data || typeof data.email !== 'string' || !data.email.trim()) {
+          if (!res || !res.ok || !temConta(data) || typeof data.email !== 'string' || !data.email.trim()) {
             var errMsg = (data && typeof data.erro === 'string' && data.erro)
               ? data.erro
               : (res && res.status === 401
@@ -3215,6 +3247,7 @@
             showProfileError(errMsg);
             return;
           }
+          if (!conferirConta(data, uid)) return;
           currentProfile = {
             email: data.email.trim(),
             name: typeof data.name === 'string' ? data.name : '',
@@ -3381,6 +3414,11 @@
   // Gravações já enviadas e ainda sem resposta. Remover o próprio login troca a conta por trás da mesma sessão:
   // uma gravação que chegasse ao servidor depois da remoção cairia na conta recém-separada.
   function enviarGravacao(url, init) {
+    var seq = sessionSeq;
+    var uid = loadedUid;
+    if (ROTAS_SEM_CONTA.indexOf(url) < 0) {
+      init.headers['x-conta-esperada'] = contaTela;
+    }
     var envio = Promise.resolve(w.fetch(url, init));
     var fim = function () {
       var i = gravacoesPendentes.indexOf(envio);
@@ -3388,7 +3426,27 @@
     };
     gravacoesPendentes.push(envio);
     envio.then(fim, fim);
-    return envio;
+    return envio.then(function (res) {
+      if (!res || res.status !== 409) return res;
+      return parseJsonSafe(res).then(function (data) {
+        // A sessão muda aqui: quem pediu a gravação para sozinho, sem reenviar.
+        if (data && data.codigo === 'conta_mudou' && seq === sessionSeq && uid === loadedUid) aoMudarConta(uid);
+        return { ok: false, status: 409, json: function () { return Promise.resolve(data); } };
+      });
+    });
+  }
+
+  // O servidor recusou a gravação porque a conta deste login já não é a da tela.
+  function aoMudarConta(uid) {
+    var proprioLogin = vinculosRemoving && vinculosData && vinculoRemoveTarget === vinculosData.login;
+    if (proprioLogin) {
+      recarregarAposRemocao(uid, vinculoRemoveTarget, CONTA_MUDOU_MSG);
+      return;
+    }
+    relerConta(uid);
+    showToast(CONTA_MUDOU_MSG);
+    var aba = typeof d.querySelector === 'function' ? d.querySelector('.conta-tabs a[aria-current="page"]') : null;
+    if (aba && typeof aba.focus === 'function') aba.focus();
   }
 
   // true quando todas terminaram; false se alguma passou do prazo (aí a remoção não é enviada).
@@ -3404,10 +3462,8 @@
     });
   }
 
-  // Depois de tentar remover o próprio login, só o servidor sabe qual é a conta atual: a remoção pode ter valido
-  // mesmo sem resposta. Limpa a tela e relê perfil e vínculos; "Salvar" só volta com o perfil confirmado.
-  function recarregarAposRemocao(uid, targetEmail, errMsg) {
-    var okMsg = 'Email removido. Você está agora na conta separada de ' + targetEmail + ', sem os dados unidos.';
+  // Limpa a tela e relê perfil e vínculos da mesma sessão; "Salvar" só volta com o perfil confirmado.
+  function relerConta(uid) {
     sessionSeq += 1;
     profileReqSeq += 1;
     profileLoaded = false;
@@ -3418,11 +3474,20 @@
     vinculosRemoving = false;
     if (saveBtn) saveBtn.disabled = true;
     clearPersonalData();
+    closeModal(true);
     closeVinculoModal(true);
-    if (!errMsg) showToast(okMsg);
-    var seq = sessionSeq;
     loadProfile(uid);
-    loadVinculos(uid).then(function () {
+    return loadVinculos(uid);
+  }
+
+  // Depois de tentar remover o próprio login, só o servidor sabe qual é a conta atual: a remoção pode ter valido
+  // mesmo sem resposta.
+  function recarregarAposRemocao(uid, targetEmail, errMsg) {
+    var okMsg = 'Email removido. Você está agora na conta separada de ' + targetEmail + ', sem os dados unidos.';
+    var releitura = relerConta(uid);
+    var seq = sessionSeq;
+    if (!errMsg) showToast(okMsg);
+    releitura.then(function () {
       if (!errMsg || seq !== sessionSeq || uid !== loadedUid) return;
       if (vinculosState === 'loaded' && vinculosData && vinculosData.principal === targetEmail) showToast(okMsg);
       else if (vinculosState === 'loaded' && vinculosFormEl && !vinculosFormEl.hidden) setVinculosFormStatus(errMsg, 'err');

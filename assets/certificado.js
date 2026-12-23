@@ -477,6 +477,10 @@
     if (!o.pngBlob) {
       return Promise.resolve({ ok: false, motivo: 'imagem_ausente', fallback: true, erro: 'Não foi possível gerar a imagem PNG do certificado.' });
     }
+    // Conta que a tela mostrou: o Worker recusa a publicação se este login já resolver para outra (#350).
+    if (!o.conta) {
+      return Promise.resolve({ ok: false, motivo: 'sessao_expirada', fallback: false, erro: 'Sua sessão expirou. Entre novamente para publicar.' });
+    }
 
     var state = typeof o.stateFn === 'function' ? o.stateFn() : gerarState();
     var openPopup = o.openPopup || (root && typeof root.open === 'function' ? function (u, n, f) { return root.open(u, n, f); } : null);
@@ -601,7 +605,7 @@
           enviado = true;
           return fetchFn(CERTIFICADOS_API + '/' + encodeURIComponent(cert.codigo) + '/publicar', {
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + tok },
+            headers: { Authorization: 'Bearer ' + tok, 'x-conta-esperada': o.conta },
             body: fd
           }).then(function (res) {
             return Promise.resolve(res && typeof res.json === 'function' ? res.json() : null)
@@ -609,6 +613,10 @@
               .then(function (body) {
                 if (res && res.ok && body && body.ok) {
                   finish({ ok: true, post_id: body.post_id || '' });
+                  return;
+                }
+                if (res && res.status === 409 && body && body.codigo === 'conta_mudou') {
+                  finish({ ok: false, motivo: 'conta_mudou', fallback: false, erro: body.erro });
                   return;
                 }
                 var semConfirmacao = res && (res.ok || res.status === 504 || (!body && res.status >= 500));

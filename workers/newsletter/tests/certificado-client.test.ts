@@ -62,16 +62,17 @@ function makeChannel(emitOnCreate: (emit: (msg: unknown) => void) => void, poste
 /** Publicação com janela, canal e Worker controlados pelo teste. */
 function abrirFluxo(opts: Record<string, unknown> = {}) {
   const posted: unknown[] = [];
-  const s = { posts: 0, fases: [] as string[], fechou: 0, posted, emitir: (_m: unknown) => {}, cancelar: () => {}, res: null as Record<string, unknown> | null };
+  const s = { posts: 0, contas: [] as unknown[], janelas: 0, fases: [] as string[], fechou: 0, posted, emitir: (_m: unknown) => {}, cancelar: () => {}, res: null as Record<string, unknown> | null };
   const fluxo = certMod.publicarNoLinkedin({
-    cert: CERT, texto: 'Post', pngBlob: PNG_BLOB, idToken: async () => 'tok', stateFn: () => 'State_Certo_1234567890',
-    openPopup: () => ({ closed: true, close: () => { s.fechou += 1; } }),
+    cert: CERT, texto: 'Post', pngBlob: PNG_BLOB, conta: 'conta-teste', idToken: async () => 'tok', stateFn: () => 'State_Certo_1234567890',
+    openPopup: () => { s.janelas += 1; return { closed: true, close: () => { s.fechou += 1; } }; },
     BroadcastChannelCtor: makeChannel((emit) => { s.emitir = emit; }, posted),
     aoAguardar: (c: () => void) => { s.fases.push('aguardar'); s.cancelar = c; },
     aoEnviar: () => { s.fases.push('enviar'); },
     ...opts,
-    fetchFn: async () => {
+    fetchFn: async (_url: string, init: RequestInit) => {
       s.posts += 1;
+      s.contas.push((init.headers as Record<string, string>)['x-conta-esperada']);
       return (opts.fetchFn as (() => Promise<Response>) | undefined)?.() ?? new Response('{"ok":true,"post_id":"p1"}', { status: 201 });
     },
   }).then((x) => { s.res = x; return x; });
@@ -168,6 +169,7 @@ test('permissão negada e popup bloqueado não chamam o Worker e levam ao compar
     cert: CERT,
     texto: 'Meu certificado',
     pngBlob: PNG_BLOB,
+    conta: 'conta-teste',
     idToken: async () => 'id-token-teste',
     stateFn: () => 'State_1234567890abcdef',
     openPopup: () => null,
@@ -187,6 +189,7 @@ test('permissão negada e popup bloqueado não chamam o Worker e levam ao compar
     cert: CERT,
     texto: 'Meu certificado',
     pngBlob: PNG_BLOB,
+    conta: 'conta-teste',
     idToken: async () => 'id-token-teste',
     stateFn: () => 'State_1234567890abcdef',
     openPopup: () => ({ closed: false }),
@@ -218,6 +221,7 @@ test('state igual + code envia FormData ao Worker e trata 201 e 504 timeout', as
     cert: CERT,
     texto: 'Post aprovado',
     pngBlob: PNG_BLOB,
+    conta: 'conta-teste',
     idToken: async () => 'id-token-ok',
     stateFn: () => 'State_Ok_1234567890',
     openPopup: () => ({ closed: false }),
@@ -247,6 +251,7 @@ test('state igual + code envia FormData ao Worker e trata 201 e 504 timeout', as
     cert: CERT,
     texto: 'Post aprovado',
     pngBlob: PNG_BLOB,
+    conta: 'conta-teste',
     idToken: async () => 'id-token-ok',
     stateFn: () => 'State_Time_1234567890',
     openPopup: () => ({ closed: false }),
@@ -291,4 +296,26 @@ test('texto sugerido do ChatGPT no dia a dia cita o curso certo e termina no end
   assert.match(post, /^Concluí o curso ChatGPT no dia a dia, do Guilherme Favaron, com 31 aulas/);
   assert.doesNotMatch(post, /Sutskever/);
   assert.ok(post.endsWith(`Certificado: ${CERT.url}`));
+});
+
+test('#350: a publicação leva a conta da tela; recusada, diz que a conta mudou e não que o post pode ter saído', async () => {
+  const s = abrirFluxo({ fetchFn: async () => new Response(JSON.stringify({ ok: false, codigo: 'conta_mudou', erro: 'mudou' }), { status: 409 }) });
+  await micro();
+  s.emitir(AUTORIZADO);
+  await s.fluxo;
+  assert.deepEqual([s.contas, s.res], [['conta-teste'], { ok: false, motivo: 'conta_mudou', fallback: false, erro: 'mudou' }]);
+
+  const outro = abrirFluxo({ fetchFn: async () => new Response(JSON.stringify({ ok: false, erro: 'Curso removido.' }), { status: 409 }) });
+  await micro();
+  outro.emitir(AUTORIZADO);
+  await outro.fluxo;
+  assert.equal(outro.res!.motivo, 'api_erro');
+});
+
+test('#350: sem a conta da tela, nem a janela do LinkedIn abre', async () => {
+  for (const conta of [undefined, '']) {
+    const s = abrirFluxo({ conta });
+    await s.fluxo;
+    assert.deepEqual([s.res!.motivo, s.janelas, s.posts], ['sessao_expirada', 0, 0]);
+  }
 });

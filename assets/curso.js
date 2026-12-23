@@ -32,6 +32,8 @@
 //   - logado, a página lê o GET /curso/progresso e marca as aulas assistidas na lista (classe assistida e
 //     " (assistida)" para leitor de tela), mostra "Aula assistida" na aula aberta e "N de M aulas assistidas" no
 //     topo do curso. Sem conta, ou depois de sair, nada disso aparece. Troca de conta lê de novo.
+//   - conta (#350): cada envio leva a conta que a leitura do progresso devolveu e espera por ela. Se o servidor responder
+//     409 conta_mudou, a página relê o progresso e não reenvia nada: o que foi visto antes não vale para a outra conta.
 // - Abertura do curso (decisão do Gui de 30/11): capa estática (#curso-capa, com data-curso) no lugar do player. Lá o
 //   script só lê o progresso da pessoa logada (lista e contador); sem vídeo, sem inscrição e sem ouvir mensagens.
 (function () {
@@ -67,6 +69,8 @@
   var eps = progressOn ? d.querySelectorAll('a[data-aula-num]') : [];
   var progressFor = null; // uid cujo progresso está na tela (ou sendo lido)
   var progressSeq = 0;
+  var conta = ''; // conta do progresso na tela, como o servidor a devolve; só na memória
+  var progressRead = null; // Promise da leitura em andamento
   var enrolled = false;
   var enrollDone = null; // Promise do POST da inscrição desta página, depois que ele sai
   var enrollWaiters = []; // quem espera a inscrição pedida antes de a conta chegar (popup recém-fechado)
@@ -141,7 +145,7 @@
   }
 
   // Promise<{status}>: a resposta do pedido, ou { status: 0 } sem token, sem fetch ou com falha de rede.
-  function progressFetch(method, aula) {
+  function progressFetch(method, aula, contaEsperada) {
     if (typeof w.fetch !== 'function') return Promise.resolve({ status: 0 });
     return idToken().then(function (token) {
       if (!token) return { status: 0 };
@@ -150,6 +154,7 @@
       if (method === 'POST') {
         init.keepalive = true;
         url = PROGRESS_URL;
+        init.headers['x-conta-esperada'] = contaEsperada;
         init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
         init.body = 'curso=' + curso + '&aula=' + aula;
       }
@@ -157,9 +162,38 @@
     }).then(function (res) { return res; }, function () { return { status: 0 }; });
   }
 
+  // Envia com a conta do progresso na tela; sem ela, espera a leitura em andamento ou lê de novo.
+  function progressPost(aula) {
+    var uid = progressFor;
+    var pronta = conta ? Promise.resolve() : (progressRead || loadProgress());
+    return pronta.then(function () {
+      if (!conta || uid !== progressFor) return { status: 0 };
+      var enviada = conta;
+      return progressFetch('POST', aula, enviada).then(function (res) {
+        if (!res || res.status !== 409 || typeof res.json !== 'function') return res;
+        return res.json().then(function (body) {
+          if (body && body.codigo === 'conta_mudou' && uid === progressFor && enviada === conta) {
+            dropAccount();
+            loadProgress();
+          }
+          return res;
+        }, function () { return res; });
+      });
+    });
+  }
+
+  // O login passou a outra conta: some da tela o progresso da anterior e a medição recomeça, sem nova inscrição sozinha.
+  function dropAccount() {
+    resetWatch();
+    enrolled = true;
+    enrollDone = Promise.resolve();
+    conta = '';
+    showProgress([]);
+  }
+
   // Um envio só, sem retentativa: se falhar, a aula volta na próxima vez que for assistida.
   function sendProgress(aula, done) {
-    progressFetch('POST', aula).then(function (res) {
+    progressPost(aula).then(function (res) {
       if (res && res.status === 204 && done) done();
     });
   }
@@ -169,13 +203,15 @@
   // fica pendente e sai quando a conta chegar (syncProgress).
   function enroll() {
     if (!progressOn) return Promise.resolve();
-    if (enrolled) return enrollDone;
     var uid = gateCall('uid');
+    // A conta pode chegar ao gatilho antes do evento: o envio só vale com o progresso dela na tela.
+    if (typeof uid === 'string' && uid && uid !== progressFor) syncProgress(true);
+    if (enrolled) return enrollDone;
     if (typeof uid !== 'string' || !uid) {
       return new Promise(function (r) { enrollWaiters.push(r); });
     }
     enrolled = true;
-    enrollDone = progressFetch('POST', 0).then(function () {}, function () {});
+    enrollDone = progressPost(0).then(function () {}, function () {});
     var ws = enrollWaiters;
     enrollWaiters = [];
     enrollDone.then(function () { for (var i = 0; i < ws.length; i++) ws[i](); });
@@ -272,6 +308,11 @@
       }, function () { return null; });
     }).then(function (data) {
       if (seq !== progressSeq || uid !== progressFor) return;
+      if (data && data.conta && data.conta !== conta) {
+        dropAccount();
+        loadProgress();
+        return;
+      }
       clearCertBanner();
       var certs = (data && Array.isArray(data.certificados))
         ? data.certificados.filter(function (c) { return c && c.curso === curso; })
@@ -302,6 +343,8 @@
     progressSeq += 1;
     var waiting = enrollWaiters.length > 0;
     resetWatch();
+    conta = '';
+    progressRead = null;
     progressFor = uid;
     showProgress([]);
     if (!uid) {
@@ -315,18 +358,23 @@
   function loadProgress() {
     progressSeq += 1;
     var seq = progressSeq;
-    progressFetch('GET').then(function (res) {
+    progressRead = progressFetch('GET').then(function (res) {
       if (seq !== progressSeq || !res || res.status !== 200 || typeof res.json !== 'function') return null;
       return res.json();
     }).then(function (body) {
-      if (seq !== progressSeq || !body || !Array.isArray(body.aulas)) return;
+      if (seq !== progressSeq) return;
+      progressRead = null;
+      if (!body || !Array.isArray(body.aulas) || typeof body.conta !== 'string' || !body.conta) return;
+      if (conta && body.conta !== conta) dropAccount();
+      conta = body.conta;
       showProgress(body.aulas);
-    }, function () {});
+    }, function () { if (seq === progressSeq) progressRead = null; });
+    return progressRead;
   }
 
   function markWatched() {
     var uid = gateCall('uid');
-    if (watchedSent || typeof uid !== 'string' || !uid) return;
+    if (watchedSent || typeof uid !== 'string' || !uid || uid !== progressFor) return;
     watchedSent = true;
     sendProgress(aulaNum, function () {
       // Só marca na tela se a mesma conta continua logada e o progresso na tela é dela.

@@ -153,7 +153,10 @@ function setupSave(opts: SetupOpts = {}) {
     },
     fetch: async (url: string, init?: FetchCall['init']) => {
       fetchCalls.push({ url, init });
-      return (opts.fetchFn ?? defaultFetch)(url, init);
+      const res = await (opts.fetchFn ?? defaultFetch)(url, init);
+      if ((init?.method ?? 'GET') !== 'GET' || !res.ok) return res;
+      // O servidor devolve `conta` na leitura (#350); o teste que quer outro valor põe a chave na resposta.
+      return { ...res, json: async () => ({ conta: 'conta-teste', ...(await res.json() as object) }) };
     },
     setTimeout: (fn: () => void, ms: number) => {
       const t = { id: nextTimerId++, fn, ms, cleared: false };
@@ -217,15 +220,15 @@ test('deslogado: não consulta API ao abrir; fechar popup mantém "Salvar artigo
   assert.equal(s.msg.hidden, false);
   assert.match(s.msg.textContent, /não foi concluído/);
 
-  // Usuário conclui o login: salva imediatamente via PUT /conta/salvos e marca "Salvo".
+  // Usuário conclui o login: lê a conta, salva em seguida via PUT /conta/salvos e marca "Salvo".
   ok = true;
   s.btn.dispatch('click');
   await flush();
   assert.equal(s.state.requireCalls, 2);
-  assert.equal(s.fetchCalls.length, 1);
-  assert.equal(s.fetchCalls[0].url, SALVOS_URL);
-  assert.equal(s.fetchCalls[0].init?.method, 'PUT');
-  assert.deepEqual(JSON.parse(s.fetchCalls[0].init?.body ?? '{}'), { slug: 'memoria-agentes-solucao-definitiva' });
+  assert.deepEqual(s.fetchCalls.map((c) => c.init?.method), ['GET', 'PUT']);
+  assert.equal(s.fetchCalls[1].url, SALVOS_URL);
+  assert.deepEqual(JSON.parse(s.fetchCalls[1].init?.body ?? '{}'), { slug: 'memoria-agentes-solucao-definitiva' });
+  assert.equal(s.fetchCalls[1].init?.headers?.['x-conta-esperada'], 'conta-teste');
   assert.equal(s.btn.textContent, 'Salvo');
   assert.equal(s.btn.getAttribute('aria-pressed'), 'true');
   assert.equal(s.btn.disabled, false);
@@ -575,4 +578,96 @@ test('logout durante PUT ou DELETE pendente reseta botão imediatamente e descar
   assert.equal(sDel.btn.textContent, 'Salvar artigo');
   assert.equal(sDel.btn.getAttribute('aria-pressed'), 'false');
   assert.equal(sDel.msg.hidden, true, 'erro atrasado após logout não deve aparecer na tela deslogada');
+});
+
+const SLUG = 'memoria-agentes-solucao-definitiva';
+const lista = (conta: unknown, salvo: boolean): FetchResp => ({ ok: true, status: 200, json: async () => ({ conta, salvos: salvo ? [{ slug: SLUG }] : [] }) });
+const CONTA_MUDOU: FetchResp = { ok: false, status: 409, json: async () => ({ ok: false, codigo: 'conta_mudou', erro: 'do servidor' }) };
+
+test('#350: salvar e remover levam a conta lida; clique com a leitura pendente espera por ela', async () => {
+  let soltar!: () => void;
+  const s = setupSave({ logged: true, fetchFn: async (_url, init) => {
+    if (init?.method !== 'GET') return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    await new Promise<void>((r) => { const antes = soltar; soltar = () => { antes?.(); r(); }; });
+    return lista('conta-1', false);
+  } });
+  await flush();
+  s.btn.dispatch('click');
+  await flush();
+  assert.ok(s.fetchCalls.every((c) => c.init?.method === 'GET'), 'sem a conta, nada é gravado');
+  soltar();
+  await flush();
+  s.btn.dispatch('click');
+  await flush();
+  const gravacoes = s.fetchCalls.filter((c) => c.init?.method !== 'GET');
+  assert.deepEqual(gravacoes.map((c) => [c.init?.method, c.init?.headers?.['x-conta-esperada']]), [['PUT', 'conta-1'], ['DELETE', 'conta-1']]);
+  assert.ok(s.fetchCalls.every((c) => !c.url.includes('conta-1') && !(c.init?.body ?? '').includes('conta-1')));
+});
+
+test('#350: conta mudou: não repete a gravação, mostra o estado da conta atual e só então libera o botão', async () => {
+  for (const [antes, depois, metodo] of [[false, true, 'PUT'], [true, false, 'DELETE']] as const) {
+    let atual = 'conta-1';
+    let segurar = false;
+    let soltar!: () => void;
+    const s = setupSave({ logged: true, fetchFn: async (_url, init) => {
+      if (init?.method !== 'GET') return init?.headers?.['x-conta-esperada'] === atual ? { ok: true, status: 200, json: async () => ({ ok: true }) } : CONTA_MUDOU;
+      if (segurar) await new Promise<void>((r) => { soltar = r; });
+      return lista(atual, atual === 'conta-1' ? antes : depois);
+    } });
+    await flush();
+    atual = 'conta-2';
+    segurar = true;
+    s.btn.dispatch('click');
+    await flush();
+    assert.equal(s.btn.disabled, true);
+    soltar();
+    await flush();
+    assert.deepEqual(s.fetchCalls.map((c) => c.init?.method), ['GET', metodo, 'GET']);
+    assert.equal(s.btn.textContent, depois ? 'Salvo' : 'Salvar artigo');
+    assert.equal(s.btn.disabled, false);
+    assert.equal(s.msg.textContent, 'A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.');
+    s.btn.dispatch('click');
+    await flush();
+    assert.equal(s.fetchCalls.at(-1)?.init?.headers?.['x-conta-esperada'], 'conta-2');
+    assert.equal(s.btn.textContent, depois ? 'Salvar artigo' : 'Salvo');
+  }
+});
+
+test('#350: leitura sem a conta ou sessão vencida não grava e avisa', async () => {
+  for (const [leitura, aviso] of [
+    [lista(undefined, true), 'Não foi possível salvar agora. Tente novamente.'],
+    [{ ok: false, status: 401, json: async () => ({}) }, 'Sua sessão expirou. Entre novamente.'],
+  ] as Array<[FetchResp, string]>) {
+    const s = setupSave({ logged: true, fetchFn: async () => leitura });
+    await flush();
+    assert.equal(s.btn.textContent, 'Salvar artigo');
+    s.btn.dispatch('click');
+    await flush();
+    assert.deepEqual(s.fetchCalls.map((c) => c.init?.method), ['GET', 'GET']);
+    assert.equal(s.msg.textContent, aviso);
+    assert.equal(s.btn.disabled, false);
+  }
+});
+
+test('#350: leitura da conta anterior que chega tarde não vai na gravação da conta seguinte', async () => {
+  let soltarA!: () => void;
+  const s = setupSave({ logged: true, uid: 'UidA', token: 'tok-A', fetchFn: async (_url, init) => {
+    if (init?.method !== 'GET') return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (init?.headers?.Authorization === 'Bearer tok-A') {
+      await new Promise<void>((r) => { soltarA = r; });
+      return lista('conta-a', false);
+    }
+    return lista('conta-b', false);
+  } });
+  await flush();
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  soltarA();
+  await flush();
+  s.btn.dispatch('click');
+  await flush();
+  assert.equal(s.fetchCalls.at(-1)?.init?.method, 'PUT');
+  assert.equal(s.fetchCalls.at(-1)?.init?.headers?.['x-conta-esperada'], 'conta-b');
 });

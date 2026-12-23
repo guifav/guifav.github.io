@@ -8,6 +8,7 @@ const UNIR_SRC = readFileSync(new URL('../../assets/conta-unir.js', import.meta.
 const UNIR_HTML = readFileSync(new URL('../../conta/unir/index.html', import.meta.url), 'utf8');
 const PEDIDO_URL = 'https://insights.guifav.dev/conta/vinculos/pedido';
 const CONFIRMAR_URL = 'https://insights.guifav.dev/conta/vinculos/confirmar';
+const VINCULOS_URL = 'https://insights.guifav.dev/conta/vinculos';
 
 class El {
   tag: string;
@@ -77,6 +78,8 @@ interface SetupOpts {
   requireFn?: () => Promise<boolean>;
   signOutFn?: () => Promise<void>;
   fetchFn?: (url: string, init?: FetchInit) => Promise<FetchResp>;
+  /** GET /conta/vinculos, de onde a página tira a conta que vai no cabeçalho (#350). */
+  contaFn?: (init?: FetchInit) => Promise<FetchResp>;
 }
 
 function flush(rounds = 8) {
@@ -135,6 +138,8 @@ function setupUnir(opts: SetupOpts = {}) {
   };
 
   const fetchCalls: Array<{ url: string; init?: FetchInit }> = [];
+  // As leituras da conta ficam à parte: `fetchCalls` são só o pedido e a confirmação.
+  const leituras: FetchInit[] = [];
   const defaultFetch = async (url: string): Promise<FetchResp> => {
     if (url === PEDIDO_URL) {
       return {
@@ -204,6 +209,10 @@ function setupUnir(opts: SetupOpts = {}) {
         },
     fetch: async (url: string, init?: FetchInit) => {
       events.push(`fetch:${url}`);
+      if (url === VINCULOS_URL) {
+        leituras.push(init ?? {});
+        return opts.contaFn ? opts.contaFn(init) : { ok: true, status: 200, json: async () => ({ ok: true, conta: 'conta-p' }) };
+      }
       fetchCalls.push({ url, init });
       return (opts.fetchFn ?? defaultFetch)(url, init);
     },
@@ -228,6 +237,7 @@ function setupUnir(opts: SetupOpts = {}) {
     replaceCalls,
     events,
     fetchCalls,
+    leituras,
     ctx,
     emitWin: (type: string) => {
       for (const fn of winHandlers[type] ?? []) fn({});
@@ -770,4 +780,100 @@ test('logout e troca de conta após sucesso ou erro terminal em /confirmar limpa
   assert.equal(sTerm.els['unir-outros-origem'].textContent, '');
   assert.equal(sTerm.els['unir-outros-lista'].children.length, 0);
   assert.equal(sTerm.els['unir-resumo-lista'].children.length, 0);
+});
+
+const PEDIDO_OK = (principal: string): FetchResp => ({ ok: true, status: 200, json: async () => ({
+  ok: true, principal, email: 'a@y.com', outros: [], resumo: { aulas: 0, salvos: 0, perfil: false },
+}) });
+const CONTA_MUDOU: FetchResp = { ok: false, status: 409, json: async () => ({
+  ok: false, codigo: 'conta_mudou', erro: 'A conta deste login mudou. Recarregue a página e confira os dados antes de tentar de novo.',
+}) };
+
+test('#350: pedido e confirmação levam a conta lida antes do resumo', async () => {
+  const s = setupUnir({ hash: '#t=TokConta1234567890', logged: true });
+  await flush();
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.equal(s.leituras.length, 1);
+  assert.equal(s.leituras[0].method, 'GET');
+  assert.equal(s.leituras[0].headers?.Authorization, 'Bearer jwt-p');
+  assert.deepEqual(s.fetchCalls.map((c) => [c.url, c.init?.headers?.['x-conta-esperada']]), [[PEDIDO_URL, 'conta-p'], [CONFIRMAR_URL, 'conta-p']]);
+  assert.ok(s.fetchCalls.every((c) => !c.init?.body?.includes('conta-p')));
+});
+
+test('#350: confirmação recusada relê a conta e o pedido e espera um novo clique', async () => {
+  let atual = 'conta-1';
+  const s = setupUnir({
+    hash: '#t=TokConta1234567890', logged: true,
+    contaFn: async () => { const conta = atual; return { ok: true, status: 200, json: async () => ({ ok: true, conta }) }; },
+    fetchFn: async (url, init) => {
+      if (init?.headers?.['x-conta-esperada'] !== atual) return CONTA_MUDOU;
+      if (url === PEDIDO_URL) return PEDIDO_OK(atual === 'conta-1' ? 'antes@x.com' : 'depois@x.com');
+      return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'depois@x.com', adicionais: [] }) };
+    },
+  });
+  await flush();
+  assert.equal(s.els['unir-email-principal'].textContent, 'antes@x.com');
+  atual = 'conta-2';
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  const confirmacoes = () => s.fetchCalls.filter((c) => c.url === CONFIRMAR_URL).map((c) => c.init?.headers?.['x-conta-esperada']);
+  assert.deepEqual(confirmacoes(), ['conta-1'], 'não confirma sozinho');
+  assert.equal(s.els['unir-revisar'].hidden, false);
+  assert.equal(s.els['unir-email-principal'].textContent, 'depois@x.com');
+  assert.equal(s.els['unir-confirmar-erro'].textContent, 'A conta deste login mudou e a união não foi feita. Confira os dados antes de tentar de novo.');
+  assert.equal(s.els['unir-btn-confirmar'].disabled, false);
+  assert.equal(s.els['unir-btn-confirmar'].textContent, 'Unir contas');
+
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.deepEqual(confirmacoes(), ['conta-1', 'conta-2']);
+  assert.equal(s.els['unir-sucesso'].hidden, false);
+});
+
+test('#350: sem a conta, ou com ela mudando entre a leitura e o pedido, a página oferece nova tentativa e guarda o pedido', async () => {
+  for (const caso of ['sem conta', 'erro na leitura', 'mudou no caminho'] as const) {
+    let falha = true;
+    const s = setupUnir({
+      hash: '#t=TokConta1234567890', logged: true,
+      contaFn: async () => {
+        if (falha && caso === 'erro na leitura') return { ok: false, status: 404, json: async () => ({}) };
+        return { ok: true, status: 200, json: async () => ({ ok: true, conta: falha && caso === 'sem conta' ? '' : 'conta-p' }) };
+      },
+      fetchFn: async () => (falha ? CONTA_MUDOU : PEDIDO_OK('p@x.com')),
+    });
+    await flush();
+    assert.equal(s.fetchCalls.length, caso === 'mudou no caminho' ? 1 : 0, caso);
+    assert.equal(s.els['unir-erro'].hidden, false, caso);
+    assert.equal(s.els['unir-btn-tentar'].hidden, false, caso);
+    // O endereço já foi limpo: mandar recarregar a página perderia o pedido.
+    assert.doesNotMatch(s.els['unir-erro-msg'].textContent, /[Rr]ecarregue/, caso);
+    falha = false;
+    s.els['unir-btn-tentar'].dispatch('click');
+    await flush();
+    assert.equal(s.els['unir-revisar'].hidden, false, caso);
+    assert.equal(JSON.parse(s.fetchCalls.at(-1)!.init!.body!).token, 'TokConta1234567890');
+  }
+});
+
+test('#350: leitura da conta anterior que chega tarde não vai no pedido da conta seguinte', async () => {
+  const soltar: Array<() => void> = [];
+  const s = setupUnir({
+    hash: '#t=TokConta1234567890', logged: true, uid: 'UidA', token: 'tok-A',
+    contaFn: async (init) => {
+      const conta = init?.headers?.Authorization === 'Bearer tok-A' ? 'conta-a' : 'conta-b';
+      if (conta === 'conta-a') await new Promise<void>((r) => { soltar.push(r); });
+      return { ok: true, status: 200, json: async () => ({ ok: true, conta }) };
+    },
+  });
+  await flush();
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  soltar[0]();
+  await flush();
+  s.els['unir-btn-confirmar'].dispatch('click');
+  await flush();
+  assert.deepEqual(s.fetchCalls.map((c) => c.init?.headers?.['x-conta-esperada']), ['conta-b', 'conta-b']);
 });

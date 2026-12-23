@@ -3,10 +3,12 @@
 // - Sem sessão: abre o login por window.guifavAuthGate.require().
 // - Com outra conta (403): oferece sair (signOut) e entrar novamente.
 // - Nunca confirma automaticamente: só envia POST /conta/vinculos/confirmar no clique em "Unir contas".
+// - O pedido e a confirmação levam a conta lida em GET /conta/vinculos: se ela mudar no caminho, o servidor recusa (#350).
 (function () {
   var w = window;
   var d = document;
   var API_BASE = 'https://insights.guifav.dev';
+  var VINCULOS_URL = API_BASE + '/conta/vinculos';
   var PEDIDO_URL = API_BASE + '/conta/vinculos/pedido';
   var CONFIRMAR_URL = API_BASE + '/conta/vinculos/confirmar';
   var GATE_WAIT_MS = 5000;
@@ -75,6 +77,7 @@
   var gate = null;
   var gateTimer = null;
   var currentUid = null;
+  var conta = ''; // conta do resumo na tela, só na memória
   var pedidoReqSeq = 0;
   var pedidoLoading = false;
   var pedidoLoaded = false;
@@ -156,6 +159,10 @@
   function parseJsonSafe(res) {
     if (!res || typeof res.json !== 'function') return Promise.resolve(null);
     return Promise.resolve(res.json()).catch(function () { return null; });
+  }
+
+  function contaMudou(res, data) {
+    return Boolean(res && res.status === 409 && data && data.codigo === 'conta_mudou');
   }
 
   function describeError(data, status) {
@@ -322,7 +329,7 @@
     showPanel(outraContaEl);
   }
 
-  function loadPedido(uid) {
+  function loadPedido(uid, aviso) {
     if (confirmed || terminalError || !token || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
       showErrorPanel({
@@ -337,34 +344,60 @@
     var reqSeq = ++pedidoReqSeq;
     pedidoLoading = true;
     pedidoLoaded = false;
+    conta = '';
     showPanel(carregandoEl);
+    function atual() {
+      return reqSeq === pedidoReqSeq && uid === currentUid && !confirmed && !terminalError && token && gate && gate.logged();
+    }
 
     Promise.resolve(gate.idToken()).then(function (idToken) {
-      if (reqSeq !== pedidoReqSeq || uid !== currentUid || confirmed || terminalError || !token || !gate || !gate.logged()) return;
+      if (!atual()) return;
       if (!idToken) {
         showEntrarPanel('Sua sessão expirou. Entre novamente.');
         return;
       }
-      return w.fetch(PEDIDO_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + idToken,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ token: token })
+      return w.fetch(VINCULOS_URL, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + idToken }
       }).then(function (res) {
-        if (reqSeq !== pedidoReqSeq || uid !== currentUid || confirmed || terminalError || !token || !gate || !gate.logged()) return;
         return parseJsonSafe(res).then(function (data) {
-          if (reqSeq !== pedidoReqSeq || uid !== currentUid || confirmed || terminalError || !token || !gate || !gate.logged()) return;
+          if (!atual()) return;
+          if (res && res.status === 401) {
+            showEntrarPanel('Sua sessão expirou. Entre novamente.');
+            return;
+          }
+          if (!res || !res.ok || !data || typeof data.conta !== 'string' || !data.conta) {
+            // Falha da leitura, não do pedido: o link continua valendo para tentar de novo.
+            showErrorPanel(describeError(null, res && res.status === 429 ? 429 : 0));
+            return;
+          }
+          conta = data.conta;
+          return w.fetch(PEDIDO_URL, {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + idToken,
+              'Content-Type': 'application/json',
+              'x-conta-esperada': conta
+            },
+            body: JSON.stringify({ token: token })
+          });
+        });
+      }).then(function (res) {
+        if (!res || !atual()) return;
+        return parseJsonSafe(res).then(function (data) {
+          if (!atual()) return;
           if (res && res.ok && data && typeof data.principal === 'string' && data.principal && typeof data.email === 'string' && data.email) {
             pedidoLoaded = true;
             renderResumo(data);
+            if (aviso) setStatus(confirmarErroEl, aviso);
             return;
           }
           if (res && res.status === 401) {
             showEntrarPanel('Sua sessão expirou. Entre novamente.');
             return;
           }
+          // A conta mudou entre a leitura e o pedido. A mensagem do servidor manda recarregar a página, e o link se perderia.
+          if (contaMudou(res, data)) data = null;
           var info = describeError(data, res ? res.status : 0);
           if (info.codigo === 'outra_conta_logada' || (res && res.status === 403 && info.codigo !== 'restricao')) {
             showOutraContaPanel(info.msg);
@@ -546,7 +579,8 @@
           method: 'POST',
           headers: {
             Authorization: 'Bearer ' + idToken,
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'x-conta-esperada': conta
           },
           body: JSON.stringify({ token: token })
         }).then(function (res) {
@@ -572,6 +606,12 @@
             }
             if (res && res.status === 401) {
               showEntrarPanel('Sua sessão expirou. Entre novamente.');
+              return;
+            }
+            if (contaMudou(res, data)) {
+              // Mostra o resumo da conta atual e espera um novo clique.
+              invalidateConfirm();
+              loadPedido(uid, 'A conta deste login mudou e a união não foi feita. Confira os dados antes de tentar de novo.');
               return;
             }
             var info = describeError(data, res ? res.status : 0);
