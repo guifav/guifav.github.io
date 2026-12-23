@@ -87,7 +87,7 @@ O token é fino, da conta `guifav`, só neste repositório, com `Actions: write`
 
 ## Acesso
 
-1. **Cloudflare Access:** aplicação "Painel de assinantes (guifav.dev/admin)", com allow só para o email do Gui, login por PIN no email e sessão de 24 h.
+1. **Cloudflare Access:** aplicação "Painel de assinantes (guifav.dev/admin)", com allow só para o email do Gui, login por PIN no email e sessão de 30 dias (`session_duration` = `720h`).
 2. **No Worker:** confere de novo o JWT do Access (`Cf-Access-Jwt-Assertion`):
    - assinatura RS256 com as chaves de `guifav.cloudflareaccess.com/cdn-cgi/access/certs`;
    - emissor, `aud` da aplicação (`ACCESS_AUD`) e validade;
