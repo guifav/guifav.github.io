@@ -240,9 +240,10 @@ async function progressoTexto(
           WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}`).bind(bit, ...key, ...guard, alvo),
         // O destino de qualquer mensagem pode mudar. Mesmo que a pessoa
         // volte ao conjunto anterior de aulas, a janela de retry fica fechada.
-        // Preservar as chaves e a confirmação de envios já em voo.
+        // Preservar as chaves e a confirmação de envios já em voo. O aviso
+        // único (curso-aviso.ts) não depende do progresso.
         db.prepare(`UPDATE curso_email_envio SET iniciado_em=NULL
-          WHERE curso=? AND email=? AND iniciado_em IS NOT NULL AND estado!='enviado'
+          WHERE curso=? AND email=? AND iniciado_em IS NOT NULL AND estado!='enviado' AND chave NOT LIKE 'aviso:%'
             AND NOT ${REMOVIDO} AND ${NAO_ADICIONAL}
             AND EXISTS (SELECT 1 FROM curso_progresso WHERE curso=? AND email=? AND aula=?)`)
           .bind(...key, ...guard, alvo, ...key, aula),

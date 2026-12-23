@@ -1579,7 +1579,7 @@ test('#321: antes da entrega, só a referência já comprovada vincula a respost
 
 test('#321: modelos de curso e confirmação. Abertura e clique da confirmação não contam', async () => {
   const s = setup();
-  for (const tipo of [...MODELOS, 'confirmacao']) {
+  for (const tipo of [...MODELOS, 'confirmacao', 'aviso']) {
     const data = { ...envioCurso, email_id: tipo, tags: { curso: CHATGPT, tipo } };
     assert.deepEqual(await (await s.run(webhookReq({ type: 'email.delivered', created_at: instante, data }, { id: tipo }))).json(),
       { ok: true, gravados: 1 });

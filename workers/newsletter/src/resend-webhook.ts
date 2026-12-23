@@ -363,7 +363,7 @@ function extractFromAddress(raw: unknown): string | null {
   return normalizeEmail(inside);
 }
 
-const TIPOS_CURSO = new Set<string>([...MODELOS, 'confirmacao']);
+const TIPOS_CURSO = new Set<string>([...MODELOS, 'confirmacao', 'aviso']);
 
 // JSON.parse conserva só a última chave repetida. No JSON já validado e assinado,
 // percorre strings inteiras (inclusive escapes) e separa as chaves de cada objeto.

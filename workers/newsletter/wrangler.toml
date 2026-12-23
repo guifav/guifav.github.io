@@ -53,6 +53,9 @@ crons = ["*/10 12 * * *"]
 
 [vars]
 CURSO_EMAILS_ATIVO = "1"
+# Aviso único da mudança do curso (#306). Vazio não envia; "teste" manda só para CONTACT_FORWARD_TO; "inscritos" manda à
+# lista. Só mudar com o ok do Gui (README, "Aviso único").
+CURSO_AVISO = ""
 FROM = "Guilherme Favaron | Expert Insights <insights@guifav.dev>"
 # Remetente do email com o link dos materiais do canal (planilha, mapa de decisão), no mesmo domínio verificado.
 MATERIAL_FROM = "Guilherme Favaron <insights@guifav.dev>"

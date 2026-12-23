@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { d1, rows, capturaErros } from './d1.ts';
 import { handle, type Env, type Deps } from '../src/index.ts';
 import { AULAS, MODELOS } from '../src/curso-email.ts';
-import { rodadaCurso, boasVindas } from '../src/curso-envio.ts';
+import { rodadaCurso, boasVindas, VERSAO } from '../src/curso-envio.ts';
 import { gravarAulaTexto } from '../src/curso-progresso.ts';
 import { CHATGPT, guardaCurso, pararCurso, vincularCurso } from '../src/curso-estado.ts';
 import { createHash, createHmac } from 'node:crypto';
@@ -142,7 +142,7 @@ test('descadastro após falhas nas 31 aulas impede novas tentativas e encerra se
   s.avancar(LEASE + 1);
   await s.rodada();
   const [i] = s.inscricoes();
-  assert.deepEqual([i.status, i.emails, i.ultimo_email_em], ['completed', 0, null]);
+  assert.deepEqual([i.status, i.emails, i.ultimo_email_em], ['unsubscribed', 0, null]);
   assert.equal(s.mensagens.length, 31);
   assert.deepEqual(s.envios(), falhas.map(e => ({
     ...e, iniciado_em: null, aulas_marcadas: null, dia_id: null, dados_aula: null, payload_sha256: null,
@@ -181,7 +181,7 @@ test('reserva de conclusão abandonada retoma uma vez, mas a quarta aguarda o le
     const inicio = new Date(START).toISOString();
     s.raw.prepare(`INSERT INTO curso_email_envio
       (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,versao_email,aulas_marcadas)
-      VALUES (?,?,'conclusao','reservado',?,?,?,'conclusao',31,31,1,2147483647)`).run(CHATGPT, um, tentativas, inicio, inicio);
+      VALUES (?,?,'conclusao','reservado',?,?,?,'conclusao',31,31,${VERSAO},2147483647)`).run(CHATGPT, um, tentativas, inicio, inicio);
     s.avancar(LEASE);
     await s.rodada();
     assert.equal(s.mensagens.length, 0);
@@ -726,7 +726,7 @@ test('uma prática durante o envio preserva a data de entrega sem avançar a seq
   assert.equal(i.status, 'active');
 });
 
-test('conclusão silenciosa após saída, inclusive se só a rodada detectar as 31 aulas', async () => {
+test('31 aulas depois da saída não geram email nem apagam o descadastro, inclusive se só a rodada detectar', async () => {
   for (const cron of [false, true]) {
     const s = montar();
     s.inscrever();
@@ -736,7 +736,7 @@ test('conclusão silenciosa após saída, inclusive se só a rodada detectar as 
       s.raw.prepare('INSERT INTO curso_progresso VALUES (?,?,?,?,?)').run(CHATGPT,um,31,'Conta1',new Date(START).toISOString());
       await s.rodada();
     } else await s.aula(31);
-    assert.equal(s.inscricoes()[0].status, 'completed');
+    assert.equal(s.inscricoes()[0].status, 'unsubscribed');
     assert.equal(s.inscricoes()[0].emails, 0);
     assert.equal(s.mensagens.length, 0);
   }
@@ -1059,7 +1059,7 @@ test('#321 autorização legada sem transporte usa o formato atual uma única ve
   await Promise.all([s.rodada(), s.rodada()]);
   assert.equal(s.mensagens.length, 1);
   assert.equal(s.mensagens[0].id, createHash('sha256').update([CHATGPT, um, 'boas-vindas'].join('\n')).digest('hex'));
-  assert.deepEqual(s.envios().map(e => [e.chave, e.versao_email, e.estado, e.tentativas]), [['boas-vindas', 2, 'enviado', 1]]);
+  assert.deepEqual(s.envios().map(e => [e.chave, e.versao_email, e.estado, e.tentativas]), [['boas-vindas', VERSAO, 'enviado', 1]]);
   assert.equal(s.inscricoes()[0].proxima_aula, 2);
 });
 
@@ -1085,27 +1085,6 @@ test('#321 autorização legada expira às 24 horas mesmo com envios desligados 
   assert.equal(s.mensagens.length, 0);
   assert.deepEqual(vencidos, [{ ...reserva, iniciado_em: null }, enviado]);
   assert.deepEqual(s.envios(), vencidos);
-});
-
-test('reserva da versão 1 ainda aberta no deploy sai e repete com o modelo antigo', async () => {
-  const s = montar();
-  s.inscrever(um, null);
-  const inicio = new Date(START).toISOString();
-  s.raw.prepare(`INSERT INTO curso_email_envio
-    (curso,email,chave,estado,tentativas,atualizado_em,iniciado_em,modelo,aula,feitas,versao_email)
-    VALUES (?,?,'boas-vindas:autorizar','reservado',1,?,?,'boas-vindas',1,0,1)`).run(CHATGPT, um, inicio, inicio);
-  s.avancar(RODADA);
-  s.responder(falha);
-  await capturaErros(s.rodada);
-  const [primeira] = s.mensagens;
-  assert.match(primeira.body.text, /Prática principal · \d+ min no teste em voz alta/);
-  assert.doesNotMatch(primeira.body.text, /A regra de hoje/);
-  s.avancar(RODADA);
-  s.responder(() => new Response('{}'));
-  await s.rodada();
-  assert.equal(s.mensagens.length, 2);
-  mesmosBytes(primeira, s.mensagens[1]);
-  assert.deepEqual(s.envios().map(e => [e.versao_email, e.estado]), [[1, 'enviado']]);
 });
 
 test('#321 retry preserva a duração da primeira pendência após mudança e remoção', async () => {
@@ -1158,7 +1137,7 @@ test('#321 retry em outra instância do módulo usa a versão, o dia e os bytes 
   await capturaErros(async () => { await s.aula(6); });
   const [reserva] = s.envios();
   const [primeira] = s.mensagens;
-  assert.equal(reserva.versao_email, 2);
+  assert.equal(reserva.versao_email, VERSAO);
   assert.equal(reserva.aulas_marcadas, 33);
   assert.equal(reserva.dia_id, AULAS[1].id);
   assert.equal(reserva.payload_sha256, createHash('sha256').update(primeira.bytes).digest('hex'));

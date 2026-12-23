@@ -5,7 +5,6 @@ import { checkBloqueado } from './bloqueio.ts';
 import { sha256Hex } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, guardaCurso, PERMITIDO } from './curso-estado.ts';
 import { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, type Modelo } from './curso-email.ts';
-import * as v1 from './curso-email-v1.ts';
 import { saidaCurso } from './curso-links.ts';
 import type { Env, Deps } from './index.ts';
 export { REMETENTE } from './curso-email.ts';
@@ -16,7 +15,7 @@ const TOTAL = CURSOS_PROGRESSO[CHATGPT];
 const LIMITE = 20;
 // A versão abrange os modelos, as URLs públicas e a serialização do Resend.
 // Uma nova versão precisa manter a anterior enquanto houver retries possíveis.
-const VERSAO = 2;
+export const VERSAO = 3;
 // Cada versão só recebe de volta a referência que ela mesma gravou.
 type Guardada = { id: string; dados: any };
 type Formato = {
@@ -25,8 +24,7 @@ type Formato = {
   cursoEmail: (modelo: Modelo, aula: number, feitas: number | null, sair: string, proxima: number, referencia?: Guardada) => ReturnType<typeof cursoEmail>;
 };
 const formatos = new Map<number, Formato>([
-  [1, { ...v1, saidaCurso }],
-  [2, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }],
+  [3, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }],
 ]);
 const VERSOES = [...formatos.keys()].join(',');
 const ATIVO = "status='active' AND emails=1";
@@ -129,6 +127,9 @@ export async function enviarResend(env: Env, deps: Clock, email: string, chave: 
   }
 }
 
+// Concluir não apaga a saída nem o email inválido, como na união de contas (#304).
+const CONCLUI = `status NOT IN ('completed','unsubscribed','bounced')`;
+
 // No batch do POST, antes de marcar o bit e inserir a aula. Assim, nem
 // mesmo um cron logo após uma remarcação vê 31 aulas com uma opção aberta.
 export function prepararAula(env: Env, email: string, aula: number, when: string, guard: string[], sincronizar: boolean) {
@@ -139,7 +140,7 @@ export function prepararAula(env: Env, email: string, aula: number, when: string
   const args = [CHATGPT, email, ...guard, email, CHATGPT, email, aula];
   const feitas = `(SELECT count(*)+1 FROM curso_progresso WHERE ${CADASTRO} AND aula BETWEEN 1 AND ${TOTAL})`;
   const encerrar = env.DB.prepare(`UPDATE curso_inscricao SET status='completed',emails=0
-    WHERE ${nova} AND status!='completed' AND (emails=0 OR ?=0 OR (aulas_locais & ?)!=0)
+    WHERE ${nova} AND ${CONCLUI} AND (emails=0 OR ?=0 OR (aulas_locais & ?)!=0)
       AND ${feitas}=?`).bind(...args, Number(ativa), bit, CHATGPT, email, TOTAL);
   if (!ativa || sincronizar) return [encerrar];
 
@@ -314,7 +315,7 @@ const CHAVES_CONCLUSAO = `e.chave IN ('conclusao','conclusao${AUTORIZAR}')`;
 const CONCLUSAO = `e.curso=i.curso AND e.email=i.email AND ${CHAVES_CONCLUSAO} AND ${SEM_DUPLICATA}`;
 // A conclusão só espera enquanto ainda há uma entrega possível. A quarta
 // reserva pode estar em voo, ao contrário de uma quarta falha já confirmada.
-const FINALIZAVEL = `i.status!='completed' AND
+const FINALIZAVEL = `i.${CONCLUI} AND
   (SELECT count(*) FROM curso_progresso p WHERE p.curso=i.curso AND p.email=i.email AND p.aula BETWEEN 1 AND ${TOTAL})=?
   AND (i.emails=0 OR ?=0 OR EXISTS (SELECT 1 FROM curso_email_envio e WHERE ${CONCLUSAO} AND
     (e.estado='enviado' OR e.opcao_versao!=i.opcao_versao OR e.modelo IS NOT 'conclusao'

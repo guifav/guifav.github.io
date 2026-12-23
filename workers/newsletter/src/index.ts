@@ -39,7 +39,8 @@ import { checkBloqueado } from './bloqueio.ts';
 import { handleResendWebhook } from './resend-webhook.ts';
 import { handleIdentidade } from './identidade.ts';
 import { handleCursoEmails } from './curso-emails.ts';
-import { rodadaCurso } from './curso-envio.ts';
+import { rodadaAviso } from './curso-aviso.ts';
+import { rodadaCurso, type Clock } from './curso-envio.ts';
 import { handleCursoProgresso } from './curso-progresso.ts';
 import { handleConta } from './conta.ts';
 import { handleGetCertificadoPublico } from './certificados.ts';
@@ -69,6 +70,8 @@ export interface Env {
   TURNSTILE_SECRET: string;
   CONFIRM_SECRET: string;
   CURSO_EMAILS_ATIVO?: string;
+  /** Aviso único da mudança do curso (#306): vazio não envia, `teste` só ao Gui, `inscritos` à lista. */
+  CURSO_AVISO?: string;
   DRIP_HMAC_SECRET?: string;
   /** Chave do HMAC-SHA256 da tabela `forgotten` (issue #134; 32 caracteres ou mais, igual no wrapper da KVM). */
   FORGET_HMAC_KEY: string;
@@ -469,10 +472,12 @@ export function entrypoint(file?: Deps['file']) {
     fetch: (req: Request, env: Env, ctx: Ctx) =>
       handle(req, env, { fetch: (i, init) => fetch(i, init), now: Date.now, file, waitUntil: (p) => ctx.waitUntil(p) }),
     scheduled: (event: { scheduledTime: number }, env: Env, ctx: Ctx) => {
-      ctx.waitUntil(rodadaCurso(env, {
+      const deps: Clock = {
         fetch: (i, init) => fetch(i, init), now: Date.now,
         pausa: () => new Promise(resolve => setTimeout(resolve, 125)),
-      }, event.scheduledTime));
+      };
+      // Em sequência, para as duas filas não somarem chamadas ao Resend.
+      ctx.waitUntil(rodadaCurso(env, deps, event.scheduledTime).finally(() => rodadaAviso(env, deps)));
     },
     // contact@ e cursos@ (#253, #321) usam o mesmo encaminhamento. A rota é configurada no Email Routing.
     email: async (msg: EmailMensagem, env: Env) => {

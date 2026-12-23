@@ -4,6 +4,7 @@ import { CHATGPT, CURSOS_PROGRESSO, EMAIL_CURSOS } from './curso-estado.ts';
 import programa from '../../../dados/chatgpt-no-dia-a-dia.json' with { type: 'json' };
 
 export const CURSO_URL = 'https://guifav.dev/cursos/chatgpt-no-dia-a-dia/';
+export const CERTIFICADO_URL = 'https://guifav.dev/conta/#cursos';
 const urlDia = (id: string) => CURSO_URL + 'dia/' + id + '/';
 const total = CURSOS_PROGRESSO[CHATGPT];
 
@@ -20,7 +21,7 @@ type Mensagem = { subject: string; html: string; text: string };
 // do JSON e o destino de um clique, mesmo que mude a configuração do site.
 export const REMETENTE = `Guilherme Favaron | ChatGPT no dia a dia <${EMAIL_CURSOS}>`;
 const descadastroPost = 'https://insights.guifav.dev/curso/descadastro?';
-export function payloadCurso(email: string, tipo: Modelo | 'confirmacao', msg: Mensagem, sair: string) {
+export function payloadCurso(email: string, tipo: Modelo | 'confirmacao' | 'aviso', msg: Mensagem, sair: string) {
   return JSON.stringify({
     from: REMETENTE, to: [email], reply_to: EMAIL_CURSOS,
     subject: msg.subject, html: msg.html, text: msg.text,
@@ -113,9 +114,11 @@ export function cursoEmail(modelo: Modelo, aula: number, feitas: number | null, 
     const url = encodeURIComponent(CURSO_URL);
     return montar(`Você marcou as ${total} aulas como concluídas`, [
       'Você terminou o curso. Escolha um dos prompts que aprendeu e use de novo nesta semana, numa tarefa de verdade.',
+      'Seu certificado está pronto para emitir na sua conta. Você pode baixar em PNG ou PDF e publicar no LinkedIn.',
       'Os emails param aqui e as aulas continuam abertas. Se o curso ajudou, compartilhe no LinkedIn ou no X com um exemplo do que mudou no seu trabalho.',
       'Para continuar aprendendo comigo, assine o Expert Insights.',
     ], [
+      { texto: 'Emitir meu certificado', url: CERTIFICADO_URL },
       { texto: 'Compartilhar no LinkedIn', url: 'https://www.linkedin.com/sharing/share-offsite/?url=' + url },
       { texto: 'Compartilhar no X', url: 'https://x.com/intent/tweet?url=' + url },
       { texto: 'Conhecer o Expert Insights', url: 'https://guifav.dev/blog/assinar/' },
@@ -143,6 +146,19 @@ export function cursoEmail(modelo: Modelo, aula: number, feitas: number | null, 
   }
   const [assunto, corpo] = lembretes[modelo];
   return abrir(`${assunto} · ${nome}`, corpo);
+}
+
+// Aviso único a quem se inscreveu antes da mudança para o site (curso-aviso.ts).
+export function avisoCurso(sair: string) {
+  return montar('O ChatGPT no dia a dia agora faz parte do guifav.dev', [
+    'Olá,',
+    'Você se inscreveu no meu curso gratuito ChatGPT no dia a dia. Ele mudou de casa e agora faz parte do guifav.dev, com a mesma conta dos outros cursos do site.',
+    `Aproveitei a mudança para reescrever as ${total} aulas. Cada uma ensina uma regra, mostra um antes e depois e termina com uma prática para você levar ao seu trabalho. Se não tiver um caso à mão, use o que já vem pronto na aula.`,
+    'As aulas estão abertas, sem login. Para continuar de onde parou, entre com Google ou LinkedIn usando este mesmo email. As aulas que você concluiu na sua conta continuam marcadas.',
+    `Com as ${total} aulas marcadas como concluídas, você pode emitir um certificado em guifav.dev/conta, baixar e compartilhar no LinkedIn. Se você fez o curso só por email, entre na conta e marque as aulas que já concluiu.`,
+    'Se tiver alguma dúvida, responda este email.',
+  ], [{ texto: 'Abrir o curso', url: CURSO_URL }], sair,
+  'Você recebeu este email porque se inscreveu no curso ChatGPT no dia a dia.');
 }
 
 export function confirmacaoCurso(link: string, sair: string) {

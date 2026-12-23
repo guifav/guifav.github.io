@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
-import { rodadaCurso } from '../src/curso-envio.ts';
+import { rodadaCurso, VERSAO } from '../src/curso-envio.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import {
   CURSO_INSCRICAO_COLUNAS,
@@ -1146,7 +1146,7 @@ test('#321 unir o único cadastro ao principal não transfere tentativas nem lib
     await capturaErros(() => rodadaCurso(s.env, { ...s.deps, fetch: async () => new Response(null, { status: 503 }) }));
     const [origem] = rows(s.db, 'curso_email_envio');
     assert.equal(origem.chave.endsWith(':autorizar'), etapa === 'autorizacao');
-    assert.equal(origem.versao_email, 2);
+    assert.equal(origem.versao_email, VERSAO);
     assert.equal(origem.payload_sha256 === null, etapa === 'autorizacao');
     s.env.RESEND_API_KEY = 're_teste';
     const tok = await token(principal);
