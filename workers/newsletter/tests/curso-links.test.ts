@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { entradaCurso, saidaCurso, validarEntrada, validarSaida } from '../src/curso-links.ts';
-import { cursoEmail, confirmacaoCurso, payloadCurso, referenciaAula, MODELOS, AULAS, CURSO_URL, type Modelo } from '../src/curso-email.ts';
-import * as v1 from '../src/curso-email-v1.ts';
+import { avisoCurso, cursoEmail, confirmacaoCurso, payloadCurso, referenciaAula, MODELOS, AULAS, CURSO_URL, type Modelo } from '../src/curso-email.ts';
+import { VERSAO } from '../src/curso-envio.ts';
 import { parseOrigem } from '../src/origem.ts';
 import { signLink, TTL_MS } from '../src/token.ts';
 import programa from '../../../dados/chatgpt-no-dia-a-dia.json' with { type: 'json' };
@@ -176,22 +176,6 @@ test('#321 cada dica da Semana 4 acompanha uma edição no catálogo, sem altera
   }
 });
 
-test('#321 as referências gravadas pela versão 1 mantêm as orientações anteriores', () => {
-  for (const ref of [
-    { id: 'week-2-day-9', dados: { dia: 'Dia 9', titulo: 'Sobre você', orientacao: 'Escreva o Sobre Mim no papel da personagem.' } },
-    { id: 'week-2-day-14', dados: { dia: 'Dia 14', titulo: 'Auditoria de contexto', orientacao: 'Compare a pauta com as notas da Lia.' } },
-  ]) {
-    const { aula } = dias.find(d => d.id === ref.id)!;
-    for (const tipo of ['boas-vindas', 'nudge'] as const) {
-      const m = v1.cursoEmail(tipo, aula, null, sair, aula, ref);
-      const visivel = equivalentes(m);
-      assert.ok(visivel.includes(ref.dados.titulo) && visivel.includes(ref.dados.orientacao));
-      assert.doesNotMatch(visivel, tempo);
-      assert.ok(m.text.includes(CURSO_URL + 'dia/' + ref.id + '/'));
-    }
-  }
-});
-
 test('#321 novos emails sem aviso, inclusive entre aulas da Semana 3 fora de ordem', () => {
   for (const d of dias) {
     for (const tipo of MODELOS.slice(0, 7)) {
@@ -204,24 +188,6 @@ test('#321 novos emails sem aviso, inclusive entre aulas da Semana 3 fora de ord
         assert.ok(parte.includes(CURSO_URL + 'dia/' + d.id + '/'));
         assert.doesNotMatch(parte, /\bGPTs?\b|em atualização|Plugin Creator/i);
       }
-    }
-  }
-});
-
-test('#321 a ressalva e o título anterior permanecem nas referências antigas de todos os modelos com destino', () => {
-  for (const tipo of MODELOS.slice(0, 7)) {
-    const ref = v1.referenciaAula(tipo, 24, 16);
-    delete ref.dados.durationMinutes;
-    Object.assign(ref.dados, { aviso: true, titulo: 'GPT Preparador de 1:1' });
-    const m = v1.cursoEmail(tipo, 24, 1, sair, 16, ref);
-    equivalentes(m);
-    assert.doesNotMatch(m.text, tempo);
-    for (const parte of [m.html, m.text]) {
-      assert.match(parte, /Dia 15 · GPT Preparador de 1:1/);
-      assert.match(parte, /em atualização/);
-      assert.match(parte, /se .*não encontrar .*GPTs/i);
-      assert.match(parte, /roteiro|instruções/i);
-      assert.doesNotMatch(parte, /crie (um|seu) GPT/i);
     }
   }
 });
@@ -251,6 +217,22 @@ test('#321 conclusão oferece compartilhamento voluntário só da URL pública e
     assert.ok(link[1] === base + '?url=' + encodeURIComponent(CURSO_URL));
   }
   assert.ok(m.text.includes('https://guifav.dev/blog/assinar/'));
+  // O certificado vem primeiro e leva à aba Cursos da conta (#305).
+  assert.deepEqual(links[0].slice(1), ['https://guifav.dev/conta/#cursos', 'Emitir meu certificado']);
+  assert.match(texto, /certificado está pronto para emitir na sua conta/);
+});
+
+test('#306 aviso da mudança segue o padrão dos emails do curso e explica o certificado a quem não tem as aulas marcadas', () => {
+  const m = avisoCurso(sair);
+  const texto = equivalentes(m);
+  conferirTempo(m);
+  assert.doesNotMatch(texto, /[—–]/);
+  assert.equal(m.html.match(/href="([^"]+)"/)?.[1], CURSO_URL);
+  assert.match(texto, /Se você fez o curso só por email, entre na conta e marque as aulas que já concluiu\./);
+  assert.match(texto, /porque se inscreveu no curso/);
+  assert.ok(m.text.includes(sair) && /Descadastrar dos emails do curso/.test(m.text));
+  assert.deepEqual(JSON.parse(payloadCurso(email, 'aviso', m, 'saida')).tags,
+    [{ name: 'curso', value: 'chatgpt-no-dia-a-dia' }, { name: 'tipo', value: 'aviso' }]);
 });
 
 test('#321 todos os nove rodapés têm descadastro explícito, maior, com cor própria e sublinhado', () => {
@@ -321,24 +303,26 @@ test('#321 lembretes distintos, progresso neutro, zero e singular com conta', ()
   assert.equal(assuntos.size, 5);
 });
 
-// Não atualizar o hash para acompanhar um novo layout. Enquanto a versão
-// tiver reservas válidas, mantenha o código e o vetor dela no repositório.
-test('#321 contrato de bytes da versão 1 independe de títulos e de ids futuros no catálogo', () => {
+// Se este hash mudar, o conteúdo de um envio mudou: aumente VERSAO em curso-envio.ts
+// e siga "Para mudar o modelo" no README antes de atualizar o vetor.
+test('#321 contrato de bytes da versão corrente independe de títulos e de ids futuros no catálogo', () => {
+  assert.equal(VERSAO, 3);
   const digest = createHash('sha256');
   const registrar = (tipo: Modelo | 'confirmacao', m: ReturnType<typeof cursoEmail>) =>
-    digest.update(v1.payloadCurso('teste@example.org', tipo, m, 'saida'));
-  registrar('confirmacao', v1.confirmacaoCurso('#confirmar', '#sair'));
+    digest.update(payloadCurso('teste@example.org', tipo, m, 'saida'));
+  registrar('confirmacao', confirmacaoCurso('#confirmar', '#sair'));
   for (const tipo of MODELOS) {
-    if (tipo === 'conclusao') registrar(tipo, v1.cursoEmail(tipo, 31, 31, '#sair'));
+    if (tipo === 'conclusao') registrar(tipo, cursoEmail(tipo, 31, 31, '#sair'));
     else for (let aula = 1; aula <= 31; aula++) {
-      const referencia = {id: 'dia-de-teste', dados: {
-        dia: 'Dia ' + (aula - 1), titulo: 'Título — "A" & <B>', aviso: aula === 16,
-        orientacao: 'Use o exemplo fictício.', concluida: {dia: aula === 1 ? 'Dia 1' : 'Dia 0', titulo: 'Antes'},
-      }};
-      registrar(tipo, tipo === 'aula' ? v1.cursoEmail(tipo, aula === 1 ? 2 : 1, 1, '#sair', aula, referencia)
-        : v1.cursoEmail(tipo, aula, aula - 1, '#sair', aula, referencia));
-      if (tipo === 'nudge' || tipo === 'boas-vindas') registrar(tipo, v1.cursoEmail(tipo, aula, null, '#sair', aula, referencia));
+      const referencia = { id: 'dia-de-teste', dados: {
+        dia: 'Dia ' + (aula - 1), titulo: 'Título — "A" & <B>', durationMinutes: 9,
+        orientacao: 'Use o exemplo fictício.', regra: 'Peça uma coisa por vez.',
+        concluida: { dia: aula === 1 ? 'Dia 1' : 'Dia 0', titulo: 'Antes' },
+      } };
+      const marcada = tipo === 'aula' ? (aula === 1 ? 2 : 1) : aula;
+      registrar(tipo, cursoEmail(tipo, marcada, tipo === 'aula' ? 1 : aula - 1, '#sair', aula, referencia));
+      if (tipo === 'nudge' || tipo === 'boas-vindas') registrar(tipo, cursoEmail(tipo, aula, null, '#sair', aula, referencia));
     }
   }
-  assert.equal(digest.digest('hex'), '9a62f6d90ab4d0719a85860d04ce3394d298c5bfd2c918e017111f8d9af372fd');
+  assert.equal(digest.digest('hex'), 'eb7d431b91734535d259cf5fb32e1f9d796559bec43a8b7b8e82e7fd15885d3c');
 });

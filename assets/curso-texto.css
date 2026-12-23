@@ -210,6 +210,7 @@
 .curso-texto .capa .acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 24px 0 18px; }
 .curso-texto .capa #retomar { display: inline-flex; align-items: center; }
 .curso-texto .capa .orientacao { color: var(--text-secondary); margin: 0; }
+.curso-texto .capa .orientacao + .orientacao { margin-top: 12px; }
 .curso-texto #aulas { display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; }
 .curso-texto .semana { border: 1px solid var(--linha); border-radius: 14px; background: var(--bg-card); overflow: hidden; }
 .curso-texto .semana header { padding: 22px 24px 16px; }

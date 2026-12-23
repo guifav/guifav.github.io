@@ -5,7 +5,6 @@ import { checkBloqueado } from './bloqueio.ts';
 import { sha256Hex } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, guardaCurso, PERMITIDO } from './curso-estado.ts';
 import { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, type Modelo } from './curso-email.ts';
-import * as v1 from './curso-email-v1.ts';
 import { saidaCurso } from './curso-links.ts';
 import type { Env, Deps } from './index.ts';
 export { REMETENTE } from './curso-email.ts';
@@ -16,7 +15,7 @@ const TOTAL = CURSOS_PROGRESSO[CHATGPT];
 const LIMITE = 20;
 // A versão abrange os modelos, as URLs públicas e a serialização do Resend.
 // Uma nova versão precisa manter a anterior enquanto houver retries possíveis.
-const VERSAO = 2;
+export const VERSAO = 3;
 // Cada versão só recebe de volta a referência que ela mesma gravou.
 type Guardada = { id: string; dados: any };
 type Formato = {
@@ -25,8 +24,7 @@ type Formato = {
   cursoEmail: (modelo: Modelo, aula: number, feitas: number | null, sair: string, proxima: number, referencia?: Guardada) => ReturnType<typeof cursoEmail>;
 };
 const formatos = new Map<number, Formato>([
-  [1, { ...v1, saidaCurso }],
-  [2, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }],
+  [3, { cursoEmail, CURSO_URL, payloadCurso, referenciaAula, saidaCurso }],
 ]);
 const VERSOES = [...formatos.keys()].join(',');
 const ATIVO = "status='active' AND emails=1";

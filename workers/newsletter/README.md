@@ -157,8 +157,7 @@ conclusão com as 31 marcações, qualquer que seja a última aula marcada.
 O catálogo fornece o dia público (`weekdayLabel`, Dia 0 a Dia 30) e o
 título literal. A coluna `aula` vai de 1 a 31 e é interna. A orientação
 do diário vem do subtítulo, da síntese ou de uma dica sobre a atividade
-da aula. Enquanto a Semana 3 tiver aviso de atualização, o email que leva
-a uma dessas aulas inclui a alternativa para quem não encontra os GPTs.
+da aula.
 
 Com conta, o assunto da notificação identifica a aula marcada e o botão
 abre a primeira pendente, mesmo fora de ordem. O progresso conta marcações
@@ -199,7 +198,7 @@ autorização final grava `payload_sha256` sobre os bytes exatos do JSON
 antes da primeira chamada. Se há aula de destino, também grava `dia_id` e
 `dados_aula` com os campos públicos usados na mensagem. São dia e título
 do destino, dia e título da marcação quando houver, orientação quando
-usada e indicador de aviso quando aplicável. Não guarda dados do formulário,
+usada. Não guarda dados do formulário,
 texto privado, HTML, links assinados, assinaturas ou cópia do endereço.
 
 Os gatilhos da 0029 descartam mapa, destino, dados editoriais e hash na
@@ -213,7 +212,7 @@ A versão segue a retenção e a remoção da reserva. Na união #304,
 as chaves de um adicional continuam impedindo duplicatas, mas a janela de
 tentativas daquele endereço fecha e seus dados de renderização não migram.
 
-Após a primeira autorização, a versão 1 reconstrói a mensagem com os campos
+Após a primeira autorização, a versão corrente (3) reconstrói a mensagem com os campos
 da reserva e seus endereços públicos fixos. A repetição independe do catálogo
 do novo deploy, de memória local e do `REPLY_TO` do site. A última escrita
 verifica inscrição, opção, progresso, reserva, metadados e hash. A divergência
@@ -221,9 +220,11 @@ impede o transporte. O alerta de versão incompatível traz só a contagem.
 Não registrar payload, link, assinatura, chave ou destinatário em evidências.
 
 Para mudar o modelo, layout, URLs, assinatura, remetente, tags ou serialização,
-registre uma nova versão em `formatos`. Preserve o código da versão anterior,
-inclusive suas constantes, o vetor de bytes do teste e a geração dos links,
-até a última janela ficar vazia. Mantenha `CONFIRM_SECRET` estável e preserve
+registre uma nova versão em `formatos`. Há dois caminhos para a anterior.
+Com a consulta de pendências [abaixo](#recebimento-ativo-e-liberação-do-remetente)
+vazia logo antes do deploy, ela sai no mesmo PR, como na passagem para a 3.
+Se houver pendências, preserve o código, as constantes, o vetor de bytes do
+teste e a geração dos links até a última janela ficar vazia. Mantenha `CONFIRM_SECRET` estável e preserve
 a validação dos links de saída já emitidos. Um formato desconhecido nunca
 é substituído pelo atual. A primeira troca, a partir de reservas sem versão,
 exige a verificação abaixo.
@@ -244,6 +245,42 @@ A reserva do diário
 também ocupa o dia efetivo da tentativa, incluindo quando a repetição
 acontece no dia seguinte. As demais chaves impedem repetições enquanto a
 inscrição existir. A remoção do curso elimina todas as chaves.
+
+#### Aviso único da mudança (#306)
+
+`src/curso-aviso.ts` manda um só email a quem se inscreveu antes de
+17/12/2026, para contar que o curso mudou para o site. A variável
+`CURSO_AVISO` do `wrangler.toml` controla o envio:
+
+| Valor | Efeito |
+|---|---|
+| vazio (padrão) | nada sai |
+| `teste` | só `CONTACT_FORWARD_TO` recebe, uma vez por dia e por texto |
+| `inscritos` | cada pessoa da lista recebe uma vez |
+
+O aviso sai depois da fila das aulas, no mesmo cron, até 20 pessoas por
+rodada. Ficam fora os descadastrados, os emails inválidos, os adicionais de
+uma conta, quem pediu remoção e os bloqueados no CRM. Se a lista de bloqueio
+não puder ser lida, nada sai. A chave `aviso:2026-12` em
+`curso_email_envio` impede a repetição e é gravada antes da chamada ao Resend.
+Uma falha repete com a mesma chave até quatro vezes, só nas 24 horas em que o
+Resend reconhece a repetição. O aviso não religa os lembretes nem muda o
+status da inscrição. O link de saída é o mesmo dos outros emails.
+
+**Para enviar**, sempre com o ok do Gui em cada passo:
+
+1. Trocar para `teste` por PR, publicar o Worker e conferir o email às 9h.
+2. Trocar para `inscritos` por PR e publicar depois das 9h50, para a primeira
+   rodada ser a das 9h do dia seguinte.
+3. Conferir as contagens por estado e então voltar a variável para vazio:
+
+```sql
+SELECT estado, tentativas, count(*) AS pessoas FROM curso_email_envio
+WHERE curso='chatgpt-no-dia-a-dia' AND chave='aviso:2026-12' GROUP BY 1,2;
+```
+
+Encerrado o envio, o módulo, a variável e o texto podem sair do código. As
+linhas do banco ficam, como prova de quem recebeu.
 
 ## Deploy
 
@@ -370,7 +407,7 @@ No webhook assinado, o contrato esperado é um objeto, conforme os exemplos de
   `HEATING_CURSOS` e passar pelas validações de formato e conflito com o site.
   Reserve `cursos` fora da lista de slugs e `cursos@guifav.dev` fora da lista
   do site. O compartilhado tem precedência sobre as duas listas.
-- `tipo` aceita `confirmacao` e os nomes de `MODELOS` em `src/curso-email.ts`,
+- `tipo` aceita `confirmacao`, `aviso` e os nomes de `MODELOS` em `src/curso-email.ts`,
   `boas-vindas`, `aula`, `nudge`, `urgency`, `fomo`, `self-investment`,
   `farewell` e `conclusao`. Abertura e clique de confirmação são ignorados.
   A tag de curso nunca muda o contexto de outro remetente.

@@ -285,6 +285,18 @@ class TestCurso(unittest.TestCase):
                          "All 31 text lessons are free, with exercises and sample files. "
                          "You can read them in Portuguese without signing up.")
 
+    def test_certificado_aparece_na_capa_e_no_catalogo(self):
+        capa = html5lib.parse(self.pages["index.html"], namespaceHTMLElements=False).find(".//header[@class='capa']")
+        self.assertIn("Certificado ao concluir", [s.text for s in capa.findall("p[@class='ficha']/span")])
+        texto, = [p for p in capa.findall("p") if "certificado é gratuito" in "".join(p.itertext())]
+        self.assertIn(f"marque as {len(self.days)} aulas", "".join(texto.itertext()))
+        self.assertEqual(texto.find("a").get("href"), "/conta/#cursos")
+        # Os dois cursos com progresso na conta emitem certificado. Matemática e Estatística ainda não (#305).
+        catalog = (curso.ROOT / "cursos/index.html").read_text()
+        cards = {re.search(r'href="(/cursos/[^"]+)"', a)[1]: a for a in re.findall(r"<article\b.*?</article>", catalog, re.S)}
+        self.assertEqual({k for k, a in cards.items() if '<span class="pill">Certificado</span>' in a},
+                         {curso.BASE, "/cursos/sutskever-30/"})
+
     def test_requisitos_vem_do_json_e_rejeitam_marcacao(self):
         modified = copy.deepcopy(self.program)
         for week in modified["weeks"]:

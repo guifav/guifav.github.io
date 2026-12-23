@@ -310,10 +310,11 @@ def landing(program, days):
     return f"""<header class="capa">
 <p class="rotulo">Curso gratuito</p>
 <h1>{NAME}</h1><p class="sub">{plain(program['tagline'])}</p>
-<p class="ficha"><span>{len(days)} aulas em texto</span><span>{round(total / len(days))} min por aula, em média</span><span>Sem cadastro</span></p>
+<p class="ficha"><span>{len(days)} aulas em texto</span><span>{round(total / len(days))} min por aula, em média</span><span>Sem cadastro para ler</span><span>Certificado ao concluir</span></p>
 <p class="acoes"><a href="{path(days[0])}" class="acao" id="continuar">Começar pelo Dia 0</a>
 <a id="retomar" hidden></a></p>
 <p class="orientacao">{plain(program["orientation"])}</p>
+<p class="orientacao">O certificado é gratuito. Entre com a sua conta, marque as {len(days)} aulas como concluídas e emita em <a href="/conta/#cursos">guifav.dev/conta</a>.</p>
 {completion(days)}
 <p data-manual>{SEM_JS}</p>
 </header>
