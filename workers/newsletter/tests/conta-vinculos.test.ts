@@ -83,7 +83,8 @@ function setup(opts: {
 
   const dbBinding: D1Like = {
     prepare: (sql: string) => {
-      const wrap = (st: ReturnType<D1Like['prepare']>): ReturnType<D1Like['prepare']> => ({
+      const wrap = (st: ReturnType<D1Like['prepare']>): ReturnType<D1Like['prepare']> & { sql: string } => ({
+        sql,
         bind: (...args: unknown[]) => wrap(st.bind(...args)),
         run: async () => {
           if (opts.runHook) await opts.runHook(sql, base);

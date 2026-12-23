@@ -12,7 +12,7 @@
 import { verifyIdToken, extractBearer } from './identidade.ts';
 import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac, guardaCurso } from './curso-estado.ts';
 import {
-  abrirTrava, condicaoConta, contaId, contaMudou, CORS_HEADERS_CONTA, respostaContaMudou, type Trava,
+  abrirTrava, condicaoConta, contaId, CORS_HEADERS_CONTA, gravarNaConta, respostaContaMudou, type Trava,
 } from './conta-esperada.ts';
 import { resolverConta } from './conta-vinculos.ts';
 import { aposAula, prepararAula } from './curso-envio.ts';
@@ -161,25 +161,24 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
   const naConta = condicaoConta(trava);
   let alvo = email;
   try {
-    if (!env.DB.batch) throw new Error('lote inválido');
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       const esquecido = await cursoEsquecidoHmac(curso, alvo, env.FORGET_HMAC_KEY);
       // Um lote só: a linha 0 nunca fica gravada quando a aula é recusada. A guarda da remoção do curso, da união e da
       // conta informada (#350) vai na mesma instrução de cada INSERT.
-      const res = await env.DB.batch(aulas.map((n) => env.DB
+      const { recusada, res } = await gravarNaConta(env.DB, trava, aulas.map((n) => env.DB
         .prepare(`INSERT INTO curso_progresso (curso, email, aula, uid, assistida_em)
           SELECT ?, ?, ?, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
             AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?) AND ${naConta.sql}
           ON CONFLICT(curso, email, aula) DO NOTHING`)
         .bind(curso, alvo, n, v.uid, when, `curso:${curso}`, esquecido, alvo, ...naConta.args)));
+      if (recusada) return respostaContaMudou(h);
       if (res.length !== aulas.length || res.some((r) => typeof r.meta?.changes !== 'number')) {
         console.error('curso/progresso sem contagem de linhas do D1');
         return plain(500, 'falha ao gravar o progresso', h);
       }
       if (res.at(-1)!.meta!.changes === 0) {
-        if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
-        const atual = await resolverConta(env.DB, alvo);
+        const atual = trava ? alvo : await resolverConta(env.DB, alvo);
         if (atual !== alvo && tentativa < 2) {
           alvo = atual;
           continue;
@@ -243,11 +242,10 @@ async function progressoTexto(
     };
 
     if (method === 'DELETE') {
-      if (!db.batch) throw new Error('lote inválido');
       const guard = await guardaCurso(alvo, env);
       const key = [CHATGPT, alvo];
       const bit = 2 ** (aula - 1);
-      const result = await db.batch([
+      const { recusada, res: result } = await gravarNaConta(db, trava, [
         db.prepare(`UPDATE curso_inscricao SET aulas_locais = aulas_locais | ?
           WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${naoAdicional}`).bind(bit, ...key, ...guard, alvo, ...naConta.args),
         // O destino de qualquer mensagem pode mudar. Mesmo que a pessoa
@@ -262,10 +260,10 @@ async function progressoTexto(
         db.prepare(`DELETE FROM curso_progresso WHERE curso = ? AND email = ? AND aula = ? AND aula > 0 AND NOT ${REMOVIDO} AND ${naoAdicional}`)
           .bind(...key, aula, ...guard, alvo, ...naConta.args),
       ]);
+      if (recusada) return respostaContaMudou(h);
       if (result.length !== 3 || result.some(r => typeof r.meta?.changes !== 'number')) throw new Error('exclusão incompleta');
       if (!result[2].meta!.changes) {
-        if (await contaMudou(db, trava)) return respostaContaMudou(h);
-        const atual = await resolverConta(db, alvo);
+        const atual = trava ? alvo : await resolverConta(db, alvo);
         if (atual !== alvo && tentativa < 2) {
           alvo = atual;
           continue;
@@ -275,10 +273,10 @@ async function progressoTexto(
       return empty(204, h);
     }
 
-    const { gravou, created } = await gravarAulaTexto(env, deps, { alvo, uid, aula, form, when, trava });
+    const { recusada, gravou, created } = await gravarAulaTexto(env, deps, { alvo, uid, aula, form, when, trava });
+    if (recusada) return respostaContaMudou(h);
     if (!gravou) {
-      if (await contaMudou(db, trava)) return respostaContaMudou(h);
-      const atual = await resolverConta(db, alvo);
+      const atual = trava ? alvo : await resolverConta(db, alvo);
       if (atual !== alvo && tentativa < 2) {
         alvo = atual;
         continue;
@@ -296,7 +294,6 @@ type Marcacao = {
 
 export async function gravarAulaTexto(env: Env, deps: Deps, { alvo, uid, aula, form, when, trava = null }: Marcacao) {
   const db = env.DB;
-  if (!db.batch) throw new Error('lote inválido');
   const guard = await guardaCurso(alvo, env);
   const key = [CHATGPT, alvo];
   const bit = 2 ** (aula - 1);
@@ -331,7 +328,7 @@ export async function gravarAulaTexto(env: Env, deps: Deps, { alvo, uid, aula, f
       FROM curso_inscricao WHERE curso = ? AND email = ? AND NOT ${REMOVIDO} AND ${naoAdicional}
       ON CONFLICT(curso, email, aula) DO NOTHING`).bind(n, n, when, ...key, ...guard, ...adicional)),
   ];
-  const results = await db.batch(lote);
+  const { recusada, res: results } = await gravarNaConta(db, trava, lote);
   if (results.length !== lote.length || results.some(r => typeof r.meta?.changes !== 'number')) throw new Error('lote incompleto');
   const gravou = Boolean(results.at(-1)!.meta!.changes);
   if (gravou && notificacao.length === 2 && results[2].meta!.changes === 1) {
@@ -340,5 +337,5 @@ export async function gravarAulaTexto(env: Env, deps: Deps, { alvo, uid, aula, f
     if (deps.waitUntil) deps.waitUntil(tarefa);
     else await tarefa;
   }
-  return { gravou, created: results[0].meta!.changes === 1 };
+  return { recusada, gravou, created: results[0].meta!.changes === 1 };
 }

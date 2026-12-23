@@ -4,7 +4,7 @@
 //   PATCH /conta/certificados/<codigo>  edita o nome ou alterna publico (0/1), só pelo dono (404 caso contrário)
 //   GET   /certificados/<codigo>        página pública em HTML pronto do servidor (noindex, no-referrer, sem GA4/Clarity)
 import { CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-progresso.ts';
-import { condicaoConta, contaMudou, respostaContaMudou, type Trava } from './conta-esperada.ts';
+import { condicaoConta, gravarNaConta, respostaContaMudou, type Trava } from './conta-esperada.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 import type { IdentidadeDeps } from './identidade.ts';
 import { MIN_SECRET } from './token.ts';
@@ -363,7 +363,7 @@ export async function handlePostContaCertificados(
     const esquecido = await cursoEsquecidoHmac(meta.slug, email, env.FORGET_HMAC_KEY);
     // Uma única instrução verifica as N aulas concluídas, ausência de certificado prévio para (curso, email)
     // e ausência de remoção do curso (curso_esquecido), evitando corrida ou emissão parcial.
-    const ins = await env.DB
+    const { recusada, res: [ins] } = await gravarNaConta(env.DB, trava, [env.DB
       .prepare(
         `INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico)
          SELECT ?, ?, ?, ?, p.ultima, ?, 1
@@ -393,16 +393,14 @@ export async function handlePostContaCertificados(
         `curso:${meta.slug}`,
         esquecido,
         ...naConta.args,
-      )
-      .run();
+      )]);
+    if (recusada) return respostaContaMudou(h);
 
     const changes = ins?.meta?.changes;
     if (typeof changes !== 'number') {
       console.error('conta/certificados sem contagem de linhas do D1');
       return json(500, { ok: false, erro: 'Falha ao emitir o certificado.' }, h);
     }
-
-    if (changes === 0 && await contaMudou(env.DB, trava)) return respostaContaMudou(h);
 
     const existing = await env.DB
       .prepare(
@@ -472,17 +470,16 @@ export async function handlePatchContaCertificado(
 
   const naConta = condicaoConta(trava);
   try {
-    const res = await env.DB
+    const { recusada, res: [res] } = await gravarNaConta(env.DB, trava, [env.DB
       .prepare(`UPDATE certificado SET ${sets.join(', ')} WHERE codigo = ? AND email = ? AND ${naConta.sql}`)
-      .bind(...binds, codigo, email, ...naConta.args)
-      .run();
+      .bind(...binds, codigo, email, ...naConta.args)]);
+    if (recusada) return respostaContaMudou(h);
     const changes = res?.meta?.changes;
     if (typeof changes !== 'number') {
       console.error('conta/certificados PATCH sem contagem de linhas do D1');
       return json(500, { ok: false, erro: 'Falha ao atualizar o certificado.' }, h);
     }
     if (changes === 0) {
-      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       return json(404, { ok: false, erro: 'Certificado não encontrado.' }, h);
     }
 

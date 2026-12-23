@@ -10,7 +10,8 @@ export function d1(falha?: RegExp, mensagem = 'D1_ERROR: UNIQUE constraint faile
   const db = new DatabaseSync(':memory:');
   const dir = new URL('../../admin/migrations/', import.meta.url);
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(f, dir), 'utf-8'));
-  const stmt = (sql: string, args: unknown[] = []): D1Stmt => ({
+  const stmt = (sql: string, args: unknown[] = []): D1Stmt & { sql: string } => ({
+    sql,
     bind: (...v: unknown[]) => stmt(sql, v),
     run: async () => {
       if (pendura?.test(sql)) return new Promise(() => {}); // D1 que nunca responde
@@ -40,7 +41,8 @@ export function d1(falha?: RegExp, mensagem = 'D1_ERROR: UNIQUE constraint faile
       db.exec('BEGIN');
       try {
         const results = [];
-        for (const st of statements) results.push(await st.run());
+        // Como no D1, o lote devolve também as linhas de um SELECT.
+        for (const st of statements) results.push(/^\s*SELECT/i.test((st as { sql?: string }).sql ?? '') ? { meta: { changes: 0 }, ...await st.all!() } : await st.run());
         db.exec('COMMIT');
         return results;
       } catch (e) {

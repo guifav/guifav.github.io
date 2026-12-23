@@ -26,7 +26,7 @@ import { motivo, type D1Like } from './conversoes.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
 import {
-  abrirTrava, condicaoConta, contaId, contaMudou, CORS_HEADERS_CONTA, respostaContaMudou, type Trava,
+  abrirTrava, condicaoConta, contaId, CORS_HEADERS_CONTA, gravarNaConta, respostaContaMudou, type Trava,
 } from './conta-esperada.ts';
 import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 import { handleGetContaMateriais, handlePostContaMaterial, type MaterialEnvioDeps, type MaterialEnvioEnv } from './material-envio.ts';
@@ -305,7 +305,7 @@ async function handlePutPerfil(
   const naConta = condicaoConta(trava);
   try {
     for (let tentativa = 0; tentativa < 3; tentativa++) {
-      const res = await env.DB
+      const { recusada, res: [res] } = await gravarNaConta(env.DB, trava, [env.DB
         .prepare(
           `INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
            SELECT ?, ?, ?, ?, ?, ?
@@ -317,8 +317,8 @@ async function handlePutPerfil(
              company_website = excluded.company_website,
              updated_at = excluded.updated_at`,
         )
-        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal, ...naConta.args)
-        .run();
+        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal, ...naConta.args)]);
+      if (recusada) return respostaContaMudou(h);
       if ((res?.meta?.changes ?? 0) > 0) {
         const data: ProfileData = {
           email: principal,
@@ -330,7 +330,6 @@ async function handlePutPerfil(
         };
         return json(200, data, h);
       }
-      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       const atual = await resolverConta(env.DB, principal);
       if (atual !== principal && tentativa < 2) {
         principal = atual;
@@ -419,17 +418,15 @@ async function handlePostLgpdRemocao(
   // O pedido vale a partir deste lease, e é nele que a trava da conta esperada (#350) é conferida.
   const naConta = condicaoConta(trava);
   let changes: number | undefined;
-  let mudou = false;
   try {
-    const res = await env.DB
+    const { recusada, res: [res] } = await gravarNaConta(env.DB, trava, [env.DB
       .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
         SELECT ?, ? WHERE ${naConta.sql}
         ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
         WHERE lgpd_pedidos.pedido_em <= ?`)
-      .bind(emailHmac, leaseIso, ...naConta.args, cutoffIso)
-      .run();
+      .bind(emailHmac, leaseIso, ...naConta.args, cutoffIso)]);
+    if (recusada) return respostaContaMudou(h);
     changes = res?.meta?.changes;
-    if (changes === 0) mudou = await contaMudou(env.DB, trava);
   } catch (e) {
     console.error(`conta/lgpd-remocao lease falhou: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
@@ -438,7 +435,6 @@ async function handlePostLgpdRemocao(
     console.error('conta/lgpd-remocao sem contagem de linhas do D1');
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
   }
-  if (mudou) return respostaContaMudou(h);
   if (changes === 0) {
     return json(429, {
       ok: false,

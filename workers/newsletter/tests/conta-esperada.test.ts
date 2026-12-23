@@ -60,6 +60,9 @@ function setup() {
   // `corrida`: roda uma vez, imediatamente antes da primeira instrução (ou lote) cujo SQL casar com a expressão.
   let corrida: { re: RegExp; fn: () => void } | null = null;
   let disparou = false;
+  // `voltar`: roda uma vez, logo depois da mesma instrução (ou lote).
+  let voltar: (() => void) | null = null;
+  const depois = () => { const f = disparou ? voltar : null; if (f) { voltar = null; f(); } };
   const conferir = (sqls: string[]) => {
     if (!corrida || disparou || !sqls.some((q) => corrida!.re.test(q))) return;
     disparou = true;
@@ -68,7 +71,7 @@ function setup() {
   const wrap = (sql: string, st: D1Stmt): Stmt => ({
     sql, base: st,
     bind: (...v: unknown[]) => wrap(sql, st.bind(...v)),
-    run: async () => { conferir([sql]); return st.run(); },
+    run: async () => { conferir([sql]); const r = await st.run(); depois(); return r; },
     first: async <T>() => { conferir([sql]); return st.first<T>(); },
     all: async <T>() => { conferir([sql]); return st.all!<T>(); },
   });
@@ -76,7 +79,7 @@ function setup() {
     prepare: (sql) => wrap(sql, base.prepare(sql)),
     batch: async (stmts) => {
       conferir((stmts as Stmt[]).map((s) => s.sql));
-      return base.batch!((stmts as Stmt[]).map((s) => s.base));
+      try { return await base.batch!((stmts as Stmt[]).map((s) => s.base)); } finally { depois(); }
     },
   };
   const fetchFn = async (input: string | URL | Request) => {
@@ -121,7 +124,7 @@ function setup() {
   vincular(L, P);
   return {
     run, raw, env, enviados, separar, unirEmC, vincular, foto, vinculos,
-    correr: (re: RegExp, fn: () => void) => { corrida = { re, fn }; disparou = false; },
+    correr: (re: RegExp, fn: () => void, apos: (() => void) | null = null) => { corrida = { re, fn }; voltar = apos; disparou = false; },
     disparou: () => disparou,
   };
 }
@@ -168,9 +171,7 @@ const form = (path: string, method: string, f: string) => (conta?: string) => pe
 const ROTAS: Rota[] = [
   { nome: 'PUT /conta/perfil', grava: /INSERT INTO user_profiles/, ok: 200, semConta: 200,
     req: json('/conta/perfil', 'PUT', { name: 'Nome antigo' }) },
-  { nome: 'PUT /conta/salvos (artigo novo, antes do UPDATE)', grava: /^\s*UPDATE saved_articles/, ok: 200, semConta: 200,
-    req: json('/conta/salvos', 'PUT', { slug: 'artigo' }) },
-  { nome: 'PUT /conta/salvos (artigo novo, entre o UPDATE e o INSERT)', grava: /INSERT INTO saved_articles/, ok: 200, semConta: 200,
+  { nome: 'PUT /conta/salvos (artigo novo)', grava: /^\s*UPDATE saved_articles/, ok: 200, semConta: 200,
     req: json('/conta/salvos', 'PUT', { slug: 'artigo' }) },
   { nome: 'PUT /conta/salvos (já salvo)', grava: /^\s*UPDATE saved_articles/, ok: 200, semConta: 404,
     req: json('/conta/salvos', 'PUT', { slug: 'artigo', read: true, only_existing: true }),
@@ -291,6 +292,121 @@ for (const rota of ROTAS) {
   });
 }
 
+for (const rota of ROTAS) {
+  test(`#350 ${rota.nome}: o login sai da conta e volta em volta da gravação, e a recusa não vira sucesso`, async () => {
+    const s = setup();
+    rota.semear?.(s.raw, s);
+    const conta = await contaDe(s, L);
+    const antes = s.foto();
+    s.correr(rota.grava, s.separar, () => s.vincular(L, P));
+    let r!: Response;
+    await capturaErros(async () => { r = await s.run(rota.req(conta)); });
+    assert.equal(s.disparou(), true);
+    assert.ok(r.status >= 400, `resposta de sucesso (${r.status}) sem gravar`);
+    // Só um lote abortado chega aqui sem o código: a guarda desfaz tudo e a releitura já encontra a conta de volta.
+    if (r.status !== 500) await conflito(r, rota.nome);
+    assert.deepEqual(s.foto(), antes);
+    assert.equal(s.enviados.length, 0);
+  });
+
+  for (const mudar of ['separar', 'unirEmC'] as const) {
+    test(`#350 ${rota.nome}: a conta muda (${mudar}) logo depois da gravação, e a resposta continua de sucesso`, async () => {
+      const s = setup();
+      rota.semear?.(s.raw, s);
+      const conta = await contaDe(s, L);
+      s.correr(rota.grava, () => {}, s[mudar]);
+      let r!: Response;
+      await capturaErros(async () => { r = await s.run(rota.req(conta)); });
+      assert.equal(s.disparou(), true);
+      assert.equal(r.status, rota.ok, 'gravou na conta informada e não pode responder conflito');
+    });
+  }
+}
+
+test('#350 gravação que só muda parte do lote, e a conta muda em seguida: sucesso, não conflito', async () => {
+  for (const caso of [
+    { req: form('/curso/progresso', 'DELETE', `curso=${CHAT}&aula=2`), grava: /DELETE FROM curso_progresso/, status: 204, semear: (raw: Raw) => void inscrever(raw),
+      gravado: (raw: Raw) => assert.equal(rows(raw, 'curso_inscricao')[0].aulas_locais, 2) },
+    { req: form('/curso/emails', 'PUT', `curso=${CHAT}&emails=1`), grava: /INSERT INTO curso_inscricao/, status: 200, semear: (raw: Raw) => void inscrever(raw),
+      gravado: (raw: Raw) => assert.deepEqual(rows(raw, 'curso_progresso').map((r) => r.aula), [0]) },
+  ]) {
+    for (const mudar of ['separar', 'unirEmC'] as const) {
+      const s = setup();
+      caso.semear(s.raw);
+      const conta = await contaDe(s, L);
+      s.correr(caso.grava, () => {}, s[mudar]);
+      assert.equal((await s.run(caso.req(conta))).status, caso.status);
+      assert.equal(s.disparou(), true);
+      caso.gravado(s.raw);
+    }
+  }
+});
+
+test('#350 pedido aceito que não tinha o que mudar, e a conta é unida em seguida: responde o de sempre, sem conflito', async () => {
+  for (const caso of [
+    { nome: 'salvo ausente', req: json('/conta/salvos?slug=artigo', 'DELETE'), re: /DELETE FROM saved_articles/, status: 200 },
+    { nome: 'atualizar salvo ausente', req: json('/conta/salvos', 'PUT', { slug: 'artigo', read: true, only_existing: true }), re: /^\s*UPDATE saved_articles/, status: 404 },
+    { nome: 'adicional ausente', req: json('/conta/vinculos', 'DELETE', { email: A }), re: /DELETE FROM conta_email WHERE/, status: 404, codigo: 'nao_encontrado' },
+    { nome: 'aula repetida (Sutskever)', req: form('/curso/progresso', 'POST', `curso=${SUTS}&aula=3`), re: /INSERT INTO curso_progresso/, status: 204, semear: (raw: Raw) => aulas(raw, SUTS, 0, 3) },
+    { nome: 'aula repetida (texto)', req: form('/curso/progresso', 'POST', `curso=${CHAT}&aula=3`), re: /INSERT INTO curso_progresso/, status: 200,
+      semear: (raw: Raw) => { inscrever(raw); aulas(raw, CHAT, 0, 3); } },
+  ] as { nome: string; req: (c?: string) => Request; re: RegExp; status: number; codigo?: string; semear?: (raw: Raw) => void }[]) {
+    const s = setup();
+    caso.semear?.(s.raw);
+    const conta = await contaDe(s, L);
+    s.correr(caso.re, () => {}, s.unirEmC);
+    const r = await s.run(caso.req(conta));
+    assert.equal(s.disparou(), true, caso.nome);
+    assert.equal(r.status, caso.status, caso.nome);
+    if (caso.codigo) assert.equal(((await r.json()) as { codigo: string }).codigo, caso.codigo, caso.nome);
+  }
+});
+
+test('#350 pedir união: outra aba já uniu o email e a conta vai para outro principal: conflito, sem descrever a conta nova', async () => {
+  const s = setup();
+  const conta = await contaDe(s, L);
+  s.correr(/INSERT INTO conta_email_pedido/, () => s.vincular(A, P), s.unirEmC);
+  await conflito(await s.run(json('/conta/vinculos', 'POST', { email: A })(conta)), 'pedido');
+  assert.equal(s.disparou(), true);
+  assert.deepEqual(rows(s.raw, 'conta_email_pedido'), []);
+});
+
+test('#350 confirmar união já feita, com pedido já usado: não grava, mas também não descreve a conta de que o login saiu', async () => {
+  const s = setup();
+  pedirUniao(s.raw);
+  s.raw.prepare('UPDATE conta_email_pedido SET usado_em = ?').run(ANTES);
+  s.vincular(A, P);
+  const conta = await contaDe(s, L);
+  s.correr(/^SELECT coalesce/, s.separar);
+  await conflito(await s.run(json('/conta/vinculos/confirmar', 'POST', { token: TOKEN_UNIAO })(conta)), 'confirmar');
+  assert.equal(s.disparou(), true);
+});
+
+test('#350 salvos: a união que move o artigo logo depois da gravação não vira conflito nem segunda gravação', async () => {
+  const s = setup();
+  const conta = await contaDe(s, L);
+  s.correr(/^\s*UPDATE saved_articles/, () => {}, () => {
+    s.unirEmC();
+    s.raw.prepare('UPDATE saved_articles SET email = ? WHERE email = ?').run(C, P);
+  });
+  const r = await s.run(json('/conta/salvos', 'PUT', { slug: 'artigo', read: true })(conta));
+  assert.equal(r.status, 200);
+  assert.equal(((await r.json()) as { salvo: { read: boolean } }).salvo.read, true);
+  assert.deepEqual(rows(s.raw, 'saved_articles').map((x) => [x.email, x.read]), [[C, 1]]);
+});
+
+test('#350 pedido de união recusado não apaga nem pedidos vencidos', async () => {
+  const VELHO = '0'.repeat(64);
+  const s = setup();
+  s.raw.prepare('INSERT INTO conta_email_pedido VALUES (?, ?, ?, ?, ?, NULL)').run(VELHO, C, A, '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+  const conta = await contaDe(s, L);
+  s.correr(/INSERT INTO conta_email_pedido/, s.separar);
+  await conflito(await s.run(json('/conta/vinculos', 'POST', { email: A })(conta)), 'pedido');
+  assert.deepEqual(rows(s.raw, 'conta_email_pedido').map((r) => r.token_hash), [VELHO]);
+  assert.equal((await s.run(json('/conta/vinculos', 'POST', { email: A })(await contaDe(s, L)))).status, 202);
+  assert.equal(rows(s.raw, 'conta_email_pedido').some((r) => r.token_hash === VELHO), false);
+});
+
 test('#350 confirmar união: o login sai da conta antes da leitura dos adicionais, e o retrato deles não percebe', async () => {
   const s = setup();
   pedirUniao(s.raw);
@@ -301,17 +417,6 @@ test('#350 confirmar união: o login sai da conta antes da leitura dos adicionai
   assert.equal(s.disparou(), true);
   assert.deepEqual(s.foto(), antes);
   assert.deepEqual(s.vinculos(), [], 'A não foi unido a P por quem já saiu de P');
-});
-
-test('#350 remover vínculo sem suporte a lote: a condição vale também na instrução avulsa', async () => {
-  const s = setup();
-  s.vincular(A, P);
-  const conta = await contaDe(s, L);
-  s.env.DB = { prepare: s.env.DB.prepare };
-  s.correr(/DELETE FROM conta_email WHERE/, s.separar);
-  await conflito(await s.run(json('/conta/vinculos', 'DELETE', { email: A })(conta)), 'sem lote');
-  assert.equal(s.disparou(), true);
-  assert.deepEqual(s.vinculos(), [`${A}>${P}`]);
 });
 
 test('#350 confirmar união: outra aba uniu A e, em seguida, o login saiu da conta: conflito e pedido não marcado', async () => {
@@ -325,20 +430,6 @@ test('#350 confirmar união: outra aba uniu A e, em seguida, o login saiu da con
   await capturaErros(async () => conflito(await s.run(json('/conta/vinculos/confirmar', 'POST', { token: TOKEN_UNIAO })(conta)), 'confirmar'));
   assert.equal(s.disparou(), true);
   assert.equal(rows(s.raw, 'conta_email_pedido')[0].usado_em, null);
-});
-
-test('#350 salvos: outra aba salva o artigo e lota a cota, e o login sai da conta antes do último UPDATE', async () => {
-  const s = setup();
-  const conta = await contaDe(s, L);
-  s.correr(/INSERT INTO saved_articles/, () => {
-    const ins = s.raw.prepare('INSERT INTO saved_articles VALUES (?, ?, 0, ?, ?)');
-    ins.run(P, 'artigo', ANTES, ANTES);
-    for (let n = 1; n < 500; n++) ins.run(P, `outro-${n}`, ANTES, ANTES);
-    s.correr(/UPDATE saved_articles SET read = \?/, s.separar);
-  });
-  await conflito(await s.run(json('/conta/salvos', 'PUT', { slug: 'artigo', read: true })(conta)), 'salvos');
-  assert.equal(s.disparou(), true);
-  assert.equal(rows(s.raw, 'saved_articles').find((r) => r.slug === 'artigo')!.read, 0);
 });
 
 test('#350 Sutskever: falha na gravação da aula desfaz também a linha 0', async () => {

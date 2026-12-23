@@ -9,7 +9,7 @@
 import { bloqueadoHmac, checkBloqueado } from './bloqueio.ts';
 import type { ContaDeps, ContaEnv } from './conta.ts';
 import { DEFAULT_CONTA_FROM } from './conta.ts';
-import { condicaoConta, contaMudou, respostaContaMudou, type Trava } from './conta-esperada.ts';
+import { condicaoConta, contaMudou, gravarNaConta, respostaContaMudou, type Trava } from './conta-esperada.ts';
 import { motivo, sha256Hex, type D1Like, type D1Stmt } from './conversoes.ts';
 import { CHATGPT, CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-estado.ts';
 import { normalizeEmail } from './email.ts';
@@ -232,11 +232,6 @@ export async function handlePostVinculos(
     if ((recent?.n ?? 0) >= VINCULO_MAX_PEDIDOS_24H) {
       return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
     }
-
-    await env.DB
-      .prepare('DELETE FROM conta_email_pedido WHERE expira_em < ?')
-      .bind(cleanupCutoffIso)
-      .run();
   } catch (e) {
     console.error(`conta/vinculos leitura falhou: ${motivo(e)}`);
     return errJson(500, 'Falha ao processar o pedido.', 'erro_interno', h);
@@ -278,7 +273,7 @@ export async function handlePostVinculos(
           return errJson(429, 'Muitos pedidos nas últimas 24 horas. Aguarde antes de pedir outro.', 'muitos_pedidos', h);
         }
       }
-      const insRes = await env.DB
+      const { recusada, res: [insRes] } = await gravarNaConta(env.DB, trava, [env.DB
         .prepare(
           `INSERT INTO conta_email_pedido (token_hash, principal, email, criado_em, expira_em, usado_em)
            SELECT ?, ?, ?, ?, ?, NULL
@@ -303,15 +298,15 @@ export async function handlePostVinculos(
           VINCULO_MAX_ADICIONAIS,
           alvoPrincipal,
           ...naConta.args,
-        )
-        .run();
+        )]);
+      if (recusada) return respostaContaMudou(h);
       const changes = insRes?.meta?.changes;
       if (typeof changes !== 'number') {
         throw new Error('D1 sem contagem de linhas no INSERT de pedido');
       }
       if (changes > 0) break;
-      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       const proxPrincipal = await resolverConta(env.DB, alvoPrincipal);
+      if (trava && proxPrincipal !== alvoPrincipal) return respostaContaMudou(h);
       if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
         alvoPrincipal = proxPrincipal;
         continue;
@@ -328,6 +323,16 @@ export async function handlePostVinculos(
   } catch (e) {
     console.error(`conta/vinculos pedido não gravado: ${motivo(e)}`);
     return errJson(500, 'Falha ao registrar o pedido.', 'erro_interno', h);
+  }
+
+  // Limpeza dos pedidos vencidos, de qualquer conta. Vem depois do INSERT para que um pedido recusado não apague nada.
+  try {
+    await env.DB
+      .prepare('DELETE FROM conta_email_pedido WHERE expira_em < ?')
+      .bind(cleanupCutoffIso)
+      .run();
+  } catch (e) {
+    console.error(`conta/vinculos limpeza falhou: ${motivo(e)}`);
   }
 
   const link = `${siteOrigin}/conta/unir/#t=${token}`;
@@ -404,8 +409,8 @@ export async function handleDeleteVinculos(
         return errJson(404, 'Email adicional não encontrado nesta conta.', 'nao_encontrado', h);
       }
       let changes: number | undefined;
-      if (typeof db.batch === 'function') {
-        const res = await db.batch([
+      if (trava || typeof db.batch === 'function') {
+        const { recusada, res } = await gravarNaConta(db, trava, [
           db
             .prepare(
               `UPDATE conta_email_pedido
@@ -419,11 +424,12 @@ export async function handleDeleteVinculos(
             .prepare(`DELETE FROM conta_email WHERE email = ? AND principal = ? AND ${naConta.sql}`)
             .bind(targetEmail, alvoPrincipal, ...naConta.args),
         ]);
+        if (recusada) return respostaContaMudou(h);
         changes = res?.[1]?.meta?.changes;
       } else {
         const res = await db
-          .prepare(`DELETE FROM conta_email WHERE email = ? AND principal = ? AND ${naConta.sql}`)
-          .bind(targetEmail, alvoPrincipal, ...naConta.args)
+          .prepare('DELETE FROM conta_email WHERE email = ? AND principal = ?')
+          .bind(targetEmail, alvoPrincipal)
           .run();
         changes = res?.meta?.changes;
         if (typeof changes === 'number' && changes > 0) {
@@ -439,8 +445,7 @@ export async function handleDeleteVinculos(
       if (changes > 0) {
         return json(200, { ok: true }, h);
       }
-      if (await contaMudou(db, trava)) return respostaContaMudou(h);
-      const proxPrincipal = await resolverConta(db, alvoPrincipal);
+      const proxPrincipal = trava ? alvoPrincipal : await resolverConta(db, alvoPrincipal);
       if (proxPrincipal !== alvoPrincipal && tentativa < 2) {
         alvoPrincipal = proxPrincipal;
         continue;
@@ -1018,12 +1023,13 @@ async function responderJaUnido(
 ): Promise<Response> {
   if (av.pedido.usado_em === null) {
     const naConta = condicaoConta(trava);
-    await db
+    const { recusada } = await gravarNaConta(db, trava, [db
       .prepare(`UPDATE conta_email_pedido SET usado_em = ? WHERE token_hash = ? AND usado_em IS NULL AND ${naConta.sql}`)
-      .bind(av.nowIso, av.tokenHash, ...naConta.args)
-      .run();
+      .bind(av.nowIso, av.tokenHash, ...naConta.args)]);
+    if (recusada) return respostaContaMudou(h);
+  } else if (await contaMudou(db, trava)) {
+    return respostaContaMudou(h);
   }
-  if (await contaMudou(db, trava)) return respostaContaMudou(h);
   const adicionais = await listarAdicionais(db, principal);
   return json(200, { ok: true, principal, adicionais }, h);
 }

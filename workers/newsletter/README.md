@@ -69,8 +69,9 @@ Quem remove da conta o próprio email de entrada passa, com a mesma sessão, a u
 
 - **Identificador:** `GET /conta/perfil`, `/conta/salvos`, `/conta/vinculos`, `/conta/certificados` e `/curso/progresso` devolvem `conta`, o HMAC do email principal com `FORGET_HMAC_KEY`. A página só guarda e devolve o valor; ele não é o email e não serve de credencial.
 - **Envio:** cabeçalho `x-conta-esperada` em toda gravação da tabela abaixo. O nome está em `access-control-allow-headers` (`CORS_HEADERS_CONTA`, em `src/conta-esperada.ts`).
-- **Conflito:** conta diferente da atual, vazia ou malformada recebe `409` com `codigo: "conta_mudou"`, e nada é gravado. A conferência é feita na chegada e repetida dentro da instrução (ou de cada lote) que grava. A resposta não traz a conta nova: a página precisa reler antes de tentar de novo.
+- **Conflito:** conta diferente da atual, vazia ou malformada recebe `409` com `codigo: "conta_mudou"`, e nada é gravado. A conferência é feita na chegada e repetida dentro da instrução (ou de cada instrução do lote) que grava. A mesma transação lê a condição, e é essa leitura que decide entre conflito e sucesso: se a conta mudar logo depois da gravação, a resposta continua de sucesso. A resposta não traz a conta nova: a página precisa reler antes de tentar de novo.
 - **União no meio do pedido:** com a conta informada, o pedido também recebe o conflito, em vez de seguir para o novo principal.
+- **Conta que muda e volta durante o pedido:** o que foi recusado nunca vira sucesso. Em `POST /conta/vinculos/confirmar` e na saída por `PUT /curso/emails`, em que a guarda aborta o lote, a resposta pode ser `500` em vez do conflito.
 - **Repetição do mesmo pedido:** é conferida de novo contra a conta atual. Repetir a remoção do próprio login responde `conta_mudou`, porque a primeira já separou a conta. Se o login voltar à mesma conta, o identificador volta a valer.
 - **Sem o cabeçalho:** o pedido funciona como antes da #350, para as páginas já abertas. A recusa entra em mudança própria, com ok do Gui, 30 dias depois de a página que envia o cabeçalho ser publicada.
 
@@ -86,7 +87,7 @@ Quem remove da conta o próprio email de entrada passa, com a mesma sessão, a u
 | `POST /conta/material`, `PUT /conta/emails`, `POST /identidade` | email do próprio login | não: a união e a separação não mudam esse endereço |
 | `POST /curso/emails`, `/curso/confirmar`, `/curso/descadastro` | endereço do formulário ou do link | não: não há conta aberta na página |
 
-Rota nova que grave na conta principal usa `abrirTrava`, `condicaoConta` e `contaMudou`, e entra na lista `ROTAS` de `tests/conta-esperada.test.ts`.
+Rota nova que grave na conta principal usa `abrirTrava`, `condicaoConta` em cada instrução e `gravarNaConta`, e entra na lista `ROTAS` de `tests/conta-esperada.test.ts`.
 
 ## Progresso dos cursos
 
