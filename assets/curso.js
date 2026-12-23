@@ -69,7 +69,7 @@
   var eps = progressOn ? d.querySelectorAll('a[data-aula-num]') : [];
   var progressFor = null; // uid cujo progresso está na tela (ou sendo lido)
   var progressSeq = 0;
-  var progressSession = 0; // muda a cada entrada, saída ou troca de conta: o envio pedido antes não sai depois
+  var progressSession = 0; // muda a cada entrada, saída ou troca de conta (resetWatch); pedido de antes não sai nem vale depois
   var conta = ''; // conta do progresso na tela, como o servidor a devolve; só na memória
   var progressRead = null; // Promise da leitura em andamento
   var enrolled = false;
@@ -145,22 +145,24 @@
     }, function () { return null; });
   }
 
-  // Promise<{status}>: a resposta do pedido, ou { status: 0 } sem token, sem fetch ou com falha de rede.
-  function progressFetch(method, aula, contaEsperada) {
+  // Promise<{status}>: a resposta do pedido, ou { status: 0 } sem token, sem fetch, com falha de rede ou se a sessão
+  // mudou no caminho.
+  function progressFetch(method, aula) {
     if (typeof w.fetch !== 'function') return Promise.resolve({ status: 0 });
+    var session = progressSession;
     return idToken().then(function (token) {
-      if (!token) return { status: 0 };
+      if (!token || session !== progressSession) return { status: 0 };
       var init = { method: method, headers: { Authorization: 'Bearer ' + token } };
       var url = PROGRESS_URL + '?curso=' + curso;
       if (method === 'POST') {
         init.keepalive = true;
         url = PROGRESS_URL;
-        init.headers['x-conta-esperada'] = contaEsperada;
+        init.headers['x-conta-esperada'] = conta;
         init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
         init.body = 'curso=' + curso + '&aula=' + aula;
       }
       return w.fetch(url, init);
-    }).then(function (res) { return res; }, function () { return { status: 0 }; });
+    }).then(function (res) { return session === progressSession ? res : { status: 0 }; }, function () { return { status: 0 }; });
   }
 
   // Envia com a conta do progresso na tela; sem ela, espera a leitura em andamento ou lê de novo.
@@ -169,11 +171,10 @@
     var pronta = conta ? Promise.resolve() : (progressRead || loadProgress());
     return pronta.then(function () {
       if (!conta || session !== progressSession) return { status: 0 };
-      var enviada = conta;
-      return progressFetch('POST', aula, enviada).then(function (res) {
+      return progressFetch('POST', aula).then(function (res) {
         if (!res || res.status !== 409 || typeof res.json !== 'function') return res;
         return res.json().then(function (body) {
-          if (body && body.codigo === 'conta_mudou' && session === progressSession && enviada === conta) {
+          if (body && body.codigo === 'conta_mudou' && session === progressSession) {
             dropAccount();
             loadProgress();
           }
@@ -342,7 +343,6 @@
     if (uid === progressFor) return;
     // Entrou, saiu ou trocou de conta: a leitura pendente e o que foi visto e enviado não valem para a conta nova.
     progressSeq += 1;
-    progressSession += 1;
     var waiting = enrollWaiters.length > 0;
     resetWatch();
     conta = '';
@@ -389,6 +389,7 @@
 
   // Zera a medição (o vídeo continua no estado em que está; o próximo tempo do player recomeça a contagem).
   function resetWatch() {
+    progressSession += 1;
     enrolled = false;
     enrollDone = null;
     watchedSent = false;

@@ -82,6 +82,7 @@ interface Opts {
   /** Respostas do fetch por método (padrão: GET 200 {inscrito:false, aulas:[]}, POST 204). */
   responses?: Partial<Record<'GET' | 'POST', Array<FakeRes | 'reject' | 'pending'>>>;
   token?: string | null;
+  tokenFn?: () => Promise<string>;
 }
 
 interface FakeRes { status: number; body?: unknown; jsonPending?: boolean }
@@ -168,7 +169,7 @@ function setup(opts: Opts = {}) {
 
   const gate = {
     uid: () => (isLogged ? currentUid : null),
-    idToken: () => Promise.resolve(isLogged ? (opts.token === undefined ? 'jwt.token' : opts.token) : null),
+    idToken: () => opts.tokenFn?.() ?? Promise.resolve(isLogged ? (opts.token === undefined ? 'jwt.token' : opts.token) : null),
     logged: () => isLogged,
     require: () => {
       requireCalls.push(1);
@@ -1130,4 +1131,51 @@ test('#350: sair e voltar com o mesmo login durante a leitura descarta o envio p
   s.cap.fire('click');
   await flush();
   assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-2']]);
+});
+
+test('#350: sucesso atrasado da conta anterior não marca a aula na conta atual', async () => {
+  const s = setup({ logged: true, progress: {}, responses: {
+    GET: [leitura('conta-1'), leitura('conta-2', [9]), { status: 503 }], POST: ['pending', 'pending'] } });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 85);
+  await flush();
+  assert.equal(enviados(s).length, 2);
+  s.resolveFetch(CONTA_MUDOU); // a inscrição
+  await flush();
+  s.resolveFetch({ status: 204 }); // a aula, gravada antes da mudança
+  await flush();
+  assert.equal(s.badge().hidden, true);
+  assert.deepEqual(assistidas(s), ['9']);
+  assert.equal(gets(s).length, 2);
+});
+
+test('#350: token que chega depois de sair e voltar, ou de a conta mudar, não envia o que foi pedido antes', async () => {
+  for (const caso of ['mesmo login', 'conta mudou'] as const) {
+    const tokens: Array<() => void> = [];
+    let segurar = false;
+    const s = setup({ logged: true, progress: {},
+      tokenFn: () => (segurar ? new Promise((r) => { tokens.push(() => r('jwt.antigo')); }) : Promise.resolve('jwt.token')),
+      responses: { GET: [leitura('conta-1'), leitura('conta-2')], POST: ['pending'] } });
+    await abrirVideo(s, 100);
+    if (caso === 'conta mudou') s.cap.fire('click');
+    await flush();
+    segurar = true;
+    if (caso === 'conta mudou') tocar(s, 0, 85);
+    else s.cap.fire('click');
+    await flush();
+    segurar = false;
+    if (caso === 'conta mudou') s.resolveFetch(CONTA_MUDOU);
+    else {
+      s.setLogged(false);
+      s.authChange();
+      s.setLogged(true);
+      s.authChange();
+    }
+    await flush();
+    const antes = enviados(s).length;
+    assert.equal(tokens.length, 1);
+    tokens[0]();
+    await flush();
+    assert.equal(enviados(s).length, antes, caso);
+  }
 });
