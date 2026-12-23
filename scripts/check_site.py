@@ -747,6 +747,9 @@ ACCOUNT_TITLE = "Minha conta" + TITLE_SEP + SITE_NAME
 ACCOUNT_CSS = "/assets/conta.css"
 ACCOUNT_JS = "/assets/conta.js"
 LINKEDIN_CALLBACK_PAGE = "conta/linkedin/index.html"
+ACCOUNT_UNIR_PAGE = "conta/unir/index.html"
+ACCOUNT_UNIR_TITLE = "Unir contas" + TITLE_SEP + SITE_NAME
+ACCOUNT_UNIR_JS = "/assets/conta-unir.js"
 # Página de oposição ao heating (#197) removida por decisão do Gui (2026-11-28): a oposição é pedida por email
 # (contact@guifav.dev). O caminho não pode voltar ao site montado, aos sitemaps nem a links das páginas.
 REMOVED_PRIORITY_PAGE = "prioridade/index.html"
@@ -1198,9 +1201,10 @@ def check_ga_host_guard(rel: str, html: str) -> list[str]:
 
 # Medição em toda página (#223): toda página HTML do site montado leva o GA4 (e, pelas regras acima, o consent.js, o
 # track.js, a guarda de host e o Clarity só depois do aceite), para uma página nova não ficar sem medição. Fora da regra:
-# a 404 (noindex, fora de grupo de conteúdo), o retorno OAuth do LinkedIn (#304 e #305, sem rastreamento) e as telas de
-# exemplo do portfólio, que aparecem dentro do portfólio.
-GA_EXEMPT_PAGES = frozenset({"404.html", LINKEDIN_CALLBACK_PAGE})
+# a 404 (noindex, fora de grupo de conteúdo), o retorno OAuth do LinkedIn (#304 e #305, sem rastreamento), a
+# confirmação da união de contas (#304, o endereço traz o token) e as telas de exemplo do portfólio, que aparecem dentro
+# do portfólio.
+GA_EXEMPT_PAGES = frozenset({"404.html", LINKEDIN_CALLBACK_PAGE, ACCOUNT_UNIR_PAGE})
 COURSE_SIGNED_PAGES = frozenset({
     "cursos/chatgpt-no-dia-a-dia/unsubscribe/index.html",
     "cursos/chatgpt-no-dia-a-dia/confirmar/index.html",
@@ -4574,6 +4578,7 @@ class _AccountDom(HTMLParser):
         self.main_masks: list[str] = []
         self.form_masks: list[str] = []
         self.dialog_masks: list[str] = []
+        self.toast_masks: list[str] = []
         self.css_hrefs: list[str] = []
         self.js_srcs: list[str] = []
         self._inert = 0
@@ -4598,6 +4603,8 @@ class _AccountDom(HTMLParser):
             self.form_masks.append(a.get("data-clarity-mask", ""))
         elif a.get("role") == "dialog":
             self.dialog_masks.append(a.get("data-clarity-mask", ""))
+        elif a.get("id") == "conta-toast":
+            self.toast_masks.append(a.get("data-clarity-mask", ""))
         elif tag == "link" and "stylesheet" in a.get("rel", "").lower().split() and a.get("href"):
             self.css_hrefs.append(a["href"])
 
@@ -4646,6 +4653,8 @@ def check_account(site: Path) -> list[str]:
         problems.append(f"{ACCOUNT_PAGE}: todo <form> em /conta/ precisa de data-clarity-mask=\"true\"")
     if not dom.dialog_masks or any(v != "true" for v in dom.dialog_masks):
         problems.append(f"{ACCOUNT_PAGE}: todo diálogo (role=\"dialog\") em /conta/ precisa de data-clarity-mask=\"true\"")
+    if dom.toast_masks != ["true"]:
+        problems.append(f"{ACCOUNT_PAGE}: o aviso #conta-toast pode citar email e precisa de data-clarity-mask=\"true\"")
 
     if not (site / ACCOUNT_CSS.lstrip("/")).is_file():
         problems.append(f"{ACCOUNT_CSS.lstrip('/')}: arquivo ausente no site montado")
@@ -4709,6 +4718,107 @@ def check_linkedin_callback(site: Path) -> list[str]:
     return problems
 
 
+def check_account_unir(site: Path) -> list[str]:
+    """#304 (PR 2B): /conta/unir/ existe, tem noindex+nofollow, referrer no-referrer, título exato, sem GA4/Clarity/track.js/consent.js/GIS, carrega conta.css e conta-unir.js (?v=12d) antes de auth.js (com mesmo ?v= do track.js)."""
+    problems: list[str] = []
+    page = site / ACCOUNT_UNIR_PAGE
+    if not page.is_file():
+        return [f"{ACCOUNT_UNIR_PAGE}: página de confirmação da união ausente no site montado (site-manifest.txt)"]
+
+    html = page.read_text(encoding="utf-8")
+    p = _Page()
+    p.feed(html)
+    p.close()
+    if not _robots_noindex_nofollow(p.robots):
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa de meta robots com noindex, nofollow (achado: {p.robots!r})")
+
+    referrers = [v.lower() for v in _meta_contents(html, "referrer", attrs=("name",))]
+    if "no-referrer" not in referrers:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa de meta referrer com no-referrer")
+
+    visible = _visible_html(html)
+    m = re.search(r"<title[^>]*>(.*?)</title\s*>", visible, flags=re.S | re.I)
+    title = unescape(m.group(1)).strip() if m else None
+    if title != ACCOUNT_UNIR_TITLE:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: o título precisa ser {ACCOUNT_UNIR_TITLE!r}: {title!r}")
+
+    if _has_live_gtag(html) or GA4_TAG in html:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: não pode carregar o GA4")
+    if any(marker in html for marker in CLARITY_MARKERS):
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: não pode carregar o Microsoft Clarity")
+    if _track_loads(html, TRACK_PATH):
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: não pode carregar {TRACK_PATH}")
+    if _track_loads(html, CONSENT_PATH):
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: não pode carregar {CONSENT_PATH}")
+    if GIS_CLIENT_URL in html:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: não pode carregar o Google Identity Services (One Tap)")
+
+    dom = _AccountDom()
+    dom.feed(re.sub(r"<!--.*?-->", "", html, flags=re.S))
+    dom.close()
+    if not (site / ACCOUNT_CSS.lstrip("/")).is_file():
+        problems.append(f"{ACCOUNT_CSS.lstrip('/')}: arquivo ausente no site montado")
+    if not any(re.fullmatch(re.escape(ACCOUNT_CSS) + r"\?v=\d{12}", h) for h in dom.css_hrefs):
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {ACCOUNT_CSS} com versão ?v= de 12 dígitos")
+    if not (site / ACCOUNT_UNIR_JS.lstrip("/")).is_file():
+        problems.append(f"{ACCOUNT_UNIR_JS.lstrip('/')}: arquivo ausente no site montado")
+
+    live_scripts = _live_scripts(html)
+    unir_positions: list[int] = []
+    auth_positions: list[int] = []
+    auth_vers: list[str] = []
+    unir_pat = re.compile(re.escape(ACCOUNT_UNIR_JS) + r"\?v=\d{12}")
+    auth_pat = re.compile(re.escape(AUTH_PATH) + r"\?v=(\d{12})")
+
+    def _is_classic_sync(attrs: dict[str, str]) -> bool:
+        t = (attrs.get("type") or "").strip(_ASCII_WS).lower()
+        return "async" not in attrs and "defer" not in attrs and t != "module"
+
+    for idx, (attrs, _) in enumerate(live_scripts):
+        src = (attrs.get("src") or "").strip()
+        if not src:
+            continue
+        if unir_pat.fullmatch(src):
+            unir_positions.append(idx)
+            if not _is_classic_sync(attrs):
+                problems.append(
+                    f'{ACCOUNT_UNIR_PAGE}: {ACCOUNT_UNIR_JS} precisa executar de forma síncrona (sem async, defer ou type="module")'
+                )
+        am = auth_pat.fullmatch(src)
+        if am:
+            auth_positions.append(idx)
+            auth_vers.append(am.group(1))
+            if not _is_classic_sync(attrs):
+                problems.append(
+                    f'{ACCOUNT_UNIR_PAGE}: {AUTH_PATH} precisa executar como script clássico síncrono (sem async, defer ou type="module")'
+                )
+
+    if len(unir_positions) != 1 or _track_loads(html, ACCOUNT_UNIR_JS) != 1:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {ACCOUNT_UNIR_JS} uma vez com versão ?v= de 12 dígitos")
+
+    track_file = site / "assets/track.js"
+    expected_auth_ver = None
+    if not track_file.is_file():
+        problems.append("assets/track.js: arquivo ausente no site montado")
+    else:
+        tm = re.search(r"""['"]/assets/auth\.js\?v=(\d{12})['"]""", track_file.read_text(encoding="utf-8"))
+        if tm:
+            expected_auth_ver = tm.group(1)
+        else:
+            problems.append("assets/track.js: versão ?v= de /assets/auth.js não encontrada")
+
+    if len(auth_positions) != 1 or _track_loads(html, AUTH_PATH) != 1:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: precisa carregar {AUTH_PATH} uma vez com versão ?v= de 12 dígitos")
+    elif expected_auth_ver is not None and auth_vers[0] != expected_auth_ver:
+        problems.append(
+            f"{ACCOUNT_UNIR_PAGE}: versão de {AUTH_PATH} ({auth_vers[0]}) diferente da de assets/track.js ({expected_auth_ver})"
+        )
+    if unir_positions and auth_positions and unir_positions[0] > auth_positions[0]:
+        problems.append(f"{ACCOUNT_UNIR_PAGE}: {ACCOUNT_UNIR_JS} precisa ser carregado antes de {AUTH_PATH}")
+
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Verifica o site montado em _site/ antes do deploy.")
     ap.add_argument("--site", default="_site")
@@ -4734,6 +4844,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_legal(Path(args.site))
         problems += check_account(Path(args.site))
         problems += check_linkedin_callback(Path(args.site))
+        problems += check_account_unir(Path(args.site))
         problems += check_priority_removed(Path(args.site))
         problems += check_auth(Path(args.site))
         problems += check_date_placeholder(Path(args.site))
