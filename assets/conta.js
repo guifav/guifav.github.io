@@ -3407,7 +3407,7 @@
   // Depois de tentar remover o próprio login, só o servidor sabe qual é a conta atual: a remoção pode ter valido
   // mesmo sem resposta. Limpa a tela e relê perfil e vínculos; "Salvar" só volta com o perfil confirmado.
   function recarregarAposRemocao(uid, targetEmail, errMsg) {
-    var okMsg = 'Email removido. Você está agora na conta vazia de ' + targetEmail + '.';
+    var okMsg = 'Email removido. Você está agora na conta separada de ' + targetEmail + ', sem os dados unidos.';
     sessionSeq += 1;
     profileReqSeq += 1;
     profileLoaded = false;

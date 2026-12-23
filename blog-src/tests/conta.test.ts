@@ -4214,7 +4214,7 @@ test('PR 2B (#304): estrutura estática de vínculos em /conta/index.html com ma
   assert.ok(CONTA_HTML.includes('id="vinculos-form" data-clarity-mask="true"'));
   assert.ok(CONTA_HTML.includes('id="vinculo-remover-modal" hidden role="dialog" aria-modal="true" aria-labelledby="vinculo-remover-titulo" data-clarity-mask="true"'));
   assert.ok(CONTA_HTML.includes('Os dados unidos permanecem no email principal'));
-  assert.ok(CONTA_HTML.includes('abrirá uma conta nova e vazia.'));
+  assert.ok(CONTA_HTML.includes('abrirá uma conta separada, sem esses dados.'));
 });
 
 test('PR 2B (#304): logado por adicional separa principal (perfil) de login (Materiais e Emails) e lista emails no LGPD', async () => {
@@ -4559,12 +4559,12 @@ test('PR 2B (#304): DELETE /conta/vinculos confirma no modal, cancela sem API e 
   assert.equal(removeBtns().length, 1);
   assert.equal(s.els['lgpd-modal-email'].textContent, 'p@x.com e adic@y.com');
 
-  // Remover o próprio email de login (adic@y.com) -> recarrega perfil/vínculos e avisa sobre a conta vazia.
+  // Remover o próprio email de login (adic@y.com) -> recarrega perfil/vínculos e avisa sobre a conta separada.
   const perfilAntes = s.fetchCalls.filter((c) => c.url === PERFIL_URL && c.init?.method === 'GET').length;
   removeBtns()[0].dispatch('click');
   s.els['vinculo-remover-confirmar'].dispatch('click');
   await flush();
-  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta vazia de adic@y.com.');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta separada de adic@y.com, sem os dados unidos.');
   const perfilDepois = s.fetchCalls.filter((c) => c.url === PERFIL_URL && c.init?.method === 'GET').length;
   assert.equal(perfilDepois, perfilAntes + 1);
   assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
@@ -4907,7 +4907,7 @@ test('remover o próprio login: remoção feita com a resposta perdida relê a c
   assert.equal(s.els['conta-page'].inert, false);
   assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
   assert.equal(s.els['f-nome'].value, '');
-  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta vazia de adic@y.com.');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta separada de adic@y.com, sem os dados unidos.');
 });
 
 test('remover o próprio login: o email citado no aviso sai do DOM ao encerrar a sessão', async () => {

@@ -8073,7 +8073,7 @@ class AccountPageTest(unittest.TestCase):
             "Os certificados de conclusão já emitidos passam para o email principal com o mesmo código e o mesmo endereço público; se as duas contas tiverem certificado do mesmo curso, os dois continuam válidos.",
             "pedidos de materiais e preferências de listas de email continuam ligados ao email usado no login",
             "nenhuma conta de login no Google ou no LinkedIn é apagada",
-            "A união não se desfaz; se você remover um email adicional em Perfil e dados, os dados já unidos ficam na conta principal e um novo login pelo endereço removido abre uma conta vazia.",
+            "A união não se desfaz; se você remover um email adicional em Perfil e dados, os dados já unidos ficam na conta principal e um novo login pelo endereço removido abre uma conta separada, sem esses dados.",
             "Quando a conta tiver emails adicionais unidos, o pedido abrange todos os emails da conta.",
             "dos vínculos entre emails da conta",
         ):
