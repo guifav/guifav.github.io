@@ -671,3 +671,23 @@ test('#350: leitura da conta anterior que chega tarde não vai na gravação da 
   assert.equal(s.fetchCalls.at(-1)?.init?.method, 'PUT');
   assert.equal(s.fetchCalls.at(-1)?.init?.headers?.['x-conta-esperada'], 'conta-b');
 });
+
+test('#350: sair e voltar com o mesmo login durante a leitura descarta o salvamento pedido antes', async () => {
+  const soltar: Array<() => void> = [];
+  const s = setupSave({ logged: true, fetchFn: async (_url, init) => {
+    if (init?.method !== 'GET') return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    await new Promise<void>((r) => { soltar.push(r); });
+    return lista('conta-1', false);
+  } });
+  await flush();
+  s.btn.dispatch('click');
+  await flush();
+  s.state.logged = false;
+  s.emitWin('guifav-auth-change');
+  s.state.logged = true;
+  s.emitWin('guifav-auth-change');
+  for (let i = 0; i < 3; i++) { soltar.splice(0).forEach((r) => r()); await flush(); }
+  assert.ok(s.fetchCalls.every((c) => c.init?.method === 'GET'));
+  assert.equal(s.btn.disabled, false);
+  assert.equal(s.msg.textContent, '');
+});

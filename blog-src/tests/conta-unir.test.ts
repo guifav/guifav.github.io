@@ -843,7 +843,8 @@ test('#350: sem a conta, ou com ela mudando entre a leitura e o pedido, a págin
       fetchFn: async () => (falha ? CONTA_MUDOU : PEDIDO_OK('p@x.com')),
     });
     await flush();
-    assert.equal(s.fetchCalls.length, caso === 'mudou no caminho' ? 1 : 0, caso);
+    // No conflito, uma releitura automática; se a recusa se repete, para e espera a pessoa.
+    assert.equal(s.fetchCalls.length, caso === 'mudou no caminho' ? 2 : 0, caso);
     assert.equal(s.els['unir-erro'].hidden, false, caso);
     assert.equal(s.els['unir-btn-tentar'].hidden, false, caso);
     // O endereço já foi limpo: mandar recarregar a página perderia o pedido.
@@ -876,4 +877,31 @@ test('#350: leitura da conta anterior que chega tarde não vai no pedido da cont
   s.els['unir-btn-confirmar'].dispatch('click');
   await flush();
   assert.deepEqual(s.fetchCalls.map((c) => c.init?.headers?.['x-conta-esperada']), ['conta-b', 'conta-b']);
+});
+
+test('#350: conta que muda entre a leitura e o pedido é relida sem clique, inclusive depois da confirmação recusada', async () => {
+  for (const confirmar of [false, true]) {
+    let atual = 'conta-1';
+    let mudar = !confirmar;
+    const s = setupUnir({
+      hash: '#t=TokConta1234567890', logged: true,
+      contaFn: async () => {
+        const conta = atual;
+        if (mudar) { mudar = false; atual = 'conta-3'; }
+        return { ok: true, status: 200, json: async () => ({ ok: true, conta }) };
+      },
+      fetchFn: async (_url, init) => (init?.headers?.['x-conta-esperada'] !== atual ? CONTA_MUDOU : PEDIDO_OK(atual + '@x.com')),
+    });
+    await flush();
+    if (confirmar) {
+      atual = 'conta-2';
+      mudar = true;
+      s.els['unir-btn-confirmar'].dispatch('click');
+      await flush();
+    }
+    assert.equal(s.els['unir-revisar'].hidden, false);
+    assert.equal(s.els['unir-email-principal'].textContent, 'conta-3@x.com');
+    assert.equal(s.els['unir-confirmar-erro'].textContent, confirmar ? 'A conta deste login mudou e a união não foi feita. Confira os dados antes de tentar de novo.' : '');
+    assert.equal(s.fetchCalls.filter((c) => c.url === CONFIRMAR_URL).length, confirmar ? 1 : 0);
+  }
 });

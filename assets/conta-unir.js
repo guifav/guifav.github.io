@@ -329,7 +329,7 @@
     showPanel(outraContaEl);
   }
 
-  function loadPedido(uid, aviso) {
+  function loadPedido(uid, aviso, relido) {
     if (confirmed || terminalError || !token || !gate || !gate.logged()) return;
     if (typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') {
       showErrorPanel({
@@ -396,8 +396,15 @@
             showEntrarPanel('Sua sessão expirou. Entre novamente.');
             return;
           }
-          // A conta mudou entre a leitura e o pedido. A mensagem do servidor manda recarregar a página, e o link se perderia.
-          if (contaMudou(res, data)) data = null;
+          // A conta mudou entre a leitura e o pedido: relê uma vez. Se a recusa se repetir, mostra o erro comum, porque a
+          // mensagem do servidor manda recarregar a página, e o link se perderia.
+          if (contaMudou(res, data)) {
+            if (!relido) {
+              loadPedido(uid, aviso, true);
+              return;
+            }
+            data = null;
+          }
           var info = describeError(data, res ? res.status : 0);
           if (info.codigo === 'outra_conta_logada' || (res && res.status === 403 && info.codigo !== 'restricao')) {
             showOutraContaPanel(info.msg);

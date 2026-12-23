@@ -1114,3 +1114,20 @@ test('#350: aviso de certificado de outra conta não aparece ao lado do progress
   assert.deepEqual(assistidas(s), ['3']);
   assert.equal(s.cert.all().map((e) => e.textContent).join(''), 'Faltam 29 aulas para liberar o certificado.');
 });
+
+test('#350: sair e voltar com o mesmo login durante a leitura descarta o envio pedido antes', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending', leitura('conta-2')] } });
+  await flush();
+  s.cap.fire('click');
+  s.setLogged(false);
+  s.authChange();
+  s.setLogged(true);
+  s.authChange();
+  await flush();
+  s.resolveFetch(leitura('conta-1'));
+  await flush();
+  assert.deepEqual(enviados(s), []);
+  s.cap.fire('click');
+  await flush();
+  assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-2']]);
+});
