@@ -363,7 +363,8 @@ export async function handlePostContaCertificados(
     const esquecido = await cursoEsquecidoHmac(meta.slug, email, env.FORGET_HMAC_KEY);
     // Uma única instrução verifica as N aulas concluídas, ausência de certificado prévio para (curso, email)
     // e ausência de remoção do curso (curso_esquecido), evitando corrida ou emissão parcial.
-    const { recusada, res: [ins] } = await gravarNaConta(env.DB, trava, [env.DB
+    // O certificado é lido no mesmo lote: uma união logo depois não o esconde de quem acabou de emitir.
+    const { recusada, res: [ins, lido] } = await gravarNaConta(env.DB, trava, [env.DB
       .prepare(
         `INSERT INTO certificado (codigo, curso, email, nome, concluido_em, emitido_em, publico)
          SELECT ?, ?, ?, ?, p.ultima, ?, 1
@@ -393,7 +394,15 @@ export async function handlePostContaCertificados(
         `curso:${meta.slug}`,
         esquecido,
         ...naConta.args,
-      )]);
+      ), env.DB
+      .prepare(
+        `SELECT codigo, curso, nome, concluido_em, emitido_em, publico
+         FROM certificado
+         WHERE curso = ? AND email = ?
+         ORDER BY emitido_em ASC, codigo ASC
+         LIMIT 1`,
+      )
+      .bind(meta.slug, email)]);
     if (recusada) return respostaContaMudou(h);
 
     const changes = ins?.meta?.changes;
@@ -402,17 +411,7 @@ export async function handlePostContaCertificados(
       return json(500, { ok: false, erro: 'Falha ao emitir o certificado.' }, h);
     }
 
-    const existing = await env.DB
-      .prepare(
-        `SELECT codigo, curso, nome, concluido_em, emitido_em, publico
-         FROM certificado
-         WHERE curso = ? AND email = ?
-         ORDER BY emitido_em ASC, codigo ASC
-         LIMIT 1`,
-      )
-      .bind(meta.slug, email)
-      .first<CertificadoRow>();
-
+    const existing = lido?.results?.[0] as CertificadoRow | undefined;
     if (!existing) {
       return json(409, { ok: false, erro: 'Conclua todas as aulas do curso para emitir o certificado.' }, h);
     }
@@ -470,9 +469,15 @@ export async function handlePatchContaCertificado(
 
   const naConta = condicaoConta(trava);
   try {
-    const { recusada, res: [res] } = await gravarNaConta(env.DB, trava, [env.DB
+    const { recusada, res: [res, lido] } = await gravarNaConta(env.DB, trava, [env.DB
       .prepare(`UPDATE certificado SET ${sets.join(', ')} WHERE codigo = ? AND email = ? AND ${naConta.sql}`)
-      .bind(...binds, codigo, email, ...naConta.args)]);
+      .bind(...binds, codigo, email, ...naConta.args), env.DB
+      .prepare(
+        `SELECT codigo, curso, nome, concluido_em, emitido_em, publico
+         FROM certificado
+         WHERE codigo = ? AND email = ?`,
+      )
+      .bind(codigo, email)]);
     if (recusada) return respostaContaMudou(h);
     const changes = res?.meta?.changes;
     if (typeof changes !== 'number') {
@@ -483,14 +488,7 @@ export async function handlePatchContaCertificado(
       return json(404, { ok: false, erro: 'Certificado não encontrado.' }, h);
     }
 
-    const updated = await env.DB
-      .prepare(
-        `SELECT codigo, curso, nome, concluido_em, emitido_em, publico
-         FROM certificado
-         WHERE codigo = ? AND email = ?`,
-      )
-      .bind(codigo, email)
-      .first<CertificadoRow>();
+    const updated = lido?.results?.[0] as CertificadoRow | undefined;
     if (!updated) {
       return json(404, { ok: false, erro: 'Certificado não encontrado.' }, h);
     }

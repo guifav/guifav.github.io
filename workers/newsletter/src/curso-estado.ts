@@ -55,7 +55,8 @@ export async function pararCurso(
   let alvoAtual = email;
 
   for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
-    if (seguirPrincipal) {
+    // Com a conta informada (#350), o destino é sempre ela: seguir a união aqui alcançaria outra conta.
+    if (seguirPrincipal && !trava) {
       const link = await env.DB
         .prepare('SELECT principal FROM conta_email WHERE email = ?')
         .bind(alvoAtual)
@@ -119,7 +120,7 @@ export async function pararCurso(
       return true;
     } catch (e) {
       if (await contaMudou(env.DB, trava)) return false;
-      if (!seguirPrincipal || tentativa === maxTentativas - 1) throw e;
+      if (!seguirPrincipal || trava || tentativa === maxTentativas - 1) throw e;
       const novoLink = await env.DB
         .prepare('SELECT principal FROM conta_email WHERE email = ?')
         .bind(alvoAtual)

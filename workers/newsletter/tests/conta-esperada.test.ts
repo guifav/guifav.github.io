@@ -109,10 +109,15 @@ function setup() {
   const vincular = (email: string, principal: string) =>
     raw.prepare('INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, ?, ?)').run(email, principal, ANTES);
   const separar = () => void raw.prepare('DELETE FROM conta_email WHERE email = ?').run(L);
-  // A união real move L para C e torna P adicional de C.
+  // Como a união real: move os dados de P e o vínculo de L para C, e torna P adicional de C.
   const unirEmC = () => {
+    raw.exec('BEGIN; PRAGMA defer_foreign_keys = ON');
+    for (const t of ['user_profiles', 'saved_articles', 'certificado', 'curso_progresso', 'curso_inscricao', 'curso_email_envio']) {
+      raw.prepare(`UPDATE ${t} SET email = ? WHERE email = ?`).run(C, P);
+    }
     raw.prepare('UPDATE conta_email SET principal = ? WHERE principal = ?').run(C, P);
     vincular(P, C);
+    raw.exec('COMMIT');
   };
   /** Tudo o que existe no banco, menos os vínculos, que a própria corrida muda. */
   const foto = () => {
@@ -270,9 +275,9 @@ for (const rota of ROTAS) {
   for (const [caso, mudar] of [['separação', 'separar'], ['união com outra conta', 'unirEmC']] as const) {
     test(`#350 ${rota.nome}: ${caso} entre a leitura e a gravação é recusada sem gravar`, async () => {
       const { s, conta } = await preparar();
-      const antes = s.foto();
+      let antes = {};
       let vinculos: string[] = [];
-      s.correr(rota.grava, () => { s[mudar](); vinculos = s.vinculos(); });
+      s.correr(rota.grava, () => { s[mudar](); antes = s.foto(); vinculos = s.vinculos(); });
       await capturaErros(async () => conflito(await s.run(rota.req(conta)), rota.nome));
       assert.equal(s.disparou(), true, 'a corrida aconteceu na instrução que grava');
       assert.deepEqual(s.foto(), antes);
@@ -385,14 +390,36 @@ test('#350 confirmar união já feita, com pedido já usado: não grava, mas tam
 test('#350 salvos: a união que move o artigo logo depois da gravação não vira conflito nem segunda gravação', async () => {
   const s = setup();
   const conta = await contaDe(s, L);
-  s.correr(/^\s*UPDATE saved_articles/, () => {}, () => {
-    s.unirEmC();
-    s.raw.prepare('UPDATE saved_articles SET email = ? WHERE email = ?').run(C, P);
-  });
+  s.correr(/^\s*UPDATE saved_articles/, () => {}, s.unirEmC);
   const r = await s.run(json('/conta/salvos', 'PUT', { slug: 'artigo', read: true })(conta));
   assert.equal(r.status, 200);
   assert.equal(((await r.json()) as { salvo: { read: boolean } }).salvo.read, true);
   assert.deepEqual(rows(s.raw, 'saved_articles').map((x) => [x.email, x.read]), [[C, 1]]);
+});
+
+test('#350 desligar emails: a conta é unida a outra e volta em volta das leituras, e a outra conta não é alcançada', async () => {
+  // A primeira leitura do vínculo é a da chegada.
+  const LEITURA = /^SELECT principal FROM conta_email WHERE email = \?/;
+  const LOTE = /curso_confirmacao_cancelada/;
+  for (const caso of ['antes do lote', 'depois do lote abortado'] as const) {
+    const s = setup();
+    inscrever(s.raw);
+    s.raw.prepare("INSERT INTO curso_inscricao (curso, email, status, emails, fonte, uid, criada_em) VALUES (?, ?, 'active', 1, 'site', 'UidC', ?)").run(CHAT, C, ANTES);
+    const conta = await contaDe(s, L);
+    const voltar = () => { s.raw.exec('DELETE FROM conta_email'); s.vincular(L, P); };
+    const unirAteOLote = () => s.correr(LEITURA, () => {
+      s.raw.prepare('UPDATE conta_email SET principal = ?').run(C);
+      s.vincular(P, C);
+      s.correr(LOTE, voltar);
+    });
+    if (caso === 'antes do lote') s.correr(LEITURA, unirAteOLote);
+    else s.correr(LOTE, s.separar, () => { s.vincular(L, P); unirAteOLote(); });
+    let r!: Response;
+    await capturaErros(async () => { r = await s.run(form('/curso/emails', 'PUT', 'emails=0')(conta)); });
+    const gravou = caso === 'antes do lote';
+    assert.equal(r.status, gravou ? 200 : 500, caso);
+    assert.deepEqual(rows(s.raw, 'curso_inscricao').map((x) => [x.email, x.emails]), [[P, gravou ? 0 : 1], [C, 1]], caso);
+  }
 });
 
 test('#350 pedido de união recusado não apaga nem pedidos vencidos', async () => {
