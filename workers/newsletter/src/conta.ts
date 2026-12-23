@@ -17,12 +17,17 @@
 //   O email do titular é extraído exclusivamente do token verificado, nunca do corpo da requisição.
 // - Corpo limitado a `CONTA_BODY_MAX` bytes (413 se exceder), exceto `/conta/certificados/<codigo>/publicar` que usa
 //   `LINKEDIN_PUBLISH_BODY_MAX` (multipart com PNG até 2 MB), e logs sempre sanitizados via `motivo()` (nunca email).
+// - Gravação na conta principal passa pela trava da conta esperada (#350, `src/conta-esperada.ts`). `/conta/material` e
+//   `/conta/emails` gravam no próprio email do login, que não muda com a união nem com a separação, e ficam fora dela.
 import { extractBearer, verifyIdToken, type IdentidadeDeps } from './identidade.ts';
 import { normalizeEmail } from './email.ts';
 import { lgpdPedidoHmac } from './forget.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 import { readBoundedBytes } from './resend-webhook.ts';
 import { MIN_SECRET } from './token.ts';
+import {
+  abrirTrava, condicaoConta, contaId, contaMudou, CORS_HEADERS_CONTA, respostaContaMudou, type Trava,
+} from './conta-esperada.ts';
 import { handleDeleteSalvos, handleGetSalvos, handlePutSalvos } from './salvos.ts';
 import { handleGetContaMateriais, handlePostContaMaterial, type MaterialEnvioDeps, type MaterialEnvioEnv } from './material-envio.ts';
 import { handleGetContaEmails, handlePutContaEmails, type ContaEmailsDeps, type ContaEmailsEnv } from './conta-emails.ts';
@@ -208,14 +213,15 @@ ${todosHtml}<p style="margin:0 0 18px;font-size:15px;line-height:1.5"><strong>Pr
   return { subject, text, html };
 }
 
-async function handleGetPerfil(email: string, env: ContaEnv, h: Record<string, string>): Promise<Response> {
+async function handleGetPerfil(email: string, conta: string, env: ContaEnv, h: Record<string, string>): Promise<Response> {
   try {
     const row = await env.DB
       .prepare('SELECT name, role, company, company_website, updated_at FROM user_profiles WHERE email = ?')
       .bind(email)
       .first<ProfileRow>();
-    const data: ProfileData = {
+    const data: ProfileData & { conta: string } = {
       email,
+      conta,
       name: row?.name ?? '',
       role: row?.role ?? '',
       company: row?.company ?? '',
@@ -233,6 +239,7 @@ async function handlePutPerfil(
   req: Request,
   rawBody: Uint8Array,
   email: string,
+  trava: Trava,
   env: ContaEnv,
   deps: IdentidadeDeps,
   h: Record<string, string>,
@@ -295,13 +302,14 @@ async function handlePutPerfil(
 
   const updatedAt = new Date(deps.now()).toISOString();
   let principal = email;
+  const naConta = condicaoConta(trava);
   try {
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       const res = await env.DB
         .prepare(
           `INSERT INTO user_profiles (email, name, role, company, company_website, updated_at)
            SELECT ?, ?, ?, ?, ?, ?
-           WHERE NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?)
+           WHERE NOT EXISTS (SELECT 1 FROM conta_email WHERE email = ?) AND ${naConta.sql}
            ON CONFLICT(email) DO UPDATE SET
              name = excluded.name,
              role = excluded.role,
@@ -309,7 +317,7 @@ async function handlePutPerfil(
              company_website = excluded.company_website,
              updated_at = excluded.updated_at`,
         )
-        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal)
+        .bind(principal, values.name, values.role, values.company, companyWebsite, updatedAt, principal, ...naConta.args)
         .run();
       if ((res?.meta?.changes ?? 0) > 0) {
         const data: ProfileData = {
@@ -322,6 +330,7 @@ async function handlePutPerfil(
         };
         return json(200, data, h);
       }
+      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       const atual = await resolverConta(env.DB, principal);
       if (atual !== principal && tentativa < 2) {
         principal = atual;
@@ -360,6 +369,7 @@ async function isConcurrentIdempotent409(res: Response): Promise<boolean> {
 async function handlePostLgpdRemocao(
   rawBody: Uint8Array,
   email: string,
+  trava: Trava,
   env: ContaEnv,
   deps: ContaDeps,
   h: Record<string, string>,
@@ -406,16 +416,20 @@ async function handlePostLgpdRemocao(
   // Adquire atomicamente um lease curto de 60 s no D1 (nunca a trava de 24 h) antes de chamar o Resend:
   // barra pedidos simultâneos entre isolates e na virada do dia UTC, mas em falha do Resend (mesmo se o DELETE
   // de liberação falhar) expira sozinho em 60 s sem prender o titular por 24 h.
+  // O pedido vale a partir deste lease, e é nele que a trava da conta esperada (#350) é conferida.
+  const naConta = condicaoConta(trava);
   let changes: number | undefined;
+  let mudou = false;
   try {
     const res = await env.DB
       .prepare(`INSERT INTO lgpd_pedidos (email_hmac, pedido_em)
-        VALUES (?, ?)
+        SELECT ?, ? WHERE ${naConta.sql}
         ON CONFLICT(email_hmac) DO UPDATE SET pedido_em = excluded.pedido_em
         WHERE lgpd_pedidos.pedido_em <= ?`)
-      .bind(emailHmac, leaseIso, cutoffIso)
+      .bind(emailHmac, leaseIso, ...naConta.args, cutoffIso)
       .run();
     changes = res?.meta?.changes;
+    if (changes === 0) mudou = await contaMudou(env.DB, trava);
   } catch (e) {
     console.error(`conta/lgpd-remocao lease falhou: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
@@ -424,6 +438,7 @@ async function handlePostLgpdRemocao(
     console.error('conta/lgpd-remocao sem contagem de linhas do D1');
     return json(500, { ok: false, erro: 'Falha ao processar o pedido.' }, h);
   }
+  if (mudou) return respostaContaMudou(h);
   if (changes === 0) {
     return json(429, {
       ok: false,
@@ -545,7 +560,7 @@ export async function handleConta(
     return empty(204, {
       ...cors(env.SITE_ORIGIN),
       'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE',
-      'access-control-allow-headers': 'authorization, content-type',
+      'access-control-allow-headers': CORS_HEADERS_CONTA,
       'access-control-max-age': '600',
     });
   }
@@ -630,42 +645,51 @@ export async function handleConta(
   }
 
   let principal: string;
+  let conta = '';
+  let trava: Trava = null;
   try {
     principal = await resolverConta(env.DB, v.email);
+    if (req.method === 'GET') {
+      conta = await contaId(principal, env.FORGET_HMAC_KEY);
+    } else {
+      const aberta = await abrirTrava(req, v.email, principal, env.FORGET_HMAC_KEY);
+      if (aberta === false) return respostaContaMudou(h);
+      trava = aberta;
+    }
   } catch (e) {
     console.error(`conta resolverConta falhou: ${motivo(e)}`);
     return json(500, { ok: false, erro: 'Falha ao carregar os dados da conta.' }, h);
   }
 
   if (pathname === '/conta/perfil') {
-    if (req.method === 'GET') return handleGetPerfil(principal, env, h);
-    return handlePutPerfil(req, rawBody, principal, env, deps, h);
+    if (req.method === 'GET') return handleGetPerfil(principal, conta, env, h);
+    return handlePutPerfil(req, rawBody, principal, trava, env, deps, h);
   }
   if (pathname === '/conta/salvos') {
-    if (req.method === 'GET') return handleGetSalvos(principal, env.DB, h);
-    if (req.method === 'PUT') return handlePutSalvos(req, rawBody, principal, env.DB, deps.now(), h);
-    return handleDeleteSalvos(req, rawBody, principal, env.DB, h);
+    if (req.method === 'GET') return handleGetSalvos(principal, conta, env.DB, h);
+    if (req.method === 'PUT') return handlePutSalvos(req, rawBody, principal, trava, env.DB, deps.now(), h);
+    return handleDeleteSalvos(req, rawBody, principal, trava, env.DB, h);
   }
   if (pathname === '/conta/vinculos') {
-    if (req.method === 'GET') return handleGetVinculos(principal, v.email, env.DB, h);
-    if (req.method === 'POST') return handlePostVinculos(req, rawBody, principal, env, deps, h);
-    return handleDeleteVinculos(req, rawBody, principal, env.DB, new Date(deps.now()).toISOString(), h);
+    if (req.method === 'GET') return handleGetVinculos(principal, v.email, conta, env.DB, h);
+    if (req.method === 'POST') return handlePostVinculos(req, rawBody, principal, trava, env, deps, h);
+    return handleDeleteVinculos(req, rawBody, principal, trava, env.DB, new Date(deps.now()).toISOString(), h);
   }
   if (pathname === '/conta/vinculos/pedido') {
     return handlePostVinculosPedido(req, rawBody, principal, env, deps, h);
   }
   if (pathname === '/conta/vinculos/confirmar') {
-    return handlePostVinculosConfirmar(req, rawBody, principal, env, deps, h);
+    return handlePostVinculosConfirmar(req, rawBody, principal, trava, env, deps, h);
   }
   if (pathname === '/conta/certificados') {
-    if (req.method === 'GET') return handleGetContaCertificados(principal, env, h);
-    return handlePostContaCertificados(req, rawBody, principal, env, deps, h);
+    if (req.method === 'GET') return handleGetContaCertificados(principal, conta, env, h);
+    return handlePostContaCertificados(req, rawBody, principal, trava, env, deps, h);
   }
   if (certItemMatch) {
-    return handlePatchContaCertificado(req, rawBody, certItemMatch[1], principal, env, h);
+    return handlePatchContaCertificado(req, rawBody, certItemMatch[1], principal, trava, env, h);
   }
   if (certPublishMatch) {
     return handlePostPublicarLinkedin(req, certPublishMatch[1], principal, env, deps, h);
   }
-  return handlePostLgpdRemocao(rawBody, principal, env, deps, h);
+  return handlePostLgpdRemocao(rawBody, principal, trava, env, deps, h);
 }

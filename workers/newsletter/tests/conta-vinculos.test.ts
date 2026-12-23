@@ -13,6 +13,7 @@ import {
   resolverConta,
 } from '../src/conta-vinculos.ts';
 import { CURSOS_PROGRESSO, cursoEsquecidoHmac, pararCurso } from '../src/curso-estado.ts';
+import { contaId } from '../src/conta-esperada.ts';
 import { bloqueadoHmac } from '../src/bloqueio.ts';
 import { heatingOptoutHmac } from '../src/forget.ts';
 import { entradaCurso, saidaCurso } from '../src/curso-links.ts';
@@ -399,6 +400,7 @@ test('Cenário 1: duas contas com curso_inscricao, curso_email_envio, curso_prog
     assert.equal(rVinc.status, 200, label);
     assert.deepEqual(await rVinc.json(), {
       ok: true,
+      conta: await contaId(P, FORGET_KEY),
       principal: P,
       login: loginExpected,
       adicionais: [{ email: A, confirmado_em: NOW_ISO }],

@@ -63,6 +63,31 @@ npm test
 
 Node 22.18 ou mais novo (TypeScript direto pelo `node --test`). Os testes rodam no workflow do Pages, junto com os do blog.
 
+## Conta esperada nas gravações (#350)
+
+Quem remove da conta o próprio email de entrada passa, com a mesma sessão, a usar uma conta separada. Para um pedido atrasado não gravar na conta nova o que foi feito na antiga, cada gravação informa a conta a que se destina.
+
+- **Identificador:** `GET /conta/perfil`, `/conta/salvos`, `/conta/vinculos`, `/conta/certificados` e `/curso/progresso` devolvem `conta`, o HMAC do email principal com `FORGET_HMAC_KEY`. A página só guarda e devolve o valor; ele não é o email e não serve de credencial.
+- **Envio:** cabeçalho `x-conta-esperada` em toda gravação da tabela abaixo. O nome está em `access-control-allow-headers` (`CORS_HEADERS_CONTA`, em `src/conta-esperada.ts`).
+- **Conflito:** conta diferente da atual, vazia ou malformada recebe `409` com `codigo: "conta_mudou"`, e nada é gravado. A conferência é feita na chegada e repetida dentro da instrução (ou de cada lote) que grava. A resposta não traz a conta nova: a página precisa reler antes de tentar de novo.
+- **União no meio do pedido:** com a conta informada, o pedido também recebe o conflito, em vez de seguir para o novo principal.
+- **Repetição do mesmo pedido:** é conferida de novo contra a conta atual. Repetir a remoção do próprio login responde `conta_mudou`, porque a primeira já separou a conta. Se o login voltar à mesma conta, o identificador volta a valer.
+- **Sem o cabeçalho:** o pedido funciona como antes da #350, para as páginas já abertas. A recusa entra em mudança própria, com ok do Gui, 30 dias depois de a página que envia o cabeçalho ser publicada.
+
+| Rota | Onde grava | Trava |
+|---|---|---|
+| `PUT /conta/perfil` | conta principal | sim |
+| `PUT` e `DELETE /conta/salvos` | conta principal | sim |
+| `POST` e `DELETE /conta/vinculos`, `POST /conta/vinculos/confirmar` | conta principal | sim |
+| `POST /conta/certificados`, `PATCH /conta/certificados/<codigo>` | conta principal | sim |
+| `POST /conta/lgpd-remocao` | conta principal | sim |
+| `POST` e `DELETE /curso/progresso`, `PUT /curso/emails` | conta principal | sim |
+| `POST /conta/vinculos/pedido`, `POST /conta/certificados/<codigo>/publicar` | nada no D1 | só na chegada |
+| `POST /conta/material`, `PUT /conta/emails`, `POST /identidade` | email do próprio login | não: a união e a separação não mudam esse endereço |
+| `POST /curso/emails`, `/curso/confirmar`, `/curso/descadastro` | endereço do formulário ou do link | não: não há conta aberta na página |
+
+Rota nova que grave na conta principal usa `abrirTrava`, `condicaoConta` e `contaMudou`, e entra na lista `ROTAS` de `tests/conta-esperada.test.ts`.
+
 ## Progresso dos cursos
 
 O navegador envia o ID token em Authorization, com origem do site. O GET recebe
@@ -308,6 +333,8 @@ O `--forget` (`blog-src/scripts/conversoes_sync.py --forget --apply`) conta e ap
 4. Fazer o merge, que publica a área de certificados em `/conta/`.
 
 Em rollback do Worker, a tabela pode ficar.
+
+**Conta esperada (#350):** sem migração e sem segredo novo. O Worker vai ao ar **antes** da página que envia `x-conta-esperada`; ele responde ao site anterior sem mudança. Conferir com um preflight (`OPTIONS https://insights.guifav.dev/conta/perfil`, `Origin: https://guifav.dev`) que `access-control-allow-headers` traz `x-conta-esperada`. Depois que a página estiver publicada, o rollback do Worker exige reverter a página primeiro: o Worker anterior não autoriza o cabeçalho, e o navegador bloquearia todas as gravações.
 
 **Livro no R2 (issue #183):** o bucket privado `blog-materiais` e o objeto `livro/desbloqueando-a-inteligencia-artificial.pdf` já existem na conta Cloudflare. O deploy do Worker (`npx wrangler@4 deploy`) precisa rodar logo depois do merge: sem ele, o formulário da página do livro responde `400 material desconhecido`. Para substituir o PDF no R2:
 

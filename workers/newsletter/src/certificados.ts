@@ -4,6 +4,7 @@
 //   PATCH /conta/certificados/<codigo>  edita o nome ou alterna publico (0/1), só pelo dono (404 caso contrário)
 //   GET   /certificados/<codigo>        página pública em HTML pronto do servidor (noindex, no-referrer, sem GA4/Clarity)
 import { CURSOS_PROGRESSO, cursoEsquecidoHmac } from './curso-progresso.ts';
+import { condicaoConta, contaMudou, respostaContaMudou, type Trava } from './conta-esperada.ts';
 import { motivo, type D1Like } from './conversoes.ts';
 import type { IdentidadeDeps } from './identidade.ts';
 import { MIN_SECRET } from './token.ts';
@@ -250,6 +251,7 @@ function serializarCertificado(row: CertificadoRow, siteOrigin: string): Certifi
 
 export async function handleGetContaCertificados(
   email: string,
+  conta: string,
   env: CertificadoEnv,
   h: Record<string, string>,
 ): Promise<Response> {
@@ -312,6 +314,7 @@ export async function handleGetContaCertificados(
     return json(
       200,
       {
+        conta,
         certificados,
         elegiveis,
         linkedin_publicacao_ativa: Boolean(env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET),
@@ -328,6 +331,7 @@ export async function handlePostContaCertificados(
   req: Request,
   rawBody: Uint8Array,
   email: string,
+  trava: Trava,
   env: CertificadoEnv,
   deps: Pick<IdentidadeDeps, 'now'>,
   h: Record<string, string>,
@@ -353,6 +357,7 @@ export async function handlePostContaCertificados(
 
   const codigo = gerarCodigoCertificado();
   const emitidoEm = new Date(deps.now()).toISOString();
+  const naConta = condicaoConta(trava);
 
   try {
     const esquecido = await cursoEsquecidoHmac(meta.slug, email, env.FORGET_HMAC_KEY);
@@ -370,7 +375,8 @@ export async function handlePostContaCertificados(
          WHERE p.n = ?
            AND p.ultima IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM certificado WHERE curso = ? AND email = ?)
-           AND NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)`,
+           AND NOT EXISTS (SELECT 1 FROM curso_esquecido WHERE context = ? AND email_hmac = ?)
+           AND ${naConta.sql}`,
       )
       .bind(
         codigo,
@@ -386,6 +392,7 @@ export async function handlePostContaCertificados(
         email,
         `curso:${meta.slug}`,
         esquecido,
+        ...naConta.args,
       )
       .run();
 
@@ -394,6 +401,8 @@ export async function handlePostContaCertificados(
       console.error('conta/certificados sem contagem de linhas do D1');
       return json(500, { ok: false, erro: 'Falha ao emitir o certificado.' }, h);
     }
+
+    if (changes === 0 && await contaMudou(env.DB, trava)) return respostaContaMudou(h);
 
     const existing = await env.DB
       .prepare(
@@ -423,6 +432,7 @@ export async function handlePatchContaCertificado(
   rawBody: Uint8Array,
   codigo: string,
   email: string,
+  trava: Trava,
   env: CertificadoEnv,
   h: Record<string, string>,
 ): Promise<Response> {
@@ -460,10 +470,11 @@ export async function handlePatchContaCertificado(
     binds.push(obj.publico ? 1 : 0);
   }
 
+  const naConta = condicaoConta(trava);
   try {
     const res = await env.DB
-      .prepare(`UPDATE certificado SET ${sets.join(', ')} WHERE codigo = ? AND email = ?`)
-      .bind(...binds, codigo, email)
+      .prepare(`UPDATE certificado SET ${sets.join(', ')} WHERE codigo = ? AND email = ? AND ${naConta.sql}`)
+      .bind(...binds, codigo, email, ...naConta.args)
       .run();
     const changes = res?.meta?.changes;
     if (typeof changes !== 'number') {
@@ -471,6 +482,7 @@ export async function handlePatchContaCertificado(
       return json(500, { ok: false, erro: 'Falha ao atualizar o certificado.' }, h);
     }
     if (changes === 0) {
+      if (await contaMudou(env.DB, trava)) return respostaContaMudou(h);
       return json(404, { ok: false, erro: 'Certificado não encontrado.' }, h);
     }
 

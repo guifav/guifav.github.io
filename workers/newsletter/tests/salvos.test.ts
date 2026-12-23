@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import { CONTA_BODY_MAX } from '../src/conta.ts';
+import { contaId } from '../src/conta-esperada.ts';
 import { SAVED_MAX_ITEMS, isValidSavedSlug, parseValidSavedAt } from '../src/salvos.ts';
 import { d1, rows, capturaErros } from './d1.ts';
 
@@ -266,7 +267,7 @@ test('GET vazio e ordenado (saved_at DESC, slug ASC), PUT criar e atualizar read
   assert.equal(r0.status, 200);
   assert.equal(r0.headers.get('cache-control'), 'no-store');
   assert.equal(r0.headers.get('access-control-allow-origin'), 'https://guifav.dev');
-  assert.deepEqual(await r0.json(), { salvos: [] });
+  assert.deepEqual(await r0.json(), { salvos: [], conta: await contaId('leitor@exemplo.com', FORGET_KEY) });
 
   // PUT criar 3 artigos (dois no mesmo timestamp para testar desempate por slug ASC).
   const t1 = NOW;

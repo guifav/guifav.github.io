@@ -1,5 +1,6 @@
 // #306. As gravações do curso são independentes da opção de heating.
 import { emailHmac } from './forget.ts';
+import { condicaoConta, contaMudou, type Trava } from './conta-esperada.ts';
 import type { D1Like } from './conversoes.ts';
 
 export const CHATGPT = 'chatgpt-no-dia-a-dia';
@@ -28,14 +29,16 @@ export async function vincularCurso(env: Banco, email: string, uid: string) {
   ]);
 }
 
-export function linhaZero(env: Banco, email: string, guard: string[]) {
+export function linhaZero(env: Banco, email: string, guard: string[], trava: Trava = null) {
+  const naConta = condicaoConta(trava);
   return env.DB.prepare(`INSERT INTO curso_progresso (curso,email,aula,uid,assistida_em)
     SELECT curso,email,0,uid,criada_em FROM curso_inscricao
     WHERE curso=? AND email=? AND uid IS NOT NULL AND ${PERMITIDO}
-      AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?)
-    ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard, email);
+      AND NOT EXISTS (SELECT 1 FROM conta_email WHERE email=?) AND ${naConta.sql}
+    ON CONFLICT(curso,email,aula) DO NOTHING`).bind(CHATGPT, email, ...guard, email, ...naConta.args);
 }
 
+/** Devolve `false`, sem gravar nada, só quando a conta informada em `trava` (#350) não é mais a do login. */
 export async function pararCurso(
   env: Banco,
   email: string,
@@ -43,10 +46,12 @@ export async function pararCurso(
   status: 'bounced' | 'unsubscribed',
   origem?: string,
   via: 'pedido' | 'webhook' = 'pedido',
-) {
+  trava: Trava = null,
+): Promise<boolean> {
   if (!env.DB.batch) throw new Error('lote indisponível');
   const seguirPrincipal = status !== 'bounced';
   const maxTentativas = seguirPrincipal ? 3 : 1;
+  const naConta = condicaoConta(trava);
   let alvoAtual = email;
 
   for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
@@ -73,14 +78,15 @@ export async function pararCurso(
     const stmts = [];
     if (seguirPrincipal) {
       // Guarda transacional: se alvoAtual virar adicional durante a leitura, aborta CHECK e repete no novo principal.
+      // Se o login saiu da conta informada (#350), aborta e não repete.
       stmts.push(
         env.DB
           .prepare(
             `INSERT INTO curso_confirmacao_cancelada(email_hmac, cancelada_em)
              SELECT 'guard:principal', ''
-             WHERE EXISTS (SELECT 1 FROM conta_email WHERE email = ?)`,
+             WHERE EXISTS (SELECT 1 FROM conta_email WHERE email = ?) OR NOT (${naConta.sql})`,
           )
-          .bind(alvoAtual),
+          .bind(alvoAtual, ...naConta.args),
       );
     }
     for (const alvo of alvos) {
@@ -110,8 +116,9 @@ export async function pararCurso(
 
     try {
       await env.DB.batch(stmts);
-      return;
+      return true;
     } catch (e) {
+      if (await contaMudou(env.DB, trava)) return false;
       if (!seguirPrincipal || tentativa === maxTentativas - 1) throw e;
       const novoLink = await env.DB
         .prepare('SELECT principal FROM conta_email WHERE email = ?')
@@ -124,4 +131,5 @@ export async function pararCurso(
       throw e;
     }
   }
+  throw new Error('principal alterado repetidamente ao parar o curso');
 }
