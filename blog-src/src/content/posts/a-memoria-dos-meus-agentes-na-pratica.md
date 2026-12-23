@@ -4,12 +4,14 @@ subtitle: "Quatro camadas de registro com dono, formato e ciclo de vida próprio
 description: "Quatro camadas de registro para agentes, crons que transformam PRs e reuniões em decisões rastreáveis e a ordem de leitura que devolve a fonte certa."
 summary: "Rodando com cinco agentes em máquinas distintas, o sistema divide a memória em quatro camadas: ledger de sessão, índice semântico privado no Mem0, acervo compartilhado em Git (com inbox e curadoria diária) e registros operacionais. Crons com estado capturam decisões de PRs e reuniões com proveniência obrigatória, mantendo gate humano em identidade e estratégia. Na leitura, os agentes partem do acervo curado e descem às camadas brutas sob demanda."
 date: 2026-07-22T03:38:46.624Z
-updated: 2026-07-22T03:40:03.866Z
+updated: 2026-12-23T12:00:00.000Z
 slug: a-memoria-dos-meus-agentes-na-pratica
 cover: img/a-memoria-dos-meus-agentes-na-pratica/capa.jpg
 type: newsletter
 topics: [agentes-de-ia]
 ---
+
+*Atualização de 23/12/2026: o desenho deste texto mudou. O Mem0 saiu da operação, e o gui-brain virou o único registro de memória dos agentes; [contei o que mudou, e por quê](/blog/gui-brain-memoria-dos-agentes-por-dentro/).*
 
 <figure>
 <img src="/blog/img/a-memoria-dos-meus-agentes-na-pratica/484a84fa07-1456.webp" srcset="/blog/img/a-memoria-dos-meus-agentes-na-pratica/484a84fa07-728.webp 728w, /blog/img/a-memoria-dos-meus-agentes-na-pratica/484a84fa07-1456.webp 1456w" sizes="(max-width: 760px) 100vw, 720px" width="1456" height="819" alt="Diagrama do sistema de memória: conversas, PRs, reuniões e sistemas passam por um refino diário e saem em CTO notes, estratégia e automações" loading="lazy" decoding="async">

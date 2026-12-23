@@ -4,12 +4,14 @@ subtitle: "De Claude Opus 4.5 a modelo local: como configurei um agente de IA qu
 description: "Instalei o Clawdbot (Moltbot) para automatizar minha rotina digital. Custos, problemas com RAM, integração via WhatsApp e o que realmente funcionou após semanas de uso real."
 summary: "O Clawdbot, que está virando Moltbot, é um agente de IA auto-hospedado criado por Peter Steinberger, com memória persistente e integrações via MCP, que se configura conversando pelo WhatsApp. O setup descrito roda num MacBook Pro M2 de 16GB com permissões granulares: Google Workspace só leitura e respostas no WhatsApp apenas às mensagens enviadas para si mesmo. O modelo local de 20B parâmetros dá conta da maioria das tarefas, mas disputa RAM com o resto do sistema."
 date: 2026-01-28T10:09:52.766Z
-updated: 2026-01-28T10:11:17.061Z
+updated: 2026-12-23T12:00:00.000Z
 slug: agente-ia-clawdbot-moltbot-configuracao-erros-acertos
 cover: img/agente-ia-clawdbot-moltbot-configuracao-erros-acertos/capa.jpg
 type: newsletter
 topics: [agentes-de-ia]
 ---
+
+*Atualização de 23/12/2026: depois deste teste vieram outros agentes, em outras máquinas, e a memória deles passou a morar num repositório Git comum, o gui-brain. [Contei como ele funciona por dentro](/blog/gui-brain-memoria-dos-agentes-por-dentro/).*
 
 ## **O que é o Clawdbot (em breve Moltbot)**
 

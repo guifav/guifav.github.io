@@ -4,7 +4,7 @@ subtitle: "A história do Hermes Agent e da Nous Research, de dois amigos num Di
 description: "A história do Hermes Agent e da Nous Research, de dois amigos num Discord em 2023 a um agente open source com 231 mil stars, e a tese técnica que sustenta tudo: gestão de contexto."
 summary: "O Hermes Agent, da Nous Research, é um agente open source sob licença MIT lançado em fevereiro de 2026, que chegou a agosto com 231,5 mil stars no GitHub e tem como maior contribuidor do código o próprio agente. Para o cofundador Karan Malhotra, tudo no harness é gestão de contexto. O agente funciona com qualquer modelo e acumula memória e skills, que um curador automático poda e consolida."
 date: 2026-08-17T02:01:07.888Z
-updated: 2026-08-17T02:05:44.637Z
+updated: 2026-12-23T12:00:00.000Z
 slug: hermes-agente-nous-research-origem
 cover: img/hermes-agente-nous-research-origem/capa.jpg
 type: newsletter
@@ -102,7 +102,7 @@ O argumento estratégico de fundo merece atenção de qualquer empresa que hoje 
 
 A história do Hermes condensa quatro lições que venho testando na prática com times no Brasil. Primeira: a camada de contexto é o ativo, o modelo é insumo. O takeaway público do próprio Peter Yang formula isso com precisão: o “pessoal” do agente pessoal está na memória das conversas e nas skills construídas com ele, e o modelo é intercambiável. Empresas deveriam versionar, auditar e proteger suas memórias e skills com o mesmo rigor que aplicam a código, porque é essa camada que carrega o conhecimento operacional.
 
-Segunda: curadoria de contexto é rotina, e dá para automatizar. O Hermes Curator existe porque contexto cresce como mato. Qualquer operação séria de agentes precisa de um processo equivalente, agendado, com critérios explícitos e revisáveis, para podar skills redundantes e consolidar memória.
+Segunda: curadoria de contexto é rotina, e dá para automatizar. O Hermes Curator existe porque contexto cresce como mato. Qualquer operação séria de agentes precisa de um processo equivalente, agendado, com critérios explícitos e revisáveis, para podar skills redundantes e consolidar memória. Nos meus agentes, dois deles construídos sobre o Hermes, esse processo é a consolidação diária da memória compartilhada, que descrevi [no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 Terceira: harness importa tanto quanto modelo. Se um agente aberto consegue, com o mesmo Claude, entregar um mod de dificuldade extrema numa codebase que o modelo desconhece, a diferença foi fabricada pela orquestração: leitura de documentação, memória persistente, skills acumuladas. Antes de pagar pelo próximo modelo de fronteira, vale perguntar quanto desempenho está sendo deixado na mesa por um harness pobre.
 

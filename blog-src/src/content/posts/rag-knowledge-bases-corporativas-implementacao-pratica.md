@@ -4,7 +4,7 @@ subtitle: "Arquitetura RAG enterprise: chunking strategies, vector databases e c
 description: "Arquitetura RAG para bases de conhecimento corporativas: metadados, chunking adaptativo, busca híbrida, controle de acesso, latência e métricas de uso."
 summary: "Em bases corporativas, uma arquitetura RAG (Retrieval Augmented Generation) organiza documentos dispersos com metadados estruturados, parsing por tipo de conteúdo, chunking adaptativo e busca híbrida. Na implementação sobre mais de 15 anos de documentação técnica detalhada aqui, buscas que levavam horas passaram a durar minutos e a precisão subiu 85%. O desenho herda permissões dos sistemas de origem e avalia a qualidade pela taxa de conclusão de tarefas."
 date: 2025-08-27T03:00:00.000Z
-updated: 2025-11-24T20:05:31.814Z
+updated: 2026-12-23T12:00:00.000Z
 slug: rag-knowledge-bases-corporativas-implementacao-pratica
 cover: img/rag-knowledge-bases-corporativas-implementacao-pratica/capa.jpg
 type: newsletter
@@ -85,6 +85,8 @@ Para documentos técnicos complexos como manuais de equipamentos, desenvolvemos 
 A escolha do vector database impacta diretamente a performance e escalabilidade do sistema. Nossa análise considerou não apenas velocidade de query, mas também capacidade de filtering, suporte para complexidade do metadados e integração com infraestrutura existente.
 
 Implementamos uma estratégia hibrida que combina busca semântica com match de keyword e filtro por regras de negócio. Esta abordagem garante que mesmo queries muito específicas ou técnicas encontrem resultados relevantes, enquanto queries mais gerais se beneficiam da capacidade de generalização dos embeddings.
+
+Na memória dos meus agentes, uma base bem menor, de cerca de 8 mil arquivos Markdown com um vocabulário que eu mesmo controlo, medi a busca vetorial contra a busca por palavras e fiquei só com a segunda; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 A architecture permite diferentes estratégias de retrieval ("recuperação de infos") baseadas no tipo de query. Perguntas factuais diretas utilizam principalmente similaridade semântica, enquanto queries exploratórias que buscam contexto amplo combinam múltiplas strategies para buscar informações relacionadas que o usuário pode não ter considerado.
 
