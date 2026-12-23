@@ -8064,6 +8064,7 @@ class AccountPageTest(unittest.TestCase):
             "além do código do pedido em forma de hash, mantido por 1 hora de validade e por mais 24 horas após o vencimento antes de ser apagado na limpeza executada a cada novo pedido e na rotina diária de sincronização",
             "A união só acontece quando você abre o link com a sessão ativa na conta que fez o pedido e clica em \"Unir contas\".",
             "a relação entre o email adicional e o email principal com a data da confirmação",
+            "Os certificados de conclusão já emitidos passam para o email principal com o mesmo código e o mesmo endereço público; se as duas contas tiverem certificado do mesmo curso, os dois continuam válidos.",
             "pedidos de materiais e preferências de listas de email continuam ligados ao email usado no login",
             "nenhuma conta de login no Google ou no LinkedIn é apagada",
             "A união não se desfaz; se você remover um email adicional em Perfil e dados, os dados já unidos ficam na conta principal e um novo login pelo endereço removido abre uma conta vazia.",

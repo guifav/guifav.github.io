@@ -251,6 +251,7 @@ test('segurança estática de /conta/unir/: sem innerHTML, sem storage e conta-u
   assert.ok(!UNIR_HTML.includes('/assets/consent.js'));
   assert.ok(!UNIR_HTML.includes('accounts.google.com/gsi/client'));
   assert.ok(UNIR_HTML.includes('>Unir contas</button>'));
+  assert.ok(UNIR_HTML.includes('os artigos salvos, o progresso e os certificados dos cursos passam para o email principal'));
 
   const unirIdx = UNIR_HTML.indexOf('/assets/conta-unir.js');
   const authIdx = UNIR_HTML.indexOf('/assets/auth.js');
