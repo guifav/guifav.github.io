@@ -1855,7 +1855,7 @@ class TrackingSourcesTest(unittest.TestCase):
                      "https://adssettings.google.com/", "https://tools.google.com/dlpage/gaoptout",
                      "https://policies.google.com/technologies/partner-sites"):
             self.assertIn(must, t)
-        self.assertIn("Atualizada em 22 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 19/12: certificados e publicação no LinkedIn (#305); 22/12: união de contas de emails diferentes (#304, PR 2B)
+        self.assertIn("Atualizada em 23 de dezembro de 2026.", t)  # #68: Cookies; 23/11: Materiais; 24/11: CRM (#97) e /privacidade/ (#146); 26/11: terceiros (#154) e remoção (#134); 27/11: prioridade e cursos (#197); 28/11: login vira conversão; 29/11: curso Sutskever 30 (#221), destino do link clicado (#226) e medição e origem da inscrição nos cursos (#223); 30/11: navegação e origem no heating do curso (#224); 03/12: devolução, descadastro, envio de origem e classe do navegador no registro de engajamento (#250) e régua v2 do heating (#251); engajamento por envio e email inválido no CRM (#252); respostas aos emails (#253); 05/12: lista do AI Intelligence Radar (#261); 09/12: player aberto nas aulas do Sutskever 30 (solução 3A); 10/12: área logada /conta/ e pedido de remoção LGPD (#284, corte 1); 11/12: artigos salvos e materiais na área logada (#284, cortes 3 e 4); 14/12: Emails e Radar na área logada (#284, corte 5); 19/12: certificados e publicação no LinkedIn (#305); 22/12: união de contas de emails diferentes (#304, PR 2B); 23/12: opção usada por último no login (#347)
         self.assertIn("<strong>Artigos salvos.</strong>", t)
         self.assertIn("500 artigos por conta", t)
         self.assertIn("dos artigos salvos da área logada", t)
@@ -8058,6 +8058,13 @@ class AccountPageTest(unittest.TestCase):
         ):
             self.assertIn(trecho, priv)
         self.assertNotIn("\u2014", priv, "privacidade/index.html não deve usar travessão")
+
+    def test_privacy_policy_documents_last_login_provider(self):
+        # #347: frase aprovada pelo Gui em 23/12/2026, em parágrafo próprio na seção da conta.
+        priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")
+        frase = "<p>Depois que você entra, o site guarda neste navegador só se o login foi pelo Google ou pelo LinkedIn, para mostrar a opção usada por último. Essa anotação não inclui nome nem email, não é enviada a ninguém e some quando você limpa os dados do site.</p>"
+        secao = priv[priv.index('<h2 id="conta">'):]
+        self.assertIn(frase, secao[:secao.index("<h2", 1)])
 
     def test_privacy_policy_documents_account_unification(self):
         priv = (self.REPO / "privacidade" / "index.html").read_text(encoding="utf-8")

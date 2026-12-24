@@ -43,7 +43,7 @@
   var WORKER_HOST = 'insights.guifav.dev';
   var ORIGIN_FORMS = { '/subscribe': 1, '/material': 1 };
   // Login do site em todas as páginas públicas, inclusive nos cursos.
-  var AUTH_SRC = '/assets/auth.js?v=202612190827';
+  var AUTH_SRC = '/assets/auth.js?v=202612232210';
 
   // ---- Origem da visita (issue #114). Listas iguais às de workers/newsletter/src/origem.ts e da migração 0006. ----
   var CANAIS = ['busca', 'assistente', 'social', 'email', 'pago', 'outro_site', 'direto', 'desconhecida'];
