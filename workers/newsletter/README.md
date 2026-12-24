@@ -73,7 +73,8 @@ Quem remove da conta o próprio email de entrada passa, com a mesma sessão, a u
 - **União no meio do pedido:** com a conta informada, o pedido também recebe o conflito, em vez de seguir para o novo principal. O destino da gravação é sempre a conta informada.
 - **Conta que muda e volta durante o pedido:** o que foi recusado nunca vira sucesso. Em `POST /conta/vinculos/confirmar` e na saída por `PUT /curso/emails`, em que a guarda aborta o lote, a resposta pode ser `500` em vez do conflito.
 - **Repetição do mesmo pedido:** é conferida de novo contra a conta atual. Repetir a remoção do próprio login responde `conta_mudou`, porque a primeira já separou a conta. Se o login voltar à mesma conta, o identificador volta a valer.
-- **Sem o cabeçalho:** o pedido funciona como antes da #350, para as páginas já abertas. A recusa entra em mudança própria, com ok do Gui, 30 dias depois de a página que envia o cabeçalho ser publicada.
+- **Sem o cabeçalho:** só páginas abertas antes da #350 gravam assim. Até 21/01/2027 o pedido funciona como antes. A partir de 22/01/2027, 0h de Brasília (`CONTA_OBRIGATORIA_DESDE`, em `src/conta-esperada.ts`), ele recebe `428` com `codigo: "conta_ausente"`, nada é gravado e a pessoa precisa recarregar a página. Cada recusa deixa `gravação recusada: conta_ausente` no log, sem email. Para adiar, mude a data e faça o deploy.
+- **Limpeza depois da data:** a constante e a comparação com ela em `abrirTrava` deixam de ter função e podem sair. `Trava` continua aceitando `null`, porque os links assinados dos emails gravam sem conta informada.
 
 | Rota | Onde grava | Trava |
 |---|---|---|
@@ -83,7 +84,7 @@ Quem remove da conta o próprio email de entrada passa, com a mesma sessão, a u
 | `POST /conta/certificados`, `PATCH /conta/certificados/<codigo>` | conta principal | sim |
 | `POST /conta/lgpd-remocao` | conta principal | sim |
 | `POST` e `DELETE /curso/progresso`, `PUT /curso/emails` | conta principal | sim |
-| `POST /conta/vinculos/pedido`, `POST /conta/certificados/<codigo>/publicar` | nada no D1 | só na chegada |
+| `POST /conta/vinculos/pedido`, `POST /conta/certificados/<codigo>/publicar` | nada no D1 | só na chegada (também recusa sem a conta) |
 | `POST /conta/material`, `PUT /conta/emails`, `POST /identidade` | email do próprio login | não: a união e a separação não mudam esse endereço |
 | `POST /curso/emails`, `/curso/confirmar`, `/curso/descadastro` | endereço do formulário ou do link | não: não há conta aberta na página |
 

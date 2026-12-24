@@ -156,8 +156,8 @@ export async function handleCursoEmails(req: Request, env: Env, deps: Deps, veri
     if (!v.ok) return vazio(401);
     const principal = await resolverConta(env.DB, v.email);
     // Só esta rota tem uma conta aberta na página (#350). Os links assinados dos emails valem para o endereço.
-    const trava = await abrirTrava(req, v.email, principal, env.FORGET_HMAC_KEY);
-    if (trava === false) return respostaContaMudou(headers);
+    const trava = await abrirTrava(req, v.email, principal, env.FORGET_HMAC_KEY, deps.now(), headers);
+    if (trava instanceof Response) return trava;
     if (form.get('emails') === '0') {
       const quando = new Date(deps.now()).toISOString();
       if (!await pararCurso(env, principal, quando, 'unsubscribed', v.email, 'pedido', trava)) return respostaContaMudou(headers);

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
+import { CONTA_OBRIGATORIA_DESDE } from '../src/conta-esperada.ts';
 import { FIREBASE_ISSUER, FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID, JWKS_URL, resetJwksCache } from '../src/identidade.ts';
 import type { D1Like, D1Stmt } from '../src/conversoes.ts';
 import { d1, rows, capturaErros } from './d1.ts';
@@ -16,7 +17,8 @@ const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const NOW_SEC = Math.floor(NOW / 1000);
 const ISO = new Date(NOW).toISOString();
 const ANTES = new Date(NOW - 3 * 86400000).toISOString();
-const DEPOIS = new Date(NOW + 3600000).toISOString();
+/** Validade do pedido de união semeado: passa da data em que a conta vira obrigatória, para os casos dos dois lados dela. */
+const DEPOIS = new Date(CONTA_OBRIGATORIA_DESDE + 86400000).toISOString();
 const KEY = 'chave-hmac-de-teste-com-32-bytes-ou-mais-0123456789';
 const TOML = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf-8');
 const tomlVar = (k: string) => TOML.match(new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm'))![1];
@@ -39,15 +41,16 @@ const pair = await crypto.subtle.generateKey(
 const pub = await crypto.subtle.exportKey('jwk', pair.publicKey);
 const JWK = { kty: pub.kty, n: pub.n, e: pub.e, alg: 'RS256', use: 'sig', kid: 'kid-esperada' };
 
-async function token(email: string) {
+async function token(email: string, emitido = NOW_SEC) {
   const input = `${b64({ alg: 'RS256', typ: 'JWT', kid: JWK.kid })}.${b64({
-    iss: FIREBASE_ISSUER, aud: FIREBASE_PROJECT_ID, sub: 'Uid' + email.split('@')[0], iat: NOW_SEC - 60, exp: NOW_SEC + 3600,
+    iss: FIREBASE_ISSUER, aud: FIREBASE_PROJECT_ID, sub: 'Uid' + email.split('@')[0], iat: emitido - 60, exp: emitido + 3600,
     email, email_verified: true, firebase: { tenant: FIREBASE_TENANT_ID, sign_in_provider: 'google.com' },
   })}`;
   const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, enc.encode(input)));
   return `${input}.${Buffer.from(sig).toString('base64url')}`;
 }
 const TOK = { [L]: await token(L), [P]: await token(P), [C]: await token(C) };
+const TOK_CORTE = await token(L, CONTA_OBRIGATORIA_DESDE / 1000);
 
 type Raw = ReturnType<typeof d1>['raw'];
 type Stmt = D1Stmt & { sql: string; base: D1Stmt };
@@ -100,9 +103,9 @@ function setup() {
     LINKEDIN_CLIENT_ID: 'li', LINKEDIN_CLIENT_SECRET: 'segredo-li',
     RL_EMAIL: livre, RL_IP: livre, RL_CURSO: livre, RL_CONTA: livre, DB,
   };
-  const run = async (req: Request) => {
+  const run = async (req: Request, agora = NOW) => {
     const pendentes: Promise<unknown>[] = [];
-    const r = await handle(req, env, { fetch: fetchFn as typeof fetch, now: () => NOW, waitUntil: (p) => void pendentes.push(p) });
+    const r = await handle(req, env, { fetch: fetchFn as typeof fetch, now: () => agora, waitUntil: (p) => void pendentes.push(p) });
     await Promise.all(pendentes);
     return r;
   };
@@ -505,6 +508,72 @@ test('#350 POST /conta/vinculos/pedido e publicação no LinkedIn: conta trocada
   await conflito(await s.run(json('/conta/vinculos/pedido', 'POST', { token: TOKEN_UNIAO })(conta)), 'pedido');
   await conflito(await s.run(pedido(`/conta/certificados/${CODIGO}/publicar`, 'POST', { form: 'x', conta })), 'publicar');
   assert.deepEqual(s.enviados, []);
+});
+
+/** O mesmo pedido de L, com a sessão válida na data em que a conta vira obrigatória. */
+const noCorte = (req: Request) => {
+  req.headers.set('authorization', `Bearer ${TOK_CORTE}`);
+  return req;
+};
+const SO_NA_CHEGADA = [
+  { nome: 'POST /conta/vinculos/pedido', req: json('/conta/vinculos/pedido', 'POST', { token: TOKEN_UNIAO }) },
+  { nome: 'POST /conta/certificados/<codigo>/publicar', req: form(`/conta/certificados/${CODIGO}/publicar`, 'POST', 'x') },
+];
+
+async function contaAusente(r: Response, nome: string) {
+  assert.equal(r.status, 428, nome);
+  assert.deepEqual(await r.json(), {
+    ok: false, erro: 'Esta página está desatualizada. Recarregue a página e tente de novo.', codigo: 'conta_ausente',
+  }, nome);
+  assert.equal(r.headers.get('access-control-allow-origin'), 'https://guifav.dev', `${nome}: a página consegue ler a recusa`);
+  assert.equal(r.headers.get('cache-control'), 'no-store', nome);
+}
+
+test('#350 a conta passa a ser obrigatória em 22/01/2027, à meia-noite de Brasília', () => {
+  assert.equal(new Date(CONTA_OBRIGATORIA_DESDE).toISOString(), '2027-01-22T03:00:00.000Z');
+});
+
+for (const rota of [...ROTAS, ...SO_NA_CHEGADA]) {
+  test(`#350 ${rota.nome}: a partir da data, sem a conta informada é recusada sem gravar`, async () => {
+    const s = setup();
+    if ('semear' in rota) rota.semear?.(s.raw, s);
+    const antes = s.foto();
+    const vinculos = s.vinculos();
+    const log = await capturaErros(async () => contaAusente(await s.run(noCorte(rota.req()), CONTA_OBRIGATORIA_DESDE), rota.nome));
+    assert.deepEqual(s.foto(), antes);
+    assert.deepEqual(s.vinculos(), vinculos);
+    assert.deepEqual(s.enviados, []);
+    assert.deepEqual(log, ['gravação recusada: conta_ausente'], 'a recusa aparece no log, sem email');
+  });
+}
+
+for (const rota of ROTAS) {
+  test(`#350 ${rota.nome}: um instante antes da data ainda é aceita sem a conta; a partir dela, com a conta certa`, async () => {
+    const s = setup();
+    rota.semear?.(s.raw, s);
+    assert.equal((await s.run(noCorte(rota.req()), CONTA_OBRIGATORIA_DESDE - 1)).status, rota.ok, 'antes');
+    const s2 = setup();
+    rota.semear?.(s2.raw, s2);
+    const conta = await contaDe(s2, L);
+    assert.equal((await s2.run(noCorte(rota.req(conta)), CONTA_OBRIGATORIA_DESDE)).status, rota.ok, 'com a conta');
+  });
+}
+
+test('#350 a partir da data, conta trocada continua 409, e leitura e gravação do próprio login não pedem a conta', async () => {
+  const s = setup();
+  const conta = await contaDe(s, L);
+  const em = (req: Request) => s.run(noCorte(req), CONTA_OBRIGATORIA_DESDE);
+  for (const path of ['/conta/perfil', '/conta/salvos', '/conta/vinculos', '/conta/certificados', '/conta/materiais',
+    `/curso/progresso?curso=${SUTS}`]) {
+    assert.equal((await em(pedido(path, 'GET'))).status, 200, path);
+  }
+  for (const [path, method] of [['/conta/emails', 'GET'], ['/conta/emails', 'PUT'], ['/conta/material', 'POST'], ['/identidade', 'POST']]) {
+    let status = 0;
+    await capturaErros(async () => { status = (await em(pedido(path, method, method === 'GET' ? {} : { corpo: {} }))).status; });
+    assert.ok(status !== 428 && status !== 409, `${path}: ${status}`);
+  }
+  s.separar();
+  await conflito(await em(json('/conta/perfil', 'PUT', { name: 'X' })(conta)), 'conta trocada');
 });
 
 test('#350 cabeçalho vazio, malformado ou com o próprio email não vale como conta', async () => {
