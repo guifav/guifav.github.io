@@ -2,7 +2,7 @@
 // O script roda num contexto vm com DOM, storage, IndexedDB e SDKs falsos de Firebase/GIS.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const AUTH_SRC = readFileSync(new URL('../../assets/auth.js', import.meta.url), 'utf8');
@@ -260,6 +260,8 @@ interface SetupOpts {
   signInCredFn?: (cred: unknown) => Promise<unknown>;
   linkWithCredentialFn?: (u: FakeUser, cred: unknown) => Promise<unknown>;
   openFn?: (url: string, name: string, feat: string) => unknown;
+  // Site com LINKEDIN_LOGIN desligado: o botão Entrar abre o popup do Google direto, sem a caixa.
+  linkedinOff?: boolean;
   withConsentScript?: boolean;
   // Página sem o menu superior (sem #theme-toggle): o auth.js não mostra botão de conta.
   noHeader?: boolean;
@@ -679,7 +681,7 @@ async function setupAuth(opts: SetupOpts = {}) {
       sel === '[data-consent-open]' ? cookieLink : null;
     vm.runInContext(CONSENT_SRC, vmCtx);
   }
-  vm.runInContext(AUTH_TEST_SRC, vmCtx);
+  vm.runInContext(opts.linkedinOff ? AUTH_TEST_SRC.replace('var LINKEDIN_LOGIN = true;', 'var LINKEDIN_LOGIN = false;') : AUTH_TEST_SRC, vmCtx);
   await flush();
 
   const gisScripts = () => html.findAll((e) => e.tag === 'script' && e.attrs.src === 'https://accounts.google.com/gsi/client');
@@ -4348,4 +4350,314 @@ test('#304 PR 1A: CSS injetado (#guifav-auth-style) respeita contraste WCAG nos 
   assert.ok(contrast('#8a6400', '#ffffff') >= 3.0);
   assert.ok(contrast('#8a6400', '#fafafa') >= 3.0);
   assert.ok(contrast('#FFBE00', '#171717') >= 3.0);
+});
+
+// Botões com as marcas (#346) e indicação da última entrada (#347).
+const LAST_KEY = 'guifav-last-login-v1';
+const boxButton = (s: { body: El }, texto: string) =>
+  s.body.findAll((e) => e.tag === 'button' && e.textContent === texto)[0];
+// Provedores com a indicação à vista: o texto visível e a descrição que o leitor de tela usa andam juntos.
+function marcados(s: { body: El }): string[] {
+  return ['Google', 'LinkedIn'].filter((nome) => {
+    const btn = boxButton(s, `Entrar com ${nome}`);
+    const selo = btn.parent!.children[0];
+    assert.equal(selo.textContent, 'Usada por último');
+    assert.equal(selo.attrs['aria-hidden'], 'true', 'o texto solto não é lido de novo fora do botão');
+    assert.equal(btn.getAttribute('aria-describedby'), selo.hidden ? null : selo.attrs.id, nome);
+    return !selo.hidden;
+  });
+}
+// Abre a janela, devolve o que está marcado e cancela.
+async function marcadosAoAbrir(s: Awaited<ReturnType<typeof setupAuth>>): Promise<string[]> {
+  const aberta = gateOf(s).require();
+  await flush();
+  const nomes = marcados(s);
+  await s.click(boxCancelBtn(s)!);
+  assert.equal(await aberta, false);
+  return nomes;
+}
+async function voltaDoLinkedin(s: Awaited<ReturnType<typeof setupAuth>>, msg: Record<string, unknown>) {
+  const antes = s.openCalls.length;
+  await s.click(boxButton(s, 'Entrar com LinkedIn'));
+  const state = new URL(s.openCalls[antes].url).searchParams.get('state')!;
+  const ch = s.openChannel('guifav-linkedin-oauth');
+  ch.postMessage({ tipo: 'linkedin-oauth', state, code: '', error: '', ...msg });
+  await flush();
+  ch.close();
+}
+const linkedinOk = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, id_token: 'li.id.token' }) });
+
+test('#346: os dois botões têm o mesmo estilo, o símbolo local da marca sem texto alternativo e o nome uma vez', async () => {
+  for (const abrir of ['gatilho', 'cabeçalho'] as const) {
+    const s = await setupAuth({ initialUser: null });
+    if (abrir === 'gatilho') void gateOf(s).require();
+    else await s.click(s.findClass('guifav-auth-btn')!);
+    await flush();
+    const [g, l] = [boxButton(s, 'Entrar com Google'), boxButton(s, 'Entrar com LinkedIn')];
+    assert.equal(g.attrs.class, l.attrs.class, 'mesmo destaque');
+    for (const btn of [g, l]) {
+      const imgs = btn.findAll((e) => e.tag === 'img');
+      assert.equal(imgs.length, 1);
+      assert.deepEqual([imgs[0].attrs.alt, imgs[0].attrs.width, imgs[0].attrs.height], ['', '20', '20']);
+      assert.match(imgs[0].attrs.src, /^\/assets\/login\/[a-z-]+\.png$/);
+      assert.ok(existsSync(new URL(`../..${imgs[0].attrs.src}`, import.meta.url)), imgs[0].attrs.src);
+      assert.equal(btn.getAttribute('aria-label'), null);
+    }
+    assert.notEqual(g.findAll((e) => e.tag === 'img')[0].attrs.src, l.findAll((e) => e.tag === 'img')[0].attrs.src);
+    const botoes = s.findClass('guifav-auth-dialog')!.findAll((e) => e.tag === 'button' && !e.hidden);
+    assert.deepEqual(botoes.map((b) => b.textContent), ['Entrar com Google', 'Entrar com LinkedIn', 'Cancelar']);
+  }
+});
+
+test('#346: cores oficiais legíveis nos dois temas, também ao carregar; fonte local; Tentar novamente some em toda página', async () => {
+  const s = await setupAuth({ initialUser: null });
+  const css = s.head.findAll((e) => e.attrs.id === 'guifav-auth-style')[0].textContent;
+  const regra = (sel: string) => {
+    const i = css.indexOf(`${sel}{`);
+    assert.ok(i >= 0, sel);
+    return css.slice(i + sel.length + 1, css.indexOf('}', i));
+  };
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contraste = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const normal = regra('.guifav-auth-brand');
+  assert.match(normal, /background:#ffffff/);
+  assert.match(normal, /border:1px solid #747775/);
+  assert.match(normal, /;color:#1f1f1f/);
+  assert.ok(contraste('#1f1f1f', '#ffffff') >= 4.5);
+  // A borda separa o botão do cartão branco no tema claro; no escuro, o próprio botão branco faz isso.
+  assert.ok(contraste('#747775', '#ffffff') >= 3);
+  assert.ok(contraste('#ffffff', '#171717') >= 3);
+  const carregando = regra('.guifav-auth-brand:disabled');
+  const cor = carregando.match(/(?:^|;)color:(#[0-9a-f]{6})/)?.[1];
+  assert.ok(cor && contraste(cor, '#ffffff') >= 4.5, 'texto legível enquanto carrega');
+  assert.doesNotMatch(carregando, /opacity/, 'o símbolo da marca não perde a cor');
+  assert.ok(!css.includes('[data-theme="dark"] .guifav-auth-brand'), 'a combinação é a mesma nos dois temas');
+  assert.match(css, /\.guifav-auth-brand:focus-visible,[^{]*\{outline:2px solid var\(--hl-text,#8a6400\)/);
+  const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /^\/assets\/login\/[a-z0-9-]+\.woff2$/);
+  assert.ok(existsSync(new URL(`../..${urls[0]}`, import.meta.url)));
+  for (const sel of ['.guifav-auth-provider-btn', '.guifav-auth-last']) {
+    assert.equal(regra(`${sel}[hidden]`), 'display:none', 'sem a regra, o display do seletor vence o hidden');
+  }
+});
+
+test('#347: LinkedIn, Google e One Tap passam a indicação para a última entrada, nas duas ordens, e ela fica depois de sair', async () => {
+  const local = new SpyStorage();
+  const user = makeUser({ emailVerified: true });
+  const s = await setupAuth({
+    local, initialUser: null, enterFetch: linkedinOk,
+    signInCredFn: async () => { await s.emitAuth(user); return { user }; },
+    signInPopupFn: async () => { await s.emitAuth(user); return { user }; },
+  });
+  const entrar = async (nome: 'Google' | 'LinkedIn') => {
+    const r = gateOf(s).require();
+    await flush();
+    if (nome === 'Google') await s.click(boxGoogleBtn(s)!);
+    else await voltaDoLinkedin(s, { code: 'AQ-ok' });
+    assert.equal(await r, true);
+    await (gateOf(s) as unknown as { signOut: () => Promise<void> }).signOut();
+    await flush();
+  };
+  assert.deepEqual(await marcadosAoAbrir(s), [], 'sem histórico, nenhuma indicação');
+  for (const nome of ['LinkedIn', 'Google', 'LinkedIn'] as const) {
+    await entrar(nome);
+    assert.deepEqual(await marcadosAoAbrir(s), [nome]);
+  }
+  // Só o provedor vai para o navegador: nada de nome, email ou uid.
+  assert.deepEqual(local.writes.filter(([k]) => k === LAST_KEY).map(([, v]) => v), ['linkedin', 'google', 'linkedin']);
+
+  // One Tap, com a última entrada pelo LinkedIn, em outra página do mesmo navegador.
+  const t = await setupAuth({
+    local, initialUser: null, consent: { v: 'granted', t: NOW - 1000 }, gisAvailable: true,
+    signInCredFn: async () => { await t.emitAuth(user); return { user }; },
+  });
+  assert.equal(t.oneTapInits.length, 1);
+  assert.equal(local.getItem(LAST_KEY), 'linkedin', 'mostrar o convite não troca');
+  (t.oneTapInits[0].callback as (r: { credential: string }) => void)({ credential: 'gis' });
+  await flush();
+  assert.equal(local.getItem(LAST_KEY), 'google');
+  await (gateOf(t) as unknown as { signOut: () => Promise<void> }).signOut();
+  await flush();
+  assert.deepEqual(await marcadosAoAbrir(t), ['Google']);
+});
+
+test('#347: clique, cancelamento, falha, email não confirmado, outro tenant e sessão restaurada não trocam a indicação', async () => {
+  const comHistorico = (v: string) => {
+    const local = new Storage();
+    local.setItem(LAST_KEY, v);
+    return local;
+  };
+  const fechou = Object.assign(new Error('x'), { code: 'auth/popup-closed-by-user' });
+
+  // LinkedIn: clique, cancelado lá, falhas do Worker, credencial recusada e email não confirmado.
+  let resposta: () => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }> = linkedinOk;
+  let credencial: () => Promise<unknown> = async () => { throw new Error('recusada'); };
+  const l = await setupAuth({
+    local: comHistorico('google'), initialUser: null,
+    enterFetch: () => resposta(), signInCredFn: () => credencial(),
+  });
+  void gateOf(l).require();
+  await flush();
+  assert.deepEqual(marcados(l), ['Google']);
+  await l.click(boxButton(l, 'Entrar com LinkedIn'));
+  assert.equal(l.local.getItem(LAST_KEY), 'google', 'clique');
+  await voltaDoLinkedin(l, { error: 'user_cancelled_login' });
+  assert.equal(l.local.getItem(LAST_KEY), 'google', 'cancelado');
+  for (const status of [422, 502]) {
+    resposta = async () => ({ ok: false, status });
+    await voltaDoLinkedin(l, { code: 'c' });
+    assert.equal(l.local.getItem(LAST_KEY), 'google', String(status));
+  }
+  resposta = linkedinOk;
+  const chamadas = l.signInCredCalls.length;
+  await voltaDoLinkedin(l, { code: 'c' });
+  assert.equal(l.local.getItem(LAST_KEY), 'google', 'credencial recusada');
+  for (const user of [makeUser({ emailVerified: false }), makeUser({ emailVerified: true, tenantId: 'outro' })]) {
+    credencial = async () => ({ user });
+    await voltaDoLinkedin(l, { code: 'c' });
+    assert.equal(l.local.getItem(LAST_KEY), 'google', 'email não confirmado ou outro tenant');
+  }
+  assert.equal(l.signInCredCalls.length, chamadas + 3);
+
+  // Google: popup fechado, falha, outro tenant e popup fechado com a sessão restaurada no meio.
+  let popup: () => Promise<unknown> = async () => { throw fechou; };
+  const g = await setupAuth({ local: comHistorico('linkedin'), initialUser: null, signInPopupFn: () => popup() });
+  void gateOf(g).require();
+  await flush();
+  assert.deepEqual(marcados(g), ['LinkedIn']);
+  const tentativas: Array<() => Promise<unknown>> = [
+    async () => { throw fechou; },
+    async () => { throw new Error('rede'); },
+    async () => ({ user: makeUser({ tenantId: 'outro' }) }),
+    async () => { await g.emitAuth(makeUser()); throw fechou; },
+  ];
+  for (const [i, fn] of tentativas.entries()) {
+    popup = fn;
+    await g.click(boxGoogleBtn(g)!);
+    assert.equal(g.signInPopupCalls.length, i + 1);
+    assert.equal(g.local.getItem(LAST_KEY), 'linkedin', `tentativa ${i}`);
+  }
+  assert.equal(gateOf(g).logged(), true, 'a sessão restaurada entra sem contar como login');
+
+  // Sessão restaurada com o login em curso e conta de outro tenant na volta: a janela fecha pela sessão, não pelo login.
+  for (const nome of ['Google', 'LinkedIn'] as const) {
+    const volta = async () => { await m.emitAuth(makeUser({ emailVerified: true })); return { user: makeUser({ tenantId: 'outro' }) }; };
+    const antes = nome === 'Google' ? 'linkedin' : 'google';
+    const m = await setupAuth({
+      local: comHistorico(antes), initialUser: null, enterFetch: linkedinOk, signInPopupFn: volta, signInCredFn: volta,
+    });
+    const aberta = gateOf(m).require();
+    await flush();
+    if (nome === 'Google') await m.click(boxGoogleBtn(m)!);
+    else await voltaDoLinkedin(m, { code: 'c' });
+    assert.equal(await aberta, true);
+    assert.equal(m.local.getItem(LAST_KEY), antes, nome);
+  }
+
+  // Sessão restaurada na abertura da página, sem nenhuma ação.
+  const r = await setupAuth({ local: comHistorico('linkedin'), consent: { v: 'granted', t: NOW - 1000 }, initialUser: makeUser() });
+  assert.equal(gateOf(r).logged(), true);
+  assert.equal(r.local.getItem(LAST_KEY), 'linkedin');
+  const novo = await setupAuth({ consent: { v: 'granted', t: NOW - 1000 }, initialUser: makeUser() });
+  assert.equal(novo.local.getItem(LAST_KEY), null, 'sessão de antes desta mudança não inventa histórico');
+
+  // One Tap recusado pelo Firebase ou com conta de outro tenant.
+  for (const fn of [async () => { throw new Error('x'); }, async () => ({ user: makeUser({ tenantId: 'outro' }) })]) {
+    const t = await setupAuth({
+      local: comHistorico('linkedin'), initialUser: null, consent: { v: 'granted', t: NOW - 1000 }, gisAvailable: true, signInCredFn: fn,
+    });
+    (t.oneTapInits[0].callback as (x: { credential: string }) => void)({ credential: 'gis' });
+    await flush();
+    assert.equal(t.signInCredCalls.length, 1);
+    assert.equal(t.local.getItem(LAST_KEY), 'linkedin');
+  }
+});
+
+test('#347: Google usado para vincular o LinkedIn pendente conta como Google, com vínculo feito, recusado ou com outro email', async () => {
+  const existe = Object.assign(new Error('x'), {
+    code: 'auth/account-exists-with-different-credential', customData: { email: 'ana@exemplo.com' },
+  });
+  for (const [email, vinculo] of [['ana@exemplo.com', true], ['ana@exemplo.com', false], ['outra@exemplo.com', true]] as const) {
+    const user = makeUser({ email, emailVerified: true });
+    const local = new Storage();
+    local.setItem(LAST_KEY, 'linkedin');
+    const s = await setupAuth({
+      local, initialUser: null, enterFetch: linkedinOk,
+      signInCredFn: async () => { throw existe; },
+      signInPopupFn: async () => { await s.emitAuth(user); return { user }; },
+      linkWithCredentialFn: async () => { if (!vinculo) throw new Error('x'); return { user }; },
+    });
+    void gateOf(s).require();
+    await flush();
+    await voltaDoLinkedin(s, { code: 'c' });
+    assert.equal(local.getItem(LAST_KEY), 'linkedin', 'LinkedIn pendente ainda não é login');
+    await s.click(boxGoogleBtn(s)!);
+    assert.equal(s.linkCalls.length, email === 'ana@exemplo.com' ? 1 : 0);
+    assert.equal(local.getItem(LAST_KEY), 'google', `${email} ${vinculo}`);
+  }
+});
+
+test('#347: com o LinkedIn desligado, o popup direto do Google também grava, e só com a conta que ele devolve', async () => {
+  const user = makeUser();
+  for (const [devolvida, esperado] of [[user, 'google'], [makeUser({ tenantId: 'outro' }), null]] as const) {
+    const s = await setupAuth({ initialUser: null, linkedinOff: true, signInPopupFn: async () => ({ user: devolvida }) });
+    await s.click(s.findClass('guifav-auth-btn')!);
+    assert.equal(s.signInPopupCalls.length, 1);
+    assert.equal(s.findClass('guifav-auth-dialog'), null);
+    assert.equal(s.local.getItem(LAST_KEY), esperado);
+  }
+});
+
+test('#347: valor estranho, dados apagados ou armazenamento bloqueado deixam os dois botões funcionando sem a indicação', async () => {
+  for (const v of ['', 'github', '{"provider":"google"}', 'constructor']) {
+    const local = new Storage();
+    local.setItem(LAST_KEY, v);
+    assert.deepEqual(await marcadosAoAbrir(await setupAuth({ local, initialUser: null })), [], v);
+  }
+  const apagado = new Storage();
+  apagado.setItem(LAST_KEY, 'google');
+  const s = await setupAuth({ local: apagado, initialUser: null });
+  assert.deepEqual(await marcadosAoAbrir(s), ['Google']);
+  apagado.clear();
+  assert.deepEqual(await marcadosAoAbrir(s), [], 'reabrir lê de novo');
+
+  class Bloqueado extends Storage {
+    getItem(): string | null { throw new Error('SecurityError'); }
+    setItem() { throw new Error('SecurityError'); }
+    removeItem() { throw new Error('SecurityError'); }
+  }
+  for (const nome of ['Google', 'LinkedIn'] as const) {
+    const user = makeUser({ emailVerified: true });
+    const b = await setupAuth({
+      local: new Bloqueado(), initialUser: null, enterFetch: linkedinOk,
+      signInCredFn: async () => { await b.emitAuth(user); return { user }; },
+      signInPopupFn: async () => { await b.emitAuth(user); return { user }; },
+    });
+    const r = gateOf(b).require();
+    await flush();
+    assert.deepEqual(marcados(b), []);
+    if (nome === 'Google') await b.click(boxGoogleBtn(b)!);
+    else await voltaDoLinkedin(b, { code: 'c' });
+    assert.equal(await r, true, nome);
+  }
+});
+
+test('#347: a indicação não muda a ordem nem o foco inicial, não inicia login e não vincula contas', async () => {
+  const local = new Storage();
+  local.setItem(LAST_KEY, 'linkedin');
+  const s = await setupAuth({ local, initialUser: null });
+  void gateOf(s).require();
+  await flush();
+  assert.deepEqual(marcados(s), ['LinkedIn']);
+  assert.equal(s.activeElement(), boxGoogleBtn(s));
+  s.keydown('Tab');
+  assert.equal(s.activeElement(), boxButton(s, 'Entrar com LinkedIn'));
+  assert.deepEqual([s.signInPopupCalls.length, s.signInCredCalls.length, s.openCalls.length, s.linkCalls.length], [0, 0, 0, 0]);
 });

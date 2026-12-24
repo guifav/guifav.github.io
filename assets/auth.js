@@ -40,6 +40,10 @@
 //   Promise que resolve true com a conta (esperando o Firebase restaurar uma sessão salva por até GATE_RESOLVE_MS, ou
 //   abrindo o popup do login) e false quando a pessoa fecha o popup ou o SDK não carrega. O evento guifav-auth-gate
 //   avisa a página quando o gatilho existe (o auth.js chega tarde, depois do load).
+// - Botões da caixa de login (#346): símbolos oficiais em /assets/login/ e a combinação clara do Google nos dois temas e
+//   nos dois botões. "Usada por último" (#347): guifav-last-login-v1 guarda só google ou linkedin, gravado depois de um
+//   login concluído nesta página (popup, One Tap ou LinkedIn). Clique, cancelamento, falha e sessão restaurada não gravam.
+//   Google usado para vincular um LinkedIn pendente conta como Google: foi por ele que a pessoa entrou.
 // - Nunca acessa nem envia email; nunca chama clarity('identify'); mascara botão e menu no Clarity.
 //   Falha em silêncio se o Firebase ou o GIS não carregarem.
 (function () {
@@ -77,6 +81,7 @@
   var LINK_KEY = 'heating-link-v1';
   var UID_KEY = 'heating-uid-v1';
   var LOGIN_KEY = 'heating-login-v1';
+  var LAST_LOGIN_KEY = 'guifav-last-login-v1';
   var IDENTIFIED_PREFIX = 'guifav_auth_identified:';
   // v2 (#206): o auth.js antigo marcava o envio sem a origem; o atual manda uma vez de novo na mesma aba, já com ela.
   var IDENTITY_SENT_PREFIX = 'guifav_identidade_sent_v2:';
@@ -143,6 +148,8 @@
   var boxDialogEl = null;
   var boxGoogleBtn = null;
   var boxLinkedinBtn = null;
+  var boxGoogleLast = null;
+  var boxLinkedinLast = null;
   var boxRetryBtn = null;
   var boxCancelBtn = null;
   var boxStatusEl = null;
@@ -211,6 +218,19 @@
 
   function removeLoginMark() {
     try { if (w.localStorage.getItem(LOGIN_KEY) !== null) w.localStorage.removeItem(LOGIN_KEY); } catch (e) { /* sem storage */ }
+  }
+
+  function readLastLogin() {
+    try {
+      var v = w.localStorage.getItem(LAST_LOGIN_KEY);
+      return v === 'google' || v === 'linkedin' ? v : null;
+    } catch (e) { return null; }
+  }
+
+  // Só com a conta devolvida pelo próprio login: a sessão que o Firebase restaura no meio não diz por onde a pessoa entrou.
+  function rememberLogin(provider, res) {
+    if (!validTenantUser(res && res.user)) return;
+    try { w.localStorage.setItem(LAST_LOGIN_KEY, provider); } catch (e) { /* sem storage */ }
   }
 
   // Anúncio fica negado neste navegador com sessão logada (confirmada agora ou marcada) ou com o vínculo ligado.
@@ -535,16 +555,24 @@
       '.guifav-auth-dialog{width:100%;max-width:360px;padding:22px;border:1px solid var(--border,#e5e5e5);border-radius:14px;background:var(--bg-card,#fff);color:var(--text,#171717);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.24));display:flex;flex-direction:column;gap:10px}',
       '.guifav-auth-dialog-title{margin:0 0 4px;font-size:18px;font-weight:700;line-height:1.25}',
       '.guifav-auth-provider-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:10px 14px;border:1px solid var(--border,#d4d4d4);border-radius:8px;background:var(--bg,#fff);color:var(--text,#171717);font:600 14px/1.3 inherit;cursor:pointer}',
-      loginOnDemand ? '.guifav-auth-provider-btn[hidden]{display:none}' : '',
-      '.guifav-auth-provider-btn.is-primary{background:var(--text,#171717);color:var(--bg,#fff);border-color:transparent}',
+      '.guifav-auth-provider-btn[hidden]{display:none}',
       '.guifav-auth-provider-btn:disabled{opacity:.55;cursor:not-allowed}',
+      // Só as letras de "Entrar com Google" e "Entrar com LinkedIn"; o navegador baixa quando a caixa abre.
+      '@font-face{font-family:"Guifav Login";src:url(/assets/login/google-sans-500-botoes.woff2) format("woff2");font-weight:500;font-display:swap}',
+      '.guifav-auth-option{display:flex;flex-direction:column;align-items:flex-start;gap:5px;width:100%}',
+      '.guifav-auth-option+.guifav-auth-option{margin-top:2px}',
+      '.guifav-auth-brand{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:0 12px;border:1px solid #747775;border-radius:8px;background:#ffffff;color:#1f1f1f;font:500 14px/20px "Guifav Login",Inter,-apple-system,"Segoe UI",sans-serif;text-align:left;cursor:pointer}',
+      '.guifav-auth-brand img{display:block;flex:none;width:20px;height:20px}',
+      '.guifav-auth-brand:disabled{color:#747775;border-color:#c4c7c5;cursor:not-allowed}',
+      '.guifav-auth-last{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--tag-bg,#f5f5f5);color:var(--text,#171717);font-size:12px;font-weight:600;line-height:18px}',
+      '.guifav-auth-last[hidden]{display:none}',
       '.guifav-auth-dialog-cancel{align-self:flex-end;margin-top:4px;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--text-secondary,#525252);font:500 13px/1.3 inherit;cursor:pointer}',
       '.guifav-auth-dialog-cancel:disabled{opacity:.45;cursor:not-allowed}',
       '.guifav-auth-dialog-status{min-height:1.3em;margin:2px 0 0;font-size:13px;line-height:1.4;color:var(--text-secondary,#525252)}',
       '.guifav-auth-dialog-status[hidden]{display:none}',
       '.guifav-auth-dialog-status.is-error{color:#b91c1c}',
       '[data-theme="dark"] .guifav-auth-dialog-status.is-error{color:#f87171}',
-      '.guifav-auth-provider-btn:focus-visible,.guifav-auth-dialog-cancel:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}'
+      '.guifav-auth-brand:focus-visible,.guifav-auth-provider-btn:focus-visible,.guifav-auth-dialog-cancel:focus-visible{outline:2px solid var(--hl-text,#8a6400);outline-offset:2px}'
     ].join('');
     d.head.appendChild(style);
   }
@@ -699,6 +727,7 @@
           return;
         }
         sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+        rememberLogin('google', res);
         if (pending && pending.cred) {
           pendingLinkedinCred = null;
           var googleEmail = typeof u.email === 'string' ? u.email.trim().toLowerCase() : '';
@@ -878,6 +907,7 @@
             }
             boxCheckingEmailVerified = false;
             sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+            rememberLogin('linkedin', credRes);
             boxBusySigningIn = false;
             boxOwnsLogin = false;
             closeLoginBox(true);
@@ -985,6 +1015,28 @@
     });
   }
 
+  // O selo fica fora do botão, que segue a diretriz de cada marca. O leitor de tela o recebe só pela descrição do botão.
+  function addLoginOption(name, symbol, onClick) {
+    var option = el('div', { 'class': 'guifav-auth-option' }, boxDialogEl);
+    var last = el('span', { id: 'guifav-auth-last-' + name.toLowerCase(), 'class': 'guifav-auth-last', 'aria-hidden': 'true' }, option);
+    last.textContent = 'Usada por último';
+    last.hidden = true;
+    var btn = el('button', { type: 'button', 'class': 'guifav-auth-brand' }, option);
+    el('img', { src: symbol, alt: '', width: '20', height: '20' }, btn);
+    el('span', {}, btn).textContent = 'Entrar com ' + name;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function showLastLogin() {
+    var provider = readLastLogin();
+    [['google', boxGoogleBtn, boxGoogleLast], ['linkedin', boxLinkedinBtn, boxLinkedinLast]].forEach(function (o) {
+      o[2].hidden = o[0] !== provider;
+      if (o[2].hidden) o[1].removeAttribute('aria-describedby');
+      else o[1].setAttribute('aria-describedby', o[2].getAttribute('id'));
+    });
+  }
+
   function ensureLoginBox() {
     if (boxOverlayEl || !d.body) return;
     injectStyles();
@@ -1003,13 +1055,10 @@
     var titleEl = el('h2', { id: 'guifav-auth-dialog-title', 'class': 'guifav-auth-dialog-title' }, boxDialogEl);
     titleEl.textContent = 'Entrar';
 
-    boxGoogleBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn is-primary' }, boxDialogEl);
-    boxGoogleBtn.textContent = 'Entrar com Google';
-    boxGoogleBtn.addEventListener('click', boxRunGoogle);
-
-    boxLinkedinBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn' }, boxDialogEl);
-    boxLinkedinBtn.textContent = 'Entrar com LinkedIn';
-    boxLinkedinBtn.addEventListener('click', signInLinkedin);
+    boxGoogleBtn = addLoginOption('Google', '/assets/login/google-g.png', boxRunGoogle);
+    boxGoogleLast = boxGoogleBtn.parentNode.firstChild;
+    boxLinkedinBtn = addLoginOption('LinkedIn', '/assets/login/linkedin-in.png', signInLinkedin);
+    boxLinkedinLast = boxLinkedinBtn.parentNode.firstChild;
 
     boxRetryBtn = el('button', { type: 'button', 'class': 'guifav-auth-provider-btn' }, boxDialogEl);
     boxRetryBtn.textContent = 'Tentar novamente';
@@ -1087,6 +1136,7 @@
       boxBusySigningIn = false;
       setBoxStatus('', false);
       if (boxRetryBtn) boxRetryBtn.hidden = true;
+      showLastLogin();
       loginBoxOpen = true;
       boxOverlayEl.hidden = false;
       updateBoxDisabled();
@@ -1115,6 +1165,7 @@
           }
           Promise.resolve(fbAuth.signInWithPopup(authInstance, provider, fbAuth.browserPopupRedirectResolver)).then(function (res) {
             sessionRemove(ONE_TAP_SUPPRESSED_KEY);
+            rememberLogin('google', res);
             resolve(validTenantUser(res && res.user) || validTenantUser(currentUser));
           }).catch(function (err) {
             if (!isExpectedAuthError(err)) logWarn('falha no login');
@@ -1431,7 +1482,9 @@
             sessionRemove(ONE_TAP_SUPPRESSED_KEY);
             authInstance.tenantId = TENANT_ID;
             var cred = fbAuth.GoogleAuthProvider.credential(response.credential);
-            Promise.resolve(fbAuth.signInWithCredential(authInstance, cred)).catch(function (err) {
+            Promise.resolve(fbAuth.signInWithCredential(authInstance, cred)).then(function (res) {
+              rememberLogin('google', res);
+            }).catch(function (err) {
               if (!isExpectedAuthError(err)) logWarn('falha no One Tap');
             });
           } catch (e) {
