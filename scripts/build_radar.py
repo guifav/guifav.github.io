@@ -84,7 +84,7 @@ IDS_RESERVADOS = frozenset({"top-sinais", "para-entender", "ruido-do-dia", "font
                             "cert-modal-confirmar", "cert-modal-form", "cert-modal-status", "cert-modal-sub",
                             "cert-modal-titulo", "cert-nome-input", "cert-print-sheet",
                             "conta-carregando", "conta-email", "conta-entrar", "conta-entrar-status", "conta-fora",
-                            "conta-logado", "conta-main", "conta-page", "conta-sair", "conta-saudacao", "conta-toast",
+                            "conta-logado", "conta-login", "conta-main", "conta-page", "conta-sair", "conta-saudacao", "conta-toast",
                             "conta-toast-msg", "conta-toast-undo", "curso-row-chatgpt-no-dia-a-dia", "curso-chatgpt-bar",
                             "curso-chatgpt-carregando", "curso-chatgpt-cert", "curso-chatgpt-cta", "curso-chatgpt-erro",
                             "curso-chatgpt-prog", "curso-chatgpt-recarregar", "curso-chatgpt-texto",
