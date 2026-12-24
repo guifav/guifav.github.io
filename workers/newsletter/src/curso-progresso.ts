@@ -120,8 +120,8 @@ export async function handleCursoProgresso(req: Request, env: Env, deps: Deps): 
     if (req.method === 'GET') {
       conta = await contaId(email, env.FORGET_HMAC_KEY);
     } else {
-      const aberta = await abrirTrava(req, v.email, email, env.FORGET_HMAC_KEY);
-      if (aberta === false) return respostaContaMudou(h);
+      const aberta = await abrirTrava(req, v.email, email, env.FORGET_HMAC_KEY, deps.now(), h);
+      if (aberta instanceof Response) return aberta;
       trava = aberta;
     }
   } catch (e) {
