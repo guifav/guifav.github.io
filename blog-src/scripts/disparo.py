@@ -302,11 +302,12 @@ def _href(raw: str) -> str:
 
 
 # Email simples (#229, decisão do Gui): só negrito, itálico, sublinhado, espaço e indentação. Nada de fonte, tamanho,
-# cor ou fundo; links sem estilo saem sublinhados no azul padrão do leitor de email.
+# cor ou fundo; links sem estilo saem sublinhados no azul padrão do leitor de email. Exceção: a cor do rodapé (S_RODAPE).
 S_P = "margin:0 0 16px;"
 S_TITULO = "margin:32px 0 16px;"  # título do Doc: parágrafo em negrito, com uma linha em branco antes
 S_LISTA = "margin:0 0 16px;padding-left:24px;"
 S_LI = "margin:0 0 6px;"
+S_RODAPE = "color:#999999;"  # única cor do email: rodapé em cinza claro, links inclusive (decisão do Gui, 23/12/2026)
 
 
 class Doc:
@@ -501,9 +502,10 @@ def render(assunto: str, blocos: list[tuple[str, str]], preheader: str | None = 
         '<body>'
         f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(pre)}</div>'  # pré-cabeçalho, invisível
         f'<div style="overflow-wrap:break-word;word-wrap:break-word;">{corpo}'
-        f'<p style="margin:32px 0 0;">{e(FOOTER)}<br>'
-        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Sair da lista</a> &middot; '
-        f'<a href="{N.SITE}/privacidade/">Privacidade</a></p>'
+        f'<p style="margin:32px 0 0;{S_RODAPE}">{e(FOOTER)}<br>'
+        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" '
+        f'style="{S_RODAPE}">Sair da lista</a> &middot; '
+        f'<a href="{N.SITE}/privacidade/" style="{S_RODAPE}">Privacidade</a></p>'
         '</div></body></html>'
     )
     texto = "\n\n".join(t.replace("\u00a0", " ") for _, t in blocos)
