@@ -88,6 +88,7 @@
   var enterStatusEl = d.getElementById('conta-entrar-status');
   var greetingEl = d.getElementById('conta-saudacao');
   var emailEl = d.getElementById('conta-email');
+  var loginEl = d.getElementById('conta-login');
   var loadErrEl = d.getElementById('perfil-erro-load');
   var loadErrMsgEl = d.getElementById('perfil-erro-msg');
   var reloadBtn = d.getElementById('perfil-recarregar');
@@ -1826,6 +1827,11 @@
       (profileError && !profileLoaded)
       || (vinculosState === 'error' && !vinculosLoading)
     );
+
+    // O cabeçalho mostra o email principal; quem entrou por um adicional também vê com qual entrou.
+    var porAdicional = ready && vinculosData.login !== vinculosData.principal;
+    if (loginEl) loginEl.textContent = porAdicional ? 'Você entrou com ' + vinculosData.login : '';
+    setHidden(loginEl, !porAdicional);
 
     if (materiaisEmailEl) materiaisEmailEl.textContent = ready ? vinculosData.login : '';
     if (emailsEmailEl) emailsEmailEl.textContent = ready ? vinculosData.login : '';

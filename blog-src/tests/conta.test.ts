@@ -369,6 +369,7 @@ function setupConta(opts: SetupOpts = {}) {
     'conta-entrar-status': new El('p', { id: 'conta-entrar-status' }, onFocus),
     'conta-saudacao': new El('h1', { id: 'conta-saudacao' }, onFocus),
     'conta-email': new El('p', { id: 'conta-email' }, onFocus),
+    'conta-login': new El('p', { id: 'conta-login' }, onFocus),
 
     // Início
     'p-inicio': new El('section', { id: 'p-inicio', class: 'conta-panel' }, onFocus),
@@ -4288,6 +4289,8 @@ test('PR 2B (#304): logado por adicional separa principal (perfil) de login (Mat
   // Perfil exibe principal; Materiais e Emails exibem login.
   assert.equal(s.els['conta-email'].textContent, 'principal@x.com');
   assert.equal(s.els['f-email'].value, 'principal@x.com');
+  assert.equal(s.els['conta-login'].textContent, 'Você entrou com adicional@y.com');
+  assert.equal(s.els['conta-login'].hidden, false);
   assert.equal(s.els['materiais-email'].textContent, 'adicional@y.com');
   assert.equal(s.els['emails-email'].textContent, 'adicional@y.com');
 
@@ -4318,6 +4321,9 @@ test('PR 2B (#304): logado por adicional separa principal (perfil) de login (Mat
     },
   });
   await flush();
+  // Entrou pelo principal: a linha do login não aparece, mesmo com email adicional.
+  assert.equal(s2.els['conta-login'].hidden, true);
+  assert.equal(s2.els['conta-login'].textContent, '');
   assert.equal(s2.els['lgpd-modal-email'].textContent, 'p@x.com e a@y.com');
   assert.equal(s2.els['lgpd-modal-listas'].textContent, 'esses emails');
 
@@ -4371,6 +4377,10 @@ test('PR 2B (#304): falha em GET /conta/vinculos nunca exibe principal em Materi
   });
   await flush();
 
+  // Sem os vínculos não se sabe com qual email a pessoa entrou: a linha fica fora.
+  assert.equal(s.els['conta-login'].hidden, true);
+  assert.equal(s.els['conta-login'].textContent, '');
+
   // Mesmo com perfil carregado, falha em /conta/vinculos mantém Materiais bloqueado (nunca mostra principal).
   assert.equal(s.els['materiais-email'].textContent, '');
   assert.equal(s.els['materiais-intro'].hidden, true);
@@ -4398,6 +4408,19 @@ test('PR 2B (#304): falha em GET /conta/vinculos nunca exibe principal em Materi
   assert.equal(s.els['materiais-email'].textContent, 'login@y.com');
   assert.equal(s.els['mat-btn-livro-desbloqueando-a-inteligencia-artificial'].disabled, false);
   assert.equal(s.els['sw-radar'].disabled, false);
+  assert.equal(s.els['conta-login'].textContent, 'Você entrou com login@y.com');
+  assert.equal(s.els['conta-login'].hidden, false);
+
+  // Sair apaga a linha junto com o resto dos dados pessoais.
+  s.els['conta-sair'].dispatch('click');
+  await flush();
+  assert.equal(s.els['conta-fora'].hidden, false);
+  assert.equal(s.els['conta-login'].hidden, true);
+  assert.equal(s.els['conta-login'].textContent, '');
+});
+
+test('#304: a linha "Você entrou com" nasce escondida logo abaixo do email principal', () => {
+  assert.ok(CONTA_HTML.includes('<p id="conta-email" class="conta-email"></p>\n          <p id="conta-login" class="conta-email" hidden></p>'));
 });
 
 test('PR 2B (#304): POST /conta/vinculos valida cliente, exibe 202 neutro, trata cada erro e respeita limite de 3', async () => {
@@ -5343,6 +5366,7 @@ test('#350: remoção concluída depois da releitura da tela: o Salvar é recusa
   removerProprioLogin();
   await flush();
   assert.equal(s.els['conta-email'].textContent, 'p@x.com', 'a tela releu a conta ainda unida');
+  assert.equal(s.els['conta-login'].textContent, 'Você entrou com adic@y.com');
   // Só agora o servidor conclui a remoção que ficou sem resposta.
   srv.unida = false;
   s.els['f-nome'].value = 'Nome Digitado';
@@ -5351,6 +5375,7 @@ test('#350: remoção concluída depois da releitura da tela: o Salvar é recusa
   assert.deepEqual(srv.perfis, { 'p@x.com': 'Conta Antiga', 'adic@y.com': '' });
   assert.equal(srv.recusas, 1, 'a alteração não é reenviada');
   assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['conta-login'].hidden, true, 'separada, a conta é a do próprio login');
   assert.equal(s.els['f-nome'].value, '');
   assert.equal(s.els['perfil-salvar'].disabled, false);
   assert.equal(s.els['conta-toast-msg'].textContent, AVISO_RECUSA);
