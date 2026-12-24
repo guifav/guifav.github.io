@@ -978,9 +978,14 @@ class DocTest(unittest.TestCase):
         self.assertNotRegex(corpo, r"<h[1-6]|<hr|font-|color|background")
         self.assertEqual([b[1] for b in blocos], ["Título", "Sub", "sublinhado e tudo", "* * *", "- item"])
         html, _ = D.render("a", blocos)
-        self.assertNotRegex(html, r"font-|color|background|<table|border|Georgia|max-width:600")
-        self.assertIn('<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Sair da lista</a>', html)
-        self.assertIn('<a href="https://guifav.dev/privacidade/">Privacidade</a>', html)
+        self.assertNotRegex(html, r"font-|background|<table|border|Georgia|max-width:600")
+        # Só o rodapé tem cor: cinza claro no texto e nos dois links (decisão do Gui, 23/12/2026).
+        antes, rodape = html.split('<p style="margin:32px 0 0;color:#999999;">')
+        self.assertNotIn("color", antes)
+        self.assertEqual(rodape, D.FOOTER + '<br>'
+                         '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#999999;">Sair da lista</a> &middot; '
+                         '<a href="https://guifav.dev/privacidade/" style="color:#999999;">Privacidade</a></p>'
+                         '</div></body></html>')
         self.assertLess(html.index("* * *"), html.index(D.FOOTER))
 
     def test_render_is_a_letter_with_footer(self):
