@@ -639,7 +639,7 @@ A seleção das técnicas de recuperação mais apropriadas para um sistema RAG 
 6. Domínio de aplicação: Certos domínios podem se beneficiar de técnicas especializadas, como recuperação baseada em entidades para sistemas de notícias.
 7. Requisitos de atualização: A frequência com que a base de conhecimento é atualizada pode influenciar a escolha de estruturas de indexação e técnicas de atualização incremental.
 
-Na memória dos meus agentes, que reúne cerca de 8 mil arquivos Markdown, medi a busca vetorial contra a busca por palavras em 140 perguntas. Somar o vetor quase não acrescentou acerto, e fiquei só com a busca por palavras; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
+Na memória dos meus agentes, cuja busca cobre cerca de 8 mil arquivos Markdown, medi a busca vetorial contra a busca por palavras em 140 perguntas. Somar o vetor quase não acrescentou acerto, e fiquei só com a busca por palavras; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 À medida que o campo do RAG continua a evoluir, podemos esperar ver o desenvolvimento de técnicas de recuperação ainda mais sofisticadas e eficientes. A integração de métodos de aprendizado profundo com técnicas clássicas de recuperação de informações promete criar sistemas cada vez mais capazes de entender e atender às necessidades de informação dos usuários de maneira precisa e contextualizada.
 
