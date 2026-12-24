@@ -282,6 +282,18 @@ const certMock = (curso: string, over: Partial<CertMock> = {}): CertMock => {
   };
 };
 
+// #350: o servidor devolve `conta` nas leituras da conta. Quem quer outro valor, ou nenhum, põe a chave na resposta.
+const CONTA_TESTE = 'conta-teste';
+const LEITURAS_COM_CONTA = [PERFIL_URL, VINCULOS_URL, SALVOS_URL, CERT_URL, CURSO_URL, CHAT_URL];
+function comConta(url: string, init: FetchInit | undefined, res: FetchResp): FetchResp {
+  if ((init?.method ?? 'GET') !== 'GET' || !res?.ok || !res.json || !LEITURAS_COM_CONTA.includes(url)) return res;
+  const json = res.json;
+  return { ...res, json: async () => {
+    const corpo = await json();
+    return corpo && typeof corpo === 'object' ? { conta: CONTA_TESTE, ...corpo } : corpo;
+  } };
+}
+
 interface SetupOpts {
   hasGate?: boolean;
   omitSignOut?: boolean;
@@ -820,6 +832,7 @@ function setupConta(opts: SetupOpts = {}) {
       querySelector: (sel: string) => {
         if (sel === '#guifav-auth-menu button[role="menuitem"]') return opts.menuSignOutBtn ?? null;
         if (sel === '.conta-tabs a[data-tab="inicio"]') return tabInicio;
+        if (sel === '.conta-tabs a[aria-current="page"]') return [tabInicio, tabSalvos, tabCursos, tabMateriais, tabEmails, tabPerfil].find((t) => t.getAttribute('aria-current') === 'page') ?? null;
         return null;
       },
       querySelectorAll: (sel: string) => {
@@ -844,7 +857,7 @@ function setupConta(opts: SetupOpts = {}) {
     },
     fetch: async (url: string, init?: FetchInit) => {
       fetchCalls.push({ url, init });
-      return (opts.fetchFn ?? defaultFetch)(url, init);
+      return comConta(url, init, await (opts.fetchFn ?? defaultFetch)(url, init));
     },
     setTimeout: (fn: () => void, ms: number) => {
       const t = { id: nextTimerId++, fn, ms, cleared: false };
@@ -4806,12 +4819,19 @@ test('PR 2B (#304): remover o próprio login invalida sessionSeq, descarta PUT a
   assert.equal(s.els['f-emp'].value, '');
 });
 
-// Servidor com estado: cada gravação cai na conta que o login resolve no momento em que chega.
+const CONTA_MUDOU: FetchResp = { ok: false, status: 409, json: async () => ({
+  ok: false, codigo: 'conta_mudou', erro: 'A conta deste login mudou. Recarregue a página e confira os dados antes de tentar de novo.',
+}) };
+const AVISO_RECUSA = 'A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.';
+const AVISO_RELEITURA = 'A conta deste login mudou. Os dados na tela foram atualizados.';
+
+// Servidor com estado: a gravação só vale se trouxer a conta que o login resolve no momento em que ela chega (#350).
 function contaSeparavel(opts: { del?: 'ok' | 'perde-resposta' | 'falha-antes' } = {}) {
   const srv = {
     unida: true,
     perfis: { 'p@x.com': 'Conta Antiga', 'adic@y.com': '' } as Record<string, string>,
     pedidos: [] as string[],
+    recusas: 0,
     perfilFora: false,
     segurarToken: false,
     soltarToken: [] as Array<() => void>,
@@ -4830,9 +4850,13 @@ function contaSeparavel(opts: { del?: 'ok' | 'perde-resposta' | 'falha-antes' } 
       : Promise.resolve('tok')),
     fetchFn: async (url, init) => {
       const m = init?.method ?? 'GET';
+      if (m !== 'GET' && init?.headers?.['x-conta-esperada'] !== 'h:' + principal()) {
+        srv.recusas += 1;
+        return CONTA_MUDOU;
+      }
       if (url === PERFIL_URL && m === 'GET') {
         if (srv.perfilFora) return { ok: false, status: 500, json: async () => ({}) };
-        return ok({ email: principal(), name: srv.perfis[principal()], role: '', company: '', company_website: '', updated_at: '2026-12-10' });
+        return ok({ conta: 'h:' + principal(), email: principal(), name: srv.perfis[principal()], role: '', company: '', company_website: '', updated_at: '2026-12-10' });
       }
       if (url === PERFIL_URL && m === 'PUT') {
         if (srv.putPreso) return new Promise<FetchResp>(() => {});
@@ -4842,6 +4866,7 @@ function contaSeparavel(opts: { del?: 'ok' | 'perde-resposta' | 'falha-antes' } 
       if (url === VINCULOS_URL && m === 'GET') {
         return ok({
           ok: true,
+          conta: 'h:' + principal(),
           principal: principal(),
           login: 'adic@y.com',
           adicionais: srv.unida ? [{ email: 'adic@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }] : [],
@@ -5229,4 +5254,241 @@ test('POST /conta/vinculos concluído com modal de remoção aberto não apaga e
   s.els['vinculo-remover-confirmar'].dispatch('click');
   await flush();
   assert.equal(deleteEmail, 'extra@y.com');
+});
+
+test('#350: toda gravação leva a conta mostrada na tela; as rotas fora da trava não levam', async () => {
+  const s = setupConta({
+    logged: true, uid: 'UidAna', hash: '#perfil',
+    vinculos: { adicionais: [{ email: 'b@y.com', confirmado_em: '2026-12-10T10:00:00.000Z' }] },
+    initialSalvos: [{ slug: 'quanto-custa-rodar-ia-sobre-dados-da-empresa', read: false, saved_at: '2026-12-05T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' }],
+    chatProgresso: { inscrito: true, aulas: aulasAte(31) },
+  });
+  const ir = async (aba: string) => { s.location.hash = aba; s.emitWin('hashchange'); await flush(); };
+  const acao = (id: string, nome: string) => s.els[id].findAll((e) => e.getAttribute('data-action') === nome)[0];
+  await flush();
+  s.els['perfil-form'].dispatch('submit');
+  s.els['vinculos-novo-email'].value = 'mais@z.com';
+  s.els['vinculos-form'].dispatch('submit');
+  await flush();
+  acao('vinculos-lista', 'remover-vinculo').dispatch('click');
+  s.els['vinculo-remover-confirmar'].dispatch('click');
+  await flush();
+  s.els['lgpd-abrir'].dispatch('click');
+  await flush();
+  s.els['lgpd-confirmar'].dispatch('click');
+  await flush();
+  await ir('#salvos');
+  acao('salvos-lista', 'toggle-read').dispatch('click');
+  await flush();
+  acao('salvos-lista', 'remove').dispatch('click');
+  await flush();
+  s.els['conta-toast-undo'].dispatch('click');
+  await ir('#cursos');
+  const chat = s.els['curso-chatgpt-cert'];
+  chat.querySelector('button')!.click();
+  s.els['cert-modal-form'].dispatch('submit');
+  await flush();
+  for (const rotulo of ['Tirar do ar (despublicar)', 'Editar nome']) {
+    chat.findAll((e) => e.textContent === rotulo)[0].click();
+    await flush();
+  }
+  s.els['cert-modal-form'].dispatch('submit');
+  await ir('#materiais');
+  s.els['mat-btn-planilha-custos-ia'].dispatch('click');
+  await ir('#emails');
+  s.els['sw-ei'].dispatch('click');
+  await flush();
+
+  const gravacoes = s.fetchCalls.filter((c) => (c.init?.method ?? 'GET') !== 'GET');
+  const rota = (c: (typeof gravacoes)[number]) => `${c.init!.method} ${c.url.slice('https://insights.guifav.dev'.length).split('?')[0]}`;
+  const semTrava = ['POST /conta/material', 'PUT /conta/emails'];
+  assert.deepEqual(gravacoes.map(rota), [
+    'PUT /conta/perfil', 'POST /conta/vinculos', 'DELETE /conta/vinculos', 'POST /conta/lgpd-remocao',
+    'PUT /conta/salvos', 'DELETE /conta/salvos', 'PUT /conta/salvos',
+    'POST /conta/certificados', 'PATCH /conta/certificados/AbcDef1234567890AbcDe1', 'PATCH /conta/certificados/AbcDef1234567890AbcDe1',
+    ...semTrava,
+  ]);
+  for (const g of gravacoes) {
+    assert.equal(g.init!.headers!['x-conta-esperada'], semTrava.includes(rota(g)) ? undefined : CONTA_TESTE, rota(g));
+  }
+  // O valor fica só na memória e no cabeçalho.
+  assert.ok(s.fetchCalls.every((c) => !c.url.includes(CONTA_TESTE) && !(c.init?.body ?? '').includes(CONTA_TESTE)));
+  assert.ok(![...s.session.m.values(), ...s.local.m.values()].some((v) => v.includes(CONTA_TESTE)));
+  assert.doesNotMatch(CONTA_SRC, /console\.|clarity\(/);
+});
+
+test('#350: leitura sem a conta não libera a seção nem a gravação', async () => {
+  for (const [hash, url, erro] of [['#perfil', PERFIL_URL, 'perfil-erro-load'], ['#perfil', VINCULOS_URL, 'vinculos-erro-load'],
+    ['#salvos', SALVOS_URL, 'salvos-erro-load'], ['#cursos', CURSO_URL, 'curso-sutskever-erro']] as const) {
+    for (const conta of [undefined, '', 7]) {
+      const corpos: Record<string, object> = {
+        [PERFIL_URL]: { email: 'ana@horizonte.com.br', name: 'Ana', role: '', company: '', company_website: '', updated_at: '2026-12-10' },
+        [VINCULOS_URL]: { ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] },
+        [SALVOS_URL]: { salvos: [] }, [CURSO_URL]: { inscrito: false, aulas: [] }, [CHAT_URL]: { inscrito: false, aulas: [] },
+        [CERT_URL]: { certificados: [], elegiveis: [] }, [CATALOGO_URL]: { posts: [] },
+      };
+      const s = setupConta({ logged: true, uid: 'UidAna', hash, fetchFn: async (u) => ({
+        ok: true, status: 200, json: async () => (u === url ? { ...corpos[u], conta } : corpos[u]),
+      }) });
+      await flush();
+      assert.equal(s.els[erro].hidden, false, `${url} com conta ${String(conta)}`);
+      if (url === PERFIL_URL) assert.equal(s.els['perfil-salvar'].disabled, true);
+    }
+  }
+});
+
+test('#350: remoção concluída depois da releitura da tela: o Salvar é recusado, a conta é relida e nada é reenviado', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel({ del: 'falha-antes' });
+  await flush();
+  removerProprioLogin();
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'p@x.com', 'a tela releu a conta ainda unida');
+  // Só agora o servidor conclui a remoção que ficou sem resposta.
+  srv.unida = false;
+  s.els['f-nome'].value = 'Nome Digitado';
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.deepEqual(srv.perfis, { 'p@x.com': 'Conta Antiga', 'adic@y.com': '' });
+  assert.equal(srv.recusas, 1, 'a alteração não é reenviada');
+  assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['f-nome'].value, '');
+  assert.equal(s.els['perfil-salvar'].disabled, false);
+  assert.equal(s.els['conta-toast-msg'].textContent, AVISO_RECUSA);
+  assert.equal(s.els['perfil-status'].textContent, '');
+  assert.equal(s.activeElement(), s.tabs.perfil);
+
+  // Quem confere e tenta de novo grava na conta que está vendo.
+  s.els['f-nome'].value = 'Conta Separada';
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.equal(srv.perfis['adic@y.com'], 'Conta Separada');
+  assert.equal(srv.recusas, 1);
+});
+
+test('#350: remover o próprio login de novo, com a remoção já feita, mostra o desfecho da remoção', async () => {
+  const { s, srv, removerProprioLogin } = contaSeparavel();
+  await flush();
+  srv.unida = false;
+  removerProprioLogin();
+  await flush();
+  assert.equal(srv.recusas, 1);
+  assert.equal(s.els['vinculo-remover-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(s.els['conta-email'].textContent, 'adic@y.com');
+  assert.equal(s.els['conta-toast-msg'].textContent, 'Email removido. Você está agora na conta separada de adic@y.com, sem os dados unidos.');
+});
+
+test('#350: leitura da conta anterior que chega tarde não troca a conta da sessão atual', async () => {
+  let soltar!: () => void;
+  const s = setupConta({ logged: true, uid: 'UidA', token: 'tok-a', hash: '#perfil', fetchFn: async (url, init) => {
+    const de = init?.headers?.Authorization === 'Bearer tok-a' ? 'a' : 'b';
+    if (de === 'a') await new Promise<void>((r) => { const antes = soltar; soltar = () => { antes?.(); r(); }; });
+    const corpo = url === VINCULOS_URL
+      ? { ok: true, principal: `${de}@x.com`, login: `${de}@x.com`, adicionais: [] }
+      : { email: `${de}@x.com`, name: de, role: '', company: '', company_website: '', updated_at: '2026-12-10' };
+    return { ok: true, status: 200, json: async () => ({ ...corpo, conta: 'conta-' + de }) };
+  } });
+  await flush();
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-b';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  soltar();
+  await flush();
+  const leituras = s.fetchCalls.length;
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.equal(s.fetchCalls[leituras].init?.method, 'PUT');
+  assert.equal(s.fetchCalls[leituras].init?.headers?.['x-conta-esperada'], 'conta-b');
+  assert.equal(leituras, 4, 'a resposta atrasada também não provoca releitura');
+});
+
+test('#350: leitura que já vem de outra conta relê tudo em vez de misturar os dados', async () => {
+  let conta = 'conta-a';
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#perfil', fetchFn: async (url) => {
+    const agora = conta;
+    const nome = agora === 'conta-a' ? 'a' : 'b';
+    const corpos: Record<string, object> = {
+      [PERFIL_URL]: { email: `${nome}@x.com`, name: nome, role: '', company: '', company_website: '', updated_at: '2026-12-10' },
+      [VINCULOS_URL]: { ok: true, principal: `${nome}@x.com`, login: 'b@x.com', adicionais: [] },
+      [SALVOS_URL]: { salvos: [{ slug: `artigo-${nome}`, read: false, saved_at: '2026-12-05', updated_at: '2026-12-05' }] },
+      [CATALOGO_URL]: { posts: [] },
+    };
+    return { ok: true, status: 200, json: async () => ({ ...corpos[url], conta: agora }) };
+  } });
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'a@x.com');
+  conta = 'conta-b';
+  s.location.hash = '#salvos';
+  s.emitWin('hashchange');
+  await flush();
+  assert.equal(s.els['conta-email'].textContent, 'b@x.com');
+  assert.equal(s.els['f-nome'].value, 'b');
+  assert.deepEqual(s.els['salvos-lista'].children.map((r) => r.getAttribute('data-slug')), ['artigo-b']);
+  assert.equal(s.els['conta-toast-msg'].textContent, AVISO_RELEITURA);
+});
+
+test('#350: outro 409 mostra a mensagem do servidor, sem reler a conta', async () => {
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#perfil', fetchFn: async (url, init) => {
+    if (init?.method === 'PUT') return { ok: false, status: 409, json: async () => ({ ok: false, erro: 'Limite atingido.' }) };
+    const corpo = url === VINCULOS_URL ? { ok: true, principal: 'a@x.com', login: 'a@x.com', adicionais: [] }
+      : { email: 'a@x.com', name: 'Ana', role: '', company: '', company_website: '', updated_at: '2026-12-10' };
+    return { ok: true, status: 200, json: async () => corpo };
+  } });
+  await flush();
+  s.els['f-nome'].value = 'Nome Digitado';
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  assert.equal(s.els['perfil-status'].textContent, 'Limite atingido.');
+  assert.equal(s.els['f-nome'].value, 'Nome Digitado');
+  assert.equal(s.fetchCalls.length, 3);
+});
+
+test('#350: publicar no LinkedIn leva a conta da tela; recusada, fecha a janela e relê sem publicar de novo', async () => {
+  const contas: unknown[] = [];
+  const s = setupConta({ logged: true, uid: 'UidA', hash: '#cursos', linkedinAtivo: true,
+    chatProgresso: { inscrito: true, aulas: aulasAte(31) }, certificados: [certMock('chatgpt-no-dia-a-dia')],
+    certStub: {
+      renderCertificadoPng: async () => new Blob(['x']),
+      publicarNoLinkedin: async (o: { conta: unknown }) => { contas.push(o.conta); return { ok: false, motivo: 'conta_mudou', erro: 'do servidor' }; },
+    } });
+  await flush();
+  s.els['curso-chatgpt-cert'].findAll((e) => e.textContent === 'Publicar no LinkedIn')[0].click();
+  await flush();
+  const perfis = () => s.fetchCalls.filter((c) => c.url === PERFIL_URL).length;
+  assert.equal(perfis(), 1);
+  s.els['linkedin-modal-form'].dispatch('submit');
+  await flush();
+  assert.deepEqual(contas, [CONTA_TESTE]);
+  assert.equal(s.els['linkedin-modal'].hidden, true);
+  assert.equal(s.els['conta-page'].inert, false);
+  assert.equal(perfis(), 2);
+  assert.equal(s.els['conta-toast-msg'].textContent, AVISO_RECUSA);
+});
+
+test('#350: recusa que chega depois da troca de sessão não mexe na tela da conta nova', async () => {
+  let soltar!: () => void;
+  const s = setupConta({ logged: true, uid: 'UidA', token: 'tok-A', hash: '#perfil', fetchFn: async (url, init) => {
+    if (init?.method === 'PUT') {
+      await new Promise<void>((r) => { soltar = r; });
+      return CONTA_MUDOU;
+    }
+    const email = init?.headers?.Authorization === 'Bearer tok-A' ? 'a@x.com' : 'b@x.com';
+    const corpo = url === VINCULOS_URL ? { ok: true, principal: email, login: email, adicionais: [] }
+      : { email, name: email, role: '', company: '', company_website: '', updated_at: '2026-12-10' };
+    return { ok: true, status: 200, json: async () => ({ conta: email, ...corpo }) };
+  } });
+  await flush();
+  s.els['perfil-form'].dispatch('submit');
+  await flush();
+  s.state.uid = 'UidB';
+  s.state.token = 'tok-B';
+  s.emitWin('guifav-auth-change');
+  await flush();
+  const lidas = s.fetchCalls.length;
+  soltar();
+  await flush();
+  assert.equal(s.fetchCalls.length, lidas);
+  assert.equal(s.els['f-nome'].value, 'b@x.com');
+  assert.notEqual(s.els['conta-toast-msg'].textContent, AVISO_RECUSA);
 });

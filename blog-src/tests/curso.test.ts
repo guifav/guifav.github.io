@@ -82,10 +82,11 @@ interface Opts {
   /** Respostas do fetch por método (padrão: GET 200 {inscrito:false, aulas:[]}, POST 204). */
   responses?: Partial<Record<'GET' | 'POST', Array<FakeRes | 'reject' | 'pending'>>>;
   token?: string | null;
+  tokenFn?: () => Promise<string>;
 }
 
 interface FakeRes { status: number; body?: unknown; jsonPending?: boolean }
-interface FetchCall { url: string; method: string; auth: string | null; body: string | null; ctype: string | null }
+interface FetchCall { url: string; method: string; auth: string | null; body: string | null; ctype: string | null; conta: string | null }
 
 const PAGE = '/cursos/sutskever-30/14-transformer/';
 
@@ -168,7 +169,7 @@ function setup(opts: Opts = {}) {
 
   const gate = {
     uid: () => (isLogged ? currentUid : null),
-    idToken: () => Promise.resolve(isLogged ? (opts.token === undefined ? 'jwt.token' : opts.token) : null),
+    idToken: () => opts.tokenFn?.() ?? Promise.resolve(isLogged ? (opts.token === undefined ? 'jwt.token' : opts.token) : null),
     logged: () => isLogged,
     require: () => {
       requireCalls.push(1);
@@ -192,12 +193,14 @@ function setup(opts: Opts = {}) {
       },
     },
     fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
-      fetches.push({ url, method: init.method, auth: init.headers.Authorization ?? null, body: init.body ?? null, ctype: init.headers['Content-Type'] ?? null });
+      fetches.push({ url, method: init.method, auth: init.headers.Authorization ?? null, body: init.body ?? null, ctype: init.headers['Content-Type'] ?? null, conta: init.headers['x-conta-esperada'] ?? null });
       const q = queues[init.method] ?? [];
       const r = q.length ? q.shift()! : (init.method === 'GET' ? { status: 200, body: { inscrito: false, aulas: [] } } : { status: 204 });
       if (r === 'reject') return Promise.reject(new Error('rede'));
+      // O servidor devolve `conta` nas leituras (#350); o teste que quer outro valor põe a chave no corpo.
+      const corpo = (x: FakeRes) => (init.method === 'GET' && x.status === 200 && x.body && typeof x.body === 'object' ? { conta: 'conta-teste', ...x.body } : x.body);
       const toRes = (x: FakeRes) => ({ status: x.status, ok: x.status >= 200 && x.status < 300,
-        json: () => (x.jsonPending ? new Promise((res) => pendingJson.push(() => res(x.body))) : Promise.resolve(x.body)) });
+        json: () => (x.jsonPending ? new Promise((res) => pendingJson.push(() => res(corpo(x)))) : Promise.resolve(corpo(x))) });
       if (r === 'pending') return new Promise((res) => pendingFetch.push((x) => res(toRes(x))));
       return Promise.resolve(toRes(r));
     },
@@ -717,6 +720,7 @@ test('2A: deslogado na hora dos 80%, a aula não vai; voltar com a mesma conta e
   const s = setup({ logged: true, progress: {} });
   await abrirVideo(s, 100);
   tocar(s, 0, 70);
+  await flush();
   s.setLogged(false);
   s.authChange();
   tocar(s, 71, 99);
@@ -1026,4 +1030,152 @@ test('aviso de certificado (#305): sair ou trocar de conta apaga o aviso, e a re
   s.resolveFetch({ status: 200, body: { certificados: [{ curso: 'sutskever-30', publico: true, url: 'https://guifav.dev/certificados/abc' }] } });
   await flush();
   assert.deepEqual([s.cert.hidden, s.cert.children.length], [true, 0]);
+});
+
+const leitura = (conta: unknown, aulas: number[] = []): FakeRes => ({ status: 200, body: { conta, inscrito: true, aulas } });
+const CONTA_MUDOU: FakeRes = { status: 409, body: { ok: false, codigo: 'conta_mudou', erro: 'do servidor' } };
+const enviados = (s: S) => s.fetches.filter((f) => f.method === 'POST').map((f) => [f.body, f.conta]);
+const assistidas = (s: S) => s.eps.filter((e) => e.attrs.class.includes('assistida')).map((e) => e.attrs['data-aula-num']);
+
+test('#350: inscrição e aula levam a conta do progresso lido e esperam a leitura', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending'] } });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 85);
+  await flush();
+  assert.deepEqual(enviados(s), [], 'sem a conta, nada é enviado');
+  s.resolveFetch(leitura('conta-1'));
+  await flush();
+  assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-1'], ['curso=sutskever-30&aula=14', 'conta-1']]);
+  assert.ok(s.fetches.every((f) => !f.url.includes('conta-1')));
+
+  // Leitura que falhou ou veio sem a conta: tenta ler de novo antes de enviar, e sem ela não envia.
+  for (const ruim of [{ status: 500 }, leitura(undefined, [9]), leitura('')]) {
+    const volta = setup({ logged: true, progress: {}, responses: { GET: [ruim, leitura('conta-2')] } });
+    await flush();
+    assert.deepEqual(assistidas(volta), []);
+    volta.cap.fire('click');
+    await flush();
+    assert.deepEqual(enviados(volta), [['curso=sutskever-30&aula=0', 'conta-2']]);
+    const nunca = setup({ logged: true, progress: {}, responses: { GET: [ruim, ruim] } });
+    await flush();
+    nunca.cap.fire('click');
+    await flush();
+    assert.deepEqual(enviados(nunca), []);
+  }
+});
+
+test('#350: conta mudou: relê o progresso, não reenvia a aula nem a inscrição e conta do zero o que vier depois', async () => {
+  const s = setup({ logged: true, progress: {}, responses: {
+    GET: [leitura('conta-1', [1, 2]), leitura('conta-2', [9])], POST: [{ status: 204 }, CONTA_MUDOU] } });
+  await abrirVideo(s, 100);
+  assert.deepEqual(assistidas(s), ['1', '2']);
+  tocar(s, 0, 85);
+  await flush();
+  assert.equal(gets(s).length, 2);
+  assert.deepEqual(assistidas(s), ['9']);
+  assert.equal(s.badge().hidden, true);
+  tocar(s, 86, 99);
+  s.cap.fire('click');
+  await flush();
+  assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-1'], ['curso=sutskever-30&aula=14', 'conta-1']]);
+});
+
+test('#350: 409 sem conta_mudou (curso removido) não relê nada', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: [leitura('conta-1', [1])], POST: [{ status: 409, body: null }] } });
+  await flush();
+  s.cap.fire('click');
+  await flush();
+  assert.equal(gets(s).length, 1);
+  assert.deepEqual(assistidas(s), ['1']);
+});
+
+test('#350: leitura da conta anterior que chega tarde não vai no envio da conta seguinte', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending', leitura('conta-b')] } });
+  await flush();
+  s.cap.fire('click');
+  s.setUid('OutraConta');
+  s.authChange();
+  await flush();
+  s.resolveFetch(leitura('conta-a', [1]));
+  await flush();
+  assert.deepEqual(enviados(s), [], 'a inscrição pedida pela conta anterior não sai');
+  s.cap.fire('click');
+  await flush();
+  assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-b']]);
+  assert.deepEqual(assistidas(s), []);
+});
+
+test('#350: aviso de certificado de outra conta não aparece ao lado do progresso da anterior', async () => {
+  const todas = Array.from({ length: 30 }, (_, i) => i + 1);
+  const url = 'https://guifav.dev/certificados/abc';
+  const s = setup({ logged: true, certificado: true, progress: {}, responses: { GET: [
+    leitura('conta-1', todas), { status: 200, body: { conta: 'conta-2', certificados: [{ curso: 'sutskever-30', publico: true, url }] } }, leitura('conta-2', [3]),
+  ] } });
+  await flush();
+  assert.deepEqual(assistidas(s), ['3']);
+  assert.equal(s.cert.all().map((e) => e.textContent).join(''), 'Faltam 29 aulas para liberar o certificado.');
+});
+
+test('#350: sair e voltar com o mesmo login durante a leitura descarta o envio pedido antes', async () => {
+  const s = setup({ logged: true, progress: {}, responses: { GET: ['pending', leitura('conta-2')] } });
+  await flush();
+  s.cap.fire('click');
+  s.setLogged(false);
+  s.authChange();
+  s.setLogged(true);
+  s.authChange();
+  await flush();
+  s.resolveFetch(leitura('conta-1'));
+  await flush();
+  assert.deepEqual(enviados(s), []);
+  s.cap.fire('click');
+  await flush();
+  assert.deepEqual(enviados(s), [['curso=sutskever-30&aula=0', 'conta-2']]);
+});
+
+test('#350: sucesso atrasado da conta anterior não marca a aula na conta atual', async () => {
+  const s = setup({ logged: true, progress: {}, responses: {
+    GET: [leitura('conta-1'), leitura('conta-2', [9]), { status: 503 }], POST: ['pending', 'pending'] } });
+  await abrirVideo(s, 100);
+  tocar(s, 0, 85);
+  await flush();
+  assert.equal(enviados(s).length, 2);
+  s.resolveFetch(CONTA_MUDOU); // a inscrição
+  await flush();
+  s.resolveFetch({ status: 204 }); // a aula, gravada antes da mudança
+  await flush();
+  assert.equal(s.badge().hidden, true);
+  assert.deepEqual(assistidas(s), ['9']);
+  assert.equal(gets(s).length, 2);
+});
+
+test('#350: token que chega depois de sair e voltar, ou de a conta mudar, não envia o que foi pedido antes', async () => {
+  for (const caso of ['mesmo login', 'conta mudou'] as const) {
+    const tokens: Array<() => void> = [];
+    let segurar = false;
+    const s = setup({ logged: true, progress: {},
+      tokenFn: () => (segurar ? new Promise((r) => { tokens.push(() => r('jwt.antigo')); }) : Promise.resolve('jwt.token')),
+      responses: { GET: [leitura('conta-1'), leitura('conta-2')], POST: ['pending'] } });
+    await abrirVideo(s, 100);
+    if (caso === 'conta mudou') s.cap.fire('click');
+    await flush();
+    segurar = true;
+    if (caso === 'conta mudou') tocar(s, 0, 85);
+    else s.cap.fire('click');
+    await flush();
+    segurar = false;
+    if (caso === 'conta mudou') s.resolveFetch(CONTA_MUDOU);
+    else {
+      s.setLogged(false);
+      s.authChange();
+      s.setLogged(true);
+      s.authChange();
+    }
+    await flush();
+    const antes = enviados(s).length;
+    assert.equal(tokens.length, 1);
+    tokens[0]();
+    await flush();
+    assert.equal(enviados(s).length, antes, caso);
+  }
 });

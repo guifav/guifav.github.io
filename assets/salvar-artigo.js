@@ -3,12 +3,14 @@
 // - Visitante deslogado: nenhuma chamada à API ao abrir o post; clicar abre o login Google e, concluído, salva o artigo.
 // - Visitante logado: consulta GET /conta/salvos uma vez por carga da página e por uid para marcar "Salvo"; clicar alterna
 //   entre salvar (PUT) e remover (DELETE) com botão desabilitado durante o envio e feedback claro de erro (ex.: 409 limite 500).
+// - A gravação leva a conta que a leitura devolveu (#350): sem ela, lê antes; se a conta mudou, o servidor recusa e o botão relê.
 (function () {
   var d = document;
   var w = window;
   var SALVOS_URL = 'https://insights.guifav.dev/conta/salvos';
   var SLUG_RE = /^[a-z0-9][a-z0-9-]{0,179}$/;
   var GATE_WAIT_MS = 10000;
+  var SESSAO_MSG = 'Sua sessão expirou. Entre novamente.';
 
   var btn = typeof d.getElementById === 'function' ? d.getElementById('guifav-save-article') : null;
   if (!btn) return;
@@ -20,6 +22,7 @@
   var saved = false;
   var busy = false;
   var loadedUid = null;
+  var conta = ''; // conta do estado mostrado no botão, só na memória
   var activeMutUid = null;
   var needsReconcile = false;
   var loadSeq = 0;
@@ -47,15 +50,17 @@
     return Promise.resolve(res.json()).catch(function () { return null; });
   }
 
+  // Resolve com a mensagem de sessão vencida, quando for o caso. Quem precisa da conta confere `conta` depois.
   function loadSavedState(uid) {
-    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return;
+    conta = '';
+    if (!gate || typeof gate.idToken !== 'function' || typeof w.fetch !== 'function') return Promise.resolve('');
     var seq = ++loadSeq;
     loadedUid = uid;
-    Promise.resolve(gate.idToken()).then(function (token) {
+    return Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== loadSeq || currentUid() !== uid) return;
       if (!token) {
         loadedUid = null;
-        return;
+        return SESSAO_MSG;
       }
       return w.fetch(SALVOS_URL, {
         method: 'GET',
@@ -64,10 +69,15 @@
         if (seq !== loadSeq || currentUid() !== uid) return;
         if (!res || !res.ok) {
           loadedUid = null;
-          return;
+          return res && res.status === 401 ? SESSAO_MSG : '';
         }
         return parseJsonSafe(res).then(function (data) {
           if (seq !== loadSeq || currentUid() !== uid) return;
+          if (!data || typeof data.conta !== 'string' || !data.conta) {
+            loadedUid = null;
+            return;
+          }
+          conta = data.conta;
           var list = data && Array.isArray(data.salvos) ? data.salvos : [];
           var found = false;
           for (var i = 0; i < list.length; i++) {
@@ -89,6 +99,7 @@
     if (!uid) {
       loadSeq += 1;
       loadedUid = null;
+      conta = '';
       paint(false);
       setMsg('', '');
       if (busy) needsReconcile = true;
@@ -100,6 +111,7 @@
       if (uid !== loadedUid && uid !== activeMutUid) {
         loadSeq += 1;
         loadedUid = null;
+        conta = '';
         paint(false);
         setMsg('', '');
         needsReconcile = true;
@@ -152,27 +164,43 @@
     }
     var uid = currentUid();
     if (!uid) {
-      setMsg('Sua sessão expirou. Entre novamente.', 'err');
+      setMsg(SESSAO_MSG, 'err');
       paint(false);
       return Promise.resolve();
     }
     activeMutUid = uid;
     needsReconcile = false;
+    if (loadedUid === uid && conta) return enviar(action, uid);
+    return loadSavedState(uid).then(function (erro) {
+      if (currentUid() !== uid) return;
+      if (conta) return enviar(action, uid);
+      setMsg(erro || falhaMsg(action), 'err');
+    });
+  }
+
+  function falhaMsg(action) {
+    return action === 'delete'
+      ? 'Não foi possível remover agora. Tente novamente.'
+      : 'Não foi possível salvar agora. Tente novamente.';
+  }
+
+  function enviar(action, uid) {
     var seq = ++loadSeq;
     return Promise.resolve(gate.idToken()).then(function (token) {
       if (seq !== loadSeq || currentUid() !== uid) return;
       if (!token) {
-        setMsg('Sua sessão expirou. Entre novamente.', 'err');
+        setMsg(SESSAO_MSG, 'err');
         return;
       }
       var url = action === 'delete' ? SALVOS_URL + '?slug=' + encodeURIComponent(slug) : SALVOS_URL;
       var init = action === 'delete'
-        ? { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } }
+        ? { method: 'DELETE', headers: { Authorization: 'Bearer ' + token, 'x-conta-esperada': conta } }
         : {
           method: 'PUT',
           headers: {
             Authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'x-conta-esperada': conta
           },
           body: JSON.stringify({ slug: slug })
         };
@@ -186,25 +214,27 @@
             setMsg('', '');
             return;
           }
-          var fallback = action === 'delete'
-            ? 'Não foi possível remover agora. Tente novamente.'
-            : 'Não foi possível salvar agora. Tente novamente.';
+          if (res && res.status === 409 && data && data.codigo === 'conta_mudou') {
+            // Mostra o estado da conta atual e espera um novo clique, sem repetir a gravação.
+            paint(false);
+            var releitura = loadSavedState(uid);
+            var releituraSeq = loadSeq;
+            return releitura.then(function () {
+              if (releituraSeq !== loadSeq || currentUid() !== uid) return;
+              setMsg('A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.', 'err');
+            });
+          }
           var errMsg = (data && typeof data.erro === 'string' && data.erro)
             ? data.erro
             : (res && res.status === 401
-              ? 'Sua sessão expirou. Entre novamente.'
-              : fallback);
+              ? SESSAO_MSG
+              : falhaMsg(action));
           setMsg(errMsg, 'err');
         });
       });
     }).catch(function () {
       if (seq !== loadSeq || currentUid() !== uid) return;
-      setMsg(
-        action === 'delete'
-          ? 'Não foi possível remover agora. Tente novamente.'
-          : 'Não foi possível salvar agora. Tente novamente.',
-        'err'
-      );
+      setMsg(falhaMsg(action), 'err');
     });
   }
 

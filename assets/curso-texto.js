@@ -262,6 +262,9 @@
   let generation = 0;
   let busy = true;
   let owner = null;
+  // Conta do progresso na tela, como o servidor a devolve (#350). Só na memória.
+  let conta = '';
+  const accountChanged = 'A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.';
   let repeat = null;
   let loginAttempt = 0;
   let unreadOwner = null;
@@ -509,9 +512,19 @@
       ? await within(auth.idTokenResult())
       : {token: await within(auth.idToken())};
     if (!result?.token || !current(session)) throw new Error();
-    const response = await send(endpoint,{method,body,headers:{Authorization:'Bearer ' + result.token}});
+    const headers = {Authorization:'Bearer ' + result.token};
+    if (method !== 'GET') headers['x-conta-esperada'] = conta;
+    const response = await send(endpoint,{method,body,headers});
     if (!current(session)) throw new Error();
-    if (!response.ok) throw new Error('Falha na solicitação', {cause: response.status});
+    if (!response.ok) {
+      const error = new Error('Falha na solicitação', {cause: response.status});
+      // Só o 409 com este código diz que o login passou a outra conta.
+      if (response.status === 409) {
+        const refusal = await within(response.json()).catch(() => null);
+        error.accountChanged = refusal?.codigo === 'conta_mudou';
+      }
+      throw error;
+    }
     const data = response.status === 204 ? {} : await within(response.json());
     if (!current(session)) throw new Error();
     if (canCreate && data.created === true) {
@@ -521,7 +534,8 @@
     return data;
   }
 
-  async function sync() {
+  // Com um aviso, só lê: a gravação recusada e a fila esperam a pessoa ver a conta atual.
+  async function sync(notice = '') {
     const session = ++generation;
     const previous = owner;
     owner = uid();
@@ -535,6 +549,7 @@
       mail.reset();
     }
     done = null;
+    conta = '';
     emails = false;
     repeat = null;
     busy = true;
@@ -561,13 +576,19 @@
       }
       const data = await request(session,'progresso?curso=' + slug,'GET');
       if (!current(session)) return;
-      if (!Array.isArray(data.aulas) || typeof data.emails !== 'boolean' ||
+      if (!Array.isArray(data.aulas) || typeof data.conta !== 'string' || !data.conta || typeof data.emails !== 'boolean' ||
           !data.aulas.every(n => Number.isInteger(n) && n >= 1 && n <= ids.length)) throw new Error();
       const remote = new Set(data.aulas);
-      done = new Set([...remote, ...(batch || [])]);
+      conta = data.conta;
+      done = new Set([...remote, ...(!notice && batch || [])]);
       emails = data.emails;
       if (!stored) {
-        reportProgress('Carreguei sua conta.');
+        reportProgress(notice || 'Carreguei sua conta.');
+        return;
+      }
+      if (notice) {
+        if (reservationFailed || batch?.size) repeat = sync;
+        report(notice);
         return;
       }
       if (reservationFailed) {
@@ -595,9 +616,10 @@
       }
       report('Progresso salvo na sua conta.',
         batch?.size ? 'Aulas sincronizadas com sua conta.' : '');
-    } catch (_) {
+    } catch (error) {
       if (!current(session)) return;
-      repeat = sync;
+      if (error.accountChanged) return reread();
+      repeat = notice ? () => sync(notice) : sync;
       report(!owner ? 'Não consegui ler seu progresso neste navegador. Confira se ele permite salvar dados e tente de novo.'
         : done ? 'Não consegui sincronizar todas as aulas. Tente de novo para enviar as que faltam.'
         : 'Não consegui carregar seu progresso. Tente de novo.');
@@ -607,6 +629,14 @@
         paint();
       } else if (session === generation) sync();
     }
+  }
+
+  // Devolve a sessão da releitura: o foco e o aviso só valem se ela ainda for a atual.
+  async function reread() {
+    const work = sync(accountChanged);
+    const session = generation;
+    await work;
+    return session;
   }
 
   async function save(aula, remove) {
@@ -622,8 +652,9 @@
         if (remove) done.delete(aula); else done.add(aula);
       } else done = toggleLocal(aula,remove);
       reportProgress((remove ? 'Aula desmarcada' : 'Aula salva') + (owner ? ' na sua conta.' : ' neste navegador.'));
-    } catch (_) {
+    } catch (error) {
       if (!current(session)) return;
+      if (error.accountChanged) return reread();
       repeat = () => save(aula,remove);
       report((remove ? 'Não consegui desmarcar a aula.' : 'Não consegui marcar a aula como concluída.') +
         (owner ? '' : ' Confira se o navegador permite salvar dados.') + ' Tente de novo.');
@@ -640,8 +671,8 @@
     const remove = done?.has(aula);
     if (markBlocked(remove) || owner !== uid()) return;
     const focused = document.activeElement === mark;
-    const session = generation;
-    await save(aula,remove);
+    const started = generation;
+    const session = await save(aula,remove) ?? started;
     if (focused && current(session)) focusAfter(mark,retryAction() ? retryLesson : mark);
   };
   for (const button of [retry, retryLesson]) {
@@ -651,8 +682,8 @@
       if (busy || !action || owner !== uid()) return;
       const focused = document.activeElement === button;
       const work = action();
-      const session = generation;
-      await work;
+      const started = generation;
+      const session = await work ?? started;
       if (focused && current(session)) focusAfter(button,retryAction() ? button : button === retry ? count : mark);
     };
   }
@@ -764,7 +795,13 @@
       emails = data.emails;
       message.textContent = emails ? 'Você vai receber as aulas por email.' : 'Envio de aulas interrompido.';
     } catch (error) {
-      // O 409 pode ter várias causas. Não revelar o motivo da recusa.
+      if (current(session) && error.accountChanged) {
+        if (!current(await reread())) return;
+        message.textContent = accountChanged;
+        if (focused) focusAfter(opt,opt.hidden ? message : opt);
+        return;
+      }
+      // Os outros 409 podem ter várias causas. Não revelar o motivo da recusa.
       if (current(session)) message.textContent = error.cause === 409
         ? 'Não consegui ativar os emails para esta conta. Se precisar de ajuda, escreva para contact@guifav.dev.'
         : 'Não consegui alterar sua opção. Tente de novo.';

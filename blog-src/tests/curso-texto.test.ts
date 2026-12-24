@@ -127,10 +127,12 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
   const calls: string[] = [];
   const forms: URLSearchParams[] = [];
   const lessons = new Set<number>();
-  const fetch = async (_:string,req:any) => {
+  const contas: string[] = [];
+  const respond = async (req:any) => {
     if (req.body) forms.push(req.body);
     const n = Number(req.body?.get('aula'));
     calls.push([req.headers?.Authorization,req.method,n].join('/'));
+    contas.push(req.method+'/'+(req.headers?.['x-conta-esperada'] ?? 'sem conta'));
     const response=options.request?.(req.method,req.body,req.headers?.Authorization);
     if (response) return response;
     if (req.method==='GET') return Response.json({aulas:user==='A'?[...lessons]:[],emails:false});
@@ -139,6 +141,12 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
     if (fail && n===4) return new Response(null,{status:503});
     lessons.add(n);
     return Response.json({created:lessons.size===1});
+  };
+  // O servidor devolve `conta` na leitura (#350); o teste que quer outro valor põe a chave na resposta.
+  const fetch = async (_:string,req:any) => {
+    const response = await respond(req);
+    if (req.method!=='GET' || !response.ok) return response;
+    return Response.json({conta:'conta-teste',...await response.json()});
   };
   const location={hash:options.confirmed?'#confirmado':'',hostname:options.local?'localhost':'guifav.dev'};
   const hashes:Promise<ArrayBuffer>[]=[];
@@ -154,7 +162,7 @@ function site(legacy: boolean, emailStatus = 200, browser?: Browser, diagnostic 
       constructor(){ super(); if(options.token) this.set('cf-turnstile-response','test'); }
     }});
   return {
-    localStorage, calls, forms, lessons, signupEvents, signups:()=>signupEvents.length, el:document.querySelector,
+    localStorage, calls, contas, forms, lessons, signupEvents, signups:()=>signupEvents.length, el:document.querySelector,
     gate, window, scripts, advance, manual, copy, copyStatus, input, observed:()=>observed, focus:()=>document.activeElement, body:document.body,
     intersect:(isIntersecting:boolean)=>intersect([{target:document.querySelector('#email-curso'),isIntersecting}]),
     publish:(notify=true)=>{window.guifavAuthGate=gate;if(notify) return events.get('guifav-auth-gate')!();},
@@ -1496,5 +1504,185 @@ test('#321 confirmação e cancelamento limpam o endereço antes de habilitar a 
       assert.equal(button.hidden,true);
       assert.match(status.textContent,/não receberá/i);
     }
+  }
+});
+
+const AVISO_CONTA = 'A conta deste login mudou e a alteração não foi salva. Confira os dados antes de tentar de novo.';
+
+// Um login cujo destino no servidor muda de conta-1 para conta-2 depois de aberta a página.
+function mudanca(antes:number[], depois:number[], browser?:Browser) {
+  const srv = {conta:'conta-1', emails:false, aulas:{'conta-1':antes,'conta-2':depois} as Record<string,number[]>, falha:false};
+  const s:ReturnType<typeof lesson> = lesson({request:(m,b)=>{
+    if (m==='GET') return Promise.resolve(srv.falha ? new Response(null,{status:503})
+      : Response.json({conta:srv.conta,aulas:srv.aulas[srv.conta],emails:srv.emails}));
+    // Como no navegador: o botão desabilitado perde o foco para o body.
+    if (s.focus()?.disabled) s.body.focus();
+    if (s.contas.at(-1)!==m+'/'+srv.conta) return Promise.resolve(Response.json({ok:false,codigo:'conta_mudou',erro:'do servidor'},{status:409}));
+    const n=Number(b.get('aula')), aulas=srv.aulas[srv.conta];
+    if (m==='PUT') return Promise.resolve(Response.json({emails:srv.emails=b.get('emails')==='1'}));
+    srv.aulas[srv.conta]=m==='DELETE'?aulas.filter(a=>a!==n):[...aulas,n];
+    return Promise.resolve(m==='DELETE'?new Response(null,{status:204}):Response.json({created:false}));
+  }},browser);
+  return {s,srv};
+}
+
+test('#350 marcar, desmarcar, sincronizar e mudar emails levam a conta lida; a leitura não leva',async()=>{
+  const {s}=mudanca([],[],{values:new Map([[key,JSON.stringify({[days[1]]:true})]])});
+  await s.change('A');
+  await s.el('[data-marcar]').onclick();
+  await s.el('[data-marcar]').onclick();
+  await s.el('#preferencia').onclick();
+  assert.deepEqual(s.contas,['GET/sem conta','POST/conta-1','POST/conta-1','DELETE/conta-1','PUT/conta-1']);
+  assert.ok(!s.forms.some(f=>f.toString().includes('conta-1')));
+  assert.ok(!(s.localStorage.getItem(key) ?? '').includes('conta-1'));
+});
+
+test('#350 conta mudou ao marcar ou desmarcar: relê, mostra a conta atual, avisa e não reenvia',async()=>{
+  for (const remove of [false,true]) {
+    const {s,srv}=mudanca(remove?[1]:[],remove?[1,2]:[2,3]);
+    await s.change('A');
+    srv.conta='conta-2';
+    const mark=s.el('[data-marcar]');
+    mark.focus();
+    await mark.onclick();
+    assert.deepEqual(s.contas,['GET/sem conta',(remove?'DELETE':'POST')+'/conta-1','GET/sem conta']);
+    assert.equal(s.el('progress').value,2);
+    checkAction(mark,remove);
+    assert.equal(s.el('#estado-aula').textContent,AVISO_CONTA);
+    assert.equal(s.el('#tentar-aula').hidden,true);
+    assert.equal(mark.disabled,false);
+    assert.equal(s.focus(),mark);
+    await mark.onclick();
+    assert.equal(s.contas.at(-1),(remove?'DELETE':'POST')+'/conta-2');
+    assert.equal(s.el('progress').value,remove?1:3);
+  }
+});
+
+test('#350 conta mudou ao sincronizar: a fila fica guardada e só vai para a conta atual se a pessoa pedir',async()=>{
+  const browser:Browser={values:new Map([[key,JSON.stringify({[days[1]]:true,[days[2]]:true})]])};
+  const wait=deferred<Response>();
+  let conta='conta-1';
+  const s=lesson({request:m=>m==='GET'?Promise.resolve(Response.json({conta,aulas:conta==='conta-1'?[]:[9],emails:false}))
+    :conta==='conta-1'?wait.promise:undefined},browser);
+  const p=s.change('A');
+  await s.settle();
+  conta='conta-2';
+  wait.resolve(Response.json({codigo:'conta_mudou'},{status:409}));
+  await p;
+  assert.deepEqual(s.contas,['GET/sem conta','POST/conta-1','GET/sem conta']);
+  assert.equal(s.el('progress').value,1);
+  assert.equal(s.el('#estado-aula').textContent,AVISO_CONTA);
+  assert.deepEqual(Object.values(JSON.parse(browser.values.get(key)!).pending),[{[days[1]]:true,[days[2]]:true}]);
+  assert.equal(s.el('#tentar-aula').hidden,false);
+  s.el('#tentar-aula').focus();
+  await s.el('#tentar-aula').onclick();
+  assert.deepEqual(s.contas.slice(3),['GET/sem conta','POST/conta-2','POST/conta-2']);
+  assert.equal(s.el('progress').value,3);
+  assert.equal(browser.values.has(key),false);
+});
+
+test('#350 opção de email distingue a conta que mudou da recusa genérica',async()=>{
+  const {s,srv}=mudanca([],[4]);
+  await s.change('A');
+  srv.conta='conta-2';
+  srv.emails=true;
+  const opt=s.el('#preferencia');
+  opt.focus();
+  await opt.onclick();
+  assert.deepEqual(s.contas,['GET/sem conta','PUT/conta-1','GET/sem conta']);
+  assert.equal(s.el('.emails [role=status]').textContent,AVISO_CONTA);
+  assert.match(opt.textContent,/parar/i);
+  assert.equal(s.el('progress').value,1);
+  assert.equal(s.focus(),opt);
+  for (const body of [null,'{}','{"codigo":"outro"}']) {
+    const g=lesson({request:m=>m==='PUT'?Promise.resolve(new Response(body,{status:409})):undefined});
+    await g.change('A');
+    await g.el('#preferencia').onclick();
+    assert.match(g.el('.emails [role=status]').textContent,/Não consegui ativar os emails para esta conta/);
+    assert.deepEqual(g.contas,['GET/sem conta','PUT/conta-teste']);
+  }
+});
+
+test('#350 409 sem conta_mudou ao marcar mantém a falha comum, sem reler',async()=>{
+  const s=lesson({request:m=>m==='POST'?Promise.resolve(new Response(null,{status:409})):undefined});
+  await s.change('A');
+  await s.el('[data-marcar]').onclick();
+  assert.match(s.el('#estado-aula').textContent,/não consegui marcar/i);
+  assert.deepEqual(s.contas,['GET/sem conta','POST/conta-teste']);
+});
+
+test('#350 releitura que falha volta a ler sem reenviar e ainda avisa que nada foi salvo',async()=>{
+  const {s,srv}=mudanca([],[2]);
+  await s.change('A');
+  srv.conta='conta-2';
+  srv.falha=true;
+  await s.el('[data-marcar]').onclick();
+  assert.match(s.el('#estado-aula').textContent,/não consegui carregar/i);
+  srv.falha=false;
+  await s.el('#tentar-aula').onclick();
+  assert.deepEqual(s.contas,['GET/sem conta','POST/conta-1','GET/sem conta','GET/sem conta']);
+  assert.equal(s.el('#estado-aula').textContent,AVISO_CONTA);
+  assert.equal(s.el('progress').value,1);
+});
+
+test('#350 leitura sem a conta é falha; leitura antiga que chega tarde não vai na gravação seguinte',async()=>{
+  for (const conta of [null,'',7]) {
+    const s=lesson({request:m=>m==='GET'?Promise.resolve(Response.json({conta,aulas:[],emails:false})):undefined});
+    await s.change('A');
+    assert.match(s.el('#estado-aula').textContent,/não consegui carregar/i);
+    assert.equal(s.el('[data-marcar]').disabled,true);
+  }
+  const antiga=deferred<Response>();
+  const s=lesson({request:(m,_,auth)=>m!=='GET'?undefined:auth==='Bearer A'?antiga.promise
+    :Promise.resolve(Response.json({conta:'conta-b',aulas:[],emails:false}))});
+  const a=s.change('A');
+  await flush();
+  await s.change('B');
+  antiga.resolve(Response.json({conta:'conta-a',aulas:[1],emails:false}));
+  await a;
+  await s.el('[data-marcar]').onclick();
+  assert.equal(s.contas.at(-1),'POST/conta-b');
+});
+
+test('#350 operação antiga não puxa o foco nem escreve aviso depois de trocar de conta e voltar',async()=>{
+  for (const [sel,recusa] of [['[data-marcar]',false],['[data-marcar]',true],['#preferencia',true]] as const) {
+    const gravacao=deferred<Response>(), releitura=deferred<Response>();
+    let leituras=0;
+    const s=lesson({request:m=>m!=='GET'?gravacao.promise:++leituras===2 && recusa?releitura.promise:undefined});
+    await s.change('A');
+    const botao=s.el(sel);
+    botao.focus();
+    const p=botao.onclick();
+    await flush();
+    const conflito=Response.json({codigo:'conta_mudou'},{status:409});
+    // Sem recusa, a troca acontece durante a gravação; com recusa, durante a releitura.
+    if (recusa) { gravacao.resolve(conflito); await flush(); }
+    await s.change('B');
+    await s.change('A');
+    s.body.focus();
+    if (recusa) releitura.resolve(Response.json({aulas:[],emails:false}));
+    else gravacao.resolve(Response.json({created:false}));
+    await p;
+    assert.equal(s.focus(),s.body,sel+recusa);
+    assert.equal(s.el('.emails [role=status]').textContent,'');
+  }
+});
+
+test('#350 "Tentar de novo" recusado devolve o foco à aula, salvo se a pessoa trocou de conta e voltou',async()=>{
+  for (const troca of [false,true]) {
+    const recusa=deferred<Response>();
+    let posts=0;
+    const s=lesson({request:m=>m!=='POST'?undefined:++posts===1?Promise.resolve(new Response(null,{status:503})):recusa.promise});
+    await s.change('A');
+    await s.el('[data-marcar]').onclick();
+    const retry=s.el('#tentar-aula');
+    retry.focus();
+    const p=retry.onclick();
+    await flush();
+    if (troca) { await s.change('B'); await s.change('A'); s.body.focus(); }
+    recusa.resolve(Response.json({codigo:'conta_mudou'},{status:409}));
+    await p;
+    assert.equal(posts,2);
+    assert.equal(s.focus(),troca?s.body:s.el('[data-marcar]'));
   }
 });
