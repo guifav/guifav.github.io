@@ -4,7 +4,7 @@ description: "Guia prático do Claude para empresas: Chat, Cowork, Code, Console
 summary: "O Claude opera hoje como uma plataforma corporativa com quatro interfaces: Chat, Cowork, Code e Console/API. Empresas podem contratar planos por usuário (Team e Enterprise) ou pagar por uso via API, AWS Bedrock e Google Vertex AI, sendo a via em nuvem o caminho usual para faturamento local em reais e governança sob a LGPD."
 subtitle: "Entenda como Chat, Cowork, Code e Console funcionam, quanto custam os planos corporativos, por que as ações da Accenture caíram 9,6% em um dia e como aplicar a ferramenta na empresa."
 date: 2026-02-13T16:01:22.622Z
-updated: 2026-11-24T22:30:00.000Z
+updated: 2026-12-23T12:00:00.000Z
 slug: claude-o-guia-definitivo-ia-consultoria
 cover: img/claude-o-guia-definitivo-ia-consultoria/capa.jpg
 type: newsletter
@@ -90,6 +90,8 @@ O Claude Code é uma interface de linha de comando que conecta o Claude ao ambie
 Lançado em fevereiro de 2025 e disponível de forma geral em maio junto com o Claude 4, o Code cresceu 5,5 vezes em receita até julho de 2025. Microsoft, Google e até funcionários da OpenAI utilizaram a ferramenta (a Anthropic revogou o acesso da OpenAI em agosto de 2025, citando violação dos termos de serviço).
 
 O diferencial do Claude Code está na profundidade da integração: ele entende o contexto do projeto inteiro, planeja alterações complexas, cria planos editáveis antes de executar (o chamado "Plan Mode") e roda em sessões paralelas dentro do aplicativo desktop.
+
+No meu Mac, o Claude Code divide a memória com o Codex e com dois agentes que rodam em servidores. Todos registram decisões e lições no mesmo repositório Git de arquivos Markdown, o gui-brain, e antes de cada mensagem minha chegar ao modelo uma busca nesse repositório anexa a ela, como pista, os trechos que encontrar. [Contei como essa memória funciona por dentro](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 Em dezembro de 2025, a NASA usou o Claude Code para planejar uma rota de 400 metros para o rover Perseverance em Marte, usando a Rover Markup Language, no que a Anthropic chamou de "o primeiro percurso planejado por IA em outro planeta".
 

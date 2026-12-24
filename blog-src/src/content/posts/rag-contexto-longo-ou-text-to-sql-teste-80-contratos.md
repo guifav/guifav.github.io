@@ -4,6 +4,7 @@ subtitle: "Fiz a mesma pergunta de contagem a um RAG, a uma consulta SQL e a um 
 description: "Medi RAG, contexto longo e Text-to-SQL em 80 contratos e numa planilha de 5 mil linhas: quem acertou, quanto cada um custou em tokens e quando usar cada um."
 summary: "Para contar registros, a arquitetura indicada é Text-to-SQL: num teste com 80 contratos, o RAG respondeu que nenhum vencia em março de 2027, quando eram 17, e a consulta SQL devolveu os 17. O contexto longo também acertou, ao custo de US$ 1,81 de entrada por pergunta e 35 segundos até a primeira palavra, e a pergunta que mistura número e documento pede consulta e leitura encadeadas."
 date: 2026-11-24T12:00:00Z
+updated: 2026-12-23T12:00:00.000Z
 slug: rag-contexto-longo-ou-text-to-sql-teste-80-contratos
 type: newsletter
 ---
@@ -100,7 +101,7 @@ Antes de escolher, faço quatro perguntas sobre a pergunta do usuário. A primei
 | O aditivo da última página muda o sentido da página 3? | Contexto longo | Custo e espera, que crescem com o tamanho do conjunto |
 | Quais dos maiores clientes têm reajuste pelo IPCA | Roteamento: consulta, depois leitura | Quando a resposta não diz de onde veio cada parte |
 
-O [mapa de decisão](/ferramentas/mapa-decisao-ia/) que publiquei em 23 de novembro traz essas quatro perguntas, a matriz completa com latência e mitigação de cada arquitetura, a planilha da conta do custo por pergunta e cinco testes para rodar antes de aprovar um projeto. Para os fundamentos do RAG, há a [introdução ao tema](/blog/o-que-e-rag-llms-ia/) e o texto sobre [RAG em bases de conhecimento corporativas](/blog/rag-knowledge-bases-corporativas-implementacao-pratica/); para a ligação entre modelos e bancos de dados, o [guia de integração de LLMs com SQL e NoSQL](/blog/llm-sql-nosql-guia-integracao/).
+O [mapa de decisão](/ferramentas/mapa-decisao-ia/) que publiquei em 23 de novembro traz essas quatro perguntas, a matriz completa com latência e mitigação de cada arquitetura, a planilha da conta do custo por pergunta e cinco testes para rodar antes de aprovar um projeto. Para os fundamentos do RAG, há a [introdução ao tema](/blog/o-que-e-rag-llms-ia/) e o texto sobre [RAG em bases de conhecimento corporativas](/blog/rag-knowledge-bases-corporativas-implementacao-pratica/); para a ligação entre modelos e bancos de dados, o [guia de integração de LLMs com SQL e NoSQL](/blog/llm-sql-nosql-guia-integracao/). Medir na base real antes de escolher também decidiu a busca na memória dos meus agentes, que ficou sem vetores; [contei a medição no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 Antes de aprovar qualquer uma delas, eu pergunto ao time se a arquitetura avisa quando não leu tudo. Na sua empresa, quantas das respostas que a IA já entrega à diretoria passariam nessa pergunta?
 

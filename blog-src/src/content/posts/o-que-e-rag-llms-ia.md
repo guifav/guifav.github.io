@@ -3,7 +3,7 @@ title: "O que é RAG em LLMs e IA? Introdução ao tema (Parte 1/2)"
 description: "Guia de fundamentos de RAG em LLMs: entenda como funciona a recuperação de contexto, quais são as arquiteturas principais e os desafios em produção."
 summary: "Introduzido por pesquisadores da Facebook AI em 2020, o RAG (Retrieval-Augmented Generation) acopla um mecanismo de recuperação de informações a um LLM para ancorar respostas em fontes externas verificáveis sem retreinar o modelo. Este guia detalha os componentes e o fluxo em etapas do RAG, compara arquiteturas básicas e avançadas (como multi-step e hierárquico) e cobre indexação, otimização e avaliação por métricas e benchmarks."
 date: 2024-09-16T03:00:00.000Z
-updated: 2025-01-09T01:32:06.535Z
+updated: 2026-12-23T12:00:00.000Z
 slug: o-que-e-rag-llms-ia
 cover: img/o-que-e-rag-llms-ia/capa.jpg
 type: newsletter
@@ -638,6 +638,8 @@ A seleção das técnicas de recuperação mais apropriadas para um sistema RAG 
 5. Recursos computacionais disponíveis: As técnicas escolhidas devem ser compatíveis com os recursos de hardware e infraestrutura disponíveis.
 6. Domínio de aplicação: Certos domínios podem se beneficiar de técnicas especializadas, como recuperação baseada em entidades para sistemas de notícias.
 7. Requisitos de atualização: A frequência com que a base de conhecimento é atualizada pode influenciar a escolha de estruturas de indexação e técnicas de atualização incremental.
+
+Na memória dos meus agentes, cuja busca cobre cerca de 8 mil arquivos Markdown, medi a busca vetorial contra a busca por palavras em 140 perguntas. Somar o vetor quase não acrescentou acerto, e fiquei só com a busca por palavras; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 À medida que o campo do RAG continua a evoluir, podemos esperar ver o desenvolvimento de técnicas de recuperação ainda mais sofisticadas e eficientes. A integração de métodos de aprendizado profundo com técnicas clássicas de recuperação de informações promete criar sistemas cada vez mais capazes de entender e atender às necessidades de informação dos usuários de maneira precisa e contextualizada.
 

@@ -4,12 +4,14 @@ subtitle: "E provavelmente você ainda não percebeu"
 description: "Memória de agentes de IA falha em produção por razões arquiteturais. Veja como fatos atômicos, scoring composto e evidence gaps resolvem isso."
 summary: "Gravar blocos de texto num vector store e buscar só por similaridade causa quatro falhas em produção: context bleed, fact contamination, ranking incorreto e alucinação operacional. A solução proposta usa fatos atômicos versionáveis, scoring composto e tratamento explícito de evidence gaps com fallback ladder. Na stack, Postgres sustenta estrutura e auditoria, pgvector ou Pinecone fazem a busca semântica e Redis opera sessão e cache."
 date: 2026-03-08T16:59:39.143Z
-updated: 2026-03-08T17:04:11.287Z
+updated: 2026-12-23T12:00:00.000Z
 slug: memoria-agentes-solucao-definitiva
 cover: img/memoria-agentes-solucao-definitiva/capa.jpg
 type: newsletter
 topics: [agentes-de-ia]
 ---
+
+*Atualização de 23/12/2026: na memória dos meus próprios agentes, acabei sem busca vetorial. Medi numa base de cerca de 8 mil arquivos Markdown, e o vetor quase não acrescentou acerto à busca por palavras. Contei a medição, e o que me faria trazer o vetor de volta, [no texto sobre o gui-brain por dentro](/blog/gui-brain-memoria-dos-agentes-por-dentro/).*
 
 ***
 
