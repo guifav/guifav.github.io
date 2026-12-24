@@ -86,7 +86,7 @@ A escolha do vector database impacta diretamente a performance e escalabilidade 
 
 Implementamos uma estratégia hibrida que combina busca semântica com match de keyword e filtro por regras de negócio. Esta abordagem garante que mesmo queries muito específicas ou técnicas encontrem resultados relevantes, enquanto queries mais gerais se beneficiam da capacidade de generalização dos embeddings.
 
-Na memória dos meus agentes, uma base bem menor, de cerca de 8 mil arquivos Markdown com um vocabulário que eu mesmo controlo, medi a busca vetorial contra a busca por palavras e fiquei só com a segunda; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
+Na memória dos meus agentes, uma base bem menor, de cerca de 8 mil arquivos Markdown, medi a busca vetorial contra a busca por palavras e fiquei só com a segunda; [a medição está no texto sobre o gui-brain](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 A architecture permite diferentes estratégias de retrieval ("recuperação de infos") baseadas no tipo de query. Perguntas factuais diretas utilizam principalmente similaridade semântica, enquanto queries exploratórias que buscam contexto amplo combinam múltiplas strategies para buscar informações relacionadas que o usuário pode não ter considerado.
 

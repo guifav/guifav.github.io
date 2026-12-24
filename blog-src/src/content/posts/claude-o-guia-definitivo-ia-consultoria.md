@@ -91,7 +91,7 @@ Lançado em fevereiro de 2025 e disponível de forma geral em maio junto com o C
 
 O diferencial do Claude Code está na profundidade da integração: ele entende o contexto do projeto inteiro, planeja alterações complexas, cria planos editáveis antes de executar (o chamado "Plan Mode") e roda em sessões paralelas dentro do aplicativo desktop.
 
-No meu Mac, o Claude Code divide a memória com o Codex e com dois agentes que rodam em servidores. Todos registram decisões e lições no mesmo repositório Git de arquivos Markdown, o gui-brain, e antes de cada mensagem minha chegar ao modelo uma busca nesse repositório anexa a ela os trechos que interessam. [Contei como essa memória funciona por dentro](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
+No meu Mac, o Claude Code divide a memória com o Codex e com dois agentes que rodam em servidores. Todos registram decisões e lições no mesmo repositório Git de arquivos Markdown, o gui-brain, e antes de cada mensagem minha chegar ao modelo uma busca nesse repositório anexa a ela, como pista, os trechos que encontrar. [Contei como essa memória funciona por dentro](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 Em dezembro de 2025, a NASA usou o Claude Code para planejar uma rota de 400 metros para o rover Perseverance em Marte, usando a Rover Markup Language, no que a Anthropic chamou de "o primeiro percurso planejado por IA em outro planeta".
 

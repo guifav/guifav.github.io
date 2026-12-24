@@ -140,7 +140,7 @@ Gestão de dados mestres (MDM) estabelece fonte única de verdade para entidades
 
 Implementações de MDM balanceiam controle centralizado que garante consistência com propriedade distribuída que aproveita expertise de domínio. Abordagens híbridas cada vez mais utilizam virtualização de dados que fornece visão unificada sem requerer consolidação física de todos os dados.
 
-A memória dos meus agentes de IA segue a mesma lógica, numa escala bem menor. Desde dezembro de 2026 eles registram tudo num único repositório Git, o gui-brain, e uma consolidação diária une as notas sobre a mesma pessoa, o mesmo projeto ou a mesma decisão, preservando a origem de cada uma. A nota repetida ou vencida sai da busca e continua guardada, com o destino e o motivo; [contei como isso funciona](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
+A memória dos meus agentes de IA segue a mesma lógica, numa escala bem menor. Desde dezembro de 2026 as decisões, os fatos e as lições deles ficam num único repositório Git, o gui-brain, e uma consolidação diária une as notas sobre a mesma pessoa, o mesmo projeto ou a mesma decisão, preservando a origem de cada uma. A nota repetida ou vencida sai da busca e continua guardada, com o destino e o motivo; [contei como isso funciona](/blog/gui-brain-memoria-dos-agentes-por-dentro/).
 
 ### Linhagem de dados e análise de impacto
 
