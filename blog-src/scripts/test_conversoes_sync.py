@@ -4832,6 +4832,8 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f = Fake(people=people, schema=True, **kw)
         for n, t in (("bloqueado", "BOOLEAN"), (S.EXCLUSAO_FIELD_NAME, "DATE_TIME")):
             f.person_fields[n] = {"id": f"pf-{n}", "name": n, "type": t, "options": None}
+        if any("pessoasUnidas" in p for p in people):
+            f.person_fields["pessoasUnidas"] = {"id": "pf-unidas", "name": "pessoasUnidas", "type": "TEXT", "options": None}
         for em in links:
             self._link(f, em, self.P)
         return f
@@ -5179,7 +5181,7 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f = self._fake(person("p0", self.P), person("p1", self.A, pessoasUnidas="p7 p8"), person("p2", self.B), links=(self.A, self.B))
         f.add(1, "velho@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p7")
         run(f, apply=True)
-        self.assertEqual((set(f.people), f.people["p0"]["pessoasUnidas"].split()), ({"p0"}, ["p1", "p7", "p8", "p2"]))
+        self.assertEqual((set(f.people), f.people["p0"]["pessoasUnidas"].split()), ({"p0"}, ["p1", "p7/p1", "p8/p1", "p2"]))
         self.assertEqual(f.row(1)["twenty_person_id"], "p0")
 
     def test_id_de_pessoa_que_ainda_existe_nao_e_trocado(self):
@@ -5189,6 +5191,48 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         self.assertEqual(S.absorbed_ids(ps), {})
         self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps).items()}, {"p1": "p1", "p2": "p2"})
         self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps[:1]).items()}, {"p1": "p1", "p2": "p1", "p3": "p1"})
+
+    def _id_herdado(self):
+        """A p1 absorveu a p0, mas o D1 ainda guarda a p0 (queda), num email que já saiu do CRM."""
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p1"}
+        return f
+
+    def test_juncao_recusada_nao_leva_os_ids_herdados(self):
+        f = self._id_herdado()
+        f.fail = lambda m, p, d: (400, {}) if p == "/rest/people/merge" else None
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["uniao_de_pessoas_falhou"], f.row(1)["twenty_person_id"]), (1, "p1"))
+        self.assertEqual((f.people["p1"]["pessoasUnidas"], f.people["p2"]["pessoasUnidas"]), ("p0", ""))
+        f.fail = None
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["pessoasUnidas"], f.row(1)["twenty_person_id"]), ("p1 p0/p1", "p2"))
+
+    def test_forget_com_juncao_interrompida_marca_a_pessoa_certa(self):
+        f = self._id_herdado()
+
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        self.assertEqual(f.people["p2"]["pessoasUnidas"], "p1 p0/p1")
+        f.fail = None
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertEqual(c["pessoas_marcadas_exclusao"], 1)
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
+        self.assertFalse(f.people["p2"].get(S.EXCLUSAO_FIELD_NAME))
+
+    def test_juncao_interrompida_nao_disputa_com_a_que_acontece_depois(self):
+        # A p2 ficou com os ids de uma tentativa que caiu; depois o vínculo mudou de conta, e a p1 foi para a p3.
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p9 p1 p0/p1"),
+                       person("p3", "novo@y.com"), links=())
+        self._link(f, self.A, "novo@y.com")
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["pessoasUnidas"], f.people["p3"]["pessoasUnidas"]), ("p9", "p1 p0/p1"))
+        self.assertEqual(S.absorbed_ids(list(f.people.values())), {"p9": "p2", "p1": "p3", "p0": "p3"})
 
     def test_campo_dos_ids_e_criado_uma_vez_e_a_simulacao_so_conta(self):
         for com_conversao in (False, True):
