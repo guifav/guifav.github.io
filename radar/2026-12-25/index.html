@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="smolagents 1.26.2 dá um agente a cada sessão, LocalAI 5.3.1 aplica limites ao modelo que atende e estudo mede o custo de combinar modelos."/>
+  <title>Sessões isoladas, limites reais e cascata medida | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Sessões isoladas, limites reais e cascata medida | Guilherme Favaron">
+  <meta property="og:description" content="smolagents 1.26.2 dá um agente a cada sessão, LocalAI 5.3.1 aplica limites ao modelo que atende e estudo mede o custo de combinar modelos.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-25/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-25T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-25T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Sessões isoladas, limites reais e cascata medida | Guilherme Favaron"/>
+  <meta name="twitter:description" content="smolagents 1.26.2 dá um agente a cada sessão, LocalAI 5.3.1 aplica limites ao modelo que atende e estudo mede o custo de combinar modelos."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-25/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-25T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-25/#edicao","headline":"Sessões isoladas, limites reais e cascata medida: AI Intelligence Radar, 25 de dezembro de 2026","description":"smolagents 1.26.2 dá um agente a cada sessão, LocalAI 5.3.1 aplica limites ao modelo que atende e estudo mede o custo de combinar modelos.","url":"https://guifav.dev/radar/2026-12-25/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-25/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-25/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-25T07:00:00-03:00","dateModified":"2026-12-25T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/huggingface/smolagents/releases/tag/v1.26.2","https://github.com/huggingface/smolagents/commit/06827ae67f45e40dc43361a13a1676940f067bbc","https://github.com/huggingface/smolagents/blob/v1.26.1/src/smolagents/gradio_ui.py","https://github.com/huggingface/smolagents/blob/v1.26.2/docs/source/en/guided_tour.md","https://github.com/mudler/LocalAI/releases/tag/v5.3.1","https://github.com/mudler/LocalAI/commit/d9dc13f2971aa732936303688a8b24fc6e3be0d1","https://github.com/mudler/LocalAI/commit/07c58de8c82b3ec1965d7ba730836e08e9943558","https://github.com/mudler/LocalAI/blob/v5.3.1/docs/content/administration/middleware.md","https://arxiv.org/abs/2612.38051","https://github.com/AndriusT/MAS-Babel"],"about":[{"@type":"Thing","name":"smolagents"},{"@type":"Thing","name":"Hugging Face"},{"@type":"Thing","name":"GradioUI"},{"@type":"Thing","name":"isolamento de sessão"},{"@type":"Thing","name":"sandbox"},{"@type":"Thing","name":"LocalAI"},{"@type":"Thing","name":"controle de acesso a modelos"},{"@type":"Thing","name":"roteador de modelos"},{"@type":"Thing","name":"cotas por usuário"},{"@type":"Thing","name":"llama.cpp"},{"@type":"Thing","name":"MAS-Babel"},{"@type":"Thing","name":"sistemas multiagentes"},{"@type":"Thing","name":"cascata de acordo"},{"@type":"Thing","name":"Claude Haiku 5.5"},{"@type":"Thing","name":"custo de inferência"}],"keywords":"smolagents, Hugging Face, GradioUI, isolamento de sessão, sandbox, LocalAI, controle de acesso a modelos, roteador de modelos, cotas por usuário, llama.cpp, MAS-Babel, sistemas multiagentes, cascata de acordo, Claude Haiku 5.5, custo de inferência"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-25/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Sessões isoladas, limites reais e cascata medida","item":"https://guifav.dev/radar/2026-12-25/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Sessões isoladas, limites reais e cascata medida</div>
+      <article>
+        <h1>Sessões isoladas, limites reais e cascata medida</h1>
+        <p class="meta"><time datetime="2026-12-25">25 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Dois dos três sinais de hoje tratam do que acontece quando um sistema de IA atende mais de uma pessoa. O smolagents 1.26.2, de 24 de dezembro de 2026, passa a dar um agente próprio a cada sessão do navegador na interface <code>GradioUI</code>; na versão anterior, todas as sessões usavam o mesmo. O LocalAI 5.3.1, de 23 de dezembro de 2026, traz uma correção de segurança para que a lista de modelos e as cotas por modelo de cada usuário valham para o modelo que atende o pedido, e não só para o nome pedido. O terceiro sinal é um preprint de 22 de dezembro de 2026 que mede, em problemas de física e matemática, quando compensa consultar dois modelos baratos antes de chamar um mais caro.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="smolagents-1-26-2">
+            <h3>1. smolagents 1.26.2 separa os usuários do GradioUI, que antes dividiam o mesmo agente</h3>
+            <p><strong>O que aconteceu.</strong> A Hugging Face publicou o smolagents 1.26.2 na manhã de 24 de dezembro de 2026, no horário de Brasília. Na interface web <code>GradioUI</code>, cada sessão do navegador passa a ter o próprio agente, com memória, executor de código e subpasta de uploads separados, e <code>launch()</code> deixa de criar um link público por padrão. O código da 1.26.1 mostra o comportamento anterior: um único objeto de agente respondia a todas as sessões, a memória não era apagada entre mensagens na configuração padrão, os uploads caíam na mesma pasta e <code>share=True</code> era o padrão. A mudança quebra compatibilidade. Se o agente usa um sandbox remoto (E2B, Docker, Modal ou Blaxel) ou um executor próprio, <code>GradioUI</code> recusa o objeto com <code>ValueError</code> e pede uma função que crie o agente. Variáveis definidas no agente antes de abrir a interface deixam de ser copiadas para as sessões, e o <code>app.py</code> gerado por <code>agent.save()</code> passa a definir <code>create_agent()</code>, sem expor mais a variável <code>agent</code>.</p>
+            <p><strong>O que isso significa.</strong> Num aplicativo com mais de um usuário na 1.26.1, com a configuração padrão, a conversa de uma pessoa podia entrar no contexto da resposta dada a outra. As notas tratam a mudança como correção de bug, sem aviso de segurança. O isolamento novo tem limites que a documentação da versão declara: o modelo, as ferramentas e os callbacks de cada passo continuam compartilhados e não devem guardar dado de usuário. A documentação também diz que o executor local padrão roda o código na própria máquina e não é uma fronteira de segurança, e recomenda um sandbox para aplicativos públicos.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> a demonstração que foi ao ar com os padrões da 1.26.1 podia ter link público e agente único ao mesmo tempo; vale conferir se ela ainda está no ar.</li><li><strong>Empresa média e B2B:</strong> ferramentas internas feitas com <code>GradioUI</code> precisam de uma revisão antes da atualização, porque quem usa sandbox remoto ou variáveis iniciais terá de mudar o código.</li><li><strong>Empresa grande e B2B2C:</strong> o isolamento por sessão entra na lista de requisitos de lançamento, ao lado da autenticação: uma sessão separa conversas, mas não identifica a pessoa.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que publicam agentes do smolagents pela <code>GradioUI</code> para mais de uma pessoa, em ferramentas internas ou demonstrações, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas completas da versão, commit da mudança, código do <code>GradioUI</code> nas duas versões e guia na tag 1.26.2. O efeito entre usuários na 1.26.1 é leitura do código; as notas não relatam caso de exposição de dados.</p>
+            <p><strong>O que fazer.</strong> Procurar <code>GradioUI</code> em ferramentas internas e demonstrações e atualizar para a 1.26.2. Onde houver sandbox remoto, executor próprio ou variáveis iniciais, passar uma função que crie o agente e definir nela essas variáveis; com Docker, dar uma porta a cada contêiner. Revisar ferramentas e callbacks que guardem dado de usuário, porque eles seguem compartilhados. Se o link público for necessário, ligar <code>share=True</code> com <code>auth</code> e usar sandbox. Com sandbox remoto, prever o custo: cada sessão cria o próprio agente, e a limpeza ocorre cerca de uma hora depois de a aba ser fechada.</p>
+            <p><strong>O que monitorar.</strong> Revisões parecidas em outras interfaces de agentes, a compatibilidade do smolagents com o MCP 2.x, que a versão ainda bloqueia, e um eventual aviso de segurança sobre a versão anterior.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/huggingface/smolagents/releases/tag/v1.26.2" target="_blank" rel="noopener">smolagents 1.26.2, notas da versão</a> · <a href="https://github.com/huggingface/smolagents/commit/06827ae67f45e40dc43361a13a1676940f067bbc" target="_blank" rel="noopener">Commit que separa os agentes por sessão</a> · <a href="https://github.com/huggingface/smolagents/blob/v1.26.1/src/smolagents/gradio_ui.py" target="_blank" rel="noopener">Código do GradioUI na versão 1.26.1</a> · <a href="https://github.com/huggingface/smolagents/blob/v1.26.2/docs/source/en/guided_tour.md" target="_blank" rel="noopener">Guia do smolagents na versão 1.26.2</a></p>
+          </div>
+          <div class="sinal" id="localai-5-3-1">
+            <h3>2. LocalAI 5.3.1 corrige limites de acesso que olhavam o nome pedido, não o modelo que atende</h3>
+            <p><strong>O que aconteceu.</strong> O LocalAI 5.3.1 saiu em 23 de dezembro de 2026 com uma correção de segurança, e as notas recomendam a atualização a quem usa contas de usuário com restrição de modelos. A lista de modelos permitidos e as cotas por modelo passam a valer para o modelo que atende o pedido. Segundo os commits da correção, a verificação global lia o nome do modelo de um jeito próprio, que nem sempre era o nome que o servidor resolvia e executava. Com um modelo roteador, que escolhe outro modelo para responder, ela só via o nome do roteador: quem podia chamá-lo alcançava todos os candidatos, e a cota de um candidato nunca se aplicava. Agora, nas rotas de chat completions e de mensagens da Anthropic, o usuário precisa de acesso ao roteador e ao candidato escolhido. Se o candidato não for permitido, o roteador usa o modelo de <code>fallback</code>, desde que o usuário possa usá-lo; caso contrário, o pedido falha com <code>403</code>, pela lista, ou <code>429</code>, pela cota. Pedido sem nome de modelo recebe <code>403</code> quando o modelo padrão está fora da lista do usuário. A versão também impede que um SVG local anexado, aberto em nova aba, execute scripts como se fosse o aplicativo, e corrige o alto uso de memória do host no backend llama.cpp.</p>
+            <p><strong>O que isso significa.</strong> A permissão dependia do nome que chegava no pedido, e o roteador trocava esse nome depois da verificação. Com a correção, pedidos que passavam podem começar a falhar com <code>403</code> ou <code>429</code>, o que é a regra funcionando, mas parece incidente para quem usa. O consumo registrado também sobe nos pedidos com <code>n</code> maior que 1, porque todas as respostas geradas passam a contar. Resta uma exceção, registrada na documentação da versão: os pipelines de tempo real não aplicam a verificação aos modelos de um roteador. Administradores não são restringidos.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem roda o servidor sem contas de usuário não depende desses limites, mas ainda ganha a correção de memória e a do SVG, para a qual as notas também recomendam atualizar.</li><li><strong>Empresa média e B2B:</strong> se um modelo foi restrito por custo ou por tipo de dado, o roteador podia entregá-lo a quem não tinha acesso; vale conferir o uso por usuário antes e depois da atualização.</li><li><strong>Empresa grande e B2B2C:</strong> cotas usadas para repassar custo a áreas ou clientes passam a contar todas as respostas dos pedidos com <code>n</code> maior que 1, e a comparação com os meses anteriores precisa dessa ressalva.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que servem modelos em infraestrutura própria com o LocalAI, com contas de usuário, listas de modelos, cotas ou roteadores, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas completas da versão, commits da correção e documentação na tag 5.3.1. As notas não dizem desde qual versão a falha existia nem se ela foi explorada, e na madrugada de 25 de dezembro de 2026 o repositório não listava aviso de segurança publicado.</p>
+            <p><strong>O que fazer.</strong> Antes de atualizar, listar os roteadores e acrescentar os candidatos à lista de quem precisa deles; conferir também se o modelo padrão está na lista de quem não informa o nome. Rever as cotas de quem pede várias respostas por chamada. Atualizar o servidor e, em cada worker, o backend llama.cpp, porque a correção de memória está no backend: pela tela Backends ou com <code>local-ai backends upgrade</code>. Depois, com um usuário restrito, testar três pedidos: a um modelo proibido, ao mesmo modelo pelo roteador e sem nome de modelo. Comparar também algumas respostas, porque opções antes ignoradas, como <code>logit_bias</code> na configuração do modelo e <code>repeat_last_n</code>, agora se aplicam e podem mudar a saída.</p>
+            <p><strong>O que monitorar.</strong> A extensão da verificação aos roteadores em tempo real, um eventual aviso de segurança com as versões afetadas e o volume de respostas <code>403</code> e <code>429</code> depois da atualização.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/mudler/LocalAI/releases/tag/v5.3.1" target="_blank" rel="noopener">LocalAI 5.3.1, notas da versão</a> · <a href="https://github.com/mudler/LocalAI/commit/d9dc13f2971aa732936303688a8b24fc6e3be0d1" target="_blank" rel="noopener">Commit que autoriza o modelo que atende</a> · <a href="https://github.com/mudler/LocalAI/commit/07c58de8c82b3ec1965d7ba730836e08e9943558" target="_blank" rel="noopener">Commit que aplica lista e cotas ao candidato do roteador</a> · <a href="https://github.com/mudler/LocalAI/blob/v5.3.1/docs/content/administration/middleware.md" target="_blank" rel="noopener">Documentação do roteador na versão 5.3.1</a></p>
+          </div>
+          <div class="sinal" id="cascata-de-acordo-mas-babel">
+            <h3>3. Em física e matemática, cascata de modelos baratos fica perto do Sonnet 5.5 por menos custo</h3>
+            <p><strong>O que aconteceu.</strong> Um preprint submetido ao arXiv em 22 de dezembro de 2026 compara modelos isolados com arranjos de vários agentes. A tabela principal usa três conjuntos: 72 problemas de física universitária, 85 de matemática de competição e 75 de teoria quântica de campos. Na maioria dos arranjos, todos os papéis são do Claude Haiku 5.5. Colocar um Haiku para revisar outro custou de 1,5 a 2,0 vezes o Haiku sozinho e não melhorou a acurácia em nenhum dos três. Entre os arranjos de vários agentes da tabela, o de maior acurácia foi a cascata de acordo com dois modelos: o Haiku e o GPT-6 Luna respondem, a resposta fica se os dois concordam, e um modelo mais forte só responde quando discordam. Esse modelo é o Claude Sonnet 5.5 nos dois primeiros conjuntos e o Gemini 3.8 Flash no terceiro. A cascata acertou 94,4%, 97,6% e 99,3%, contra 93,8%, 98,8% e 99,3% do Sonnet sozinho. O custo foi de 3,3, 5,0 e 3,5 vezes o do Haiku, contra 9,6, 8,2 e 9,6 vezes no Sonnet. O autor publicou o código da biblioteca, chamada MAS-Babel.</p>
+            <p><strong>O que isso significa.</strong> Nesses testes, a melhor relação entre acerto e custo veio de usar a discordância como sinal para gastar mais, e não de somar agentes a cada pergunta. O artigo aponta o motivo: o mesmo modelo tende a repetir os próprios erros, enquanto dois modelos diferentes raramente erram igual. Quando três agentes votaram e a resposta foi unânime, ela estava certa em 96% a 98% dos casos; quando havia desacordo, a acurácia caía para cerca de 55% a 90%. As diferenças entre a cascata e o Sonnet são pequenas demais para apontar um vencedor: no primeiro conjunto, equivalem a uma resposta em 144, somadas as duas execuções.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> antes de montar uma equipe de agentes, vale medir se um modelo barato resolve e se um segundo, de outro fornecedor, indica quando ele erra.</li><li><strong>Empresa média e B2B:</strong> um agente revisor feito com o mesmo modelo do autor pode dobrar a conta sem melhorar o resultado; o ganho precisa aparecer numa medição própria.</li><li><strong>Empresa grande e B2B2C:</strong> em volume alto, a taxa de acordo entre os modelos define a conta, porque cada discordância soma a chamada mais cara às duas primeiras.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que desenham fluxos com vários agentes ou roteamento entre modelos e pagam por token, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Preprint curto, de autor único, destinado aos anais de uma conferência de aprendizado de máquina para astrofísica, com código aberto sob licença MIT. O autor conferiu cada veredito à mão. Ele próprio aponta os limites: conjuntos pequenos e quase resolvidos pelos modelos mais novos, agentes quase sempre do Haiku e resultados que dependem do prompt e do número de execuções, que foram duas. O estudo não mede latência nem tarefas de negócio.</p>
+            <p><strong>O que fazer.</strong> Escolher uma tarefa de resposta curta e comparável, como classificação ou extração de um campo, com uma amostra já conferida por pessoas. Rodar dois modelos baratos de fornecedores diferentes e o modelo forte. Medir quatro números: quantas vezes os baratos concordam, quanto acertam quando concordam, o custo total com as chamadas extras e a latência. Adotar a cascata só se o acerto nos casos de acordo cumprir a meta da tarefa. Em texto livre, definir antes o que conta como acordo.</p>
+            <p><strong>O que monitorar.</strong> Repetição do teste em tarefas de software, atendimento e documentos, com conjuntos maiores e outras combinações de modelos.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.38051" target="_blank" rel="noopener">Are Multiple AI Agents Smarter than One?, preprint no arXiv</a> · <a href="https://github.com/AndriusT/MAS-Babel" target="_blank" rel="noopener">Código do MAS-Babel</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Autorizar o que foi pedido ou o que é servido</h2>
+          <p class="sub">Login, permissão e estado são três controles diferentes num serviço de IA.</p>
+          <p>Um serviço de IA com vários usuários responde a três perguntas separadas: quem está pedindo, o que essa pessoa pode usar e o que o sistema guarda dela entre um pedido e outro. Resolver uma não resolve as outras. Um login não impede que duas pessoas dividam a memória do mesmo agente, e um agente por sessão não impede que alguém use um modelo fora da própria lista.</p><p>A permissão falha quando é verificada cedo demais. Um roteador ou um valor padrão pode trocar o nome pedido por outro modelo. Se a verificação só acontece antes da troca, ela aprova um nome, e não o recurso que vai rodar. O desenho mais seguro verifica de novo no ponto em que o recurso já está definido, logo antes da execução. É a mudança descrita no LocalAI.</p><p>O estado falha quando algo fica de fora da lista do que separar. Memória e variáveis são os itens óbvios; arquivos enviados, sandbox, cache e ferramentas podem passar despercebidos. O smolagents separa agora a memória, o executor e os uploads, e avisa que o modelo, as ferramentas e os callbacks seguem comuns a todos. Um teste simples cobre os dois casos: com duas contas de permissões diferentes, verificar se uma alcança o dado ou o modelo da outra.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Codex 0.181.0-alpha.8 a 0.181.0-alpha.22: quinze pré-lançamentos cujas notas trazem só o número da versão.</li><li>Claude Code 2.1.358: um único item, sobre a checagem do comando <code>rm</code> no Git Bash do Windows no modo automático.</li><li>Void 0.2.68 a 0.2.76: nove versões cujas notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Não houve edição em 24 de dezembro de 2026; esta cobre as quatro coletas automáticas dos dias 23 e 24 de dezembro de 2026. Na manhã do dia 23 foram 925 itens: GitHub 165, arXiv 216, Hugging Face 85, blogs oficiais 226, X 146 e YouTube 87. Na noite do dia 23, 435: GitHub 165, arXiv 185 e Hugging Face 85. Na manhã do dia 24, 846: GitHub 165, arXiv 123, Hugging Face 85, blogs oficiais 238, X 147 e YouTube 88. Na noite do dia 24, 381: GitHub 165, arXiv 131 e Hugging Face 85. Nas duas coletas da noite, blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 25 de dezembro de 2026, uma varredura das releases de 24 repositórios de ferramentas de IA, dos quais 24 responderam, conferiu as versões publicadas desde as 7 horas de 23 de dezembro de 2026 e acrescentou 39 releases que as coletas não tinham, entre elas a do LocalAI 5.3.1. A contagem editorial soma as coletas e a varredura: 2.626 brutos, 1.337 após remover 1.289 itens repetidos ou já vistos, 8 candidatos avaliados e três publicados.</li><li>2626 itens brutos, 1337 novos depois de remover repetidos, 8 candidatos avaliados, 3 publicados.</li><li>Limitação: Nas coletas da noite de 23 e de 24 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; nas da manhã, os itens dessas três fontes vieram sem campo de data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.</li><li>Limitação: O comportamento anterior do <code>GradioUI</code> foi lido no código da versão 1.26.1, e o do LocalAI, nos commits da correção; nenhum dos dois foi reproduzido em execução.</li><li>Limitação: O estudo sobre cascatas é um preprint de autor único, com três conjuntos pequenos de física e matemática na tabela principal. Seus números não devem ser extrapolados para tarefas de negócio.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-23/"><small>&#8592; Edição anterior, 23 de dezembro de 2026</small>Revisão automática no Codex e gabaritos falhos</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
