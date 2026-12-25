@@ -4940,15 +4940,15 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         self.assertEqual((p["bloqueado"], p["siteEmailComprovado"], p["siteUltimaConversao"], p["siteGaClientId"]),
                          (True, True, novo, "2.2"))
         # Gravado antes do merge: se ele falhar, o bloqueio já está nas duas.
-        self.assertEqual([p for _, p in f.twenty_writes()], ["/rest/people/p1", "/rest/people/merge"])
+        self.assertEqual([p for _, p in f.twenty_writes() if p != "/metadata"], ["/rest/people/p1", "/rest/people/merge"])
 
-        # O contrário: a que fica já tem tudo, e nada é gravado antes.
+        # O contrário: a que fica já tem tudo, e antes só vai o id da que sai.
         f = self._fake(person("p1", self.P, bloqueado=True, siteEmailComprovado=True, siteUltimaConversao=novo, siteGaClientId="1.1"),
                        person("p2", self.A, bloqueado=False, siteEmailComprovado=False, siteUltimaConversao=velho, siteGaClientId="2.2"))
         run(f, apply=True)
         p = f.people["p1"]
         self.assertEqual((p["bloqueado"], p["siteUltimaConversao"], p["siteGaClientId"]), (True, novo, "1.1"))
-        self.assertEqual([p for _, p in f.twenty_writes()], ["/rest/people/merge"])
+        self.assertEqual([d for m, p, d, _ in f.calls if m == "PATCH" and p == "/rest/people/p1"], [{"pessoasUnidas": "p2"}])
 
     def test_nao_junta_quando_a_pessoa_pode_ser_de_outro(self):
         with self.subTest("email principal fora da conta"):
@@ -5127,26 +5127,118 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         c, _ = run(f, apply=True)
         self.assertEqual((c["ids_de_pessoa_trocados"], f.row(1)["twenty_person_id"]), (0, "p5"))
 
-    def test_forget_depois_de_queda_acha_a_pessoa_que_ficou(self):
-        # O email já saiu da p2, e a rodada caiu entre o merge e o D1: o id salvo é de uma Pessoa que não existe mais.
+    def _queda_depois_do_merge(self, f):
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                f._merge_people(d)
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        f.fail = None
+        self.assertEqual(set(f.people), {"p1"})
+
+    def _so_heating(self):
+        """Email que já saiu da p2 no CRM e só tem nota no D1: nada além do id da p2 o liga à conta."""
         f = self._fake(person("p1", self.P), person("p2", self.A))
-        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")
-        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p2"}
-        f._merge_people({"ids": ["p1", "p2"], "conflictPriorityIndex": 0})
-        c = forget(f, "retirado@y.com", apply=True)[0]
+        f.db.execute("INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) "
+                     "VALUES ('site', 'retirado@y.com', 5, 'frio', '[]', '2026-12-24T13:53:01.754Z', 'p2')")
+        self._queda_depois_do_merge(f)
+        return f
+
+    def _pid_heating(self, f):
+        return [r[0] for r in f.db.execute("SELECT twenty_person_id FROM heating")]
+
+    def test_queda_com_email_fora_do_crm_se_corrige_na_rodada_seguinte(self):
+        f = self._so_heating()
+        self.assertEqual(self._pid_heating(f), ["p2"])
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["ids_de_pessoa_trocados"], self._pid_heating(f)), (1, ["p1"]))
+
+    def test_forget_depois_de_queda_acha_a_pessoa_que_ficou(self):
+        f = self._so_heating()
+        c, _ = forget(f, "retirado@y.com", apply=True)
         self.assertEqual((c["pessoas_marcadas_exclusao"], c["exclusao_sem_pessoa"]), (1, 0))
         self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
 
-    def test_resultado_que_nao_confere_para_a_rodada(self):
+    def test_forget_que_falha_ao_marcar_acha_a_pessoa_na_segunda_tentativa(self):
         f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")
+        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p2"}
+        self._queda_depois_do_merge(f)
+        f.fail = lambda m, p, d: (500, {}) if m == "PATCH" and p == "/rest/people/p1" else None
+        with self.assertRaises(S.SyncError):
+            forget(f, "retirado@y.com", apply=True)
+        self.assertEqual((f.convs, f.row(1)["twenty_person_id"]), ({}, "p2"))  # a Conversão já foi, o diário ficou
+        f.fail = None
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertEqual(c["pessoas_marcadas_exclusao"], 1)
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
 
-        def fail(m, p, d):
-            if p == "/rest/people/merge":  # um Twenty que apagasse a outra Pessoa sem somar os emails
-                del f.people["p2"]
-                return 200, {"data": {"mergePerson": {}}}
-        f.fail = fail
-        with self.assertRaisesRegex(S.SyncError, "não confere depois da junção"):
-            run(f, apply=True)
+    def test_ids_unidos_acumulam_e_sobrevivem_a_outra_juncao(self):
+        f = self._fake(person("p0", self.P), person("p1", self.A, pessoasUnidas="p7 p8"), person("p2", self.B), links=(self.A, self.B))
+        f.add(1, "velho@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p7")
+        run(f, apply=True)
+        self.assertEqual((set(f.people), f.people["p0"]["pessoasUnidas"].split()), ({"p0"}, ["p1", "p7", "p8", "p2"]))
+        self.assertEqual(f.row(1)["twenty_person_id"], "p0")
+
+    def test_id_de_pessoa_que_ainda_existe_nao_e_trocado(self):
+        # Junção recusada depois de gravar o id: a p2 continua sendo ela mesma no D1 e nas remoções.
+        ps = [person("p1", self.P, pessoasUnidas="p2 p3"), person("p2", self.A),
+              person("p3", self.B, deletedAt="2026-12-01T00:00:00.000Z")]
+        self.assertEqual(S.absorbed_ids(ps), {})
+        self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps).items()}, {"p1": "p1", "p2": "p2"})
+        self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps[:1]).items()}, {"p1": "p1", "p2": "p1", "p3": "p1"})
+
+    def test_campo_dos_ids_e_criado_uma_vez_e_a_simulacao_so_conta(self):
+        for com_conversao in (False, True):
+            with self.subTest(com_conversao=com_conversao):
+                f = self._fake(person("p1", self.P), person("p2", self.A))
+                if com_conversao:
+                    f.add(1, self.P)
+                c, _ = run(f)
+                self.assertEqual((c["campos_a_criar"], "pessoasUnidas" in f.person_fields), (1, False))
+                run(f, apply=True)
+                self.assertEqual(f.person_fields["pessoasUnidas"]["type"], "TEXT")
+                f.people["p2"] = person("p2", self.B)
+                self._link(f, self.B, self.P)
+                c, _ = run(f, apply=True)
+                self.assertEqual((c["campos_a_criar"], c["pessoas_unidas"]), (0, 1))
+
+    def test_pessoa_que_some_durante_a_rodada_nao_ganha_outra_no_lugar(self):
+        for nome, efeito in (("lixeira", lambda ps: ps["p2"].update(deletedAt="2026-12-25T00:00:00.000Z")),
+                             ("apagada", lambda ps: ps.pop("p2"))):
+            with self.subTest(nome):
+                f = self._fake(person("p1", self.P), person("p2", self.A, extra=["trabalho@k.com"]))
+                f.add(1, "trabalho@k.com")
+
+                def fail(m, p, d):
+                    if m == "GET" and p == "/rest/people/p2":
+                        f.fail = None
+                        efeito(f.people)
+                f.fail = fail
+                c, _ = run(f, apply=True)
+                self.assertEqual((c["pessoas_a_juntar"], c["pessoas_a_criar"], f.convs, len(f.pending())), (1, 0, {}, 1))
+                self.assertEqual(c["pessoa_na_lixeira"], 1 if nome == "lixeira" else 0)  # a da lixeira já alerta agora
+
+    def test_resultado_que_nao_confere_para_a_rodada(self):
+        def sem_somar_emails(f, d):  # um Twenty que apagasse a outra Pessoa sem somar os emails
+            del f.people["p2"]
+
+        def sem_os_ids(f, d):
+            f._merge_people(d)
+            f.people["p1"]["pessoasUnidas"] = None
+        for efeito in (sem_somar_emails, sem_os_ids):
+            with self.subTest(efeito.__name__):
+                f = self._fake(person("p1", self.P), person("p2", self.A))
+
+                def fail(m, p, d):
+                    if p == "/rest/people/merge":
+                        efeito(f, d)
+                        return 200, {"data": {"mergePerson": {}}}
+                f.fail = fail
+                with self.assertRaisesRegex(S.SyncError, "não confere depois da junção"):
+                    run(f, apply=True)
 
     def test_simulacao_mostra_e_nao_grava(self):
         f = self._fake(person("p1", self.P, bloqueado=False), person("p2", self.A, bloqueado=True))
