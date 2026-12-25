@@ -1543,12 +1543,13 @@ def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str], la
     return out
 
 
-def _last_ga_client_id(c: TS.Clients, emails: set[str]) -> str:
-    """client_id da conversão mais recente que tem um, entre as já sincronizadas destes emails. A data da última conversão
+def _last_ga_client_id(c: TS.Clients, emails: set[str], pids: list[str]) -> str:
+    """client_id da conversão mais recente que tem um, entre as já sincronizadas destes emails e destas Pessoas. A data da última conversão
     na Pessoa não diz de qual delas veio o client_id: conversão sem ele mantém o anterior (person_patch)."""
     part = sorted(emails)[:MARK_CHUNK]
     rows = c.d1("SELECT ga_client_id AS ga FROM conversions WHERE synced_at IS NOT NULL AND ga_client_id IS NOT NULL "
-                f"AND email IN ({','.join('?' * len(part))}) ORDER BY occurred_at DESC, id DESC LIMIT 1", part)
+                f"AND (email IN ({','.join('?' * len(part))}) OR twenty_person_id IN ({','.join('?' * len(pids))})) "
+                "ORDER BY occurred_at DESC, id DESC LIMIT 1", [*part, *pids])
     return rows[0]["ga"] if rows and _full(GA_CID, rows[0]["ga"]) else ""
 
 
@@ -1601,7 +1602,7 @@ def _merge_account_people(
     loser_ids = [p["id"] for p in losers]
     unidas_before = " ".join(_unidas(survivor, existing).values())
     want_emails = {e for p in people for e in TS._emails(p)}
-    patch = _preserved_fields(survivor, losers, existing, _last_ga_client_id(c, want_emails))
+    patch = _preserved_fields(survivor, losers, existing, _last_ga_client_id(c, want_emails, [p["id"] for p in people]))
     if not apply:
         counts["pessoas_unidas"] += len(losers)
         return {**_simulated_merge(survivor, losers), **patch}, loser_ids

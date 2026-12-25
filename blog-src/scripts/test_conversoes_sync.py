@@ -5187,6 +5187,16 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         run(f, apply=True)
         self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
 
+        # Três Pessoas; a conversão com o último client_id é de um email que a p2 já não tem no CRM.
+        f = self._fake(person("p1", self.P, siteUltimaConversao=velho, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p3", self.B, siteUltimaConversao=novo), links=(self.A, self.B))
+        for n, em, quando, ga, pid in ((1, self.P, velho, "1.1", "p1"), (2, "retirado@y.com", "2026-12-10T00:00:00.000Z", "2.2", "p2"),
+                                       (3, self.B, novo, None, "p3"), (4, "fora@y.com", novo, "9.9", "p9")):
+            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id=pid)
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
+
         # Sem histórico no D1, pelos campos das Pessoas.
         for ga_velho, ga_novo in (("1.1", None), (None, "2.2"), ("1.1", "2.2"), (None, None)):
             linhas = [{"when": velho, "ga": ga_velho, "id": "a", "interests": {}, "verified": True},
