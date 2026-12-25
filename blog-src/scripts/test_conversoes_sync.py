@@ -272,6 +272,8 @@ class Fake:
                 assert k == "emails" or k in self.person_fields, f"campo inexistente {k}"
             self.people[pid] = {"id": pid, "createdAt": f"2026-11-24T12:00:{self.n:02d}.000Z", **data}
             return 201, {"data": {"createPerson": {"id": pid}}}
+        if u.path == "/rest/people/merge" and method == "PATCH":
+            return self._merge_people(data)
         if u.path.startswith("/rest/people/") and method == "PATCH":
             pid = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             for k in data:
@@ -321,6 +323,51 @@ class Fake:
             del self.convs[cid]
             return 200, {"data": {"deleteSiteConversion": {"id": cid}}}
         return 500, {"errors": [{"message": "rota inesperada"}]}
+
+    def _merge_people(self, data):
+        """Merge do Twenty 2.32 (common-merge-many-query-runner.service.js, lido na build em 25/12, issue #363): move as
+        relações, apaga de vez quem sai, soma emails e multisseleções e, no resto, a Pessoa prioritária vence. `false` conta
+        como preenchido."""
+        def filled(v):
+            if v is None or v == [] or (isinstance(v, str) and not v.strip()):
+                return False
+            return any(filled(x) for x in v.values()) if isinstance(v, dict) else True
+
+        assert set(data) == {"ids", "conflictPriorityIndex"}, data
+        ids = data["ids"]
+        if not 2 <= len(ids) <= 9 or not 0 <= data["conflictPriorityIndex"] < len(ids):
+            return 400, {"statusCode": 400, "error": "BadRequestException", "messages": ["invalid"]}
+        if any(i not in self.people or self.people[i].get("deletedAt") for i in ids):
+            return 404, {"statusCode": 404, "error": "NotFoundException", "messages": ["One or more records not found"]}
+        keep = ids[data["conflictPriorityIndex"]]
+        recs = [self.people[i] for i in ids]
+        out = {}
+        for k in {k for r in recs for k in r} - {"id", "createdAt", "deletedAt"}:
+            vals = [r[k] for r in recs if filled(r.get(k))]
+            if not vals:
+                continue
+            if k == "emails":
+                prim = self.people[keep]["emails"]["primaryEmail"] or next(v["primaryEmail"] for v in vals if v["primaryEmail"])
+                todos = [e for v in vals for e in [v["primaryEmail"], *(v["additionalEmails"] or [])] if e]
+                out[k] = {"primaryEmail": prim, "additionalEmails": [e for e in dict.fromkeys(todos) if e != prim] or None}
+            elif k in ("phones", "linkedinLink"):  # PHONES e LINKS: principal da prioritária, os outros nos adicionais
+                campo, extras, chave = (("primaryPhoneNumber", "additionalPhones", "number") if k == "phones"
+                                        else ("primaryLinkUrl", "secondaryLinks", "url"))
+                dono = self.people[keep][k] if filled((self.people[keep].get(k) or {}).get(campo)) else vals[0]
+                itens = [x for v in vals for x in [{chave: v[campo]}, *(v.get(extras) or [])] if x[chave]]
+                out[k] = {**dono, extras: list({x[chave]: x for x in itens if x[chave] != dono[campo]}.values()) or None}
+            elif isinstance(vals[0], list):
+                out[k] = list(dict.fromkeys(x for v in vals for x in v))
+            else:
+                out[k] = self.people[keep][k] if filled(self.people[keep].get(k)) else vals[0]
+        for cv in self.convs.values():
+            if cv.get("pessoaId") in ids:
+                cv["pessoaId"] = keep
+        for i in ids:
+            if i != keep:
+                del self.people[i]
+        self.people[keep].update(out)
+        return 200, {"data": {"mergePerson": self.people[keep]}}
 
     def twenty_writes(self):
         return [(m, p) for m, p, d, _ in self.calls
@@ -4711,25 +4758,7 @@ class UniaoContasTest(unittest.TestCase):
         self.assertEqual(c_noop["pessoas_a_atualizar"], 0)
         self.assertEqual(c_noop["pessoas_a_juntar"], 0)
 
-        # 2) 2 Pessoas ativas distintas -> não junta, conta em pessoas_a_juntar
-        f2 = Fake(people=[person("p1", "p@y.com"), person("p2", "a@y.com")])
-        self._link(f2, "a@y.com", "p@y.com")
-        c2, _ = run(f2, apply=True)
-        self.assertEqual(c2["pessoas_a_juntar"], 1)
-        self.assertEqual(f2.people["p1"]["emails"]["additionalEmails"], [])
-        self.assertEqual(f2.people["p2"]["emails"]["additionalEmails"], [])
-
-        # 2b) Regressão Codex/Kimi: 2 Pessoas ativas + 3º email sem Pessoa com conversão verificada não cria 3ª Pessoa.
-        f2b = Fake(people=[person("p1", "p@y.com"), person("p2", "a@y.com")])
-        self._link(f2b, "a@y.com", "p@y.com")
-        self._link(f2b, "b@y.com", "p@y.com")
-        f2b.add(1, "b@y.com", verified=1)
-        c2b, _ = run(f2b, apply=True)
-        self.assertEqual(c2b["pessoas_a_juntar"], 1)
-        self.assertEqual(c2b["pessoas_a_criar"], 0)
-        self.assertEqual(c2b["conversoes_a_criar"], 0)
-        self.assertEqual(len(f2b.people), 2)
-        self.assertEqual(len(f2b.convs), 0)
+        # 2) 2 ou mais Pessoas ativas: UniaoPessoasTwentyTest (issue #363).
 
         # 3) 0 Pessoas no Twenty + conversão pendente nos dois emails -> grupo único, principal em primaryEmail e adicional em additionalEmails
         f0 = Fake()
@@ -4790,6 +4819,580 @@ class UniaoContasTest(unittest.TestCase):
         self.assertEqual(cp_app["pedidos_vinculo_vencidos"], 1)
         rem = [r[0] for r in fp.db.execute("SELECT token_hash FROM conta_email_pedido").fetchall()]
         self.assertEqual(rem, ["2" * 64])
+
+
+class UniaoPessoasTwentyTest(unittest.TestCase):
+    """Junção automática das Pessoas de uma conta unida (issue #363)."""
+    setUp, tearDown = UniaoContasTest.setUp, UniaoContasTest.tearDown
+    _cli, _link = UniaoContasTest._cli, UniaoContasTest._link
+
+    P, A, B = "p@y.com", "a@y.com", "b@y.com"
+
+    def _fake(self, *people, links=(A,), **kw):
+        f = Fake(people=people, schema=True, **kw)
+        for n, t in (("bloqueado", "BOOLEAN"), (S.EXCLUSAO_FIELD_NAME, "DATE_TIME")):
+            f.person_fields[n] = {"id": f"pf-{n}", "name": n, "type": t, "options": None}
+        if any("pessoasUnidas" in p for p in people):
+            f.person_fields["pessoasUnidas"] = {"id": "pf-unidas", "name": "pessoasUnidas", "type": "TEXT", "options": None}
+        for em in links:
+            self._link(f, em, self.P)
+        return f
+
+    def _merges(self, f):
+        return [d for m, p, d, _ in f.calls if p == "/rest/people/merge"]
+
+    def _emails(self, f, pid):
+        e = f.people[pid]["emails"]
+        return e["primaryEmail"], sorted(e["additionalEmails"] or [])
+
+    def _not_merged(self, f, n=2):
+        f.calls.clear()
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_a_juntar"], c["pessoas_unidas"], c["uniao_de_pessoas_falhou"]), (1, 0, 0))
+        self.assertEqual(len([p for p in f.people.values() if not p.get("deletedAt")]), n)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+    def test_duas_pessoas_viram_uma_com_conversoes_e_ids_do_d1(self):
+        f = self._fake(person("p1", self.P, extra=["velho@y.com"]), person("p2", self.A), person("p9", "fora@y.com"))
+        f.add(1, self.P)
+        f.add(2, self.A)
+        f.add(3, "fora@y.com")
+        f.db.execute("DELETE FROM conta_email")
+        run(f, apply=True)  # antes da união: cada conversão na própria Pessoa
+        self.assertEqual([f.row(n)["twenty_person_id"] for n in (1, 2, 3)], ["p1", "p2", "p9"])
+        for ctx, em, pid in (("site", self.P, "p1"), ("site", self.A, "p2"), ("site", "fora@y.com", "p9")):
+            f.db.execute("INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) "
+                         "VALUES (?, ?, 5, 'frio', '[]', '2026-12-24T13:53:01.754Z', ?)", (ctx, em, pid))
+        self._link(f, self.A, self.P)
+
+        f.calls.clear()
+        c, out = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], c["uniao_de_pessoas_falhou"]), (1, 0, 0))
+        self.assertEqual(c["ids_de_pessoa_trocados"], 2)
+        self.assertEqual(self._merges(f), [{"ids": ["p1", "p2"], "conflictPriorityIndex": 0}])
+        self.assertEqual(set(f.people), {"p1", "p9"})
+        self.assertEqual(self._emails(f, "p1"), (self.P, [self.A, "velho@y.com"]))
+        self.assertEqual({k[-1]: v["pessoaId"] for k, v in conv_by_event(f).items()}, {"1": "p1", "2": "p1", "3": "p9"})
+        self.assertEqual([f.row(n)["twenty_person_id"] for n in (1, 2, 3)], ["p1", "p1", "p9"])
+        self.assertEqual([r[0] for r in f.db.execute("SELECT twenty_person_id FROM heating ORDER BY email")], ["p1", "p9", "p1"])
+        self.assertNotIn("@", out)
+
+        f.calls.clear()
+        c, _ = run(f, apply=True)  # idempotente
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], c["pessoas_a_atualizar"]), (0, 0, 0))
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+    def test_conversoes_pendentes_dos_dois_emails_vao_para_a_que_ficou(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, self.P)
+        f.add(2, self.A)
+        # A conversão 2 já está no Twenty, ligada à Pessoa que sai, mas o D1 ainda não foi marcado (queda anterior).
+        f.convs["c2"] = {"id": "c2", "eventoId": hexid(2), "pessoaId": "p2"}
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["conversoes_a_criar"], c["pessoas_a_criar"]), (1, 1, 0))
+        self.assertEqual({cv["pessoaId"] for cv in f.convs.values()}, {"p1"})
+        self.assertEqual([f.row(n)["twenty_person_id"] for n in (1, 2)], ["p1", "p1"])
+        self.assertEqual(f.pending(), [])
+
+    def test_ids_a_preencher_apontam_para_a_que_ficou(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(2, self.A, synced="2026-12-01T00:00:00.000Z")
+        f.convs["c2"] = {"id": "c2", "eventoId": hexid(2), "pessoaId": "p2"}
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["ids_a_preencher"]), (1, 1))
+        self.assertEqual(f.row(2)["twenty_person_id"], "p1")
+
+    def test_tres_pessoas_e_terceiro_email_sem_pessoa(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A), person("p3", self.B), links=(self.A, self.B))
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], set(f.people)), (2, {"p1"}))
+        self.assertEqual(self._emails(f, "p1"), (self.P, [self.A, self.B]))
+
+        f = self._fake(person("p1", self.P), person("p2", self.A), links=(self.A, self.B))
+        f.add(1, self.B)
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_criar"], set(f.people)), (1, 0, {"p1"}))
+        self.assertEqual(self._emails(f, "p1"), (self.P, [self.A, self.B]))
+        self.assertEqual({cv["pessoaId"] for cv in f.convs.values()}, {"p1"})
+
+    def test_quem_fica(self):
+        novo, velho = "2026-05-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"
+        casos = {
+            "principal da conta em primaryEmail, mesmo mais nova": (
+                [person("p1", self.A, created=velho), person("p2", self.P, created=novo)], "p2"),
+            "principal entre os adicionais": (
+                [person("p1", self.A, created=velho), person("p2", self.B, extra=[self.P], created=novo)], "p2"),
+            "nenhuma com o principal: a mais antiga": (
+                [person("p1", self.A, created=novo), person("p2", self.B, created=velho)], "p2"),
+        }
+        for nome, (people, fica) in casos.items():
+            with self.subTest(nome):
+                f = self._fake(*people, links=(self.A, self.B))
+                run(f, apply=True)
+                self.assertEqual(set(f.people), {fica})
+                self.assertEqual(set(TS._emails(f.people[fica])), {self.P, self.A, self.B})
+
+    def test_bloqueio_comprovacao_e_ultima_conversao_sobrevivem(self):
+        velho, novo = "2026-12-01T00:00:00.000Z", "2026-12-20T00:00:00.000Z"
+        f = self._fake(
+            person("p1", self.P, bloqueado=False, siteEmailComprovado=False, siteUltimaConversao=velho, siteGaClientId="1.1"),
+            person("p2", self.A, bloqueado=True, siteEmailComprovado=True, siteUltimaConversao=novo, siteGaClientId="2.2"))
+        run(f, apply=True)
+        p = f.people["p1"]
+        self.assertEqual((p["bloqueado"], p["siteEmailComprovado"], p["siteUltimaConversao"], p["siteGaClientId"]),
+                         (True, True, novo, "2.2"))
+        # Gravado antes do merge: se ele falhar, o bloqueio já está nas duas.
+        self.assertEqual([p for _, p in f.twenty_writes() if p != "/metadata"], ["/rest/people/p1", "/rest/people/merge"])
+
+        # O contrário: a que fica já tem tudo, e antes só vai o id da que sai.
+        f = self._fake(person("p1", self.P, bloqueado=True, siteEmailComprovado=True, siteUltimaConversao=novo, siteGaClientId="1.1"),
+                       person("p2", self.A, bloqueado=False, siteEmailComprovado=False, siteUltimaConversao=velho, siteGaClientId="2.2"))
+        run(f, apply=True)
+        p = f.people["p1"]
+        self.assertEqual((p["bloqueado"], p["siteUltimaConversao"], p["siteGaClientId"]), (True, novo, "1.1"))
+        self.assertEqual([d for m, p, d, _ in f.calls if m == "PATCH" and p == "/rest/people/p1"], [{"pessoasUnidas": "p2"}])
+
+    def test_nao_junta_quando_a_pessoa_pode_ser_de_outro(self):
+        with self.subTest("email principal fora da conta"):
+            f = self._fake(person("p1", self.P), person("p2", "colega@y.com", extra=[self.A]))
+            self._not_merged(f)
+        with self.subTest("email de outra conta unida"):
+            f = self._fake(person("p1", self.P), person("p2", self.A, extra=["dono@w.com", "z@w.com"]))
+            self._link(f, "z@w.com", "dono@w.com")
+            self._not_merged(f)
+        with self.subTest("remoção de dados pedida"):
+            f = self._fake(person("p1", self.P), person("p2", self.A, **{S.EXCLUSAO_FIELD_NAME: "2026-12-20T00:00:00.000Z"}))
+            self._not_merged(f)
+        with self.subTest("sem email principal e com adicional fora da conta"):
+            f = self._fake(person("p1", self.P), person("p2", "", extra=[self.A, "colega@y.com"]))
+            self._not_merged(f)
+
+    def test_nao_junta_e_nao_cria_terceira_pessoa(self):
+        f = self._fake(person("p1", self.P), person("p2", "colega@y.com", extra=[self.A]), links=(self.A, self.B))
+        f.add(1, self.B)
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_a_juntar"], c["pessoas_a_criar"], c["conversoes_a_criar"]), (1, 0, 0))
+        self.assertEqual((len(f.people), len(f.convs)), (2, 0))
+
+    def test_pessoa_mudou_entre_a_listagem_e_a_releitura(self):
+        def muda(f, efeito):
+            def fail(m, p, d):
+                if m == "GET" and p == "/rest/people/p2":
+                    f.fail = None
+                    efeito(f.people)
+            f.fail = fail
+        for nome, efeito, restam in (
+            ("trocou de email", lambda ps: ps["p2"].update(emails={"primaryEmail": self.A, "additionalEmails": ["x@y.com"]}), 2),
+            ("trocou o principal pelo adicional", lambda ps: ps["p2"].update(
+                emails={"primaryEmail": "b@y.com", "additionalEmails": [self.A]}), 2),
+            ("foi para a lixeira", lambda ps: ps["p2"].update(deletedAt="2026-12-25T00:00:00.000Z"), 1),
+            ("foi apagada", lambda ps: ps.pop("p2"), 1),
+            ("pediu remoção", lambda ps: ps["p2"].update({S.EXCLUSAO_FIELD_NAME: "2026-12-25T00:00:00.000Z"}), 2),
+        ):
+            with self.subTest(nome):
+                f = self._fake(person("p1", self.P), person("p2", self.A, extra=[self.B]), links=(self.A, self.B))
+                muda(f, efeito)
+                self._not_merged(f, restam)
+
+    def test_conversao_nao_vai_para_quem_perdeu_o_email_durante_a_rodada(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, self.A)
+
+        def fail(m, p, d):
+            if m == "GET" and p == "/rest/people/p2":
+                f.fail = None
+                f.people["p2"]["emails"] = {"primaryEmail": "colega@y.com", "additionalEmails": []}
+        f.fail = fail
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_a_juntar"], c["pessoas_a_criar"], f.convs, len(f.pending())), (1, 0, {}, 1))
+        run(f, apply=True)  # na rodada seguinte o email vai para a p1, e a conversão também
+        self.assertEqual([cv["pessoaId"] for cv in f.convs.values()], ["p1"])
+        self.assertEqual(f.row(1)["twenty_person_id"], "p1")
+
+    def test_recusa_nao_faz_a_ultima_conversao_andar_para_tras(self):
+        f = self._fake(person("p1", self.P, siteUltimaConversao="2026-12-01T00:00:00.000Z"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-20T00:00:00.000Z"))
+        f.add(1, self.P, when="2026-12-10T00:00:00.000Z")
+        f.fail = lambda m, p, d: (400, {}) if p == "/rest/people/merge" else None
+        c, _ = run(f, apply=True)
+        self.assertEqual(c["uniao_de_pessoas_falhou"], 1)
+        self.assertEqual(f.people["p1"]["siteUltimaConversao"], "2026-12-20T00:00:00.000Z")
+
+    def test_simulacao_preve_o_mesmo_que_a_gravacao(self):
+        def fake():
+            f = self._fake(
+                bare_person("p1", self.P, bloqueado=False, siteInteresses=["CUSTO_IA"], phones={"primaryPhoneNumber": "1"},
+                            linkedinLink={"primaryLinkUrl": "u1"}),
+                person("p2", self.A, siteInteresses=["EXPERT_INSIGHTS"], bloqueado=True, phones={"primaryPhoneNumber": "2"},
+                       linkedinLink={"primaryLinkUrl": "u2"}, siteUltimaConversao="2026-12-20T00:00:00.000Z",
+                       siteEmailComprovado=True))
+            f.add_profile(self.P, name="Ana Souza", role="Diretora")  # a p2 já tem outro nome e cargo: conflito
+            f.add(1, self.A, interests=(EXPERT,))  # nada a mudar na Pessoa: a união já traz tudo
+            return f
+        sim, real = fake(), fake()
+        c_sim, _ = run(sim)
+        c_real, _ = run(real, apply=True)
+        ignora = {"linhas_marcadas", "objeto_a_criar", "campos_a_criar", "opcoes_a_criar"}
+        self.assertEqual({k: v for k, v in c_sim.items() if k not in ignora}, {k: v for k, v in c_real.items() if k not in ignora})
+        self.assertEqual((c_sim["conflito_perfil_crm"], c_sim["perfis_a_atualizar"], c_sim["pessoas_a_atualizar"]), (2, 0, 0))
+        p = real.people["p1"]
+        self.assertEqual((p["phones"]["primaryPhoneNumber"], p["phones"]["additionalPhones"]), ("1", [{"number": "2"}]))
+        self.assertEqual((p["linkedinLink"]["primaryLinkUrl"], p["linkedinLink"]["secondaryLinks"]), ("u1", [{"url": "u2"}]))
+
+    def test_bloqueio_marcado_depois_da_listagem_vale(self):
+        f = self._fake(person("p1", self.P, bloqueado=False), person("p2", self.A, bloqueado=False))
+
+        def fail(m, p, d):
+            if m == "GET" and p == "/rest/people/p2":
+                f.people["p2"]["bloqueado"] = True
+        f.fail = fail
+        run(f, apply=True)
+        self.assertIs(f.people["p1"]["bloqueado"], True)
+
+    def test_recusa_do_twenty_nao_para_as_outras_contas_e_alerta(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A), person("q1", "p@k.com"), person("q2", "a@k.com"))
+        self._link(f, "a@k.com", "p@k.com")
+        f.add(1, "a@k.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="q2")
+        f.fail = lambda m, p, d: ((400, {"error": "BadRequestException"})
+                                  if p == "/rest/people/merge" and "q1" in d["ids"] else None)
+        rc, out, err = self._cli(f, "--apply")
+        self.assertEqual(rc, 2)
+        self.assertIn("uniao_de_pessoas_falhou: 1", out)
+        self.assertIn("pessoas_unidas: 1", out)
+        self.assertIn("uniao_de_pessoas_falhou=1", err)
+        self.assertNotIn("@", out + err)
+        self.assertEqual(set(f.people), {"p1", "q1", "q2"})
+        self.assertEqual(f.row(1)["twenty_person_id"], "q2")  # recusa não mexe no D1: a Conversão continua na q2
+        f.fail = None
+        rc, out, _ = self._cli(f, "--apply")  # a rodada seguinte conclui
+        self.assertEqual((rc, set(f.people), f.row(1)["twenty_person_id"]), (0, {"p1", "q1"}, "q1"))
+
+    def test_erro_na_resposta_com_a_juncao_feita_conta_como_feita(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+
+        def fail(m, p, d):
+            if p == "/rest/people/merge":
+                f._merge_people(d)
+                return 502, {}
+        f.fail = fail
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["uniao_de_pessoas_falhou"], set(f.people)), (1, 0, {"p1"}))
+
+    def test_queda_antes_do_merge_se_repete_na_rodada_seguinte(self):
+        f = self._fake(person("p1", self.P, bloqueado=False), person("p2", self.A, bloqueado=True))
+        f.add(2, self.A, synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")
+
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        self.assertEqual(set(f.people), {"p1", "p2"})
+        self.assertIs(f.people["p1"]["bloqueado"], True)
+        f.fail = None
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], set(f.people), f.row(2)["twenty_person_id"]), (1, {"p1"}, "p1"))
+
+    def test_queda_entre_o_merge_e_o_d1_se_corrige_na_rodada_seguinte(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A, extra=["velho@y.com"]), person("p9", "fora@y.com"))
+        # Só o email antigo da p2, que não está no vínculo da conta, guarda o id dela.
+        for n, em, pid in ((1, self.P, "p1"), (3, "velho@y.com", "p2"), (4, "fora@y.com", "sumiu")):
+            f.add(n, em, synced="2026-12-01T00:00:00.000Z", twenty_person_id=pid)
+
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                f._merge_people(d)
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        self.assertEqual((set(f.people), f.row(3)["twenty_person_id"]), ({"p1", "p9"}, "p2"))
+        f.fail = None
+        f.calls.clear()
+        c, _ = run(f)
+        self.assertEqual((c["ids_de_pessoa_trocados"], f.d1_writes()), (1, []))
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["ids_de_pessoa_trocados"]), (0, 1))
+        # O email que não é de conta unida fica como está.
+        self.assertEqual([f.row(n)["twenty_person_id"] for n in (1, 3, 4)], ["p1", "p1", "sumiu"])
+
+    def test_id_da_que_saiu_e_trocado_mesmo_com_email_fora_do_crm(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")  # email que a p2 já não tem
+        run(f, apply=True)
+        self.assertEqual(f.row(1)["twenty_person_id"], "p1")
+
+    def test_id_de_pessoa_na_lixeira_nao_e_trocado(self):
+        f = self._fake(person("p1", self.P, extra=[self.A]), person("p5", "outro@y.com", deletedAt="2026-12-01T00:00:00.000Z"))
+        f.add(1, self.A, synced="2026-12-01T00:00:00.000Z", twenty_person_id="p5")
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["ids_de_pessoa_trocados"], f.row(1)["twenty_person_id"]), (0, "p5"))
+
+    def _queda_depois_do_merge(self, f):
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                f._merge_people(d)
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        f.fail = None
+        self.assertEqual(set(f.people), {"p1"})
+
+    def _so_heating(self):
+        """Email que já saiu da p2 no CRM e só tem nota no D1: nada além do id da p2 o liga à conta."""
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.db.execute("INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) "
+                     "VALUES ('site', 'retirado@y.com', 5, 'frio', '[]', '2026-12-24T13:53:01.754Z', 'p2')")
+        self._queda_depois_do_merge(f)
+        return f
+
+    def _pid_heating(self, f):
+        return [r[0] for r in f.db.execute("SELECT twenty_person_id FROM heating")]
+
+    def test_queda_com_email_fora_do_crm_se_corrige_na_rodada_seguinte(self):
+        f = self._so_heating()
+        self.assertEqual(self._pid_heating(f), ["p2"])
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["ids_de_pessoa_trocados"], self._pid_heating(f)), (1, ["p1"]))
+
+    def test_queda_e_vinculo_removido_se_corrige_na_proxima_atividade(self):
+        # Limite aceito na #363: sem vínculo e sem nada pendente a rodada não lista as Pessoas, e o id antigo espera.
+        f = self._so_heating()
+        f.db.execute("DELETE FROM conta_email")
+        run(f, apply=True)
+        self.assertEqual(self._pid_heating(f), ["p2"])
+        f.add(1, "novo@y.com")
+        run(f, apply=True)
+        self.assertEqual(self._pid_heating(f), ["p1"])
+
+    def test_forget_depois_de_queda_acha_a_pessoa_que_ficou(self):
+        f = self._so_heating()
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertEqual((c["pessoas_marcadas_exclusao"], c["exclusao_sem_pessoa"]), (1, 0))
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
+
+    def test_forget_que_falha_ao_marcar_acha_a_pessoa_na_segunda_tentativa(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")
+        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p2"}
+        self._queda_depois_do_merge(f)
+        f.fail = lambda m, p, d: (500, {}) if m == "PATCH" and p == "/rest/people/p1" else None
+        with self.assertRaises(S.SyncError):
+            forget(f, "retirado@y.com", apply=True)
+        self.assertEqual((f.convs, f.row(1)["twenty_person_id"]), ({}, "p2"))  # a Conversão já foi, o diário ficou
+        f.fail = None
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertEqual(c["pessoas_marcadas_exclusao"], 1)
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
+
+    def test_client_id_e_data_ficam_como_se_tudo_fosse_da_mesma_pessoa(self):
+        velho, novo = "2026-12-01T00:00:00.000Z", "2026-12-20T00:00:00.000Z"
+        # Com o histórico no D1: a p1 tem 01/12 (1.1) e 20/12 (sem client_id); a p2, 10/12 (2.2).
+        f = self._fake(person("p1", self.P, siteUltimaConversao=novo, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"))
+        for n, em, quando, ga in ((1, self.P, velho, "1.1"), (2, self.A, "2026-12-10T00:00:00.000Z", "2.2"), (3, self.P, novo, None)):
+            f.add(n, em, when=quando, synced=novo, ga=ga)  # sem o id da Pessoa: só o email liga a linha
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
+
+        # Três Pessoas; a conversão com o último client_id é de um email que a p2 já não tem no CRM.
+        f = self._fake(person("p1", self.P, siteUltimaConversao=velho, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p3", self.B, siteUltimaConversao=novo), links=(self.A, self.B))
+        for n, em, quando, ga, pid in ((1, self.P, velho, "1.1", "p1"), (2, "retirado@y.com", "2026-12-10T00:00:00.000Z", "2.2", "p2"),
+                                       (3, self.B, novo, None, "p3"), (4, "fora@y.com", novo, "9.9", "p9")):
+            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id=pid)
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
+
+        # A conversão com o último client_id ainda aponta no D1 para a p0, que a p1 absorveu antes de uma queda.
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0", siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p2", self.P, siteUltimaConversao=novo, siteGaClientId="1.1"))
+        for n, em, quando, ga, pid in ((1, "retirado@y.com", "2026-12-10T00:00:00.000Z", "2.2", "p0"),
+                                       (2, self.P, velho, "1.1", "p2"), (3, self.P, novo, None, "p2")):
+            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id=pid)
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["siteUltimaConversao"], f.people["p2"]["siteGaClientId"]), (novo, "2.2"))
+
+        # Sem histórico no D1, pelos campos das Pessoas: três datas, e a mais recente sem client_id.
+        f = self._fake(person("p1", self.P, siteUltimaConversao=velho, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p3", self.B, siteUltimaConversao=novo), links=(self.A, self.B))
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
+        for ga_velho, ga_novo in (("1.1", None), (None, "2.2"), ("1.1", "2.2"), (None, None)):
+            linhas = [{"when": velho, "ga": ga_velho, "id": "a", "interests": {}, "verified": True},
+                      {"when": novo, "ga": ga_novo, "id": "b", "interests": {}, "verified": True}]
+            uma_so = S.person_patch(None, linhas[:1])
+            uma_so.update(S.person_patch(uma_so, linhas[1:]))
+            for da_que_fica, da_que_sai in (linhas, linhas[::-1]):
+                with self.subTest(ga_velho=ga_velho, ga_novo=ga_novo, fica=da_que_fica["when"]):
+                    f = self._fake(*(person(pid, em, siteUltimaConversao=r["when"], siteGaClientId=r["ga"])
+                                     for pid, em, r in (("p1", self.P, da_que_fica), ("p2", self.A, da_que_sai))))
+                    run(f, apply=True)
+                    self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"].get("siteGaClientId")),
+                                     (uma_so["siteUltimaConversao"], uma_so.get("siteGaClientId")))
+
+    def test_id_disputado_por_duas_pessoas_para_o_comando(self):
+        f = self._fake(person("p1", self.P, pessoasUnidas="p0"), person("p2", "fora@y.com", pessoasUnidas="p0"))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+        for comando in (lambda: run(f, apply=True), lambda: forget(f, "retirado@y.com", apply=True)):
+            with self.assertRaisesRegex(S.SyncError, "o mesmo id em pessoasUnidas"):
+                comando()
+        self.assertEqual(f.row(1)["twenty_person_id"], "p0")
+
+    def test_ids_unidos_acumulam_e_sobrevivem_a_outra_juncao(self):
+        f = self._fake(person("p0", self.P), person("p1", self.A, pessoasUnidas="p7 p8"), person("p2", self.B), links=(self.A, self.B))
+        f.add(1, "velho@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p7")
+        run(f, apply=True)
+        self.assertEqual((set(f.people), f.people["p0"]["pessoasUnidas"].split()), ({"p0"}, ["p1", "p7/p1", "p8/p1", "p2"]))
+        self.assertEqual(f.row(1)["twenty_person_id"], "p0")
+
+    def test_id_de_pessoa_que_ainda_existe_nao_e_trocado(self):
+        # Junção recusada depois de gravar o id: a p2 continua sendo ela mesma no D1 e nas remoções.
+        ps = [person("p1", self.P, pessoasUnidas="p2 p3"), person("p2", self.A),
+              person("p3", self.B, deletedAt="2026-12-01T00:00:00.000Z")]
+        self.assertEqual(S.absorbed_ids(ps), {})
+        self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps).items()}, {"p1": "p1", "p2": "p2"})
+        self.assertEqual({k: v["id"] for k, v in S.active_by_ref(ps[:1]).items()}, {"p1": "p1", "p2": "p1", "p3": "p1"})
+
+    def _id_herdado(self):
+        """A p1 absorveu a p0, mas o D1 ainda guarda a p0 (queda), num email que já saiu do CRM."""
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p1"}
+        return f
+
+    def test_juncao_recusada_nao_leva_os_ids_herdados(self):
+        f = self._id_herdado()
+        f.fail = lambda m, p, d: (400, {}) if p == "/rest/people/merge" else None
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["uniao_de_pessoas_falhou"], f.row(1)["twenty_person_id"]), (1, "p1"))
+        self.assertEqual((f.people["p1"]["pessoasUnidas"], f.people["p2"]["pessoasUnidas"]), ("p0", ""))
+        f.fail = None
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["pessoasUnidas"], f.row(1)["twenty_person_id"]), ("p1 p0/p1", "p2"))
+
+    def test_forget_com_juncao_interrompida_marca_a_pessoa_certa(self):
+        f = self._id_herdado()
+
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        self.assertEqual(f.people["p2"]["pessoasUnidas"], "p1 p0/p1")
+        f.fail = None
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertEqual(c["pessoas_marcadas_exclusao"], 1)
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
+        self.assertFalse(f.people["p2"].get(S.EXCLUSAO_FIELD_NAME))
+
+    def test_juncao_interrompida_nao_disputa_com_a_que_acontece_depois(self):
+        # A p2 ficou com os ids de uma tentativa que caiu; depois o vínculo mudou de conta, e a p1 foi para a p3.
+        def fake(**extra):
+            f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p9 p1 p0/p1", **extra),
+                           person("p3", "novo@y.com"), links=())
+            self._link(f, self.A, "novo@y.com")
+            f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+            return f
+        f = fake()
+        c, _ = run(f)
+        self.assertEqual((c["pessoas_unidas"], c["ids_de_pessoa_trocados"], f.twenty_writes()), (1, 1, []))
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["pessoasUnidas"], f.people["p3"]["pessoasUnidas"]), ("p9", "p1 p0/p1"))
+        self.assertEqual(S.absorbed_ids(list(f.people.values())), {"p9": "p2", "p1": "p3", "p0": "p3"})
+
+        f = fake(deletedAt="2026-12-20T00:00:00.000Z")  # a da tentativa está na lixeira
+        run(f)
+        run(f, apply=True)
+        self.assertEqual((f.row(1)["twenty_person_id"], S.absorbed_ids(list(f.people.values()))), ("p3", {"p1": "p3", "p0": "p3"}))
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertTrue(f.people["p3"][S.EXCLUSAO_FIELD_NAME])
+
+    def test_simulacao_ignora_tentativa_interrompida_mesmo_relendo_a_pessoa(self):
+        # A p2 guarda a tentativa e é relida depois de a p1 ter ido para a p3 na mesma simulação.
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p1 p0/p1"),
+                       person("p3", "a1@k.com"), person("p4", "colega@y.com", extra=[self.B]), links=())
+        self._link(f, self.A, "a1@k.com")
+        self._link(f, self.B, self.P)
+        c, _ = run(f)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], f.twenty_writes()), (1, 1, []))
+
+    def test_campo_dos_ids_e_criado_uma_vez_e_a_simulacao_so_conta(self):
+        for com_conversao in (False, True):
+            with self.subTest(com_conversao=com_conversao):
+                f = self._fake(person("p1", self.P), person("p2", self.A))
+                if com_conversao:
+                    f.add(1, self.P)
+                c, _ = run(f)
+                self.assertEqual((c["campos_a_criar"], "pessoasUnidas" in f.person_fields), (1, False))
+                run(f, apply=True)
+                self.assertEqual(f.person_fields["pessoasUnidas"]["type"], "TEXT")
+                f.people["p2"] = person("p2", self.B)
+                self._link(f, self.B, self.P)
+                c, _ = run(f, apply=True)
+                self.assertEqual((c["campos_a_criar"], c["pessoas_unidas"]), (0, 1))
+
+    def test_pessoa_que_some_durante_a_rodada_nao_ganha_outra_no_lugar(self):
+        for nome, efeito in (("lixeira", lambda ps: ps["p2"].update(deletedAt="2026-12-25T00:00:00.000Z")),
+                             ("apagada", lambda ps: ps.pop("p2"))):
+            with self.subTest(nome):
+                f = self._fake(person("p1", self.P), person("p2", self.A, extra=["trabalho@k.com"]))
+                f.add(1, "trabalho@k.com")
+
+                def fail(m, p, d):
+                    if m == "GET" and p == "/rest/people/p2":
+                        f.fail = None
+                        efeito(f.people)
+                f.fail = fail
+                c, _ = run(f, apply=True)
+                self.assertEqual((c["pessoas_a_juntar"], c["pessoas_a_criar"], f.convs, len(f.pending())), (1, 0, {}, 1))
+                self.assertEqual(c["pessoa_na_lixeira"], 1 if nome == "lixeira" else 0)  # a da lixeira já alerta agora
+
+    def test_resultado_que_nao_confere_para_a_rodada(self):
+        def sem_somar_emails(f, d):  # um Twenty que apagasse a outra Pessoa sem somar os emails
+            del f.people["p2"]
+
+        def sem_os_ids(f, d):
+            f._merge_people(d)
+            f.people["p1"]["pessoasUnidas"] = None
+        for efeito in (sem_somar_emails, sem_os_ids):
+            with self.subTest(efeito.__name__):
+                f = self._fake(person("p1", self.P), person("p2", self.A))
+
+                def fail(m, p, d):
+                    if p == "/rest/people/merge":
+                        efeito(f, d)
+                        return 200, {"data": {"mergePerson": {}}}
+                f.fail = fail
+                with self.assertRaisesRegex(S.SyncError, "não confere depois da junção"):
+                    run(f, apply=True)
+
+    def test_simulacao_mostra_e_nao_grava(self):
+        f = self._fake(person("p1", self.P, bloqueado=False), person("p2", self.A, bloqueado=True))
+        f.add(1, self.P)
+        f.add(2, self.A)
+        antes = copy.deepcopy(f.people)
+        c, _ = run(f)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], c["pessoas_a_criar"], c["conversoes_a_criar"]), (1, 0, 0, 2))
+        self.assertEqual((f.twenty_writes(), f.d1_writes(), f.people), ([], [], antes))
+
+    def test_quem_nao_uniu_nao_e_tocado(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A), links=())
+        f.add(1, self.P)
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], set(f.people), self._merges(f)), (0, 0, {"p1", "p2"}, []))
+
+    def test_perfil_do_principal_vai_para_a_pessoa_que_ficou(self):
+        f = self._fake(bare_person("p1", self.P), bare_person("p2", self.A))
+        f.add_profile(self.P, name="Ana Souza", role="Diretora")
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["pessoa_ambigua"], c["pessoa_ausente"]), (1, 0, 0))
+        self.assertEqual((f.people["p1"]["name"], f.people["p1"]["jobTitle"]), ({"firstName": "Ana", "lastName": "Souza"}, "Diretora"))
 
 
 if __name__ == "__main__":

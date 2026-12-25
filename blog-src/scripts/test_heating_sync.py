@@ -1615,7 +1615,8 @@ class HeatingSyncTest(unittest.TestCase):
         # (todos os contextos) e em `conversions` antes de apagar o D1, ignorando Pessoas na lixeira e ids nulos.
         f = Fake(
             people=[
-                person("p-site", "novo-site@corp.com", heatingNota=45, heatingFaixa="QUENTE", heatingSinais="x", heatingCalculadoEm=NOW_ISO),
+                # A nota guarda o id de uma Pessoa que saiu numa junção (issue #363).
+                person("p-site", "novo-site@corp.com", pessoasUnidas="p-saiu", heatingNota=45, heatingFaixa="QUENTE", heatingSinais="x", heatingCalculadoEm=NOW_ISO),
                 person("p-curso", "novo-curso@corp.com", heatingNota=30, heatingFaixa="MORNO", heatingSinais="y", heatingCalculadoEm=NOW_ISO),
                 person("p-conv", "novo-conv@corp.com", heatingNota=12, heatingFaixa="FRIO", heatingSinais="z", heatingCalculadoEm=NOW_ISO),
                 person(
@@ -1628,7 +1629,7 @@ class HeatingSyncTest(unittest.TestCase):
         )
         f.db.execute(
             "INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) VALUES "
-            "('site', 'antigo@corp.com', 45, 'quente', '[]', ?, 'p-site'),"
+            "('site', 'antigo@corp.com', 45, 'quente', '[]', ?, 'p-saiu'),"
             "(?, 'antigo@corp.com', 20, 'morno', '[]', ?, 'p-curso')",
             (NOW_ISO, CTX_CURSO, NOW_ISO),
         )
@@ -1950,7 +1951,8 @@ class HeatingSyncTest(unittest.TestCase):
         f = LateRenamedOptoutFake(
             people=[
                 # Mantém nota existente na rodada (had_before=True, não entra em person_clears).
-                person("p-site", "novo-site@corp.com", heatingNota=12, heatingFaixa="FRIO", heatingSinais="Download de material", heatingCalculadoEm=NOW_ISO),
+                # A nota guarda o id de uma Pessoa que saiu numa junção (issue #363).
+                person("p-site", "novo-site@corp.com", pessoasUnidas="p-saiu", heatingNota=12, heatingFaixa="FRIO", heatingSinais="Download de material", heatingCalculadoEm=NOW_ISO),
                 # Ganha nota nova na rodada (entra em person_updates).
                 person("p-curso", "novo-curso@corp.com"),
                 # Mantém nota existente e é achada só pelo twenty_person_id em conversions (sem linha em heating).
@@ -1966,7 +1968,7 @@ class HeatingSyncTest(unittest.TestCase):
         )
         f.db.execute(
             "INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) VALUES "
-            "('site', 'antigo@corp.com', 45, 'quente', '[]', ?, 'p-site'),"
+            "('site', 'antigo@corp.com', 45, 'quente', '[]', ?, 'p-saiu'),"
             "(?, 'antigo@corp.com', 20, 'morno', '[]', ?, 'p-curso')",
             (NOW_ISO, CTX_CURSO, NOW_ISO),
         )

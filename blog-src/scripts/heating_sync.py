@@ -2433,7 +2433,7 @@ def run(
                 person_heating_present = [k for k in PERSON_HEATING_FIELDS if k in meta["person"]]
                 updated_pids = {pid for pid, _ in person_updates}
                 cleared_pids = {pid for pid, _ in person_clears}
-                active_people_by_id = {p["id"]: p for p in people if not p.get("deletedAt")}
+                by_ref = CS.active_by_ref(people)
                 ref_pids_by_email: dict[str, set[str]] = {}
                 for row in (*existing_heating_rows, *raw_convs):
                     raw_em = row.get("email")
@@ -2445,8 +2445,8 @@ def run(
                 for em in late_optout_emails:
                     candidate_people: dict[str, dict] = {p["id"]: p for p in (idx.get(em) or [])}
                     for ref_pid in ref_pids_by_email.get(em, ()):
-                        if ref_pid in active_people_by_id:
-                            candidate_people[ref_pid] = active_people_by_id[ref_pid]
+                        if ref_pid in by_ref:
+                            candidate_people[by_ref[ref_pid]["id"]] = by_ref[ref_pid]
                     for pid, p in candidate_people.items():
                         had_before = any(_filled(p.get(k)) for k in person_heating_present)
                         if pid in updated_pids or (had_before and pid not in cleared_pids):
@@ -2531,12 +2531,12 @@ def optout(
     meta = read_metadata(c)
     all_people = CS.list_records(c, "people")
     persons = list(CS.people_by_email(all_people).get(norm) or [])
-    active_by_id = {p["id"]: p for p in all_people if not p.get("deletedAt")}
+    by_ref = CS.active_by_ref(all_people)
     seen_pids = {p["id"] for p in persons}
     for pid in sorted(ref_pids):
-        if pid not in seen_pids and pid in active_by_id:
-            seen_pids.add(pid)
-            persons.append(active_by_id[pid])
+        if pid in by_ref and by_ref[pid]["id"] not in seen_pids:
+            seen_pids.add(by_ref[pid]["id"])
+            persons.append(by_ref[pid])
     person_heating_present = [k for k in PERSON_HEATING_FIELDS if k in meta["person"]]
     persons_to_clear = [p for p in persons if any(_filled(p.get(k)) for k in person_heating_present)]
 
