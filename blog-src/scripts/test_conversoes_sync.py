@@ -5157,6 +5157,16 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         c, _ = run(f, apply=True)
         self.assertEqual((c["ids_de_pessoa_trocados"], self._pid_heating(f)), (1, ["p1"]))
 
+    def test_queda_e_vinculo_removido_se_corrige_na_proxima_atividade(self):
+        # Limite aceito na #363: sem vínculo e sem nada pendente a rodada não lista as Pessoas, e o id antigo espera.
+        f = self._so_heating()
+        f.db.execute("DELETE FROM conta_email")
+        run(f, apply=True)
+        self.assertEqual(self._pid_heating(f), ["p2"])
+        f.add(1, "novo@y.com")
+        run(f, apply=True)
+        self.assertEqual(self._pid_heating(f), ["p1"])
+
     def test_forget_depois_de_queda_acha_a_pessoa_que_ficou(self):
         f = self._so_heating()
         c, _ = forget(f, "retirado@y.com", apply=True)
