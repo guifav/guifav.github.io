@@ -67,7 +67,7 @@ Contas unidas no site (tabela `conta_email`, issues #304 e #363): antes das conv
   completa campos vazios e apaga DE VEZ as que saem. Fica a que tem o principal da conta em `primaryEmail`; senão, a que o
   tem nos adicionais; senão, a mais antiga. Conta em `pessoas_unidas` as que saem.
 - No merge, `false` é valor preenchido e a Pessoa que fica vence. Por isso ela recebe antes o bloqueio de envio e o email
-  comprovado de qualquer uma, e a última conversão mais recente com o client_id dela. Recebe também, em `pessoasUnidas`,
+  comprovado de qualquer uma, a data da última conversão e o último client_id conhecido, pelo D1. Recebe também, em `pessoasUnidas`,
   os ids das que saem: é por ele que o sync, o --forget e o heating acham a que ficou a partir de um id antigo do D1.
 - Não junta, e conta em `pessoas_a_juntar` para decisão humana: Pessoa cujo email principal não é da conta, com email de
   outra conta, com `exclusaoSolicitadaEm` ou que mudou entre a listagem e a releitura feita logo antes.
@@ -648,12 +648,13 @@ def _unidas(person: dict, existing: set[str]) -> dict[str, str]:
 
 
 def absorbed_ids(people: list[dict]) -> dict[str, str]:
-    """{id de Pessoa que saiu numa junção: id da que ficou}. `people` é a listagem completa, com a lixeira. Duas Pessoas com
-    o mesmo id absorvido (campo mexido à mão) param o comando: escolher uma poderia marcar a remoção na Pessoa errada."""
+    """{id de Pessoa que saiu numa junção: id da que ficou, ativa}. `people` é a listagem completa, com a lixeira. Duas
+    Pessoas ativas com o mesmo id absorvido (campo mexido à mão, ou restaurada da lixeira com uma tentativa interrompida)
+    param o comando: escolher uma poderia marcar a remoção na Pessoa errada."""
     existing = {p["id"] for p in people}
     out: dict[str, str] = {}
     for p in people:
-        for old in _unidas(p, existing):
+        for old in ({} if p.get("deletedAt") else _unidas(p, existing)):
             if out.setdefault(old, p["id"]) != p["id"]:
                 raise SyncError("duas Pessoas têm o mesmo id em pessoasUnidas; corrija o campo no Twenty e rode de novo")
     return out
@@ -662,7 +663,7 @@ def absorbed_ids(people: list[dict]) -> dict[str, str]:
 def active_by_ref(people: list[dict]) -> dict[str, dict]:
     """Pessoas ativas pelo id salvo no D1, que pode ser o de uma Pessoa que saiu numa junção."""
     active = {p["id"]: p for p in people if not p.get("deletedAt")}
-    return {**{old: active[new] for old, new in absorbed_ids(people).items() if new in active}, **active}
+    return {**{old: active[new] for old, new in absorbed_ids(people).items()}, **active}
 
 
 def _option_values(field: dict | None) -> list[str]:
@@ -1525,7 +1526,7 @@ def _can_merge(person: dict, account: set[str], foreign: set[str]) -> bool:
     return owned and not emails & foreign and not _has_exclusao(person)
 
 
-def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str]) -> dict:
+def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str], last_ga: str) -> dict:
     """O que gravar na Pessoa que fica antes de juntar: os ids das que saem, para achar a que ficou por um id antigo, e os
     campos que o merge do Twenty perderia, porque `false` e data antiga contam como preenchidos."""
     entries = [*_unidas(survivor, existing).values(), *(e for p in losers for e in (p["id"], *(f"{x}/{p['id']}" for x in _unidas(p, existing))))]
@@ -1534,12 +1535,21 @@ def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str]) ->
         if survivor.get(k) is not True and any(p.get(k) is True for p in losers):
             out[k] = True
     newest = max([survivor, *losers], key=lambda p: iso_ms(p.get("siteUltimaConversao") or ""))  # empate: a que fica
-    # O client_id é o último conhecido, como no person_patch: conversão mais nova sem ele mantém o que havia.
     if newest is not survivor and (last := iso_ms(newest.get("siteUltimaConversao") or "")):
         out["siteUltimaConversao"] = last
-        if newest.get("siteGaClientId"):
-            out["siteGaClientId"] = newest["siteGaClientId"]
+        last_ga = last_ga or newest.get("siteGaClientId") or ""
+    if last_ga and last_ga != survivor.get("siteGaClientId"):
+        out["siteGaClientId"] = last_ga
     return out
+
+
+def _last_ga_client_id(c: TS.Clients, emails: set[str]) -> str:
+    """client_id da conversão mais recente que tem um, entre as já sincronizadas destes emails. A data da última conversão
+    na Pessoa não diz de qual delas veio o client_id: conversão sem ele mantém o anterior (person_patch)."""
+    part = sorted(emails)[:MARK_CHUNK]
+    rows = c.d1("SELECT ga_client_id AS ga FROM conversions WHERE synced_at IS NOT NULL AND ga_client_id IS NOT NULL "
+                f"AND email IN ({','.join('?' * len(part))}) ORDER BY occurred_at DESC, id DESC LIMIT 1", part)
+    return rows[0]["ga"] if rows and _full(GA_CID, rows[0]["ga"]) else ""
 
 
 def _merge_filled(v) -> bool:
@@ -1569,14 +1579,16 @@ def _write_unidas(c: TS.Clients, person: dict, value: str) -> None:
     person[UNIDAS_FIELD_NAME] = value
 
 
-def _drop_unfinished_merges(c: TS.Clients, people: list[dict]) -> None:
+def _drop_unfinished_merges(c: TS.Clients, people: list[dict], *, apply: bool) -> None:
     """Tira de `pessoasUnidas` as entradas de uma junção que não aconteceu (a rodada caiu antes do merge): se aquela Pessoa
     fosse juntada depois a outra, duas diriam que a absorveram."""
     existing = {p["id"] for p in people}
     for p in people:
         value = " ".join(_unidas(p, existing).values())
         if not p.get("deletedAt") and value != " ".join(str(p.get(UNIDAS_FIELD_NAME) or "").split()):
-            _write_unidas(c, p, value)
+            if apply:
+                _write_unidas(c, p, value)
+            p[UNIDAS_FIELD_NAME] = value
 
 
 def _merge_account_people(
@@ -1587,9 +1599,9 @@ def _merge_account_people(
     survivor = _pick_survivor(principal, people)
     losers = [p for p in people if p["id"] != survivor["id"]]
     loser_ids = [p["id"] for p in losers]
-    patch = _preserved_fields(survivor, losers, existing)
     unidas_before = " ".join(_unidas(survivor, existing).values())
     want_emails = {e for p in people for e in TS._emails(p)}
+    patch = _preserved_fields(survivor, losers, existing, _last_ga_client_id(c, want_emails))
     if not apply:
         counts["pessoas_unidas"] += len(losers)
         return {**_simulated_merge(survivor, losers), **patch}, loser_ids
@@ -1732,8 +1744,8 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         trashed_account_emails: set[str] = set()
         ambiguous_account_emails: set[str] = set()
         unidas_field_missing = 0
-        if apply and people:
-            _drop_unfinished_merges(c, people)
+        if people:
+            _drop_unfinished_merges(c, people, apply=apply)
         for princ, acc_emails in accounts.items():
             if any(em in trashed and not idx.get(em) for em in acc_emails):
                 trashed_account_emails.update(acc_emails)
@@ -1751,6 +1763,10 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                 # que mudou entra no índice, para as conversões e os perfis não irem para quem já não tem o email.
                 listed = {p["id"]: _emails_key(p) for p in active_persons}
                 fresh = {i: _read_record_by_id(c, "people", "person", i, "reler pessoa antes de juntar") for i in listed}
+                if not apply:  # a simulação não limpou o campo no Twenty
+                    for p in active_persons:
+                        if fresh[p["id"]] is not None:
+                            fresh[p["id"]][UNIDAS_FIELD_NAME] = p.get(UNIDAS_FIELD_NAME)
                 people = [fresh.get(p["id"], p) for p in people if fresh.get(p["id"], p) is not None]
                 idx, trashed = people_by_email(people), trashed_emails(people)
                 same = all(f is not None and not f.get("deletedAt") and _emails_key(f) == listed[i] for i, f in fresh.items())

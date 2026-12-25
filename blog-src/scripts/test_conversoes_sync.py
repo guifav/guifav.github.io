@@ -5179,6 +5179,15 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
 
     def test_client_id_e_data_ficam_como_se_tudo_fosse_da_mesma_pessoa(self):
         velho, novo = "2026-12-01T00:00:00.000Z", "2026-12-20T00:00:00.000Z"
+        # Com o histórico no D1: a p1 tem 01/12 (1.1) e 20/12 (sem client_id); a p2, 10/12 (2.2).
+        f = self._fake(person("p1", self.P, siteUltimaConversao=novo, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"))
+        for n, em, quando, ga in ((1, self.P, velho, "1.1"), (2, self.A, "2026-12-10T00:00:00.000Z", "2.2"), (3, self.P, novo, None)):
+            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id="p1")
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
+
+        # Sem histórico no D1, pelos campos das Pessoas.
         for ga_velho, ga_novo in (("1.1", None), (None, "2.2"), ("1.1", "2.2"), (None, None)):
             linhas = [{"when": velho, "ga": ga_velho, "id": "a", "interests": {}, "verified": True},
                       {"when": novo, "ga": ga_novo, "id": "b", "interests": {}, "verified": True}]
@@ -5250,12 +5259,34 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
 
     def test_juncao_interrompida_nao_disputa_com_a_que_acontece_depois(self):
         # A p2 ficou com os ids de uma tentativa que caiu; depois o vínculo mudou de conta, e a p1 foi para a p3.
-        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p9 p1 p0/p1"),
-                       person("p3", "novo@y.com"), links=())
-        self._link(f, self.A, "novo@y.com")
+        def fake(**extra):
+            f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p9 p1 p0/p1", **extra),
+                           person("p3", "novo@y.com"), links=())
+            self._link(f, self.A, "novo@y.com")
+            f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+            return f
+        f = fake()
+        c, _ = run(f)
+        self.assertEqual((c["pessoas_unidas"], c["ids_de_pessoa_trocados"], f.twenty_writes()), (1, 1, []))
         run(f, apply=True)
         self.assertEqual((f.people["p2"]["pessoasUnidas"], f.people["p3"]["pessoasUnidas"]), ("p9", "p1 p0/p1"))
         self.assertEqual(S.absorbed_ids(list(f.people.values())), {"p9": "p2", "p1": "p3", "p0": "p3"})
+
+        f = fake(deletedAt="2026-12-20T00:00:00.000Z")  # a da tentativa está na lixeira
+        run(f)
+        run(f, apply=True)
+        self.assertEqual((f.row(1)["twenty_person_id"], S.absorbed_ids(list(f.people.values()))), ("p3", {"p1": "p3", "p0": "p3"}))
+        c, _ = forget(f, "retirado@y.com", apply=True)
+        self.assertTrue(f.people["p3"][S.EXCLUSAO_FIELD_NAME])
+
+    def test_simulacao_ignora_tentativa_interrompida_mesmo_relendo_a_pessoa(self):
+        # A p2 guarda a tentativa e é relida depois de a p1 ter ido para a p3 na mesma simulação.
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0"), person("p2", self.P, pessoasUnidas="p1 p0/p1"),
+                       person("p3", "a1@k.com"), person("p4", "colega@y.com", extra=[self.B]), links=())
+        self._link(f, self.A, "a1@k.com")
+        self._link(f, self.B, self.P)
+        c, _ = run(f)
+        self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], f.twenty_writes()), (1, 1, []))
 
     def test_campo_dos_ids_e_criado_uma_vez_e_a_simulacao_so_conta(self):
         for com_conversao in (False, True):
