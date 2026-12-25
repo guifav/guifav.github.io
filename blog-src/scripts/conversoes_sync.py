@@ -648,9 +648,15 @@ def _unidas(person: dict, existing: set[str]) -> dict[str, str]:
 
 
 def absorbed_ids(people: list[dict]) -> dict[str, str]:
-    """{id de Pessoa que saiu numa junção: id da que ficou}. `people` é a listagem completa, com a lixeira."""
+    """{id de Pessoa que saiu numa junção: id da que ficou}. `people` é a listagem completa, com a lixeira. Duas Pessoas com
+    o mesmo id absorvido (campo mexido à mão) param o comando: escolher uma poderia marcar a remoção na Pessoa errada."""
     existing = {p["id"] for p in people}
-    return {old: p["id"] for p in people for old in _unidas(p, existing)}
+    out: dict[str, str] = {}
+    for p in people:
+        for old in _unidas(p, existing):
+            if out.setdefault(old, p["id"]) != p["id"]:
+                raise SyncError("duas Pessoas têm o mesmo id em pessoasUnidas; corrija o campo no Twenty e rode de novo")
+    return out
 
 
 def active_by_ref(people: list[dict]) -> dict[str, dict]:
@@ -1528,6 +1534,7 @@ def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str]) ->
         if survivor.get(k) is not True and any(p.get(k) is True for p in losers):
             out[k] = True
     newest = max([survivor, *losers], key=lambda p: iso_ms(p.get("siteUltimaConversao") or ""))  # empate: a que fica
+    # O client_id é o último conhecido, como no person_patch: conversão mais nova sem ele mantém o que havia.
     if newest is not survivor and (last := iso_ms(newest.get("siteUltimaConversao") or "")):
         out["siteUltimaConversao"] = last
         if newest.get("siteGaClientId"):

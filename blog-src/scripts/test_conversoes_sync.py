@@ -5177,6 +5177,29 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         self.assertEqual(c["pessoas_marcadas_exclusao"], 1)
         self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
 
+    def test_client_id_e_data_ficam_como_se_tudo_fosse_da_mesma_pessoa(self):
+        velho, novo = "2026-12-01T00:00:00.000Z", "2026-12-20T00:00:00.000Z"
+        for ga_velho, ga_novo in (("1.1", None), (None, "2.2"), ("1.1", "2.2"), (None, None)):
+            linhas = [{"when": velho, "ga": ga_velho, "id": "a", "interests": {}, "verified": True},
+                      {"when": novo, "ga": ga_novo, "id": "b", "interests": {}, "verified": True}]
+            uma_so = S.person_patch(None, linhas[:1])
+            uma_so.update(S.person_patch(uma_so, linhas[1:]))
+            for da_que_fica, da_que_sai in (linhas, linhas[::-1]):
+                with self.subTest(ga_velho=ga_velho, ga_novo=ga_novo, fica=da_que_fica["when"]):
+                    f = self._fake(*(person(pid, em, siteUltimaConversao=r["when"], siteGaClientId=r["ga"])
+                                     for pid, em, r in (("p1", self.P, da_que_fica), ("p2", self.A, da_que_sai))))
+                    run(f, apply=True)
+                    self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"].get("siteGaClientId")),
+                                     (uma_so["siteUltimaConversao"], uma_so.get("siteGaClientId")))
+
+    def test_id_disputado_por_duas_pessoas_para_o_comando(self):
+        f = self._fake(person("p1", self.P, pessoasUnidas="p0"), person("p2", "fora@y.com", pessoasUnidas="p0"))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p0")
+        for comando in (lambda: run(f, apply=True), lambda: forget(f, "retirado@y.com", apply=True)):
+            with self.assertRaisesRegex(S.SyncError, "o mesmo id em pessoasUnidas"):
+                comando()
+        self.assertEqual(f.row(1)["twenty_person_id"], "p0")
+
     def test_ids_unidos_acumulam_e_sobrevivem_a_outra_juncao(self):
         f = self._fake(person("p0", self.P), person("p1", self.A, pessoasUnidas="p7 p8"), person("p2", self.B), links=(self.A, self.B))
         f.add(1, "velho@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p7")
