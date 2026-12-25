@@ -1537,20 +1537,24 @@ def _preserved_fields(survivor: dict, losers: list[dict], existing: set[str], la
     newest = max([survivor, *losers], key=lambda p: iso_ms(p.get("siteUltimaConversao") or ""))  # empate: a que fica
     if newest is not survivor and (last := iso_ms(newest.get("siteUltimaConversao") or "")):
         out["siteUltimaConversao"] = last
-        last_ga = last_ga or newest.get("siteGaClientId") or ""
+    if not last_ga:  # sem histórico no D1: o da Pessoa com a conversão mais recente entre as que têm client_id
+        with_ga = [p for p in [survivor, *losers] if p.get("siteGaClientId")]
+        last_ga = max(with_ga, key=lambda p: iso_ms(p.get("siteUltimaConversao") or ""))["siteGaClientId"] if with_ga else ""
     if last_ga and last_ga != survivor.get("siteGaClientId"):
         out["siteGaClientId"] = last_ga
     return out
 
 
 def _last_ga_client_id(c: TS.Clients, emails: set[str], pids: list[str]) -> str:
-    """client_id da conversão mais recente que tem um, entre as já sincronizadas destes emails e destas Pessoas. A data da última conversão
-    na Pessoa não diz de qual delas veio o client_id: conversão sem ele mantém o anterior (person_patch)."""
-    part = sorted(emails)[:MARK_CHUNK]
-    rows = c.d1("SELECT ga_client_id AS ga FROM conversions WHERE synced_at IS NOT NULL AND ga_client_id IS NOT NULL "
-                f"AND (email IN ({','.join('?' * len(part))}) OR twenty_person_id IN ({','.join('?' * len(pids))})) "
-                "ORDER BY occurred_at DESC, id DESC LIMIT 1", [*part, *pids])
-    return rows[0]["ga"] if rows and _full(GA_CID, rows[0]["ga"]) else ""
+    """client_id da conversão mais recente que tem um, entre as já sincronizadas destes emails e destas Pessoas. A data da
+    última conversão na Pessoa não diz de qual delas veio o client_id: conversão sem ele mantém o anterior (person_patch)."""
+    found = []
+    for col, values in (("email", sorted(emails)), ("twenty_person_id", pids)):
+        for i in range(0, len(values), MARK_CHUNK):
+            part = values[i:i + MARK_CHUNK]
+            found += c.d1("SELECT occurred_at, id, ga_client_id AS ga FROM conversions WHERE synced_at IS NOT NULL AND ga_client_id "
+                          f"IS NOT NULL AND {col} IN ({','.join('?' * len(part))}) ORDER BY occurred_at DESC, id DESC LIMIT 1", part)
+    return max(((iso_ms(r["occurred_at"]), r["id"], r["ga"]) for r in found if _full(GA_CID, r["ga"])), default=("", "", ""))[2]
 
 
 def _merge_filled(v) -> bool:
@@ -1602,7 +1606,8 @@ def _merge_account_people(
     loser_ids = [p["id"] for p in losers]
     unidas_before = " ".join(_unidas(survivor, existing).values())
     want_emails = {e for p in people for e in TS._emails(p)}
-    patch = _preserved_fields(survivor, losers, existing, _last_ga_client_id(c, want_emails, [p["id"] for p in people]))
+    pids = [x for p in people for x in (p["id"], *_unidas(p, existing))]
+    patch = _preserved_fields(survivor, losers, existing, _last_ga_client_id(c, want_emails, pids))
     if not apply:
         counts["pessoas_unidas"] += len(losers)
         return {**_simulated_merge(survivor, losers), **patch}, loser_ids

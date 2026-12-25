@@ -5183,7 +5183,7 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f = self._fake(person("p1", self.P, siteUltimaConversao=novo, siteGaClientId="1.1"),
                        person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"))
         for n, em, quando, ga in ((1, self.P, velho, "1.1"), (2, self.A, "2026-12-10T00:00:00.000Z", "2.2"), (3, self.P, novo, None)):
-            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id="p1")
+            f.add(n, em, when=quando, synced=novo, ga=ga)  # sem o id da Pessoa: só o email liga a linha
         run(f, apply=True)
         self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
 
@@ -5197,7 +5197,21 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         run(f, apply=True)
         self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
 
-        # Sem histórico no D1, pelos campos das Pessoas.
+        # A conversão com o último client_id ainda aponta no D1 para a p0, que a p1 absorveu antes de uma queda.
+        f = self._fake(person("p1", self.A, pessoasUnidas="p0", siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p2", self.P, siteUltimaConversao=novo, siteGaClientId="1.1"))
+        for n, em, quando, ga, pid in ((1, "retirado@y.com", "2026-12-10T00:00:00.000Z", "2.2", "p0"),
+                                       (2, self.P, velho, "1.1", "p2"), (3, self.P, novo, None, "p2")):
+            f.add(n, em, when=quando, synced=novo, ga=ga, twenty_person_id=pid)
+        run(f, apply=True)
+        self.assertEqual((f.people["p2"]["siteUltimaConversao"], f.people["p2"]["siteGaClientId"]), (novo, "2.2"))
+
+        # Sem histórico no D1, pelos campos das Pessoas: três datas, e a mais recente sem client_id.
+        f = self._fake(person("p1", self.P, siteUltimaConversao=velho, siteGaClientId="1.1"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-10T00:00:00.000Z", siteGaClientId="2.2"),
+                       person("p3", self.B, siteUltimaConversao=novo), links=(self.A, self.B))
+        run(f, apply=True)
+        self.assertEqual((f.people["p1"]["siteUltimaConversao"], f.people["p1"]["siteGaClientId"]), (novo, "2.2"))
         for ga_velho, ga_novo in (("1.1", None), (None, "2.2"), ("1.1", "2.2"), (None, None)):
             linhas = [{"when": velho, "ga": ga_velho, "id": "a", "interests": {}, "verified": True},
                       {"when": novo, "ga": ga_novo, "id": "b", "interests": {}, "verified": True}]
