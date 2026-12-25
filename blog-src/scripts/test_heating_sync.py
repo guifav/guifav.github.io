@@ -4709,12 +4709,16 @@ class EmailRetiradoDoCrmTest(unittest.TestCase):
                 self.assertIsNone(f.people["p1"]["heatingNota"])
 
     def test_vence_a_maior_nota_entre_o_email_atual_e_o_retirado(self):
-        f = self._fake(person("p1", "novo@corp.com"))
-        f.add_event("r1", "novo@corp.com", "email_respondido", source="resposta", ref=None)
-        run_job(f, apply=True)
-        notas = {em: r["score"] for (_c, em), r in f.heating_rows().items()}
-        self.assertGreater(notas["novo@corp.com"], notas[self.VELHO])
-        self.assertEqual(f.people["p1"]["heatingNota"], notas["novo@corp.com"])
+        atual = "novo@corp.com"
+        for maior, menor in ((atual, self.VELHO), (self.VELHO, atual)):
+            with self.subTest(maior):
+                f = self._fake(person("p1", atual))
+                f.add_conv(2, atual, action="material_download", material="planilha-custos-ia", when=ago(days=1))
+                f.add_event("r1", maior, "email_respondido", source="resposta", ref=None)
+                run_job(f, apply=True)
+                notas = {em: r["score"] for (_c, em), r in f.heating_rows().items()}
+                self.assertGreater(notas[maior], notas[menor])
+                self.assertEqual(f.people["p1"]["heatingNota"], notas[maior])
 
     def test_usa_a_conversao_mais_recente_quando_heating_nao_tem_o_id(self):
         f = self._fake(person("p1", "a@corp.com"), person("p2", "b@corp.com"), pid=None, conv_pid="p1")
