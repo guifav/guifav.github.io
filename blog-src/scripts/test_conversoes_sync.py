@@ -350,6 +350,12 @@ class Fake:
                 prim = self.people[keep]["emails"]["primaryEmail"] or next(v["primaryEmail"] for v in vals if v["primaryEmail"])
                 todos = [e for v in vals for e in [v["primaryEmail"], *(v["additionalEmails"] or [])] if e]
                 out[k] = {"primaryEmail": prim, "additionalEmails": [e for e in dict.fromkeys(todos) if e != prim] or None}
+            elif k in ("phones", "linkedinLink"):  # PHONES e LINKS: principal da prioritária, os outros nos adicionais
+                campo, extras, chave = (("primaryPhoneNumber", "additionalPhones", "number") if k == "phones"
+                                        else ("primaryLinkUrl", "secondaryLinks", "url"))
+                dono = self.people[keep][k] if filled((self.people[keep].get(k) or {}).get(campo)) else vals[0]
+                itens = [x for v in vals for x in [{chave: v[campo]}, *(v.get(extras) or [])] if x[chave]]
+                out[k] = {**dono, extras: list({x[chave]: x for x in itens if x[chave] != dono[campo]}.values()) or None}
             elif isinstance(vals[0], list):
                 out[k] = list(dict.fromkeys(x for v in vals for x in v))
             else:
@@ -4975,14 +4981,61 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
             f.fail = fail
         for nome, efeito, restam in (
             ("trocou de email", lambda ps: ps["p2"].update(emails={"primaryEmail": self.A, "additionalEmails": ["x@y.com"]}), 2),
+            ("trocou o principal pelo adicional", lambda ps: ps["p2"].update(
+                emails={"primaryEmail": "b@y.com", "additionalEmails": [self.A]}), 2),
             ("foi para a lixeira", lambda ps: ps["p2"].update(deletedAt="2026-12-25T00:00:00.000Z"), 1),
             ("foi apagada", lambda ps: ps.pop("p2"), 1),
             ("pediu remoção", lambda ps: ps["p2"].update({S.EXCLUSAO_FIELD_NAME: "2026-12-25T00:00:00.000Z"}), 2),
         ):
             with self.subTest(nome):
-                f = self._fake(person("p1", self.P), person("p2", self.A))
+                f = self._fake(person("p1", self.P), person("p2", self.A, extra=[self.B]), links=(self.A, self.B))
                 muda(f, efeito)
                 self._not_merged(f, restam)
+
+    def test_conversao_nao_vai_para_quem_perdeu_o_email_durante_a_rodada(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, self.A)
+
+        def fail(m, p, d):
+            if m == "GET" and p == "/rest/people/p2":
+                f.fail = None
+                f.people["p2"]["emails"] = {"primaryEmail": "colega@y.com", "additionalEmails": []}
+        f.fail = fail
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_a_juntar"], c["pessoas_a_criar"], f.convs, len(f.pending())), (1, 0, {}, 1))
+        run(f, apply=True)  # na rodada seguinte o email vai para a p1, e a conversão também
+        self.assertEqual([cv["pessoaId"] for cv in f.convs.values()], ["p1"])
+        self.assertEqual(f.row(1)["twenty_person_id"], "p1")
+
+    def test_recusa_nao_faz_a_ultima_conversao_andar_para_tras(self):
+        f = self._fake(person("p1", self.P, siteUltimaConversao="2026-12-01T00:00:00.000Z"),
+                       person("p2", self.A, siteUltimaConversao="2026-12-20T00:00:00.000Z"))
+        f.add(1, self.P, when="2026-12-10T00:00:00.000Z")
+        f.fail = lambda m, p, d: (400, {}) if p == "/rest/people/merge" else None
+        c, _ = run(f, apply=True)
+        self.assertEqual(c["uniao_de_pessoas_falhou"], 1)
+        self.assertEqual(f.people["p1"]["siteUltimaConversao"], "2026-12-20T00:00:00.000Z")
+
+    def test_simulacao_preve_o_mesmo_que_a_gravacao(self):
+        def fake():
+            f = self._fake(
+                bare_person("p1", self.P, bloqueado=False, siteInteresses=["CUSTO_IA"], phones={"primaryPhoneNumber": "1"},
+                            linkedinLink={"primaryLinkUrl": "u1"}),
+                person("p2", self.A, siteInteresses=["EXPERT_INSIGHTS"], bloqueado=True, phones={"primaryPhoneNumber": "2"},
+                       linkedinLink={"primaryLinkUrl": "u2"}, siteUltimaConversao="2026-12-20T00:00:00.000Z",
+                       siteEmailComprovado=True))
+            f.add_profile(self.P, name="Ana Souza", role="Diretora")  # a p2 já tem outro nome e cargo: conflito
+            f.add(1, self.A, interests=(EXPERT,))  # nada a mudar na Pessoa: a união já traz tudo
+            return f
+        sim, real = fake(), fake()
+        c_sim, _ = run(sim)
+        c_real, _ = run(real, apply=True)
+        ignora = {"linhas_marcadas", "objeto_a_criar", "campos_a_criar", "opcoes_a_criar"}
+        self.assertEqual({k: v for k, v in c_sim.items() if k not in ignora}, {k: v for k, v in c_real.items() if k not in ignora})
+        self.assertEqual((c_sim["conflito_perfil_crm"], c_sim["perfis_a_atualizar"], c_sim["pessoas_a_atualizar"]), (2, 0, 0))
+        p = real.people["p1"]
+        self.assertEqual((p["phones"]["primaryPhoneNumber"], p["phones"]["additionalPhones"]), ("1", [{"number": "2"}]))
+        self.assertEqual((p["linkedinLink"]["primaryLinkUrl"], p["linkedinLink"]["secondaryLinks"]), ("u1", [{"url": "u2"}]))
 
     def test_bloqueio_marcado_depois_da_listagem_vale(self):
         f = self._fake(person("p1", self.P, bloqueado=False), person("p2", self.A, bloqueado=False))
@@ -5073,6 +5126,16 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f.add(1, self.A, synced="2026-12-01T00:00:00.000Z", twenty_person_id="p5")
         c, _ = run(f, apply=True)
         self.assertEqual((c["ids_de_pessoa_trocados"], f.row(1)["twenty_person_id"]), (0, "p5"))
+
+    def test_forget_depois_de_queda_acha_a_pessoa_que_ficou(self):
+        # O email já saiu da p2, e a rodada caiu entre o merge e o D1: o id salvo é de uma Pessoa que não existe mais.
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")
+        f.convs["c1"] = {"id": "c1", "eventoId": hexid(1), "pessoaId": "p2"}
+        f._merge_people({"ids": ["p1", "p2"], "conflictPriorityIndex": 0})
+        c = forget(f, "retirado@y.com", apply=True)[0]
+        self.assertEqual((c["pessoas_marcadas_exclusao"], c["exclusao_sem_pessoa"]), (1, 0))
+        self.assertTrue(f.people["p1"][S.EXCLUSAO_FIELD_NAME])
 
     def test_resultado_que_nao_confere_para_a_rodada(self):
         f = self._fake(person("p1", self.P), person("p2", self.A))

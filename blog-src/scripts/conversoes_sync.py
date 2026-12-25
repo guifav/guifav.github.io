@@ -1471,6 +1471,10 @@ def _pick_survivor(principal: str, people: list[dict]) -> dict:
     return min(people, key=key)
 
 
+def _emails_key(p: dict) -> tuple[str, list[str]]:
+    return ((p.get("emails") or {}).get("primaryEmail") or "").strip().lower(), TS._emails(p)
+
+
 def _can_merge(person: dict, account: set[str], foreign: set[str]) -> bool:
     """Só junta Pessoa que é claramente da conta (issue #363)."""
     prim = ((person.get("emails") or {}).get("primaryEmail") or "").strip().lower()
@@ -1493,34 +1497,46 @@ def _preserved_fields(survivor: dict, losers: list[dict]) -> dict:
     return out
 
 
+def _merge_filled(v) -> bool:
+    """O `hasRecordFieldValue` do Twenty 2.32: `false` e zero contam como preenchidos."""
+    if isinstance(v, dict):
+        return any(_merge_filled(x) for x in v.values())
+    return bool(v.strip()) if isinstance(v, str) else bool(v) if isinstance(v, list) else v is not None
+
+
+def _simulated_merge(survivor: dict, losers: list[dict]) -> dict:
+    """A Pessoa como o merge do Twenty a deixaria, nos campos que o resto da rodada lê."""
+    out = dict(survivor)
+    for p in losers:
+        for k, v in p.items():
+            if isinstance(out.get(k), list) and isinstance(v, list):
+                out[k] = list(dict.fromkeys([*out[k], *v])) if all(isinstance(x, str) for x in [*out[k], *v]) else out[k]
+            elif not _merge_filled(out.get(k)):
+                out[k] = v
+    prim = (out.get("emails") or {}).get("primaryEmail") or ""
+    emails = {e for p in [survivor, *losers] for e in TS._emails(p)}
+    out["emails"] = {"primaryEmail": prim, "additionalEmails": sorted(emails - {prim.strip().lower()})}
+    return out
+
+
 def _merge_account_people(
-    c: TS.Clients, principal: str, account: set[str], foreign: set[str], listed: list[dict], counts: Counter, *, apply: bool,
+    c: TS.Clients, principal: str, people: list[dict], counts: Counter, *, apply: bool,
 ) -> tuple[dict, list[str]] | None:
-    """Junta as Pessoas de uma conta unida. Devolve (Pessoa que ficou, ids que saíram), ou None se nada foi juntado."""
-    # O merge apaga de vez: decide sobre a Pessoa relida agora, não sobre a listagem do começo da rodada.
-    fresh = [_read_record_by_id(c, "people", "person", p["id"], "reler pessoa antes de juntar") for p in listed]
-    if any(
-        f is None or f.get("deletedAt") or TS._emails(f) != TS._emails(p) or not _can_merge(f, account, foreign)
-        for f, p in zip(fresh, listed)
-    ):
-        counts["pessoas_a_juntar"] += 1
-        return None
-    survivor = _pick_survivor(principal, fresh)
-    losers = [p for p in fresh if p["id"] != survivor["id"]]
+    """Junta as Pessoas de uma conta unida, já relidas. Devolve (Pessoa que ficou, ids que saíram), ou None se o Twenty
+    recusou."""
+    survivor = _pick_survivor(principal, people)
+    losers = [p for p in people if p["id"] != survivor["id"]]
     loser_ids = [p["id"] for p in losers]
     patch = _preserved_fields(survivor, losers)
-    want_emails = {e for p in fresh for e in TS._emails(p)}
+    want_emails = {e for p in people for e in TS._emails(p)}
     if not apply:
-        emails = survivor.get("emails") or {}
-        prim = emails.get("primaryEmail") or ""
-        merged = {**survivor, **patch,
-                  "emails": {"primaryEmail": prim, "additionalEmails": sorted(want_emails - {prim.strip().lower()})}}
         counts["pessoas_unidas"] += len(losers)
-        return merged, loser_ids
+        return {**_simulated_merge(survivor, losers), **patch}, loser_ids
 
     sid = survivor["id"]
     if patch:
         c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(sid)}", patch, op="preservar campos antes de juntar")
+        survivor.update(patch)  # se o merge for recusado, o resto da rodada parte do que está gravado
     try:
         c.twenty("PATCH", "/rest/people/merge", {"ids": [sid, *loser_ids], "conflictPriorityIndex": 0}, op="juntar pessoas")
     except SyncError:
@@ -1530,7 +1546,7 @@ def _merge_account_people(
             return None
     merged = _read_record_by_id(c, "people", "person", sid, "conferir pessoa que ficou")
     if merged is None or not want_emails <= set(TS._emails(merged)) or (
-        any(p.get("bloqueado") is True for p in fresh) and merged.get("bloqueado") is not True
+        any(p.get("bloqueado") is True for p in people) and merged.get("bloqueado") is not True
     ):
         raise SyncError("a Pessoa que ficou não confere depois da junção")
     counts["pessoas_unidas"] += len(losers)
@@ -1677,7 +1693,18 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                         active_persons.append(p)
             if len(active_persons) >= 2:
                 foreign = {em for other, ems in accounts.items() if other != princ for em in ems}
-                done = _merge_account_people(c, princ, set(acc_emails), foreign, active_persons, counts, apply=apply)
+                # O merge apaga de vez: decide sobre as Pessoas relidas agora, não sobre a listagem do começo da rodada. O
+                # que mudou entra no índice, para as conversões e os perfis não irem para quem já não tem o email.
+                listed = {p["id"]: _emails_key(p) for p in active_persons}
+                fresh = {i: _read_record_by_id(c, "people", "person", i, "reler pessoa antes de juntar") for i in listed}
+                people = [fresh.get(p["id"], p) for p in people if fresh.get(p["id"], p) is not None]
+                idx = people_by_email(people)
+                same = all(f is not None and not f.get("deletedAt") and _emails_key(f) == listed[i] for i, f in fresh.items())
+                if not same or not all(_can_merge(f, set(acc_emails), foreign) for f in fresh.values()):
+                    counts["pessoas_a_juntar"] += 1
+                    ambiguous_account_emails.update(acc_emails)
+                    continue
+                done = _merge_account_people(c, princ, list(fresh.values()), counts, apply=apply)
                 if done is None:
                     ambiguous_account_emails.update(acc_emails)
                     continue
@@ -2518,6 +2545,12 @@ def forget(
             seen_pids.add(pid)
             target_persons.append(active_by_id[pid])
     convs = [x for x in list_records(c, PLURAL) if x.get("eventoId") in ids] if meta["conv_id"] else []
+    # A Pessoa ligada à Conversão no CRM: se o sync caiu entre juntar Pessoas e trocar os ids no D1 (issue #363), o id
+    # salvo é de uma Pessoa que não existe mais, e só esta relação aponta para a que ficou.
+    for pid in sorted({x.get("pessoaId") or "" for x in convs}):
+        if pid not in seen_pids and pid in active_by_id:
+            seen_pids.add(pid)
+            target_persons.append(active_by_id[pid])
     heating_fields = [k for k in HEATING_PERSON_FIELDS if k in meta["person"]]
     to_clear = [p for p in target_persons if any(_filled(p.get(k)) for k in heating_fields)]
     to_mark_exclusao = [p for p in target_persons if not _has_exclusao(p)]
