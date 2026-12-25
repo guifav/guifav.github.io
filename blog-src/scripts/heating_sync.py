@@ -2060,10 +2060,18 @@ def run(
         if isinstance(row.get("email"), str) and CS._full(CS.TWENTY_PERSON_ID, row.get("twenty_person_id")):
             saved_pids.setdefault(row["email"].strip().lower(), []).append(row["twenty_person_id"])
 
-    def saved_person(email: str) -> dict | None:
-        """Pessoa pelos ids salvos do email: a primeira ativa ou, sem nenhuma, a que está na lixeira."""
-        pids = saved_pids.get(email, ())
-        return next((d[pid] for d in (by_ref, people_by_id) for pid in pids if pid in d), None)
+    in_trash = [p for p in people if p.get("deletedAt")]
+    trashed_refs = {p["id"] for p in in_trash} | {old for p in in_trash for old in CS._unidas(p, set(people_by_id))}
+
+    def saved_ref(email: str) -> tuple[str | None, dict | None]:
+        """(id a manter em `heating`, Pessoa ativa) pelo primeiro id salvo que ainda leva a alguém. Se leva a uma Pessoa da
+        lixeira, direto ou por junção, o id fica como está e não há Pessoa ativa."""
+        for pid in saved_pids.get(email, ()):
+            if pid in by_ref:
+                return by_ref[pid]["id"], by_ref[pid]
+            if pid in trashed_refs:
+                return pid, None
+        return None, None
 
     trashed_seen: set[str] = set()
     account_trashed_emails: set[str] = set()
@@ -2105,6 +2113,8 @@ def run(
                 people_to_create[email]["name"] = name_obj
 
     counts["pessoas_criadas"] = len(people_to_create)
+    # A Pessoa nova já nasce com os outros emails da conta.
+    new_person_emails = {em for email in people_to_create for em in accounts.get(email, [email])} | set(people_to_create)
 
     # 4b) Nota do site por Pessoa existente (se uma Pessoa tem mais de um email com nota site, vence a maior nota).
     site_want_by_person: dict[str, dict] = {}
@@ -2119,7 +2129,7 @@ def run(
         persons = idx.get(email) or []
         if persons:
             want_site(persons[0], email, h)
-        elif email in people_to_create:
+        elif email in new_person_emails:
             # Pessoa será criada pelo curso nesta rodada e já nasce com os campos heating* do site.
             pass
         elif email in trashed:
@@ -2128,12 +2138,12 @@ def run(
             sem_pessoa_emails.add(email)
     # O email saiu do CRM: a nota vai para a Pessoa do id salvo (#365).
     for email in sorted(sem_pessoa_emails):
-        p = saved_person(email)
-        if p is not None and not p.get("deletedAt") and not CS._has_exclusao(p):
+        _pid, p = saved_ref(email)
+        if p is not None and not CS._has_exclusao(p):
             sem_pessoa_emails.discard(email)
             want_site(p, email, site_scores[email])
     counts["emails_pelo_id_salvo"] = len({
-        em for _ctx, em in heating_by_ctx_email if not idx.get(em) and em not in people_to_create and saved_person(em)
+        em for _ctx, em in heating_by_ctx_email if not idx.get(em) and em not in new_person_emails and saved_ref(em)[0]
     })
 
     counts["sem_pessoa"] = len(sem_pessoa_emails)
@@ -2276,7 +2286,7 @@ def run(
         need_person_schema = bool(
             person_updates
             or person_clears
-            or any(e in site_scores for e in people_to_create)
+            or any(e in site_scores for e in new_person_emails)
         )
         need_enroll_schema = bool(enrolls_to_create or enrolls_to_update or enrolls_to_relink or cursos_updates)
         if need_person_schema or need_enroll_schema:
@@ -2291,8 +2301,9 @@ def run(
                 body["name"] = info["name"]
             if email in cursos_by_new_email:
                 body[PERSON_CURSOS_FIELD] = _cursos_da_pessoa(cursos_by_new_email[email], meta["person"][PERSON_CURSOS_FIELD])
-            if email in site_scores:
-                h = site_scores[email]
+            scored = [em for em in (email, *add_emails) if em in site_scores]
+            if scored:
+                h = site_scores[max(scored, key=lambda em: (site_scores[em]["score"], em))]
                 body.update({
                     "heatingNota": h["score"],
                     "heatingFaixa": h["band"].upper(),
@@ -2300,7 +2311,7 @@ def run(
                     "heatingCalculadoEm": now_iso,
                 })
             res = c.twenty("POST", "/rest/people", body, op="criar pessoa")
-            created_pid_by_email[email] = res["data"]["createPerson"]["id"]
+            created_pid_by_email.update(dict.fromkeys((email, *add_emails), res["data"]["createPerson"]["id"]))
 
         # 5b) Atualiza e limpa campos heating* nas Pessoas existentes.
         for pid, patch in person_updates:
@@ -2405,7 +2416,7 @@ def run(
         desired_heating: list[tuple] = []
         for (ctx, email), h in sorted(heating_by_ctx_email.items()):
             persons = idx.get(email) or []
-            raw_pid = persons[0]["id"] if persons else created_pid_by_email.get(email) or (saved_person(email) or {}).get("id")
+            raw_pid = persons[0]["id"] if persons else created_pid_by_email.get(email) or saved_ref(email)[0]
             valid_pid = raw_pid if CS._full(CS.TWENTY_PERSON_ID, raw_pid) else None
             desired_heating.append((ctx, email, h["score"], h["band"], h["signals"], now_iso, valid_pid))
 
