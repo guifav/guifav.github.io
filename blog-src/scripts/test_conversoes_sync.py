@@ -4860,6 +4860,7 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f.calls.clear()
         c, out = run(f, apply=True)
         self.assertEqual((c["pessoas_unidas"], c["pessoas_a_juntar"], c["uniao_de_pessoas_falhou"]), (1, 0, 0))
+        self.assertEqual(c["ids_de_pessoa_trocados"], 2)
         self.assertEqual(self._merges(f), [{"ids": ["p1", "p2"], "conflictPriorityIndex": 0}])
         self.assertEqual(set(f.people), {"p1", "p9"})
         self.assertEqual(self._emails(f, "p1"), (self.P, [self.A, "velho@y.com"]))
@@ -4996,6 +4997,7 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
     def test_recusa_do_twenty_nao_para_as_outras_contas_e_alerta(self):
         f = self._fake(person("p1", self.P), person("p2", self.A), person("q1", "p@k.com"), person("q2", "a@k.com"))
         self._link(f, "a@k.com", "p@k.com")
+        f.add(1, "a@k.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="q2")
         f.fail = lambda m, p, d: ((400, {"error": "BadRequestException"})
                                   if p == "/rest/people/merge" and "q1" in d["ids"] else None)
         rc, out, err = self._cli(f, "--apply")
@@ -5005,9 +5007,10 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         self.assertIn("uniao_de_pessoas_falhou=1", err)
         self.assertNotIn("@", out + err)
         self.assertEqual(set(f.people), {"p1", "q1", "q2"})
+        self.assertEqual(f.row(1)["twenty_person_id"], "q2")  # recusa não mexe no D1: a Conversão continua na q2
         f.fail = None
         rc, out, _ = self._cli(f, "--apply")  # a rodada seguinte conclui
-        self.assertEqual((rc, set(f.people)), (0, {"p1", "q1"}))
+        self.assertEqual((rc, set(f.people), f.row(1)["twenty_person_id"]), (0, {"p1", "q1"}, "q1"))
 
     def test_erro_na_resposta_com_a_juncao_feita_conta_como_feita(self):
         f = self._fake(person("p1", self.P), person("p2", self.A))
@@ -5035,6 +5038,41 @@ class UniaoPessoasTwentyTest(unittest.TestCase):
         f.fail = None
         c, _ = run(f, apply=True)
         self.assertEqual((c["pessoas_unidas"], set(f.people), f.row(2)["twenty_person_id"]), (1, {"p1"}, "p1"))
+
+    def test_queda_entre_o_merge_e_o_d1_se_corrige_na_rodada_seguinte(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A, extra=["velho@y.com"]), person("p9", "fora@y.com"))
+        # Só o email antigo da p2, que não está no vínculo da conta, guarda o id dela.
+        for n, em, pid in ((1, self.P, "p1"), (3, "velho@y.com", "p2"), (4, "fora@y.com", "sumiu")):
+            f.add(n, em, synced="2026-12-01T00:00:00.000Z", twenty_person_id=pid)
+
+        def queda(m, p, d):
+            if p == "/rest/people/merge":
+                f._merge_people(d)
+                raise OSError("rede")
+        f.fail = queda
+        with self.assertRaises(OSError):
+            run(f, apply=True)
+        self.assertEqual((set(f.people), f.row(3)["twenty_person_id"]), ({"p1", "p9"}, "p2"))
+        f.fail = None
+        f.calls.clear()
+        c, _ = run(f)
+        self.assertEqual((c["ids_de_pessoa_trocados"], f.d1_writes()), (1, []))
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["pessoas_unidas"], c["ids_de_pessoa_trocados"]), (0, 1))
+        # O email que não é de conta unida fica como está.
+        self.assertEqual([f.row(n)["twenty_person_id"] for n in (1, 3, 4)], ["p1", "p1", "sumiu"])
+
+    def test_id_da_que_saiu_e_trocado_mesmo_com_email_fora_do_crm(self):
+        f = self._fake(person("p1", self.P), person("p2", self.A))
+        f.add(1, "retirado@y.com", synced="2026-12-01T00:00:00.000Z", twenty_person_id="p2")  # email que a p2 já não tem
+        run(f, apply=True)
+        self.assertEqual(f.row(1)["twenty_person_id"], "p1")
+
+    def test_id_de_pessoa_na_lixeira_nao_e_trocado(self):
+        f = self._fake(person("p1", self.P, extra=[self.A]), person("p5", "outro@y.com", deletedAt="2026-12-01T00:00:00.000Z"))
+        f.add(1, self.A, synced="2026-12-01T00:00:00.000Z", twenty_person_id="p5")
+        c, _ = run(f, apply=True)
+        self.assertEqual((c["ids_de_pessoa_trocados"], f.row(1)["twenty_person_id"]), (0, "p5"))
 
     def test_resultado_que_nao_confere_para_a_rodada(self):
         f = self._fake(person("p1", self.P), person("p2", self.A))

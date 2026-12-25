@@ -70,9 +70,10 @@ Contas unidas no site (tabela `conta_email`, issues #304 e #363): antes das conv
   comprovado de qualquer uma, e a última conversão mais recente com o client_id dela.
 - Não junta, e conta em `pessoas_a_juntar` para decisão humana: Pessoa cujo email principal não é da conta, com email de
   outra conta, com `exclusaoSolicitadaEm` ou que mudou entre a listagem e a releitura feita logo antes.
-- Ordem: campos preservados, `twenty_person_id` no D1, merge, releitura. Queda no meio deixa as Pessoas separadas e a
-  rodada seguinte repete tudo. Se o Twenty recusar o merge, conta em `uniao_de_pessoas_falhou`, as demais contas seguem e
-  o comando sai com código 2 (o wrapper alerta).
+- Ordem: campos preservados, merge, releitura e, por fim, `twenty_person_id` no D1. Queda antes do merge deixa as Pessoas
+  separadas e a rodada seguinte repete tudo. Queda depois dele deixa no D1 ids que não existem mais no CRM: toda rodada
+  procura esses ids nas linhas das contas unidas e os troca (`ids_de_pessoa_trocados`). Se o Twenty recusar o merge, o D1
+  não muda, conta em `uniao_de_pessoas_falhou`, as demais contas seguem e o comando sai com código 2 (o wrapper alerta).
 
 Remoção (direito do titular), --forget (issue #134, épico #197 corte 2 e issue #295): lê UM email da entrada padrão
 (fora do histórico do shell e da lista de processos). Exige FORGET_HMAC_KEY (32 caracteres ou mais, igual à do Worker)
@@ -1520,9 +1521,6 @@ def _merge_account_people(
     sid = survivor["id"]
     if patch:
         c.twenty("PATCH", f"/rest/people/{urllib.parse.quote(sid)}", patch, op="preservar campos antes de juntar")
-    ph = ",".join("?" * len(loser_ids))
-    for table in ("conversions", "heating"):
-        c.d1(f"UPDATE {table} SET twenty_person_id = ? WHERE twenty_person_id IN ({ph})", [sid, *loser_ids])
     try:
         c.twenty("PATCH", "/rest/people/merge", {"ids": [sid, *loser_ids], "conflictPriorityIndex": 0}, op="juntar pessoas")
     except SyncError:
@@ -1537,6 +1535,28 @@ def _merge_account_people(
         raise SyncError("a Pessoa que ficou não confere depois da junção")
     counts["pessoas_unidas"] += len(losers)
     return merged, loser_ids
+
+
+def _fix_person_ids(
+    c: TS.Clients, moved: dict[str, str], person_by_email: dict[str, str], known_ids: set[str], counts: Counter, *, apply: bool,
+) -> None:
+    """Troca no D1 o `twenty_person_id` das Pessoas que saíram (issue #363): as desta rodada (`moved`) e, se uma rodada caiu
+    logo depois do merge, os ids que não existem mais no CRM em linhas dos emails das contas unidas."""
+    swap = dict(moved)
+    emails = sorted(person_by_email)
+    for table in ("conversions", "heating"):
+        for i in range(0, len(emails), MARK_CHUNK):
+            part = emails[i:i + MARK_CHUNK]
+            for r in c.d1(f"SELECT DISTINCT email, twenty_person_id AS pid FROM {table} WHERE twenty_person_id IS NOT NULL "
+                          f"AND email IN ({','.join('?' * len(part))})", part):
+                if r["pid"] not in known_ids:
+                    swap.setdefault(r["pid"], person_by_email[r["email"]])
+    for old, new in swap.items():
+        for table in ("conversions", "heating"):
+            n = int(c.d1(f"SELECT count(*) AS n FROM {table} WHERE twenty_person_id = ?", [old])[0]["n"])
+            if n and apply:
+                c.d1(f"UPDATE {table} SET twenty_person_id = ? WHERE twenty_person_id = ?", [new, old])
+            counts["ids_de_pessoa_trocados"] += n
 
 
 def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
@@ -1599,7 +1619,8 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         _prune_expired_link_requests(c)
     for k in (
         "linha_invalida", "pedido_sem_pessoa", "pessoa_na_lixeira", "email_em_mais_de_uma_pessoa", "pessoas_a_criar",
-        "pessoas_a_atualizar", "pessoas_a_juntar", "pessoas_unidas", "uniao_de_pessoas_falhou", "conversoes_a_criar", "conversoes_ja_no_crm", "conversoes_na_lixeira",
+        "pessoas_a_atualizar", "pessoas_a_juntar", "pessoas_unidas", "uniao_de_pessoas_falhou", "ids_de_pessoa_trocados",
+        "conversoes_a_criar", "conversoes_ja_no_crm", "conversoes_na_lixeira",
         "linhas_a_marcar", "ids_a_preencher", "sem_conversao_no_crm", "pessoa_id_invalido",
         "perfis_lidos", "perfil_invalido", "pessoa_ausente", "pessoa_ambigua",
         "perfis_a_atualizar", "perfis_sem_mudanca", "conflito_perfil_crm",
@@ -1641,6 +1662,8 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
         unlinked_zero_person_accounts: dict[str, tuple[str, list[str]]] = {}
         trashed_account_emails: set[str] = set()
         ambiguous_account_emails: set[str] = set()
+        moved_people: dict[str, str] = {}
+        account_person: dict[str, str] = {}  # email -> Pessoa única da conta
         for princ, acc_emails in accounts.items():
             if any(em in trashed and not idx.get(em) for em in acc_emails):
                 trashed_account_emails.update(acc_emails)
@@ -1662,6 +1685,7 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                 people = [merged if p["id"] == merged["id"] else p for p in people if p["id"] not in gone]
                 idx = people_by_email(people)
                 conv_person = {k: merged["id"] if v in gone else v for k, v in conv_person.items()}
+                moved_people.update({g: merged["id"] for g in gone})
                 active_persons = [merged]
             if len(active_persons) == 1:
                 person = active_persons[0]
@@ -1689,9 +1713,12 @@ def run(c: TS.Clients, *, apply: bool = False, out=None) -> Counter:
                     idx = people_by_email(people or [])
                     counts["pessoas_a_atualizar"] += 1
                     reconciled_updated_pids.add(person["id"])
+                account_person.update({em: person["id"] for em in {*acc_emails, *have_emails}})
                 continue
             for em in acc_emails:
                 unlinked_zero_person_accounts[em] = (princ, acc_emails)
+        if account_person:
+            _fix_person_ids(c, moved_people, account_person, {p["id"] for p in people}, counts, apply=apply)
 
         # Plano das conversões. Agrupa por Pessoa (dois emails da mesma Pessoa viram uma gravação só, calculada sobre
         # todas as linhas dela), por conta unida sem Pessoa no CRM e, para quem ainda não está unido nem no CRM, por email.
