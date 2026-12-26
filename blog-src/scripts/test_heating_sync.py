@@ -4665,5 +4665,181 @@ class UniaoHeatingTest(unittest.TestCase):
         self.assertEqual(len(f_trash.people), 1)
 
 
+class EmailRetiradoDoCrmTest(unittest.TestCase):
+    """#365: o email saiu do cadastro da Pessoa, e o D1 ainda guarda o id dela."""
+
+    VELHO = "retirado@corp.com"
+
+    def _fake(self, *people, pid="p1", conv_pid=None, cls=None, schema=True):
+        f = (cls or Fake)(people=list(people), schema=schema)
+        f.db.execute(
+            "INSERT INTO heating (context, email, score, band, signals, computed_at, twenty_person_id) VALUES ('site', ?, 5, 'frio', '[]', ?, ?)",
+            (self.VELHO, ago(days=1), pid),
+        )
+        f.add_conv(1, self.VELHO, action="material_download", material="planilha-custos-ia", when=ago(days=1))
+        f.db.execute("UPDATE conversions SET twenty_person_id = ?", (conv_pid,))
+        f.db.commit()
+        return f
+
+    def _pid(self, f, ctx="site"):
+        return f.heating_rows()[(ctx, self.VELHO)]["twenty_person_id"]
+
+    def _forget(self, f):
+        out = io.StringIO()
+        return CS.forget(TS.Clients(ENV, f, sleep=lambda s: None), self.VELHO, apply=True, out=out, forget_key=FORGET_KEY, now_dt=NOW)
+
+    def test_mantem_o_id_da_a_nota_a_pessoa_e_o_forget_marca_a_exclusao(self):
+        for nome, pid, extra in (("mesma pessoa", "p1", {}), ("depois de uma junção", "p0", {"pessoasUnidas": "p0"})):
+            with self.subTest(nome):
+                f = self._fake(person("p1", "novo@corp.com", **extra), pid=pid)
+                dry, _ = run_job(f)
+                self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+                c, _ = run_job(f, apply=True)
+                for x in (dry, c):
+                    self.assertEqual((x["emails_pelo_id_salvo"], x["sem_pessoa"], x["pessoas_atualizadas"]), (1, 0, 1))
+                self.assertEqual(self._pid(f), "p1")
+                self.assertEqual(f.people["p1"]["heatingNota"], f.heating_rows()[("site", self.VELHO)]["score"])
+                antes = len(f.twenty_writes())
+                run_job(f, apply=True)
+                self.assertEqual((self._pid(f), len(f.twenty_writes())), ("p1", antes))
+
+                c = self._forget(f)
+                self.assertEqual((c["exclusao_sem_pessoa"], c["pessoas_marcadas_exclusao"]), (0, 1))
+                self.assertTrue(f.people["p1"]["exclusaoSolicitadaEm"])
+                self.assertIsNone(f.people["p1"]["heatingNota"])
+
+    def test_vence_a_maior_nota_entre_o_email_atual_e_o_retirado(self):
+        atual = "novo@corp.com"
+        for maior, menor in ((atual, self.VELHO), (self.VELHO, atual)):
+            with self.subTest(maior):
+                f = self._fake(person("p1", atual))
+                f.add_conv(2, atual, action="material_download", material="planilha-custos-ia", when=ago(days=1))
+                f.add_event("r1", maior, "email_respondido", source="resposta", ref=None)
+                run_job(f, apply=True)
+                notas = {em: r["score"] for (_c, em), r in f.heating_rows().items()}
+                self.assertGreater(notas[maior], notas[menor])
+                self.assertEqual(f.people["p1"]["heatingNota"], notas[maior])
+
+    def test_usa_a_conversao_mais_recente_quando_heating_nao_tem_o_id(self):
+        f = self._fake(person("p1", "a@corp.com"), person("p2", "b@corp.com"), pid=None, conv_pid="p1")
+        f.add_conv(2, self.VELHO, action="material_download", material="planilha-custos-ia", when=ago(days=0))
+        f.db.execute("UPDATE conversions SET twenty_person_id = 'p2' WHERE occurred_at = (SELECT max(occurred_at) FROM conversions)")
+        f.db.commit()
+        run_job(f, apply=True)
+        self.assertEqual(self._pid(f), "p2")
+        self.assertIsNone(f.people["p1"].get("heatingNota"))
+
+        # O id de `heating` vem antes do da conversão; o de Pessoa que não existe mais dá lugar ao seguinte.
+        for pid, quer in (("p1", "p1"), ("sumiu", "p2")):
+            f = self._fake(person("p1", "a@corp.com"), person("p2", "b@corp.com"), pid=pid, conv_pid="p2")
+            run_job(f, apply=True)
+            self.assertEqual(self._pid(f), quer)
+
+    def test_email_atual_manda_e_pessoa_inexistente_fica_sem_id(self):
+        f = self._fake(person("p1", "novo@corp.com"), person("p2", self.VELHO))
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["emails_pelo_id_salvo"]), ("p2", 0))
+        self.assertIsNone(f.people["p1"].get("heatingNota"))
+
+        f = self._fake(person("p1", "novo@corp.com"), pid="sumiu")
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["emails_pelo_id_salvo"], c["sem_pessoa"]), (None, 0, 1))
+
+    def test_pessoa_criada_pelo_curso_vale_mais_que_o_id_salvo(self):
+        f = self._fake(person("p1", "novo@corp.com"))
+        docs = [{"email": self.VELHO, "status": "active", "googleUid": "u1", "name": "Ana", "createdAt": ago(days=0), "aulas": []}]
+        c, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
+        nova = next(p for p in f.people.values() if p["emails"]["primaryEmail"] == self.VELHO)
+        self.assertEqual((self._pid(f), c["emails_pelo_id_salvo"]), (nova["id"], 0))
+        self.assertIsNone(f.people["p1"].get("heatingNota"))
+
+    def test_pessoa_criada_pelo_curso_leva_a_nota_do_email_adicional_retirado(self):
+        # O curso cria a Pessoa pelo principal da conta, já com o email retirado como adicional.
+        f = self._fake(person("p1", "novo@corp.com"))
+        f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, 'princ@corp.com', ?)", (self.VELHO, NOW_ISO))
+        f.db.commit()
+        docs = [{"email": "princ@corp.com", "status": "active", "googleUid": "u1", "name": "Ana", "createdAt": ago(days=0), "aulas": []}]
+        c, _ = run_job(f, apply=True, ler_curso=lambda _s: docs)
+        nova = next(p for p in f.people.values() if p["emails"]["primaryEmail"] == "princ@corp.com")
+        self.assertEqual((self._pid(f), c["emails_pelo_id_salvo"], c["sem_pessoa"]), (nova["id"], 0, 0))
+        self.assertIsNone(f.people["p1"].get("heatingNota"))
+        self.assertEqual(nova["heatingNota"], f.heating_rows()[("site", self.VELHO)]["score"])
+        antes = len(f.twenty_writes())
+        run_job(f, apply=True, ler_curso=lambda _s: docs)
+        self.assertEqual(len(f.twenty_writes()), antes)
+        self._forget(f)
+        self.assertIsNone(f.people["p1"].get("exclusaoSolicitadaEm"))
+        self.assertTrue(f.people[nova["id"]]["exclusaoSolicitadaEm"])
+
+        # Vale a maior nota entre os emails da Pessoa nova, e os campos são criados no Twenty se faltarem.
+        # O email retirado baixou um material; responder a um email vale mais que isso.
+        princ = "princ@corp.com"
+        for maior, com_nota in ((princ, (princ, self.VELHO)), (self.VELHO, (princ, self.VELHO)), (self.VELHO, (self.VELHO,))):
+            f = self._fake(schema=False)
+            f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, 'princ@corp.com', ?)", (self.VELHO, NOW_ISO))
+            f.db.commit()
+            if princ in com_nota:
+                f.add_conv(2, princ, action="material_download", material="planilha-custos-ia", when=ago(days=1))
+                f.add_event("r1", maior, "email_respondido", source="resposta", ref=None)
+            run_job(f, apply=True, ler_curso=lambda _s: docs)
+            nova = next(iter(f.people.values()))
+            notas = {em: r["score"] for (ctx, em), r in f.heating_rows().items() if ctx == "site"}
+            self.assertEqual(set(notas), set(com_nota))
+            self.assertTrue(all(notas[maior] > n for em, n in notas.items() if em != maior))
+            self.assertEqual(nova["heatingNota"], notas[maior])
+            self.assertIn("heatingNota", f.person_fields)
+
+    def test_juncao_com_a_que_ficou_na_lixeira_mantem_o_id_ate_restaurar(self):
+        f = self._fake(person("p1", "novo@corp.com", pessoasUnidas="p0", deletedAt=ago(days=1)), pid="p0")
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["sem_pessoa"], c["pessoas_atualizadas"]), ("p0", 1, 0))
+        f.people["p1"]["deletedAt"] = None
+        self.assertEqual(self._forget(f)["exclusao_sem_pessoa"], 0)
+        self.assertTrue(f.people["p1"]["exclusaoSolicitadaEm"])
+
+    def test_lixeira_mantem_o_id_sem_pontuar_nem_passar_para_conversao_antiga(self):
+        f = self._fake(person("p1", "novo@corp.com", deletedAt=ago(days=1)))
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["sem_pessoa"], c["pessoas_atualizadas"]), ("p1", 1, 0))
+
+        f = self._fake(person("p1", "novo@corp.com", deletedAt=ago(days=1)), person("p2", "b@corp.com"), conv_pid="p2")
+        run_job(f, apply=True)
+        self.assertEqual(self._pid(f), "p1")
+        self.assertIsNone(f.people["p2"].get("heatingNota"))
+
+        # O email está numa Pessoa da lixeira: segue no alerta e não pontua na Pessoa do id salvo, que não se perde.
+        f = self._fake(person("p1", "novo@corp.com"), person("p2", self.VELHO, deletedAt=ago(days=1)))
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["pessoa_na_lixeira"], c["pessoas_atualizadas"]), ("p1", 1, 0))
+
+    def test_quem_pediu_exclusao_nao_volta_a_ter_nota_por_email_retirado(self):
+        f = self._fake(person("p1", "novo@corp.com", exclusaoSolicitadaEm=ago(days=2)))
+        c, _ = run_job(f, apply=True)
+        self.assertEqual((self._pid(f), c["pessoas_atualizadas"], c["sem_pessoa"]), ("p1", 0, 1))
+        self.assertIsNone(f.people["p1"].get("heatingNota"))
+
+    def test_oposicao_durante_a_rodada_limpa_a_nota_do_email_retirado(self):
+        class OposicaoTardia(Fake):
+            def __call__(self, *a, **k):
+                r = super().__call__(*a, **k)
+                if self.people["p1"].get("heatingNota") and not getattr(self, "feita", False):
+                    self.feita = True
+                    self.add_optout(EmailRetiradoDoCrmTest.VELHO)
+                return r
+
+        for pid, extra in (("p1", {}), ("p0", {"pessoasUnidas": "p0"})):
+            f = self._fake(person("p1", "novo@corp.com", **extra), pid=pid, cls=OposicaoTardia)
+            run_job(f, apply=True)
+            self.assertTrue(f.feita)
+            self.assertIsNone(f.people["p1"]["heatingNota"])
+            self.assertEqual(f.heating_rows(), {})
+
+    def test_id_disputado_para_antes_de_gravar(self):
+        f = self._fake(person("p1", "a@corp.com", pessoasUnidas="p0"), person("p2", "b@corp.com", pessoasUnidas="p0"), pid="p0")
+        with self.assertRaisesRegex(TS.SyncError, "pessoasUnidas"):
+            run_job(f, apply=True)
+        self.assertEqual((f.twenty_writes(), f.d1_writes()), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()
