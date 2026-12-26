@@ -1,0 +1,187 @@
+{
+ "schema": 2,
+ "data": "2026-12-26",
+ "nome": "Correções e ganhos que não chegam sozinhos",
+ "resumo": "mcp-server-git corrige vazamento de token, vLLM 0.36.0 traz ganhos com condições e estudo mede quanto modelos consertam regressões.",
+ "abertura": "Os três sinais de hoje têm um ponto em comum: a melhoria não chega sozinha. O servidor Git do MCP, na versão de 25 de dezembro de 2026, corrige um vazamento de token em mensagens de erro, mas o `pip` num ambiente com Python 3.10 continua instalando a versão sem a correção. O vLLM 0.36.0, do mesmo dia, corrige duas falhas de segurança, e dois dos ganhos que as notas destacam dependem de opções desligadas por padrão. O terceiro sinal é um preprint de 24 de dezembro de 2026: quando um patch de agente resolve o pedido e quebra outra parte do código, os modelos testados consertaram tudo, em uma tentativa, em no máximo 23,9% dos casos.",
+ "sinais": [
+  {
+   "titulo": "Servidor Git do MCP corrige token exposto em erros, mas pip no Python 3.10 fica sem a correção",
+   "ancora": "mcp-server-git-2026-12-25",
+   "entidades": [
+    "mcp-server-git",
+    "Model Context Protocol",
+    "Git",
+    "vazamento de credenciais",
+    "Python 3.11"
+   ],
+   "o_que_aconteceu": "O repositório de servidores do MCP publicou a versão 2.10.0 na noite de 25 de dezembro de 2026, no horário de Brasília. Ela traz o `mcp-server-git` 2026.12.25, que corrige uma falha classificada como de gravidade alta. A ferramenta `git_remote` já filtrava credenciais da URL do repositório remoto, mas os erros das outras ferramentas e dos prompts repassavam a mensagem do Git como ela veio. Num clone parcial, que busca objetos sob demanda, uma busca que falha podia citar a URL do remoto com o token, e esse texto chegava ao modelo. O aviso de segurança descreve três posições expostas: o token no lugar do nome de usuário, na query e no fragmento da URL. No teste dele, a URL com usuário e senha não vazou, porque o próprio Git mascara esses dados. São afetadas as versões até a 2026.12.18. A nova aplica a toda mensagem de erro a filtragem do `git_remote`, que cobre essas três posições. Se a URL tem query ou fragmento, o resto da mensagem também é omitido, e alguns erros deixam de mostrar o motivo dado pelo Git. Um limite permanece, declarado na documentação: um token escrito no caminho da URL não é ocultado, porque não dá para distingui-lo do nome de um repositório. A versão também passa a exigir Python 3.11 ou mais novo: no 3.10, o `pip` continua instalando as anteriores, sem a correção.",
+   "o_que_significa": "O vazamento exige condições juntas: clone parcial, token escrito na URL do remoto e uma busca de objeto que falha. Onde elas se encontram, o token entra no contexto do modelo e pode seguir para o histórico da conversa e para os registros do cliente. O ponto menos visível é a instalação: um ambiente em Python 3.10 pode parecer atualizado e continuar vulnerável. Por isso, conferir a versão instalada vale mais do que conferir se o comando de atualização rodou.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quando cada pessoa instala o servidor na própria máquina, a conferência da versão e do Python também precisa ser feita em cada uma."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "clones parciais costumam aparecer em repositórios grandes, e integrações antigas podem guardar token na URL; vale procurar os dois juntos."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "imagens internas presas ao Python 3.10 não recebem a correção pelo `pip`, e o inventário precisa mostrar a versão do servidor em cada imagem."
+    }
+   ],
+   "segmento": "Equipes que ligam assistentes ou agentes de código a repositórios pelo `mcp-server-git`, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas da versão, aviso de segurança e documentação na tag. O aviso traz um teste feito com servidores locais, e o próprio relato admite que a gravidade pode ser lida como média ou alta, dadas as condições. Nem ele nem as notas relatam uso da falha contra alguém.",
+   "o_que_fazer": "Conferir se o `mcp-server-git` instalado é o 2026.12.25 ou mais novo. Onde o Python for 3.10, atualizar o Python ou rodar o servidor com `uvx`, que pode buscar um Python compatível. Procurar tokens nas URLs dos remotos, inclusive nas regras `insteadOf` da configuração do Git, e movê-los para um gerenciador de credenciais, começando pelos que estão no caminho da URL, que a versão nova não oculta. Se um token esteve na URL de um clone parcial usado pelo servidor, trocar o token e revisar o histórico das conversas. Se algum fluxo lê o texto dos erros do Git, testar de novo, porque parte dele agora é omitida.",
+   "acao": "Conferir se o `mcp-server-git` instalado é o 2026.12.25 e, onde houver Python 3.10, passar ao 3.11 ou mais novo antes de atualizar.",
+   "o_que_monitorar": "Novos avisos sobre o servidor Git do MCP, a chegada da versão corrigida às imagens internas e outros servidores que devolvem ao modelo erros de comandos sem filtrar credenciais.",
+   "fontes": [
+    {
+     "nome": "Servidores MCP 2.10.0, notas da versão",
+     "url": "https://github.com/modelcontextprotocol/servers/releases/tag/v2.10.0"
+    },
+    {
+     "nome": "Aviso GHSA-wmqp-mjqx-wrvr (token em mensagens de erro)",
+     "url": "https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-wmqp-mjqx-wrvr"
+    },
+    {
+     "nome": "Documentação do mcp-server-git na versão 2.10.0",
+     "url": "https://github.com/modelcontextprotocol/servers/blob/v2.10.0/src/git/README.md"
+    }
+   ]
+  },
+  {
+   "titulo": "vLLM 0.36.0 corrige duas falhas de segurança, e dois ganhos em destaque dependem de opções",
+   "ancora": "vllm-0-36-0",
+   "entidades": [
+    "vLLM",
+    "avisos de segurança",
+    "cache KV",
+    "quantização",
+    "NVFP4"
+   ],
+   "o_que_aconteceu": "O vLLM 0.36.0 saiu na manhã de 25 de dezembro de 2026, no horário de Brasília, e no mesmo dia o projeto publicou dois avisos de segurança de gravidade média corrigidos nele. O primeiro trata do offload de cache KV entre pares (P2P): se um identificador de pedido é reutilizado na mesma sessão, uma mensagem atrasada da carga antiga pode ser atribuída à nova, o que corrompe respostas do modelo ou faz pedidos falharem. Atinge as versões da 0.25.0 em diante, anteriores à 0.36.0. O segundo trata do endpoint de geração scale-out, no frontend Python: um pedido multimodal inválido pode derrubar o motor e interromper os outros pedidos. Atinge as versões da 0.20.0 em diante, anteriores à 0.36.0; desde a 0.30.0, só quem liga a opção de scale-out ou usa um modo dedicado. Entre os ganhos, as notas citam vazão de ponta a ponta de 1,1 a 3,4 vezes a anterior com pesos inteiros quantizados (WNA16). A proposta de mudança mostra que o número vem do Qwen3-8B em 4 bits, numa H100, com `VLLM_BATCH_INVARIANT=1`, e que nada muda com essa opção desligada, que é o padrão. As notas também destacam um cache KV que combina NVFP4 e FP8. A documentação o descreve como opcional, restrito a GPUs SM100 e feito para modelos que alternam atenção plena e janela deslizante.",
+   "o_que_significa": "Quem troca de versão e mantém a configuração padrão não recebe esses dois ganhos. O primeiro acelera um modo, ainda em beta, que torna a resposta independente do tamanho do lote. O segundo troca precisão por memória. No teste do projeto, com o North-Mini-Code-1.0-fp8, cujos pesos já são FP8, a vazão numa B200 com o cache misto foi 1,58 vez a do cache em BF16, numa carga de 24 mil tokens de entrada e 4 mil de saída. Já a nota no RULER, teste de contexto longo, com 131 mil tokens, caiu de 68,5 para 65,2. Para quem usa offload P2P ou scale-out, o motivo mais concreto para atualizar são as correções.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem já está na 0.35.0 e não usa offload P2P nem scale-out fica fora dos dois avisos e pode atualizar no ritmo normal."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "o cache misto pode acomodar mais conversas longas por GPU, mas só com modelo e hardware compatíveis, e a perda em contexto longo precisa ser medida antes."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "quem divide a inferência entre vários servidores deve conferir se usa offload P2P ou scale-out, porque nos dois casos a falha pode atingir pedidos de outros usuários."
+    }
+   ],
+   "segmento": "Equipes que servem modelos em infraestrutura própria com o vLLM, sobretudo com offload de cache KV entre servidores ou entrada multimodal, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta para as correções, nas notas da versão e nos avisos públicos, e para as condições de uso, na documentação da versão e nas propostas de mudança. Os números de desempenho são do próprio projeto, em um modelo cada, sem repetição independente. O segundo aviso delimita a correção: a validação completa de imagens cobre os modelos Qwen2-VL e Qwen2.5-VL nativos no frontend Python, e o teste com modelo real em GPU constava como pendente.",
+   "o_que_fazer": "Atualizar primeiro os servidores com offload P2P ou com scale-out ligado por `--enable-scale-out`, por `--tokens-only` ou por `VLLM_SERVER_DEV_MODE=1`, que ativa o primeiro se `--disable-scale-out` não for usado. Até lá, seguir os avisos: restringir essas interfaces a serviços confiáveis e usar identificadores únicos por transação. Em homologação, conferir as mudanças de comportamento: URL de mídia inacessível passa a devolver `422` depois das tentativas, `top_k` fora da faixa devolve `400`, e o servidor recusa iniciar com EPLB e LoRA juntos. Testar o cache misto com documentos longos próprios, comparando memória e qualidade. Quem está na 0.34 ou antes também precisa tratar as mudanças da 0.35.0, descritas na edição de 9 de dezembro de 2026.",
+   "acao": "Atualizar para o vLLM 0.36.0, depois de um teste em homologação, os servidores que usam offload de cache KV entre pares ou scale-out.",
+   "o_que_monitorar": "Relatos de regressão na 0.36.0, a extensão da validação de imagens a outros modelos e medições independentes do cache misto em contexto longo.",
+   "fontes": [
+    {
+     "nome": "vLLM 0.36.0, notas da versão",
+     "url": "https://github.com/vllm-project/vllm/releases/tag/v0.36.0"
+    },
+    {
+     "nome": "Aviso GHSA-h27m-wg45-v2gf (offload P2P)",
+     "url": "https://github.com/vllm-project/vllm/security/advisories/GHSA-h27m-wg45-v2gf"
+    },
+    {
+     "nome": "Aviso GHSA-2rf8-f35p-g6xh (pedido multimodal)",
+     "url": "https://github.com/vllm-project/vllm/security/advisories/GHSA-2rf8-f35p-g6xh"
+    },
+    {
+     "nome": "Proposta de mudança 69020 (pesos WNA16)",
+     "url": "https://github.com/vllm-project/vllm/pull/69020"
+    },
+    {
+     "nome": "Proposta de mudança 69031 (cache NVFP4 e FP8)",
+     "url": "https://github.com/vllm-project/vllm/pull/69031"
+    },
+    {
+     "nome": "Documentação do cache KV quantizado na versão 0.36.0",
+     "url": "https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/quantized_kvcache.md"
+    },
+    {
+     "nome": "Documentação do modo batch invariance na versão 0.36.0",
+     "url": "https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/batch_invariance.md"
+    },
+    {
+     "nome": "Documentação do scale-out na versão 0.36.0",
+     "url": "https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/token_in_token_out.md"
+    }
+   ]
+  },
+  {
+   "titulo": "Em uma tentativa, modelos recuperam no máximo 23,9% dos patches que resolvem o pedido e quebram algo",
+   "ancora": "repair-the-repair",
+   "entidades": [
+    "Repair-the-Repair",
+    "agentes de código",
+    "regressão",
+    "SWE-bench",
+    "Qwen3-Coder"
+   ],
+   "o_que_aconteceu": "Um preprint submetido ao arXiv em 24 de dezembro de 2026, aceito nos Findings da conferência AAMAS 2027, mede o que acontece depois que um agente de código resolve o pedido e quebra algo que funcionava. Os autores reuniram 67 patches de agentes nessa situação, ligados a 43 issues do SWE-bench, e pediram a três modelos que consertassem a regressão sem perder a correção. Cada modelo teve uma tentativa por patch em cada uma de duas instruções, sem receber resultado de testes. O conserto completo ficou entre 11,9% e 23,9% dos casos, conforme o modelo e a instrução. Com a instrução genérica, o Qwen3-Coder chegou a 23,9%; o Gemini 3 Flash e o MiniMax M2.5, a 11,9% cada. Nessa configuração do Qwen, 67,2% das respostas puderam ser aplicadas e avaliadas, então parte da falha está em produzir uma edição válida, mas não toda. A segunda instrução avisava que o pedido já estava resolvido e que havia uma regressão. Com ela, os três consertaram mais regressões, mas o conserto completo só subiu no Gemini, para 20,9%.",
+   "o_que_significa": "Um patch que resolve o pedido e quebra outra parte não deve ser tratado como quase pronto. No estudo, foi mais comum manter a correção e deixar a regressão no lugar do que o contrário. O resultado também mudou conforme o patch de partida, mesmo quando a issue era a mesma. Isso sugere uma pergunta para o fluxo de trabalho: vale insistir no patch ou recomeçar do código original? O estudo não comparou as duas opções, e também não mede um agente completo, que roda os testes e tenta de novo.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "sem uma suíte de testes que cubra o que já funciona, a regressão pode passar despercebida, porque o pedido original aparece como resolvido."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "a taxa de issues resolvidas não diz o que o agente faz depois de quebrar outra parte do código; vale pedir esse dado ao fornecedor ou medi-lo."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "com muitos patches de agentes por dia, um limite de tentativas de conserto evita gastar com um patch ruim e define quando uma pessoa entra."
+    }
+   ],
+   "segmento": "Equipes que deixam agentes de código abrir ou corrigir pull requests, B2B e B2B2C, global.",
+   "evidencia": "Preprint com material público: os patches, as instruções e os resultados brutos estão no Hugging Face, segundo os autores. Eles apontam os limites: conjunto pequeno e selecionado, que não mede a frequência do problema, uma geração por caso e uma interface de edição diferente para o Qwen, o que impede um ranking entre os três. As execuções são do início de outubro de 2026, com orçamento de contexto de 4.000 tokens.",
+   "o_que_fazer": "Rodar a suíte completa em todo patch de agente, e não só os testes ligados ao pedido. Quando algo quebrar, entregar ao agente o teste que falhou e exigir que passem os dois grupos: os do pedido e os que já passavam. Definir um limite de consertos sobre o mesmo patch e, depois dele, recomeçar do código original ou chamar uma pessoa. Registrar quantos patches chegam com regressão e quantos são recuperados, para ajustar o limite com dados próprios.",
+   "acao": "Exigir a suíte completa em todo patch de agente e limitar as tentativas de conserto antes de recomeçar ou chamar uma pessoa.",
+   "o_que_monitorar": "Repetição do teste com retorno da suíte e várias tentativas, resultados com modelos mais novos e uma comparação direta com recomeçar do código original.",
+   "fontes": [
+    {
+     "nome": "Patch-Conditioned Regression Recovery, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.41320"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "O que um patch precisa provar",
+  "subtitulo": "Dois grupos de testes respondem a perguntas diferentes sobre a mesma mudança.",
+  "paragrafos": [
+   "Um patch faz duas promessas: resolver o que foi pedido e não estragar o que já funcionava. O SWE-bench, conjunto de problemas reais de software usado para avaliar agentes de código, separa as duas em grupos de testes. O primeiro reúne os que falhavam antes da mudança e devem passar depois dela. O segundo reúne os que já passavam e precisam continuar passando.",
+   "A separação evita uma leitura enganosa. Se só o primeiro grupo é observado, um patch que quebra outra parte do código parece um sucesso. Se só o segundo é observado, não fazer nada parece ótimo, porque nada quebra. Só a combinação dos dois mostra uma mudança completa, e é essa combinação que o estudo de hoje cobra dos modelos.",
+   "O método tem um limite: um teste só enxerga o que foi escrito para verificar. Um comportamento sem teste pode quebrar com os dois grupos verdes. Por isso, a suíte funciona como piso para aceitar o patch de um agente, e a revisão humana continua necessária nas partes do sistema que os testes não cobrem."
+  ]
+ },
+ "ruido": [
+  "llama.cpp b13710 a b13718: sete builds publicados nesse intervalo, cada um com uma mudança pontual nos backends SYCL, OpenCL ou Vulkan.",
+  "Void 0.2.77 a 0.2.79: três versões cujas notas trazem os links de download e a instrução para tornar o AppImage executável no Linux."
+ ],
+ "metodo": {
+  "fontes": "A edição cobre as duas coletas automáticas de 25 de dezembro de 2026. Na da manhã foram 872 itens: GitHub 165, arXiv 123, Hugging Face 85, blogs oficiais 258, X 115 e YouTube 126. Na da noite, 373: GitHub 165, arXiv 123 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 26 de dezembro de 2026, uma varredura das releases de 24 repositórios de ferramentas de IA, dos quais 24 responderam, conferiu as versões publicadas desde a varredura anterior, na madrugada de 25 de dezembro de 2026, e acrescentou 6 releases que as coletas não tinham, entre elas a 2.10.0 dos servidores MCP. A contagem editorial soma as coletas e a varredura: 1.251 brutos, 843 após remover 408 itens repetidos ou já vistos, 10 candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 1251,
+   "novos": 843,
+   "candidatos": 10,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Na coleta da noite de 25 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem campo de data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.",
+   "As falhas do `mcp-server-git` e do vLLM foram lidas nas notas, nos avisos e na documentação, e não reproduzidas em execução. Os números de desempenho do vLLM são do próprio projeto.",
+   "O estudo sobre regressões é um preprint com 67 casos selecionados e uma tentativa por caso. Seus números não medem agentes que rodam testes e tentam de novo."
+  ]
+ },
+ "correcoes": []
+}

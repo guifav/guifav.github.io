@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="mcp-server-git corrige vazamento de token, vLLM 0.36.0 traz ganhos com condições e estudo mede quanto modelos consertam regressões."/>
+  <title>Correções e ganhos que não chegam sozinhos | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Correções e ganhos que não chegam sozinhos | Guilherme Favaron">
+  <meta property="og:description" content="mcp-server-git corrige vazamento de token, vLLM 0.36.0 traz ganhos com condições e estudo mede quanto modelos consertam regressões.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-26/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-26T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-26T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Correções e ganhos que não chegam sozinhos | Guilherme Favaron"/>
+  <meta name="twitter:description" content="mcp-server-git corrige vazamento de token, vLLM 0.36.0 traz ganhos com condições e estudo mede quanto modelos consertam regressões."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-26/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-26T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-26/#edicao","headline":"Correções e ganhos que não chegam sozinhos: AI Intelligence Radar, 26 de dezembro de 2026","description":"mcp-server-git corrige vazamento de token, vLLM 0.36.0 traz ganhos com condições e estudo mede quanto modelos consertam regressões.","url":"https://guifav.dev/radar/2026-12-26/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-26/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-26/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-26T07:00:00-03:00","dateModified":"2026-12-26T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/modelcontextprotocol/servers/releases/tag/v2.10.0","https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-wmqp-mjqx-wrvr","https://github.com/modelcontextprotocol/servers/blob/v2.10.0/src/git/README.md","https://github.com/vllm-project/vllm/releases/tag/v0.36.0","https://github.com/vllm-project/vllm/security/advisories/GHSA-h27m-wg45-v2gf","https://github.com/vllm-project/vllm/security/advisories/GHSA-2rf8-f35p-g6xh","https://github.com/vllm-project/vllm/pull/69020","https://github.com/vllm-project/vllm/pull/69031","https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/quantized_kvcache.md","https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/batch_invariance.md","https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/token_in_token_out.md","https://arxiv.org/abs/2612.41320"],"about":[{"@type":"Thing","name":"mcp-server-git"},{"@type":"Thing","name":"Model Context Protocol"},{"@type":"Thing","name":"Git"},{"@type":"Thing","name":"vazamento de credenciais"},{"@type":"Thing","name":"Python 3.11"},{"@type":"Thing","name":"vLLM"},{"@type":"Thing","name":"avisos de segurança"},{"@type":"Thing","name":"cache KV"},{"@type":"Thing","name":"quantização"},{"@type":"Thing","name":"NVFP4"},{"@type":"Thing","name":"Repair-the-Repair"},{"@type":"Thing","name":"agentes de código"},{"@type":"Thing","name":"regressão"},{"@type":"Thing","name":"SWE-bench"},{"@type":"Thing","name":"Qwen3-Coder"}],"keywords":"mcp-server-git, Model Context Protocol, Git, vazamento de credenciais, Python 3.11, vLLM, avisos de segurança, cache KV, quantização, NVFP4, Repair-the-Repair, agentes de código, regressão, SWE-bench, Qwen3-Coder"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-26/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Correções e ganhos que não chegam sozinhos","item":"https://guifav.dev/radar/2026-12-26/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Correções e ganhos que não chegam sozinhos</div>
+      <article>
+        <h1>Correções e ganhos que não chegam sozinhos</h1>
+        <p class="meta"><time datetime="2026-12-26">26 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Os três sinais de hoje têm um ponto em comum: a melhoria não chega sozinha. O servidor Git do MCP, na versão de 25 de dezembro de 2026, corrige um vazamento de token em mensagens de erro, mas o <code>pip</code> num ambiente com Python 3.10 continua instalando a versão sem a correção. O vLLM 0.36.0, do mesmo dia, corrige duas falhas de segurança, e dois dos ganhos que as notas destacam dependem de opções desligadas por padrão. O terceiro sinal é um preprint de 24 de dezembro de 2026: quando um patch de agente resolve o pedido e quebra outra parte do código, os modelos testados consertaram tudo, em uma tentativa, em no máximo 23,9% dos casos.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="mcp-server-git-2026-12-25">
+            <h3>1. Servidor Git do MCP corrige token exposto em erros, mas pip no Python 3.10 fica sem a correção</h3>
+            <p><strong>O que aconteceu.</strong> O repositório de servidores do MCP publicou a versão 2.10.0 na noite de 25 de dezembro de 2026, no horário de Brasília. Ela traz o <code>mcp-server-git</code> 2026.12.25, que corrige uma falha classificada como de gravidade alta. A ferramenta <code>git_remote</code> já filtrava credenciais da URL do repositório remoto, mas os erros das outras ferramentas e dos prompts repassavam a mensagem do Git como ela veio. Num clone parcial, que busca objetos sob demanda, uma busca que falha podia citar a URL do remoto com o token, e esse texto chegava ao modelo. O aviso de segurança descreve três posições expostas: o token no lugar do nome de usuário, na query e no fragmento da URL. No teste dele, a URL com usuário e senha não vazou, porque o próprio Git mascara esses dados. São afetadas as versões até a 2026.12.18. A nova aplica a toda mensagem de erro a filtragem do <code>git_remote</code>, que cobre essas três posições. Se a URL tem query ou fragmento, o resto da mensagem também é omitido, e alguns erros deixam de mostrar o motivo dado pelo Git. Um limite permanece, declarado na documentação: um token escrito no caminho da URL não é ocultado, porque não dá para distingui-lo do nome de um repositório. A versão também passa a exigir Python 3.11 ou mais novo: no 3.10, o <code>pip</code> continua instalando as anteriores, sem a correção.</p>
+            <p><strong>O que isso significa.</strong> O vazamento exige condições juntas: clone parcial, token escrito na URL do remoto e uma busca de objeto que falha. Onde elas se encontram, o token entra no contexto do modelo e pode seguir para o histórico da conversa e para os registros do cliente. O ponto menos visível é a instalação: um ambiente em Python 3.10 pode parecer atualizado e continuar vulnerável. Por isso, conferir a versão instalada vale mais do que conferir se o comando de atualização rodou.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quando cada pessoa instala o servidor na própria máquina, a conferência da versão e do Python também precisa ser feita em cada uma.</li><li><strong>Empresa média e B2B:</strong> clones parciais costumam aparecer em repositórios grandes, e integrações antigas podem guardar token na URL; vale procurar os dois juntos.</li><li><strong>Empresa grande e B2B2C:</strong> imagens internas presas ao Python 3.10 não recebem a correção pelo <code>pip</code>, e o inventário precisa mostrar a versão do servidor em cada imagem.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que ligam assistentes ou agentes de código a repositórios pelo <code>mcp-server-git</code>, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas da versão, aviso de segurança e documentação na tag. O aviso traz um teste feito com servidores locais, e o próprio relato admite que a gravidade pode ser lida como média ou alta, dadas as condições. Nem ele nem as notas relatam uso da falha contra alguém.</p>
+            <p><strong>O que fazer.</strong> Conferir se o <code>mcp-server-git</code> instalado é o 2026.12.25 ou mais novo. Onde o Python for 3.10, atualizar o Python ou rodar o servidor com <code>uvx</code>, que pode buscar um Python compatível. Procurar tokens nas URLs dos remotos, inclusive nas regras <code>insteadOf</code> da configuração do Git, e movê-los para um gerenciador de credenciais, começando pelos que estão no caminho da URL, que a versão nova não oculta. Se um token esteve na URL de um clone parcial usado pelo servidor, trocar o token e revisar o histórico das conversas. Se algum fluxo lê o texto dos erros do Git, testar de novo, porque parte dele agora é omitida.</p>
+            <p><strong>O que monitorar.</strong> Novos avisos sobre o servidor Git do MCP, a chegada da versão corrigida às imagens internas e outros servidores que devolvem ao modelo erros de comandos sem filtrar credenciais.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/modelcontextprotocol/servers/releases/tag/v2.10.0" target="_blank" rel="noopener">Servidores MCP 2.10.0, notas da versão</a> · <a href="https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-wmqp-mjqx-wrvr" target="_blank" rel="noopener">Aviso GHSA-wmqp-mjqx-wrvr (token em mensagens de erro)</a> · <a href="https://github.com/modelcontextprotocol/servers/blob/v2.10.0/src/git/README.md" target="_blank" rel="noopener">Documentação do mcp-server-git na versão 2.10.0</a></p>
+          </div>
+          <div class="sinal" id="vllm-0-36-0">
+            <h3>2. vLLM 0.36.0 corrige duas falhas de segurança, e dois ganhos em destaque dependem de opções</h3>
+            <p><strong>O que aconteceu.</strong> O vLLM 0.36.0 saiu na manhã de 25 de dezembro de 2026, no horário de Brasília, e no mesmo dia o projeto publicou dois avisos de segurança de gravidade média corrigidos nele. O primeiro trata do offload de cache KV entre pares (P2P): se um identificador de pedido é reutilizado na mesma sessão, uma mensagem atrasada da carga antiga pode ser atribuída à nova, o que corrompe respostas do modelo ou faz pedidos falharem. Atinge as versões da 0.25.0 em diante, anteriores à 0.36.0. O segundo trata do endpoint de geração scale-out, no frontend Python: um pedido multimodal inválido pode derrubar o motor e interromper os outros pedidos. Atinge as versões da 0.20.0 em diante, anteriores à 0.36.0; desde a 0.30.0, só quem liga a opção de scale-out ou usa um modo dedicado. Entre os ganhos, as notas citam vazão de ponta a ponta de 1,1 a 3,4 vezes a anterior com pesos inteiros quantizados (WNA16). A proposta de mudança mostra que o número vem do Qwen3-8B em 4 bits, numa H100, com <code>VLLM_BATCH_INVARIANT=1</code>, e que nada muda com essa opção desligada, que é o padrão. As notas também destacam um cache KV que combina NVFP4 e FP8. A documentação o descreve como opcional, restrito a GPUs SM100 e feito para modelos que alternam atenção plena e janela deslizante.</p>
+            <p><strong>O que isso significa.</strong> Quem troca de versão e mantém a configuração padrão não recebe esses dois ganhos. O primeiro acelera um modo, ainda em beta, que torna a resposta independente do tamanho do lote. O segundo troca precisão por memória. No teste do projeto, com o North-Mini-Code-1.0-fp8, cujos pesos já são FP8, a vazão numa B200 com o cache misto foi 1,58 vez a do cache em BF16, numa carga de 24 mil tokens de entrada e 4 mil de saída. Já a nota no RULER, teste de contexto longo, com 131 mil tokens, caiu de 68,5 para 65,2. Para quem usa offload P2P ou scale-out, o motivo mais concreto para atualizar são as correções.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem já está na 0.35.0 e não usa offload P2P nem scale-out fica fora dos dois avisos e pode atualizar no ritmo normal.</li><li><strong>Empresa média e B2B:</strong> o cache misto pode acomodar mais conversas longas por GPU, mas só com modelo e hardware compatíveis, e a perda em contexto longo precisa ser medida antes.</li><li><strong>Empresa grande e B2B2C:</strong> quem divide a inferência entre vários servidores deve conferir se usa offload P2P ou scale-out, porque nos dois casos a falha pode atingir pedidos de outros usuários.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que servem modelos em infraestrutura própria com o vLLM, sobretudo com offload de cache KV entre servidores ou entrada multimodal, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta para as correções, nas notas da versão e nos avisos públicos, e para as condições de uso, na documentação da versão e nas propostas de mudança. Os números de desempenho são do próprio projeto, em um modelo cada, sem repetição independente. O segundo aviso delimita a correção: a validação completa de imagens cobre os modelos Qwen2-VL e Qwen2.5-VL nativos no frontend Python, e o teste com modelo real em GPU constava como pendente.</p>
+            <p><strong>O que fazer.</strong> Atualizar primeiro os servidores com offload P2P ou com scale-out ligado por <code>--enable-scale-out</code>, por <code>--tokens-only</code> ou por <code>VLLM_SERVER_DEV_MODE=1</code>, que ativa o primeiro se <code>--disable-scale-out</code> não for usado. Até lá, seguir os avisos: restringir essas interfaces a serviços confiáveis e usar identificadores únicos por transação. Em homologação, conferir as mudanças de comportamento: URL de mídia inacessível passa a devolver <code>422</code> depois das tentativas, <code>top_k</code> fora da faixa devolve <code>400</code>, e o servidor recusa iniciar com EPLB e LoRA juntos. Testar o cache misto com documentos longos próprios, comparando memória e qualidade. Quem está na 0.34 ou antes também precisa tratar as mudanças da 0.35.0, descritas na edição de 9 de dezembro de 2026.</p>
+            <p><strong>O que monitorar.</strong> Relatos de regressão na 0.36.0, a extensão da validação de imagens a outros modelos e medições independentes do cache misto em contexto longo.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/vllm-project/vllm/releases/tag/v0.36.0" target="_blank" rel="noopener">vLLM 0.36.0, notas da versão</a> · <a href="https://github.com/vllm-project/vllm/security/advisories/GHSA-h27m-wg45-v2gf" target="_blank" rel="noopener">Aviso GHSA-h27m-wg45-v2gf (offload P2P)</a> · <a href="https://github.com/vllm-project/vllm/security/advisories/GHSA-2rf8-f35p-g6xh" target="_blank" rel="noopener">Aviso GHSA-2rf8-f35p-g6xh (pedido multimodal)</a> · <a href="https://github.com/vllm-project/vllm/pull/69020" target="_blank" rel="noopener">Proposta de mudança 69020 (pesos WNA16)</a> · <a href="https://github.com/vllm-project/vllm/pull/69031" target="_blank" rel="noopener">Proposta de mudança 69031 (cache NVFP4 e FP8)</a> · <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/quantized_kvcache.md" target="_blank" rel="noopener">Documentação do cache KV quantizado na versão 0.36.0</a> · <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/batch_invariance.md" target="_blank" rel="noopener">Documentação do modo batch invariance na versão 0.36.0</a> · <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/token_in_token_out.md" target="_blank" rel="noopener">Documentação do scale-out na versão 0.36.0</a></p>
+          </div>
+          <div class="sinal" id="repair-the-repair">
+            <h3>3. Em uma tentativa, modelos recuperam no máximo 23,9% dos patches que resolvem o pedido e quebram algo</h3>
+            <p><strong>O que aconteceu.</strong> Um preprint submetido ao arXiv em 24 de dezembro de 2026, aceito nos Findings da conferência AAMAS 2027, mede o que acontece depois que um agente de código resolve o pedido e quebra algo que funcionava. Os autores reuniram 67 patches de agentes nessa situação, ligados a 43 issues do SWE-bench, e pediram a três modelos que consertassem a regressão sem perder a correção. Cada modelo teve uma tentativa por patch em cada uma de duas instruções, sem receber resultado de testes. O conserto completo ficou entre 11,9% e 23,9% dos casos, conforme o modelo e a instrução. Com a instrução genérica, o Qwen3-Coder chegou a 23,9%; o Gemini 3 Flash e o MiniMax M2.5, a 11,9% cada. Nessa configuração do Qwen, 67,2% das respostas puderam ser aplicadas e avaliadas, então parte da falha está em produzir uma edição válida, mas não toda. A segunda instrução avisava que o pedido já estava resolvido e que havia uma regressão. Com ela, os três consertaram mais regressões, mas o conserto completo só subiu no Gemini, para 20,9%.</p>
+            <p><strong>O que isso significa.</strong> Um patch que resolve o pedido e quebra outra parte não deve ser tratado como quase pronto. No estudo, foi mais comum manter a correção e deixar a regressão no lugar do que o contrário. O resultado também mudou conforme o patch de partida, mesmo quando a issue era a mesma. Isso sugere uma pergunta para o fluxo de trabalho: vale insistir no patch ou recomeçar do código original? O estudo não comparou as duas opções, e também não mede um agente completo, que roda os testes e tenta de novo.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> sem uma suíte de testes que cubra o que já funciona, a regressão pode passar despercebida, porque o pedido original aparece como resolvido.</li><li><strong>Empresa média e B2B:</strong> a taxa de issues resolvidas não diz o que o agente faz depois de quebrar outra parte do código; vale pedir esse dado ao fornecedor ou medi-lo.</li><li><strong>Empresa grande e B2B2C:</strong> com muitos patches de agentes por dia, um limite de tentativas de conserto evita gastar com um patch ruim e define quando uma pessoa entra.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que deixam agentes de código abrir ou corrigir pull requests, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Preprint com material público: os patches, as instruções e os resultados brutos estão no Hugging Face, segundo os autores. Eles apontam os limites: conjunto pequeno e selecionado, que não mede a frequência do problema, uma geração por caso e uma interface de edição diferente para o Qwen, o que impede um ranking entre os três. As execuções são do início de outubro de 2026, com orçamento de contexto de 4.000 tokens.</p>
+            <p><strong>O que fazer.</strong> Rodar a suíte completa em todo patch de agente, e não só os testes ligados ao pedido. Quando algo quebrar, entregar ao agente o teste que falhou e exigir que passem os dois grupos: os do pedido e os que já passavam. Definir um limite de consertos sobre o mesmo patch e, depois dele, recomeçar do código original ou chamar uma pessoa. Registrar quantos patches chegam com regressão e quantos são recuperados, para ajustar o limite com dados próprios.</p>
+            <p><strong>O que monitorar.</strong> Repetição do teste com retorno da suíte e várias tentativas, resultados com modelos mais novos e uma comparação direta com recomeçar do código original.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.41320" target="_blank" rel="noopener">Patch-Conditioned Regression Recovery, preprint no arXiv</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: O que um patch precisa provar</h2>
+          <p class="sub">Dois grupos de testes respondem a perguntas diferentes sobre a mesma mudança.</p>
+          <p>Um patch faz duas promessas: resolver o que foi pedido e não estragar o que já funcionava. O SWE-bench, conjunto de problemas reais de software usado para avaliar agentes de código, separa as duas em grupos de testes. O primeiro reúne os que falhavam antes da mudança e devem passar depois dela. O segundo reúne os que já passavam e precisam continuar passando.</p><p>A separação evita uma leitura enganosa. Se só o primeiro grupo é observado, um patch que quebra outra parte do código parece um sucesso. Se só o segundo é observado, não fazer nada parece ótimo, porque nada quebra. Só a combinação dos dois mostra uma mudança completa, e é essa combinação que o estudo de hoje cobra dos modelos.</p><p>O método tem um limite: um teste só enxerga o que foi escrito para verificar. Um comportamento sem teste pode quebrar com os dois grupos verdes. Por isso, a suíte funciona como piso para aceitar o patch de um agente, e a revisão humana continua necessária nas partes do sistema que os testes não cobrem.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>llama.cpp b13710 a b13718: sete builds publicados nesse intervalo, cada um com uma mudança pontual nos backends SYCL, OpenCL ou Vulkan.</li><li>Void 0.2.77 a 0.2.79: três versões cujas notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: A edição cobre as duas coletas automáticas de 25 de dezembro de 2026. Na da manhã foram 872 itens: GitHub 165, arXiv 123, Hugging Face 85, blogs oficiais 258, X 115 e YouTube 126. Na da noite, 373: GitHub 165, arXiv 123 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 26 de dezembro de 2026, uma varredura das releases de 24 repositórios de ferramentas de IA, dos quais 24 responderam, conferiu as versões publicadas desde a varredura anterior, na madrugada de 25 de dezembro de 2026, e acrescentou 6 releases que as coletas não tinham, entre elas a 2.10.0 dos servidores MCP. A contagem editorial soma as coletas e a varredura: 1.251 brutos, 843 após remover 408 itens repetidos ou já vistos, 10 candidatos avaliados e três publicados.</li><li>1251 itens brutos, 843 novos depois de remover repetidos, 10 candidatos avaliados, 3 publicados.</li><li>Limitação: Na coleta da noite de 25 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem campo de data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.</li><li>Limitação: As falhas do <code>mcp-server-git</code> e do vLLM foram lidas nas notas, nos avisos e na documentação, e não reproduzidas em execução. Os números de desempenho do vLLM são do próprio projeto.</li><li>Limitação: O estudo sobre regressões é um preprint com 67 casos selecionados e uma tentativa por caso. Seus números não medem agentes que rodam testes e tentam de novo.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-25/"><small>&#8592; Edição anterior, 25 de dezembro de 2026</small>Sessões isoladas, limites reais e cascata medida</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
