@@ -4772,17 +4772,21 @@ class EmailRetiradoDoCrmTest(unittest.TestCase):
         self.assertTrue(f.people[nova["id"]]["exclusaoSolicitadaEm"])
 
         # Vale a maior nota entre os emails da Pessoa nova, e os campos são criados no Twenty se faltarem.
-        for sinal, dono in (("email_respondido", "princ@corp.com"), ("email_clicado", self.VELHO)):
+        # O email retirado baixou um material; responder a um email vale mais que isso.
+        princ = "princ@corp.com"
+        for maior, com_nota in ((princ, (princ, self.VELHO)), (self.VELHO, (princ, self.VELHO)), (self.VELHO, (self.VELHO,))):
             f = self._fake(schema=False)
             f.db.execute("INSERT INTO conta_email (email, principal, confirmado_em) VALUES (?, 'princ@corp.com', ?)", (self.VELHO, NOW_ISO))
             f.db.commit()
-            if sinal == "email_respondido":
-                f.add_event("r1", "princ@corp.com", sinal, source="resposta", ref=None)
+            if princ in com_nota:
+                f.add_conv(2, princ, action="material_download", material="planilha-custos-ia", when=ago(days=1))
+                f.add_event("r1", maior, "email_respondido", source="resposta", ref=None)
             run_job(f, apply=True, ler_curso=lambda _s: docs)
             nova = next(iter(f.people.values()))
             notas = {em: r["score"] for (ctx, em), r in f.heating_rows().items() if ctx == "site"}
-            self.assertEqual(nova["heatingNota"], notas[dono])
-            self.assertEqual(notas[dono], max(notas.values()))
+            self.assertEqual(set(notas), set(com_nota))
+            self.assertTrue(all(notas[maior] > n for em, n in notas.items() if em != maior))
+            self.assertEqual(nova["heatingNota"], notas[maior])
             self.assertIn("heatingNota", f.person_fields)
 
     def test_juncao_com_a_que_ficou_na_lixeira_mantem_o_id_ate_restaurar(self):
