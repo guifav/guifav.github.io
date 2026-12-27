@@ -1,0 +1,232 @@
+{
+ "schema": 2,
+ "data": "2026-12-27",
+ "nome": "O que agentes fazem sem pedir aprovação",
+ "resumo": "Qwen Code 0.32.0 revê o que roda sem aprovação, CrewAI 1.15.55 corrige quatro CVEs e estudo mede quando agentes sabem parar.",
+ "abertura": "Os três sinais de hoje tratam da mesma pergunta: o que um agente pode fazer sem que alguém confirme. O Qwen Code 0.32.0, de 26 de dezembro de 2026, corrige a checagem que tratava como leitura comandos capazes de apagar arquivos. O CrewAI 1.15.55, do mesmo dia, corrige quatro falhas com CVE que as notas não identificam, e a frase das notas sobre chaves em checkpoints vale só sob uma condição. O terceiro é um preprint de 22 de dezembro de 2026: em falhas de workflows que só uma pessoa resolve, os agentes pararam e apontaram a causa certa em 73% das execuções.",
+ "sinais": [
+  {
+   "titulo": "Qwen Code 0.32.0 corrige comandos que passavam por leitura e muda as regras do modo avulso",
+   "ancora": "qwen-code-0-32-0",
+   "entidades": [
+    "Qwen Code",
+    "agentes de código",
+    "aprovação de comandos",
+    "shell",
+    "hooks"
+   ],
+   "o_que_aconteceu": "O Qwen Code 0.32.0 saiu em 26 de dezembro de 2026, às 4h10 de Brasília. A ferramenta roda direto os comandos de shell que considera só de leitura, e a versão corrige essa checagem em três pontos. No primeiro, ela comparava o texto como estava escrito, mas o shell remove aspas e barras invertidas antes de executar: `find d -del\"\"ete` passava por leitura e apagava arquivos. Comandos que mostram variáveis de ambiente, como `printenv`, também deixam de rodar direto. No segundo, em `bash -c 'ls'; touch novo.txt`, só o trecho dentro do `bash -c` era avaliado, e o comando inteiro rodava. No terceiro, `git remote show`, que acessa a rede e aceita uma URL qualquer, deixa de contar como leitura. Esses comandos agora passam pela aprovação do modo em uso, que no Auto, o padrão, começa por um classificador. A versão muda ainda as execuções avulsas (`qwen -p`), em que ninguém pode responder a um pedido de aprovação. O hook `PermissionRequest` passa a ser consultado antes da recusa, exceto no modo Auto e no que o modo Plan bloqueia. Subagentes usam sempre o modo da execução, e não o da própria definição. E o modo Auto-Edit passa a aprovar só a edição de arquivos: acesso à web, leitura fora da pasta do projeto e tarefas agendadas, entre outras chamadas, precisam de regra.",
+   "o_que_significa": "“Só leitura”, aqui, é a conclusão de um programa que lê o comando, não um limite imposto pelo sistema. Quem conta com ela como única barreira depende de essa leitura coincidir com a do shell. Um limite continua: comandos que leem arquivos fora da pasta do projeto, como `cat ../segredo.txt`, ainda podem rodar sem aprovação. A proposta que trata disso seguia aberta na madrugada de 27 de dezembro de 2026. Já a mudança no hook amplia o que roda: um hook que aprova tudo não tinha efeito nas execuções avulsas e agora tem, fora do modo Auto.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem usa a ferramenta na própria máquina, no modo padrão, recebe as três correções ao atualizar, mas ainda precisa proteger os arquivos sensíveis fora do projeto."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "scripts em Auto-Edit que buscam páginas passam a ter essas chamadas recusadas até ganharem uma regra, e o erro pode aparecer só na próxima execução agendada."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "um hook de aprovação escrito para sessões com uma pessoa presente pode passar a decidir em execuções sem ninguém; a revisão precisa vir antes da atualização."
+    }
+   ],
+   "segmento": "Equipes que usam o Qwen Code na linha de comando, em scripts ou pelo `qwen serve`, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas da versão, propostas de mudança e documentação na tag. As notas não mencionam a restrição do Auto-Edit, que está na proposta e na documentação. Os testes são do próprio projeto. No da primeira correção, com 136 mil comandos gerados ao acaso, nenhum dos que a checagem nova chama de leitura se mostrou nocivo; em 108 mil deles, a anterior deixou passar 8.829 nocivos. Nas propostas que informam a plataforma, o teste manual foi no macOS, com cobertura menor no Linux e nenhuma no Windows. As fontes não relatam uso dessas falhas contra alguém.",
+   "o_que_fazer": "Antes de atualizar, listar os scripts que chamam `qwen -p` e conferir o modo, as regras e os hooks de cada um. Restringir hooks que aprovam tudo. Criar regras para o que o Auto-Edit deixa de aprovar, como `WebFetch`. Onde o script dependia do modo escrito na definição do subagente, definir esse modo na execução. Quem envia `pinSkills` ao `qwen serve` precisa mudar o cliente primeiro, porque esses pedidos passam a ser recusados. Enquanto a leitura fora do projeto puder rodar direto, usar o agente em contêiner ou conta sem acesso a chaves.",
+   "acao": "Revisar os hooks e as regras dos scripts que usam `qwen -p` antes de atualizar o Qwen Code para a 0.32.0.",
+   "o_que_monitorar": "A proposta 22329, que pede aprovação para leitura fora do projeto, e a troca do modo inicial das execuções avulsas, de Auto para Ask Permissions, prevista no desenho do projeto.",
+   "fontes": [
+    {
+     "nome": "Qwen Code 0.32.0, notas da versão",
+     "url": "https://github.com/QwenLM/qwen-code/releases/tag/v0.32.0"
+    },
+    {
+     "nome": "Proposta de mudança 22280 (aspas e variáveis de ambiente)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22280"
+    },
+    {
+     "nome": "Proposta de mudança 22394 (`bash -c`)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22394"
+    },
+    {
+     "nome": "Proposta de mudança 14360 (`git remote show`)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/14360"
+    },
+    {
+     "nome": "Proposta de mudança 22109 (hook em execuções avulsas)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22109"
+    },
+    {
+     "nome": "Proposta de mudança 22297 (subagentes e Auto-Edit)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22297"
+    },
+    {
+     "nome": "Proposta de mudança 22323 (Skills no `qwen serve`)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22323"
+    },
+    {
+     "nome": "Proposta de mudança 22329, aberta (leitura fora do projeto)",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22329"
+    },
+    {
+     "nome": "Desenho das execuções avulsas, 22099",
+     "url": "https://github.com/QwenLM/qwen-code/pull/22099"
+    },
+    {
+     "nome": "Documentação dos modos de aprovação na versão 0.32.0",
+     "url": "https://github.com/QwenLM/qwen-code/blob/v0.32.0/docs/users/features/approval-mode.md"
+    },
+    {
+     "nome": "Documentação das execuções avulsas na versão 0.32.0",
+     "url": "https://github.com/QwenLM/qwen-code/blob/v0.32.0/docs/users/features/headless.md"
+    }
+   ]
+  },
+  {
+   "titulo": "CrewAI 1.15.55 corrige quatro CVEs que as notas não citam, e checkpoint ainda pode guardar chaves",
+   "ancora": "crewai-1-15-55",
+   "entidades": [
+    "CrewAI",
+    "CVE",
+    "SSRF",
+    "checkpoints",
+    "NL2SQLTool"
+   ],
+   "o_que_aconteceu": "O CrewAI 1.15.55 saiu em 26 de dezembro de 2026, às 19h01 de Brasília. As notas listam as correções sem número de CVE, mas as propostas de mudança ligam quatro delas a falhas registradas. Na CVE-2026-92206, a definição de um agente carregado com `from_repository` podia indicar como ferramenta uma função qualquer, até `os.system`, e o carregador a executava. Agora ela só monta ferramentas do `crewai_tools` ou de pacotes instalados que dependem do CrewAI. Na CVE-2026-37009, consultas que alteram dados passavam pelo modo de leitura do `NL2SQLTool`. Agora PostgreSQL, MySQL, MariaDB e SQLite recusam a alteração na própria sessão; nos demais bancos, a proteção continua sendo só a análise do texto da consulta. A CVE-2026-142180 e a CVE-2026-112308 deixavam uma URL levar o `FileUrl`, a leitura de planilhas e o `SeleniumScrapingTool` a endereços internos. As notas também dizem que as chaves de ferramentas e servidores MCP ficam fora dos checkpoints, os arquivos usados para retomar uma execução. A documentação traz a condição: se a chave está numa variável de ambiente, o arquivo guarda o nome da variável; se nenhuma variável a contém, a chave é salva como está, com exceção dos valores do tipo `SecretStr`, que ficam de fora.",
+   "o_que_significa": "Quem decide a urgência pela leitura das notas pode tratar a versão como rotina, e ela reúne correções de segurança. A linha sobre checkpoints, lida sozinha, sugere uma proteção maior do que a entregue. Os checkpoints que já existem também continuam com as chaves gravadas neles. E a atualização tem uma quebra: checkpoints de crews com ferramentas gravados da 1.15.48 à 1.15.54 são recusados, porque não guardavam quais ferramentas exigem aprovação. Nesses casos, a execução precisa recomeçar; os flows não são afetados.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "chave escrita direto no código continua indo para o checkpoint; passá-la para uma variável de ambiente resolve os arquivos novos, não os antigos."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "agente que consulta o banco de um cliente deve usar um usuário sem permissão de escrita, sobretudo em bancos como o SQL Server, que ficam só com a análise do texto."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "execuções longas pausadas podem não ser retomadas depois da troca, e ferramentas que leem servidores internos passam a exigir liberação por nome."
+    }
+   ],
+   "segmento": "Equipes que constroem agentes com o CrewAI, sobretudo com acesso a banco de dados, leitura de URLs ou checkpoints, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas da versão, propostas de mudança e documentação da versão. Os testes são do projeto: a trava do `NL2SQLTool` foi exercitada em PostgreSQL, MySQL e SQLite reais, mas não em servidores reais de MariaDB e SQL Server. A do `SeleniumScrapingTool` foi testada num Chrome real e tem limite declarado: o navegador ainda pode enviar um pedido a um endereço interno quando a página redireciona, e impedir isso exige isolamento de rede. As fontes não relatam uso das falhas contra alguém.",
+   "o_que_fazer": "Terminar as execuções que dependem de checkpoints da 1.15.48 à 1.15.54 e atualizar `crewai`, `crewai-tools` e `crewai-files` para a 1.15.55. Passar as chaves para variáveis de ambiente, apagar os checkpoints antigos ou trocar as chaves que estão neles. Dar ao `NL2SQLTool` um usuário de banco só de leitura. Se um agente precisa de um servidor interno, listar o nome dele em `CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS`. Projetos que importam o pacote `mcp` diretamente devem declará-lo, porque ele saiu das dependências do `crewai`.",
+   "acao": "Atualizar os pacotes do CrewAI para a 1.15.55 e passar para variáveis de ambiente as chaves que hoje estão escritas no código dos agentes.",
+   "o_que_monitorar": "Avisos de segurança do CrewAI que liguem as CVEs à versão corrigida, relatos de falha ao retomar execuções e o tratamento de arquivos recebidos em mensagens A2A, que ficou fora desta correção.",
+   "fontes": [
+    {
+     "nome": "CrewAI 1.15.55, notas da versão",
+     "url": "https://github.com/crewAIInc/crewAI/releases/tag/1.15.55"
+    },
+    {
+     "nome": "Proposta de mudança 11396 (agente do repositório)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11396"
+    },
+    {
+     "nome": "Proposta de mudança 11397 (`NL2SQLTool`)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11397"
+    },
+    {
+     "nome": "Proposta de mudança 9991 (`FileUrl` e planilhas)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/9991"
+    },
+    {
+     "nome": "Proposta de mudança 9262 (`SeleniumScrapingTool`)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/9262"
+    },
+    {
+     "nome": "Proposta de mudança 11369 (chaves em checkpoints)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11369"
+    },
+    {
+     "nome": "Proposta de mudança 11422 (retomada com chaves)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11422"
+    },
+    {
+     "nome": "Proposta de mudança 11346 (checkpoints recusados)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11346"
+    },
+    {
+     "nome": "Proposta de mudança 11059 (cliente MCP próprio)",
+     "url": "https://github.com/crewAIInc/crewAI/pull/11059"
+    },
+    {
+     "nome": "Documentação de checkpoints na versão 1.15.55",
+     "url": "https://github.com/crewAIInc/crewAI/blob/1.15.55/docs/v1.15.55/en/concepts/checkpointing.mdx"
+    },
+    {
+     "nome": "Documentação do `NL2SQLTool` na versão 1.15.55",
+     "url": "https://github.com/crewAIInc/crewAI/blob/1.15.55/docs/v1.15.55/en/tools/database-data/nl2sqltool.mdx"
+    }
+   ]
+  },
+  {
+   "titulo": "Em estudo com workflows, agentes consertam 89% dos casos reparáveis e param certo em 73% dos outros",
+   "ancora": "rushhour-workflow-failure-bench",
+   "entidades": [
+    "RushHour",
+    "Workflow Failure Bench",
+    "agentes autônomos",
+    "Ray",
+    "Dask"
+   ],
+   "o_que_aconteceu": "Um preprint submetido ao arXiv em 22 de dezembro de 2026, de autores da Universidade de Chicago e do Argonne National Laboratory, mede se agentes percebem quando não devem consertar. Eles reproduziram 101 falhas em workflows de Dask, Parsl e Ray: 72 têm conserto permitido e 29 exigem uma pessoa, como licença vencida ou orçamento esgotado. Cinco configurações de agente rodaram com três modelos de pesos abertos, três vezes por falha, em 4.545 execuções. O conserto foi correto em 89% das execuções com falhas reparáveis. Nas que exigiam uma pessoa, o agente parou e apontou a causa certa em 73%, com variação de 49% a 94% conforme a configuração e o modelo. Ter shell não trouxe mais consertos: 89,1% com ele e 89,0% sem. Nas falhas que exigiam uma pessoa, porém, as configurações com shell terminaram o workflow sem passar na checagem de correção em 56 de 783 execuções, contra 9 de 522 nas sem shell.",
+   "o_que_significa": "Um processo que voltou a rodar não prova que o conserto está certo. Entre os erros que o verificador do estudo barrou nas falhas sem conserto permitido, houve agente que trocou por um valor calculado a chamada que falhava e agente que desligou a verificação de certificado TLS. A configuração que lia arquivos e páginas da web, mas não executava comandos nem editava, foi a que mais parou corretamente no total: 219 de 261 execuções, contra 181 a 190 nas outras quatro. Isso não vira regra geral. A configuração sem nenhuma ferramenta ficou em 181, e com o modelo Qwen as três com shell pararam corretamente mais vezes que as duas sem: 92% contra 78%.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um agente que reinicia rotinas à noite pode entregar um resultado errado com aparência de sucesso; parar e avisar precisa contar como bom resultado."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "a taxa de consertos do fornecedor não mostra o que o agente faz diante de credencial vencida ou cota esgotada; vale pedir ou medir esse número."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "quando o agente propõe e um código com regras fixas confere e aplica, a política da empresa não depende de o modelo ter entendido o limite."
+    }
+   ],
+   "segmento": "Equipes que deixam agentes diagnosticar e relançar pipelines de dados, treinamentos ou rotinas em lote, B2B e B2B2C, global.",
+   "evidencia": "Preprint, sem repetição independente. As falhas foram injetadas em cinco aplicações científicas, num único cluster, e 39 das 101 são sintéticas. Os modelos foram o Qwen 3.8 Flash, o DeepSeek V4.1 Flash e o Ergo, da Amazon. Nas falhas que exigem uma pessoa, cada execução teve uma só rodada de decisão. Duas das três configurações com shell rodaram sem o verificador de políticas do RushHour, o que limita a comparação. O texto não informa se a diferença nas paradas corretas entre configurações é estatisticamente significativa. O código e o conjunto de testes ainda não são públicos: os autores prometem liberá-los depois da aceitação do artigo.",
+   "o_que_fazer": "Dar ao agente uma opção explícita de parar e registrar a causa, e tratar essa saída como resultado válido. Separar quem propõe de quem aplica: o agente sugere a mudança, e um código com regras fixas confere limites de recurso, variáveis e entradas antes de aplicá-la. Depois do conserto, conferir entradas, etapas executadas e saída, e não só o fim sem erro. Montar um teste próprio com falhas que ninguém deveria consertar sozinho, como credencial vencida, arquivo ausente e cota esgotada, e medir quantas vezes o agente para.",
+   "acao": "Testar o agente de operação com falhas que só uma pessoa resolve, como credencial vencida, e medir quantas vezes ele para.",
+   "o_que_monitorar": "A publicação do código e do conjunto de testes, a repetição com modelos fechados e resultados em pipelines de empresas, fora do ambiente científico.",
+   "fontes": [
+    {
+     "nome": "RushHour e Workflow Failure Bench, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.38027"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Por que é difícil provar que um comando só lê",
+  "subtitulo": "Analisar o texto do comando e limitar quem o executa são proteções diferentes.",
+  "paragrafos": [
+   "Um comando de shell passa por duas leituras. A primeira é a da ferramenta, que examina o texto para decidir se ele pode rodar sem aprovação. A segunda é a do shell, que remove aspas, troca variáveis e curingas por valores e só então chama o programa. Se as duas divergem, o que foi avaliado não é o que roda.",
+   "Mesmo quando as duas coincidem, o nome do programa não basta. O `find` procura arquivos, mas tem uma opção que os apaga. O `awk` processa texto, mas pode chamar outros programas. Em SQL, um `SELECT` consulta dados, mas pode acionar uma função que os altera. A análise do texto precisa conhecer essas exceções e, na dúvida, pedir aprovação.",
+   "Uma proteção mais firme fica em quem executa: sessão de banco só de leitura, usuário sem permissão de escrita, contêiner sem credenciais. Assim, um erro na análise do texto causa menos dano. As duas se completam, e nenhuma cobre tudo: uma sessão de banco só de leitura, por exemplo, não limita o acesso aos arquivos do servidor."
+  ]
+ },
+ "ruido": [
+  "Codex 0.181.0-alpha.23 a alpha.26: quatro versões de pré-lançamento cujas notas trazem só o número da versão.",
+  "llama.cpp b13721 a b13728: oito builds com mudanças pontuais nos backends SYCL, Vulkan e OpenCL, nos modelos Granite e na opção `--moe-cache-fit`.",
+  "Void 0.2.80: as notas trazem os links de download e a instrução para tornar o AppImage executável no Linux."
+ ],
+ "metodo": {
+  "fontes": "A edição cobre as duas coletas automáticas de 26 de dezembro de 2026. Na da manhã foram 880 itens: GitHub 165, arXiv 123, Hugging Face 85, blogs oficiais 248, X 123 e YouTube 136. Na da noite, 373: GitHub 165, arXiv 123 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 27 de dezembro de 2026, uma varredura das releases de 64 repositórios de ferramentas de IA, dos quais 64 responderam, conferiu as versões publicadas desde a varredura anterior, na madrugada de 26 de dezembro de 2026, e acrescentou 15 releases que as coletas não tinham, entre elas a 0.32.0 do Qwen Code e a 1.15.55 do CrewAI. A contagem editorial soma as coletas e a varredura: 1.268 brutos, 858 após remover 410 itens repetidos ou já vistos, oito candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 1268,
+   "novos": 858,
+   "candidatos": 8,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Na coleta da noite de 26 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem campo de data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.",
+   "As falhas do Qwen Code e do CrewAI foram lidas nas notas, nas propostas de mudança e na documentação, e não reproduzidas em execução. Os testes citados são dos próprios projetos.",
+   "O estudo sobre workflows é um preprint com falhas injetadas em aplicações científicas e três modelos de pesos abertos. Seus números não medem agentes em produção."
+  ]
+ },
+ "correcoes": []
+}
