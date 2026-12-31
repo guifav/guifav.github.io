@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Langfuse corrige execução de código no worker, LiteLLM exige mais que a 1.108.0 e LibreChat 0.9.0 barra link que aciona ferramentas."/>
+  <title>Falhas críticas ao redor dos modelos | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Falhas críticas ao redor dos modelos | Guilherme Favaron">
+  <meta property="og:description" content="Langfuse corrige execução de código no worker, LiteLLM exige mais que a 1.108.0 e LibreChat 0.9.0 barra link que aciona ferramentas.">
+  <meta property="og:url" content="https://guifav.dev/radar/2026-12-31/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T07:00:00-03:00">
+  <meta property="article:modified_time" content="2026-12-31T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Falhas críticas ao redor dos modelos | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Langfuse corrige execução de código no worker, LiteLLM exige mais que a 1.108.0 e LibreChat 0.9.0 barra link que aciona ferramentas."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2026-12-31/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2026-12-31T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2026-12-31/#edicao","headline":"Falhas críticas ao redor dos modelos: AI Intelligence Radar, 31 de dezembro de 2026","description":"Langfuse corrige execução de código no worker, LiteLLM exige mais que a 1.108.0 e LibreChat 0.9.0 barra link que aciona ferramentas.","url":"https://guifav.dev/radar/2026-12-31/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2026-12-31/","breadcrumb":{"@id":"https://guifav.dev/radar/2026-12-31/#trilha"}},"inLanguage":"pt-BR","datePublished":"2026-12-31T07:00:00-03:00","dateModified":"2026-12-31T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://github.com/langfuse/langfuse/security/advisories/GHSA-5mpv-cwg9-33cp","https://github.com/langfuse/langfuse/releases/tag/v4.106.0","https://github.com/langfuse/langfuse/releases/tag/v3.227.3","https://github.com/langfuse/langfuse/pull/22972","https://langfuse.com/docs/administration/audit-logs","https://github.com/BerriAI/litellm/security/advisories","https://github.com/BerriAI/litellm/security/advisories/GHSA-c582-j33c-cgm3","https://github.com/BerriAI/litellm/security/advisories/GHSA-42mp-q53c-99w9","https://github.com/BerriAI/litellm/security/advisories/GHSA-9phw-h4rp-238j","https://github.com/BerriAI/litellm/security/advisories/GHSA-6g5v-v6mm-qqfv","https://github.com/BerriAI/litellm/security/advisories/GHSA-pr9m-xfj5-j534","https://github.com/BerriAI/litellm/security/advisories/GHSA-w3rf-r5cc-8jcg","https://github.com/BerriAI/litellm/releases/tag/v1.108.36","https://github.com/BerriAI/litellm/releases/tag/v1.116.0","https://github.com/BerriAI/litellm/releases/tag/v1.108.33","https://docs.litellm.ai/docs/mcp","https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-37mx-pv68-m539","https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-j3g4-gpmv-hh54","https://github.com/LibreChat-AI/LibreChat/security/advisories","https://github.com/LibreChat-AI/LibreChat/releases/tag/v0.9.0","https://www.librechat.ai/changelog/config_v1.3.20","https://www.librechat.ai/docs/configuration/upgrade","https://github.com/LibreChat-AI/LibreChat/blob/v0.9.0/packages/api/src/agents/hitl/policy.ts"],"about":[{"@type":"Thing","name":"Langfuse"},{"@type":"Thing","name":"CVE-2026-160460"},{"@type":"Thing","name":"observabilidade"},{"@type":"Thing","name":"execução remota de código"},{"@type":"Thing","name":"datasets"},{"@type":"Thing","name":"LiteLLM"},{"@type":"Thing","name":"gateway de modelos"},{"@type":"Thing","name":"MCP"},{"@type":"Thing","name":"chaves virtuais"},{"@type":"Thing","name":"avisos de segurança"},{"@type":"Thing","name":"LibreChat"},{"@type":"Thing","name":"aprovação de ferramentas"},{"@type":"Thing","name":"JWT"}],"keywords":"Langfuse, CVE-2026-160460, observabilidade, execução remota de código, datasets, LiteLLM, gateway de modelos, MCP, chaves virtuais, avisos de segurança, LibreChat, aprovação de ferramentas, JWT"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2026-12-31/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Falhas críticas ao redor dos modelos","item":"https://guifav.dev/radar/2026-12-31/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Falhas críticas ao redor dos modelos</div>
+      <article>
+        <h1>Falhas críticas ao redor dos modelos</h1>
+        <p class="meta"><time datetime="2026-12-31">31 de dezembro de 2026</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">As ferramentas que ficam em volta dos modelos guardam chaves e acessos, e três delas publicaram avisos de segurança entre 28 e 30 de dezembro de 2026. No Langfuse, uma conta comum podia executar código no worker, e as notas das versões corrigidas não avisam que são de segurança. No LiteLLM, a versão que fecha os sete avisos novos continua exposta a falhas críticas divulgadas dez dias antes. No LibreChat, abrir uma página maliciosa bastava para enviar uma mensagem em nome da pessoa conectada.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="langfuse-cve-2026-160460">
+            <h3>1. Falha crítica no Langfuse permite que uma conta comum execute código no worker</h3>
+            <p><strong>O que aconteceu.</strong> O Langfuse, plataforma que registra e avalia chamadas a modelos, publicou em 30 de dezembro de 2026 o aviso da CVE-2026-160460, classificada como crítica. Um usuário autenticado com permissão para editar datasets, o que inclui o papel padrão <code>member</code>, podia executar código no worker, processo que atende todos os projetos da instalação. O caminho era a ação em lote “Add observations to dataset”: um mapeamento de campos preparado para o ataque alterava objetos internos do JavaScript, e a validação do esquema JSON do dataset acabava executando o texto do atacante como código. Em instalação própria, a falha existe desde a 3.140.0 e foi corrigida na 3.227.3 e na 4.106.0, as duas de 27 de dezembro de 2026. O Langfuse Cloud ficou vulnerável até as 4h15 de Brasília do mesmo dia.</p>
+            <p><strong>O que isso significa.</strong> As notas das duas versões corrigidas descrevem a mudança só como <code>chore: update field mapping</code>, sem citar segurança. O aviso público saiu três dias depois, ao fim de um período de notificação antecipada a clientes corporativos com instalação própria. Quem decidiu a urgência pelas notas pode ter deixado a atualização para depois. E atualizar não desfaz um acesso anterior: conforme a configuração, o worker alcança dados de outros projetos e organizações da mesma instalação, e o atacante poderia decifrar as chaves de provedores de modelo guardadas no banco.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> mesmo com poucos usuários, uma única conta <code>member</code> roubada bastava para explorar a falha; a atualização não deve esperar a próxima janela de manutenção.</li><li><strong>Empresa média e B2B:</strong> se a instalação guarda chaves de provedores de modelo, elas entram na lista de troca quando houver suspeita de exploração.</li><li><strong>Empresa grande e B2B2C:</strong> instalações em que pessoas de fora se cadastram e criam projetos são as mais expostas, porque o próprio cadastro dá a permissão necessária ao ataque.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que hospedam o Langfuse por conta própria, sobretudo com vários clientes ou áreas na mesma instalação, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: aviso do fabricante, proposta de mudança e notas das versões. Um pesquisador demonstrou a execução de código no Langfuse Cloud e relatou a falha em 26 de dezembro de 2026, pelo programa de recompensa. O aviso não informa se outra pessoa a explorou e diz que a ausência de registros suspeitos, sozinha, não descarta exploração.</p>
+            <p><strong>O que fazer.</strong> Atualizar todas as instâncias web e worker para a 4.106.0 ou a 3.227.3, ou versão posterior, e reiniciar ou substituir todos os workers, para limpar o estado alterado na memória. Se isso não puder ser feito agora, definir <code>QUEUE_CONSUMER_BATCH_ACTION_QUEUE_IS_ENABLED=false</code> em todos os workers, reiniciá-los e limitar a edição de datasets a pessoas de confiança. Desligar essa fila também para outras funções que dependem dela, e ela só deve voltar com todos os workers atualizados. Depois, procurar mudanças de esquema e ações em lote estranhas, inclusive as que falharam, nos registros de auditoria, que em instalação própria só existem na edição Enterprise. Nos registros do worker e da infraestrutura, procurar processos, conexões de saída e uso de credenciais inesperados. Se houver suspeita, trocar as credenciais expostas.</p>
+            <p><strong>O que monitorar.</strong> Relatos de exploração da CVE-2026-160460 e a correção no próprio Ajv, o validador de esquemas: o Langfuse aplicou um remendo local, a ser mantido até o projeto original tratar o caso.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/langfuse/langfuse/security/advisories/GHSA-5mpv-cwg9-33cp" target="_blank" rel="noopener">Aviso de segurança da CVE-2026-160460</a> · <a href="https://github.com/langfuse/langfuse/releases/tag/v4.106.0" target="_blank" rel="noopener">Langfuse 4.106.0, notas da versão</a> · <a href="https://github.com/langfuse/langfuse/releases/tag/v3.227.3" target="_blank" rel="noopener">Langfuse 3.227.3, notas da versão</a> · <a href="https://github.com/langfuse/langfuse/pull/22972" target="_blank" rel="noopener">Proposta de mudança 22972 (correção)</a> · <a href="https://langfuse.com/docs/administration/audit-logs" target="_blank" rel="noopener">Documentação dos registros de auditoria</a></p>
+          </div>
+          <div class="sinal" id="litellm-avisos-2026-12-28">
+            <h3>2. LiteLLM 1.108.0 fecha sete avisos novos, mas segue exposto a duas falhas críticas</h3>
+            <p><strong>O que aconteceu.</strong> O LiteLLM, gateway que centraliza chaves, limites e acesso a modelos, publicou em 28 de dezembro de 2026 sete avisos de segurança, um de gravidade alta e seis de gravidade média. As correções já existiam: a mais recente está na 1.108.0, de 4 de novembro de 2026. No aviso de gravidade alta, os servidores MCP do tipo stdio, que executam um comando na máquina do gateway, vinham liberados por padrão para o administrador do proxy; desde a 1.104.0, só funcionam com <code>LITELLM_ENABLE_MCP_STDIO=true</code>. Em dois dos médios, um usuário sem papel de administrador podia isentar a própria chave das proteções aplicadas por padrão (corrigido na 1.104.0), e a resposta de <code>/health</code> podia trazer a chave do Gemini quando a verificação falhava (corrigido na 1.83.9). Só que a 1.108.0 está na faixa afetada de dois avisos críticos publicados em 18 de dezembro de 2026. Num deles, quem tinha qualquer chave virtual válida podia ler credenciais do proxy, inclusive a chave mestra. No outro, uma requisição sem credencial podia levar ao papel de administrador em proxies com banco de dados e registros de gasto ou de erro no padrão.</p>
+            <p><strong>O que isso significa.</strong> A versão que fecha o aviso mais novo não é a versão segura. Somadas as correções indicadas nos avisos que o projeto publicou até a madrugada de 31 de dezembro de 2026, o mínimo é a 1.108.34 na linha de suporte longo (LTS) e, nas linhas 1.112, 1.113 e 1.114, a 1.112.9, a 1.113.7 e a 1.114.1. A LTS mais recente é a 1.108.36, e a 1.116.0 é a versão estável mais nova, as duas publicadas na noite de 29 de dezembro de 2026, no horário de Brasília.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> um gateway parado numa versão pública de novembro de 2026 tem ao menos uma falha crítica conhecida, mesmo que nenhum dos sete avisos novos se aplique a ele.</li><li><strong>Empresa média e B2B:</strong> chave virtual restrita não limita o dano nas versões afetadas: uma chave liberada para um só modelo bastava para chegar às credenciais do proxy.</li><li><strong>Empresa grande e B2B2C:</strong> servidores MCP do tipo stdio já cadastrados param de funcionar ao passar para a 1.104.0 ou posterior sem a variável; ligá-la significa aceitar que administradores do proxy executem comandos na máquina dele.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que operam o LiteLLM como gateway para áreas internas ou clientes, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: avisos do projeto, notas das versões e documentação. Os mínimos por linha vêm da comparação entre as versões corrigidas que os avisos declaram; nenhuma falha foi reproduzida. Os avisos citados não relatam uso das falhas contra alguém.</p>
+            <p><strong>O que fazer.</strong> Conferir a versão em uso e atualizar para a 1.108.36 ou para a 1.116.0, que traz mudanças incompatíveis, como a remoção da API de Assistants. Quem vem de uma versão anterior à 1.108.33 deve ler a lista de ações obrigatórias das notas dela: endereços internos usados no login de servidores MCP precisam ser liberados, e requisições com <code>Content-Type</code> diferente do corpo podem receber erro 401 ou 403. Ligar <code>LITELLM_ENABLE_MCP_STDIO</code> só se algum servidor stdio for necessário, e no ambiente do proxy, porque no arquivo de configuração ou no banco a variável não tem efeito. Quem usou modelos do Google AI Studio numa versão anterior à 1.83.9, com <code>/health</code> aberto a usuários sem plena confiança, deve considerar a troca da chave do Gemini.</p>
+            <p><strong>O que monitorar.</strong> A página de avisos do projeto, que recebeu 37 publicações em dezembro de 2026 até a madrugada do dia 31, e as próximas versões da linha LTS.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/BerriAI/litellm/security/advisories" target="_blank" rel="noopener">Lista de avisos de segurança do LiteLLM</a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-c582-j33c-cgm3" target="_blank" rel="noopener">Aviso sobre servidores MCP do tipo stdio</a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-42mp-q53c-99w9" target="_blank" rel="noopener">Aviso sobre isenção das proteções padrão</a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-9phw-h4rp-238j" target="_blank" rel="noopener">Aviso sobre a chave do Gemini em <code>/health</code></a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-6g5v-v6mm-qqfv" target="_blank" rel="noopener">Aviso crítico sobre leitura de credenciais do proxy</a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-pr9m-xfj5-j534" target="_blank" rel="noopener">Aviso crítico sobre acesso de administrador sem credencial</a> · <a href="https://github.com/BerriAI/litellm/security/advisories/GHSA-w3rf-r5cc-8jcg" target="_blank" rel="noopener">Aviso com os detalhes da falha nos registros de gasto</a> · <a href="https://github.com/BerriAI/litellm/releases/tag/v1.108.36" target="_blank" rel="noopener">LiteLLM 1.108.36 (LTS), notas da versão</a> · <a href="https://github.com/BerriAI/litellm/releases/tag/v1.116.0" target="_blank" rel="noopener">LiteLLM 1.116.0, notas da versão</a> · <a href="https://github.com/BerriAI/litellm/releases/tag/v1.108.33" target="_blank" rel="noopener">LiteLLM 1.108.33 (LTS), ações obrigatórias</a> · <a href="https://docs.litellm.ai/docs/mcp" target="_blank" rel="noopener">Documentação de servidores MCP no LiteLLM</a></p>
+          </div>
+          <div class="sinal" id="librechat-0-9-0">
+            <h3>3. LibreChat 0.9.0 corrige link que envia mensagem pela pessoa conectada e pode acionar ferramentas</h3>
+            <p><strong>O que aconteceu.</strong> O LibreChat, interface de chat que reúne modelos de vários provedores, lançou a 0.9.0 em 29 de dezembro de 2026 e publicou 25 avisos de segurança no dia seguinte, dois deles críticos. O primeiro afeta da 0.7.8 à 0.8.9: um link para <code>/c/new</code> com <code>submit=true</code> enviava um texto pronto assim que a página abria, e qualquer site podia abrir esse link no navegador de quem estava conectado. Se a pessoa tivesse deixado um servidor MCP ativado para novas conversas, o modelo podia acionar as ferramentas dele sem confirmação, porque a aprovação de ferramentas vem desligada por padrão. Na 0.9.0, o link só preenche o texto, e a pessoa decide se envia. O segundo atinge só instalações que ainda usam o valor publicado originalmente para <code>JWT_SECRET</code>, a palavra <code>secret</code>: com ele, alguém sem conta podia assumir a de um administrador. A 0.9.0 não inicia com esse valor em <code>JWT_SECRET</code> nem em <code>JWT_REFRESH_SECRET</code>.</p>
+            <p><strong>O que isso significa.</strong> O ataque pelo link usa a sessão aberta da vítima, sem precisar da senha dela. O dano depende da ferramenta ligada à conversa: com um servidor MCP do tipo stdio que executa comandos, eles rodam no servidor ou no contêiner do LibreChat. Contar com a recusa do modelo não resolve. Nos testes de quem relatou a falha, com o mesmo servidor MCP de teste, o modelo executou o comando em 7 de 7 tentativas com um pedido simples e em 7 de 17 quando o texto se descrevia como ataque. Atualizar também não basta para quem definiu <code>autoSubmitFromUrl: true</code>: essa opção mantém o envio automático.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem mantém o arquivo de ambiente de uma instalação antiga deve conferir o <code>JWT_SECRET</code>: o valor publicado da 0.5.0 à 0.5.8 pode ter sobrevivido às atualizações.</li><li><strong>Empresa média e B2B:</strong> servidores MCP ligados a repositórios, email ou banco de dados dão ao link o alcance que a pessoa tem nesses sistemas.</li><li><strong>Empresa grande e B2B2C:</strong> a 0.9.0 não pode rodar ao lado da 0.8.9, então a atualização pede uma parada programada.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que hospedam o LibreChat para funcionários ou clientes, sobretudo com servidores MCP, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: avisos do projeto, notas da versão e documentação. Os mantenedores aceitaram as duas falhas críticas e confirmam que as correções estão na 0.9.0, mas dizem que alegações de impacto mais amplas dos relatos não foram validadas de forma independente. Os testes com o link são de quem relatou a falha, na 0.8.9 e com um só modelo real, o DeepSeek V4.1 Flash. Os dois avisos críticos não relatam uso contra alguém.</p>
+            <p><strong>O que fazer.</strong> Até atualizar, definir <code>interface.autoSubmitFromUrl: false</code>, opção que existe desde a 0.8.6 e impediu o envio no teste do relato, e <code>endpoints.agents.toolApproval.enabled: true</code>, que segurou a ferramenta até a aprovação. Programar a ida para a 0.9.0: copiar o MongoDB, o <code>librechat.yaml</code> e as credenciais de criptografia, e parar todos os servidores da 0.8.9 antes de iniciar a versão nova. Ler antes a lista de mudanças das notas: entre outras, o padrão de <code>TRUST_PROXY</code> passa de <code>1</code> para <code>0</code>, e os endpoints de Assistants foram removidos. Depois da troca, manter a aprovação de ferramentas ligada, porque ela continua opcional. Se <code>JWT_SECRET</code> ou <code>JWT_REFRESH_SECRET</code> ainda for <code>secret</code>, definir agora um valor próprio e único para cada um.</p>
+            <p><strong>O que monitorar.</strong> Problemas relatados na migração para a 0.9.0 e uma eventual mudança do padrão da aprovação de ferramentas, que quem relatou a falha pediu e a versão não trouxe.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-37mx-pv68-m539" target="_blank" rel="noopener">Aviso crítico sobre o envio automático pelo link</a> · <a href="https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-j3g4-gpmv-hh54" target="_blank" rel="noopener">Aviso crítico sobre o <code>JWT_SECRET</code> antigo</a> · <a href="https://github.com/LibreChat-AI/LibreChat/security/advisories" target="_blank" rel="noopener">Lista de avisos de segurança do LibreChat</a> · <a href="https://github.com/LibreChat-AI/LibreChat/releases/tag/v0.9.0" target="_blank" rel="noopener">LibreChat 0.9.0, notas da versão</a> · <a href="https://www.librechat.ai/changelog/config_v1.3.20" target="_blank" rel="noopener">Mudanças de configuração desde a 0.8.9</a> · <a href="https://www.librechat.ai/docs/configuration/upgrade" target="_blank" rel="noopener">Guia de atualização do LibreChat</a> · <a href="https://github.com/LibreChat-AI/LibreChat/blob/v0.9.0/packages/api/src/agents/hitl/policy.ts" target="_blank" rel="noopener">Regra de aprovação de ferramentas na versão 0.9.0</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Por que a versão corrigida de um aviso pode não ser segura</h2>
+          <p class="sub">Cada aviso responde por uma falha, não pelo produto inteiro.</p>
+          <p>Um aviso de segurança costuma trazer a faixa de versões afetadas e a versão corrigida. As duas valem só para aquela falha. A versão corrigida de um aviso pode estar na faixa afetada de outro, como a 1.108.0 do LiteLLM.</p><p>Projetos que mantêm várias linhas corrigem cada uma em um número diferente. No LiteLLM, uma das falhas críticas de 18 de dezembro de 2026 foi corrigida na 1.108.33, na 1.112.9, na 1.113.7 e na 1.114.1. Por isso a 1.113.0, de número maior que o da 1.108.33, continua vulnerável. Comparar só o número engana; é preciso olhar a linha.</p><p>A data do aviso também não é a da correção. No Langfuse, a correção saiu três dias antes, com uma descrição genérica nas notas. Na prática, vale manter a lista de versões em uso e compará-la com todos os avisos do produto, e não só com o mais recente.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Codex 0.181.0-alpha.27 a alpha.34: oito versões de pré-lançamento cujas notas trazem só o número da versão.</li><li>Void 0.2.81 a 0.2.83: as notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.</li><li>Mooncake 0.3.15-rc1 e 0.3.15-pre2: versões de pré-lançamento publicadas sem notas.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: Não houve edição em 28, 29 e 30 de dezembro de 2026, e esta cobre as sete coletas automáticas feitas desde a anterior. As quatro da manhã, de 27 a 30 de dezembro de 2026, somaram 3.492 itens de GitHub, arXiv, Hugging Face, blogs oficiais, X e YouTube. As três da noite, de 28 a 30 de dezembro de 2026, somaram 1.680 itens de GitHub, arXiv e Hugging Face; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 31 de dezembro de 2026, uma varredura das releases de 109 repositórios de ferramentas de IA conferiu as versões publicadas desde a varredura de 27 de dezembro de 2026 e acrescentou 135 que as coletas não tinham. A consulta aos avisos de segurança de 23 desses projetos trouxe os três sinais. A contagem editorial soma as coletas e a varredura: 5.307 brutos, 2.444 após remover 2.863 itens repetidos ou já vistos, dez candidatos avaliados e três publicados.</li><li>5307 itens brutos, 2444 novos depois de remover repetidos, 10 candidatos avaliados, 3 publicados.</li><li>Limitação: Nas coletas da noite, blogs oficiais, X e YouTube voltaram vazios; nas da manhã, os itens dessas três fontes vieram sem data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.</li><li>Limitação: Não houve coleta na noite de 27 de dezembro de 2026.</li><li>Limitação: As falhas foram lidas nos avisos, nas notas e na documentação dos projetos, e não reproduzidas. Os avisos de segurança não entraram na contagem de itens.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-27/"><small>&#8592; Edição anterior, 27 de dezembro de 2026</small>O que agentes fazem sem pedir aprovação</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>

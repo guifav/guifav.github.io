@@ -1,0 +1,232 @@
+{
+ "schema": 2,
+ "data": "2026-12-31",
+ "nome": "Falhas críticas ao redor dos modelos",
+ "resumo": "Langfuse corrige execução de código no worker, LiteLLM exige mais que a 1.108.0 e LibreChat 0.9.0 barra link que aciona ferramentas.",
+ "abertura": "As ferramentas que ficam em volta dos modelos guardam chaves e acessos, e três delas publicaram avisos de segurança entre 28 e 30 de dezembro de 2026. No Langfuse, uma conta comum podia executar código no worker, e as notas das versões corrigidas não avisam que são de segurança. No LiteLLM, a versão que fecha os sete avisos novos continua exposta a falhas críticas divulgadas dez dias antes. No LibreChat, abrir uma página maliciosa bastava para enviar uma mensagem em nome da pessoa conectada.",
+ "sinais": [
+  {
+   "titulo": "Falha crítica no Langfuse permite que uma conta comum execute código no worker",
+   "ancora": "langfuse-cve-2026-160460",
+   "entidades": [
+    "Langfuse",
+    "CVE-2026-160460",
+    "observabilidade",
+    "execução remota de código",
+    "datasets"
+   ],
+   "o_que_aconteceu": "O Langfuse, plataforma que registra e avalia chamadas a modelos, publicou em 30 de dezembro de 2026 o aviso da CVE-2026-160460, classificada como crítica. Um usuário autenticado com permissão para editar datasets, o que inclui o papel padrão `member`, podia executar código no worker, processo que atende todos os projetos da instalação. O caminho era a ação em lote “Add observations to dataset”: um mapeamento de campos preparado para o ataque alterava objetos internos do JavaScript, e a validação do esquema JSON do dataset acabava executando o texto do atacante como código. Em instalação própria, a falha existe desde a 3.140.0 e foi corrigida na 3.227.3 e na 4.106.0, as duas de 27 de dezembro de 2026. O Langfuse Cloud ficou vulnerável até as 4h15 de Brasília do mesmo dia.",
+   "o_que_significa": "As notas das duas versões corrigidas descrevem a mudança só como `chore: update field mapping`, sem citar segurança. O aviso público saiu três dias depois, ao fim de um período de notificação antecipada a clientes corporativos com instalação própria. Quem decidiu a urgência pelas notas pode ter deixado a atualização para depois. E atualizar não desfaz um acesso anterior: conforme a configuração, o worker alcança dados de outros projetos e organizações da mesma instalação, e o atacante poderia decifrar as chaves de provedores de modelo guardadas no banco.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "mesmo com poucos usuários, uma única conta `member` roubada bastava para explorar a falha; a atualização não deve esperar a próxima janela de manutenção."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "se a instalação guarda chaves de provedores de modelo, elas entram na lista de troca quando houver suspeita de exploração."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "instalações em que pessoas de fora se cadastram e criam projetos são as mais expostas, porque o próprio cadastro dá a permissão necessária ao ataque."
+    }
+   ],
+   "segmento": "Equipes que hospedam o Langfuse por conta própria, sobretudo com vários clientes ou áreas na mesma instalação, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: aviso do fabricante, proposta de mudança e notas das versões. Um pesquisador demonstrou a execução de código no Langfuse Cloud e relatou a falha em 26 de dezembro de 2026, pelo programa de recompensa. O aviso não informa se outra pessoa a explorou e diz que a ausência de registros suspeitos, sozinha, não descarta exploração.",
+   "o_que_fazer": "Atualizar todas as instâncias web e worker para a 4.106.0 ou a 3.227.3, ou versão posterior, e reiniciar ou substituir todos os workers, para limpar o estado alterado na memória. Se isso não puder ser feito agora, definir `QUEUE_CONSUMER_BATCH_ACTION_QUEUE_IS_ENABLED=false` em todos os workers, reiniciá-los e limitar a edição de datasets a pessoas de confiança. Desligar essa fila também para outras funções que dependem dela, e ela só deve voltar com todos os workers atualizados. Depois, procurar mudanças de esquema e ações em lote estranhas, inclusive as que falharam, nos registros de auditoria, que em instalação própria só existem na edição Enterprise. Nos registros do worker e da infraestrutura, procurar processos, conexões de saída e uso de credenciais inesperados. Se houver suspeita, trocar as credenciais expostas.",
+   "acao": "Atualizar web e workers do Langfuse para a 4.106.0 ou a 3.227.3, no mínimo, e reiniciar todos os workers.",
+   "o_que_monitorar": "Relatos de exploração da CVE-2026-160460 e a correção no próprio Ajv, o validador de esquemas: o Langfuse aplicou um remendo local, a ser mantido até o projeto original tratar o caso.",
+   "fontes": [
+    {
+     "nome": "Aviso de segurança da CVE-2026-160460",
+     "url": "https://github.com/langfuse/langfuse/security/advisories/GHSA-5mpv-cwg9-33cp"
+    },
+    {
+     "nome": "Langfuse 4.106.0, notas da versão",
+     "url": "https://github.com/langfuse/langfuse/releases/tag/v4.106.0"
+    },
+    {
+     "nome": "Langfuse 3.227.3, notas da versão",
+     "url": "https://github.com/langfuse/langfuse/releases/tag/v3.227.3"
+    },
+    {
+     "nome": "Proposta de mudança 22972 (correção)",
+     "url": "https://github.com/langfuse/langfuse/pull/22972"
+    },
+    {
+     "nome": "Documentação dos registros de auditoria",
+     "url": "https://langfuse.com/docs/administration/audit-logs"
+    }
+   ]
+  },
+  {
+   "titulo": "LiteLLM 1.108.0 fecha sete avisos novos, mas segue exposto a duas falhas críticas",
+   "ancora": "litellm-avisos-2026-12-28",
+   "entidades": [
+    "LiteLLM",
+    "gateway de modelos",
+    "MCP",
+    "chaves virtuais",
+    "avisos de segurança"
+   ],
+   "o_que_aconteceu": "O LiteLLM, gateway que centraliza chaves, limites e acesso a modelos, publicou em 28 de dezembro de 2026 sete avisos de segurança, um de gravidade alta e seis de gravidade média. As correções já existiam: a mais recente está na 1.108.0, de 4 de novembro de 2026. No aviso de gravidade alta, os servidores MCP do tipo stdio, que executam um comando na máquina do gateway, vinham liberados por padrão para o administrador do proxy; desde a 1.104.0, só funcionam com `LITELLM_ENABLE_MCP_STDIO=true`. Em dois dos médios, um usuário sem papel de administrador podia isentar a própria chave das proteções aplicadas por padrão (corrigido na 1.104.0), e a resposta de `/health` podia trazer a chave do Gemini quando a verificação falhava (corrigido na 1.83.9). Só que a 1.108.0 está na faixa afetada de dois avisos críticos publicados em 18 de dezembro de 2026. Num deles, quem tinha qualquer chave virtual válida podia ler credenciais do proxy, inclusive a chave mestra. No outro, uma requisição sem credencial podia levar ao papel de administrador em proxies com banco de dados e registros de gasto ou de erro no padrão.",
+   "o_que_significa": "A versão que fecha o aviso mais novo não é a versão segura. Somadas as correções indicadas nos avisos que o projeto publicou até a madrugada de 31 de dezembro de 2026, o mínimo é a 1.108.34 na linha de suporte longo (LTS) e, nas linhas 1.112, 1.113 e 1.114, a 1.112.9, a 1.113.7 e a 1.114.1. A LTS mais recente é a 1.108.36, e a 1.116.0 é a versão estável mais nova, as duas publicadas na noite de 29 de dezembro de 2026, no horário de Brasília.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "um gateway parado numa versão pública de novembro de 2026 tem ao menos uma falha crítica conhecida, mesmo que nenhum dos sete avisos novos se aplique a ele."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "chave virtual restrita não limita o dano nas versões afetadas: uma chave liberada para um só modelo bastava para chegar às credenciais do proxy."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "servidores MCP do tipo stdio já cadastrados param de funcionar ao passar para a 1.104.0 ou posterior sem a variável; ligá-la significa aceitar que administradores do proxy executem comandos na máquina dele."
+    }
+   ],
+   "segmento": "Equipes que operam o LiteLLM como gateway para áreas internas ou clientes, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: avisos do projeto, notas das versões e documentação. Os mínimos por linha vêm da comparação entre as versões corrigidas que os avisos declaram; nenhuma falha foi reproduzida. Os avisos citados não relatam uso das falhas contra alguém.",
+   "o_que_fazer": "Conferir a versão em uso e atualizar para a 1.108.36 ou para a 1.116.0, que traz mudanças incompatíveis, como a remoção da API de Assistants. Quem vem de uma versão anterior à 1.108.33 deve ler a lista de ações obrigatórias das notas dela: endereços internos usados no login de servidores MCP precisam ser liberados, e requisições com `Content-Type` diferente do corpo podem receber erro 401 ou 403. Ligar `LITELLM_ENABLE_MCP_STDIO` só se algum servidor stdio for necessário, e no ambiente do proxy, porque no arquivo de configuração ou no banco a variável não tem efeito. Quem usou modelos do Google AI Studio numa versão anterior à 1.83.9, com `/health` aberto a usuários sem plena confiança, deve considerar a troca da chave do Gemini.",
+   "acao": "Atualizar o LiteLLM para a 1.108.36, da linha LTS, ou para a 1.116.0, depois de ler as mudanças incompatíveis e testar em homologação.",
+   "o_que_monitorar": "A página de avisos do projeto, que recebeu 37 publicações em dezembro de 2026 até a madrugada do dia 31, e as próximas versões da linha LTS.",
+   "fontes": [
+    {
+     "nome": "Lista de avisos de segurança do LiteLLM",
+     "url": "https://github.com/BerriAI/litellm/security/advisories"
+    },
+    {
+     "nome": "Aviso sobre servidores MCP do tipo stdio",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-c582-j33c-cgm3"
+    },
+    {
+     "nome": "Aviso sobre isenção das proteções padrão",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-42mp-q53c-99w9"
+    },
+    {
+     "nome": "Aviso sobre a chave do Gemini em `/health`",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-9phw-h4rp-238j"
+    },
+    {
+     "nome": "Aviso crítico sobre leitura de credenciais do proxy",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-6g5v-v6mm-qqfv"
+    },
+    {
+     "nome": "Aviso crítico sobre acesso de administrador sem credencial",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-pr9m-xfj5-j534"
+    },
+    {
+     "nome": "Aviso com os detalhes da falha nos registros de gasto",
+     "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-w3rf-r5cc-8jcg"
+    },
+    {
+     "nome": "LiteLLM 1.108.36 (LTS), notas da versão",
+     "url": "https://github.com/BerriAI/litellm/releases/tag/v1.108.36"
+    },
+    {
+     "nome": "LiteLLM 1.116.0, notas da versão",
+     "url": "https://github.com/BerriAI/litellm/releases/tag/v1.116.0"
+    },
+    {
+     "nome": "LiteLLM 1.108.33 (LTS), ações obrigatórias",
+     "url": "https://github.com/BerriAI/litellm/releases/tag/v1.108.33"
+    },
+    {
+     "nome": "Documentação de servidores MCP no LiteLLM",
+     "url": "https://docs.litellm.ai/docs/mcp"
+    }
+   ]
+  },
+  {
+   "titulo": "LibreChat 0.9.0 corrige link que envia mensagem pela pessoa conectada e pode acionar ferramentas",
+   "ancora": "librechat-0-9-0",
+   "entidades": [
+    "LibreChat",
+    "MCP",
+    "aprovação de ferramentas",
+    "JWT",
+    "avisos de segurança"
+   ],
+   "o_que_aconteceu": "O LibreChat, interface de chat que reúne modelos de vários provedores, lançou a 0.9.0 em 29 de dezembro de 2026 e publicou 25 avisos de segurança no dia seguinte, dois deles críticos. O primeiro afeta da 0.7.8 à 0.8.9: um link para `/c/new` com `submit=true` enviava um texto pronto assim que a página abria, e qualquer site podia abrir esse link no navegador de quem estava conectado. Se a pessoa tivesse deixado um servidor MCP ativado para novas conversas, o modelo podia acionar as ferramentas dele sem confirmação, porque a aprovação de ferramentas vem desligada por padrão. Na 0.9.0, o link só preenche o texto, e a pessoa decide se envia. O segundo atinge só instalações que ainda usam o valor publicado originalmente para `JWT_SECRET`, a palavra `secret`: com ele, alguém sem conta podia assumir a de um administrador. A 0.9.0 não inicia com esse valor em `JWT_SECRET` nem em `JWT_REFRESH_SECRET`.",
+   "o_que_significa": "O ataque pelo link usa a sessão aberta da vítima, sem precisar da senha dela. O dano depende da ferramenta ligada à conversa: com um servidor MCP do tipo stdio que executa comandos, eles rodam no servidor ou no contêiner do LibreChat. Contar com a recusa do modelo não resolve. Nos testes de quem relatou a falha, com o mesmo servidor MCP de teste, o modelo executou o comando em 7 de 7 tentativas com um pedido simples e em 7 de 17 quando o texto se descrevia como ataque. Atualizar também não basta para quem definiu `autoSubmitFromUrl: true`: essa opção mantém o envio automático.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem mantém o arquivo de ambiente de uma instalação antiga deve conferir o `JWT_SECRET`: o valor publicado da 0.5.0 à 0.5.8 pode ter sobrevivido às atualizações."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "servidores MCP ligados a repositórios, email ou banco de dados dão ao link o alcance que a pessoa tem nesses sistemas."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "a 0.9.0 não pode rodar ao lado da 0.8.9, então a atualização pede uma parada programada."
+    }
+   ],
+   "segmento": "Equipes que hospedam o LibreChat para funcionários ou clientes, sobretudo com servidores MCP, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: avisos do projeto, notas da versão e documentação. Os mantenedores aceitaram as duas falhas críticas e confirmam que as correções estão na 0.9.0, mas dizem que alegações de impacto mais amplas dos relatos não foram validadas de forma independente. Os testes com o link são de quem relatou a falha, na 0.8.9 e com um só modelo real, o DeepSeek V4.1 Flash. Os dois avisos críticos não relatam uso contra alguém.",
+   "o_que_fazer": "Até atualizar, definir `interface.autoSubmitFromUrl: false`, opção que existe desde a 0.8.6 e impediu o envio no teste do relato, e `endpoints.agents.toolApproval.enabled: true`, que segurou a ferramenta até a aprovação. Programar a ida para a 0.9.0: copiar o MongoDB, o `librechat.yaml` e as credenciais de criptografia, e parar todos os servidores da 0.8.9 antes de iniciar a versão nova. Ler antes a lista de mudanças das notas: entre outras, o padrão de `TRUST_PROXY` passa de `1` para `0`, e os endpoints de Assistants foram removidos. Depois da troca, manter a aprovação de ferramentas ligada, porque ela continua opcional. Se `JWT_SECRET` ou `JWT_REFRESH_SECRET` ainda for `secret`, definir agora um valor próprio e único para cada um.",
+   "acao": "Definir `interface.autoSubmitFromUrl: false` no LibreChat agora e programar a atualização para a 0.9.0, com parada e cópia do MongoDB.",
+   "o_que_monitorar": "Problemas relatados na migração para a 0.9.0 e uma eventual mudança do padrão da aprovação de ferramentas, que quem relatou a falha pediu e a versão não trouxe.",
+   "fontes": [
+    {
+     "nome": "Aviso crítico sobre o envio automático pelo link",
+     "url": "https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-37mx-pv68-m539"
+    },
+    {
+     "nome": "Aviso crítico sobre o `JWT_SECRET` antigo",
+     "url": "https://github.com/LibreChat-AI/LibreChat/security/advisories/GHSA-j3g4-gpmv-hh54"
+    },
+    {
+     "nome": "Lista de avisos de segurança do LibreChat",
+     "url": "https://github.com/LibreChat-AI/LibreChat/security/advisories"
+    },
+    {
+     "nome": "LibreChat 0.9.0, notas da versão",
+     "url": "https://github.com/LibreChat-AI/LibreChat/releases/tag/v0.9.0"
+    },
+    {
+     "nome": "Mudanças de configuração desde a 0.8.9",
+     "url": "https://www.librechat.ai/changelog/config_v1.3.20"
+    },
+    {
+     "nome": "Guia de atualização do LibreChat",
+     "url": "https://www.librechat.ai/docs/configuration/upgrade"
+    },
+    {
+     "nome": "Regra de aprovação de ferramentas na versão 0.9.0",
+     "url": "https://github.com/LibreChat-AI/LibreChat/blob/v0.9.0/packages/api/src/agents/hitl/policy.ts"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Por que a versão corrigida de um aviso pode não ser segura",
+  "subtitulo": "Cada aviso responde por uma falha, não pelo produto inteiro.",
+  "paragrafos": [
+   "Um aviso de segurança costuma trazer a faixa de versões afetadas e a versão corrigida. As duas valem só para aquela falha. A versão corrigida de um aviso pode estar na faixa afetada de outro, como a 1.108.0 do LiteLLM.",
+   "Projetos que mantêm várias linhas corrigem cada uma em um número diferente. No LiteLLM, uma das falhas críticas de 18 de dezembro de 2026 foi corrigida na 1.108.33, na 1.112.9, na 1.113.7 e na 1.114.1. Por isso a 1.113.0, de número maior que o da 1.108.33, continua vulnerável. Comparar só o número engana; é preciso olhar a linha.",
+   "A data do aviso também não é a da correção. No Langfuse, a correção saiu três dias antes, com uma descrição genérica nas notas. Na prática, vale manter a lista de versões em uso e compará-la com todos os avisos do produto, e não só com o mais recente."
+  ]
+ },
+ "ruido": [
+  "Codex 0.181.0-alpha.27 a alpha.34: oito versões de pré-lançamento cujas notas trazem só o número da versão.",
+  "Void 0.2.81 a 0.2.83: as notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.",
+  "Mooncake 0.3.15-rc1 e 0.3.15-pre2: versões de pré-lançamento publicadas sem notas."
+ ],
+ "metodo": {
+  "fontes": "Não houve edição em 28, 29 e 30 de dezembro de 2026, e esta cobre as sete coletas automáticas feitas desde a anterior. As quatro da manhã, de 27 a 30 de dezembro de 2026, somaram 3.492 itens de GitHub, arXiv, Hugging Face, blogs oficiais, X e YouTube. As três da noite, de 28 a 30 de dezembro de 2026, somaram 1.680 itens de GitHub, arXiv e Hugging Face; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 31 de dezembro de 2026, uma varredura das releases de 109 repositórios de ferramentas de IA conferiu as versões publicadas desde a varredura de 27 de dezembro de 2026 e acrescentou 135 que as coletas não tinham. A consulta aos avisos de segurança de 23 desses projetos trouxe os três sinais. A contagem editorial soma as coletas e a varredura: 5.307 brutos, 2.444 após remover 2.863 itens repetidos ou já vistos, dez candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 5307,
+   "novos": 2444,
+   "candidatos": 10,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Nas coletas da noite, blogs oficiais, X e YouTube voltaram vazios; nas da manhã, os itens dessas três fontes vieram sem data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.",
+   "Não houve coleta na noite de 27 de dezembro de 2026.",
+   "As falhas foram lidas nos avisos, nas notas e na documentação dos projetos, e não reproduzidas. Os avisos de segurança não entraram na contagem de itens."
+  ]
+ },
+ "correcoes": []
+}
