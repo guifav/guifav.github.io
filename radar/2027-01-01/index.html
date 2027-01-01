@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Em criptografia, agentes acertam a função e erram a segurança; “long-horizon” não diz quantos passos; llama.cpp pode gravar prompts em disco."/>
+  <title>Teste verde não prova código seguro | Guilherme Favaron</title>
+  <meta name="author" content="Guilherme Favaron">
+  <meta property="og:title" content="Teste verde não prova código seguro | Guilherme Favaron">
+  <meta property="og:description" content="Em criptografia, agentes acertam a função e erram a segurança; “long-horizon” não diz quantos passos; llama.cpp pode gravar prompts em disco.">
+  <meta property="og:url" content="https://guifav.dev/radar/2027-01-01/"/>
+  <meta property="og:image" content="https://guifav.dev/og-image.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T07:00:00-03:00">
+  <meta property="article:modified_time" content="2027-01-01T07:00:00-03:00">
+  <meta property="article:section" content="AI Intelligence Radar">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Guilherme Favaron">
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Teste verde não prova código seguro | Guilherme Favaron"/>
+  <meta name="twitter:description" content="Em criptografia, agentes acertam a função e erram a segurança; “long-horizon” não diz quantos passos; llama.cpp pode gravar prompts em disco."/>
+  <meta name="twitter:image" content="https://guifav.dev/og-image.png"/>
+  <link rel="canonical" href="https://guifav.dev/radar/2027-01-01/">
+  <link rel="alternate" type="application/rss+xml" title="AI Intelligence Radar" href="/radar/rss.xml">
+  <meta name="dados-publicados-em" content="2027-01-01T07:00:00-03:00">
+  <link rel="stylesheet" href="/assets/site.css?v=202612092100">
+  <style>
+    .radar{max-width:760px;padding-bottom:64px}
+    .crumbs{font-size:13px;color:var(--text-secondary);padding:22px 0 0}
+    .crumbs a{color:var(--text-secondary);text-decoration:none}.crumbs a:hover{color:var(--hl-text)}
+    .radar h1{font-size:32px;font-weight:800;letter-spacing:-.8px;line-height:1.2;margin:18px 0 8px}
+    .radar .meta{font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+    .radar .meta a{color:var(--hl-text)}
+    .radar .lead{font-size:18px;line-height:1.7;margin-bottom:28px}
+    .radar h2{font-size:22px;font-weight:750;letter-spacing:-.4px;margin:40px 0 14px;padding-top:18px;border-top:1px solid var(--border)}
+    .radar h3{font-size:19px;font-weight:700;line-height:1.4;margin:30px 0 12px}
+    .radar p,.radar li{font-size:16px;line-height:1.7}
+    .radar p{margin-bottom:12px}
+    .radar ul{padding-left:22px;margin-bottom:14px}.radar li{margin-bottom:6px}
+    .radar code{font-size:.9em;background:var(--tag-bg);border-radius:4px;padding:1px 5px}
+    .radar .sinal{scroll-margin-top:16px}
+    .radar .fontes{font-size:14px;color:var(--text-secondary)}
+    .radar .fontes a,.radar .desc a,.radar .lista a,.radar .inscricao a{color:var(--hl-text)}
+    .radar .sub{color:var(--text-secondary)}
+    .radar .lista{list-style:none;padding:0}
+    .radar .lista li{border-bottom:1px solid var(--border);padding:16px 0;margin:0}
+    .radar .lista a{font-weight:700;font-size:17px;text-decoration:none}
+    .radar .lista time{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:2px}
+    .radar-assinar{margin:28px 0 8px;padding:20px 22px;border:1px solid var(--border);border-radius:12px}
+    .radar .radar-assinar h2{margin:0 0 12px;padding:0;border:0;font-size:19px}
+    .radar-form{max-width:560px}.radar-form label{display:block;font-size:14px;color:var(--text-secondary);margin-bottom:6px}
+    .radar-row{display:flex;gap:8px;flex-wrap:wrap}.radar-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
+    .radar-row button{font:inherit;font-size:15px;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--hl);color:#171717;cursor:pointer}.radar-row button:hover{background:var(--hl-hover)}
+    .radar-assinar .cf-turnstile{margin-top:12px}
+    .radar .radar-nota{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.6}.radar-nota a{color:inherit;text-decoration:underline}
+    .form-error{display:none;max-width:560px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--hl);border-radius:8px;font-size:14px}.form-error:target{display:block}
+    .radar .lista p{font-size:15px;color:var(--text-secondary);margin:6px 0 0}
+    .radar-destaque{margin:8px 0 0}
+    .radar .radar-destaque h3{margin:4px 0 8px;font-size:21px}.radar-destaque h3 a{color:var(--text);text-decoration:none}.radar-destaque h3 a:hover{color:var(--hl-text)}
+    .radar .radar-destaque .meta{margin-bottom:0}
+    .radar .destaque-sinais a{color:var(--hl-text)}
+    .pager{display:flex;justify-content:space-between;gap:12px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border)}
+    .pager a{font-size:14px;color:var(--text);text-decoration:none;max-width:48%}
+    .pager a.next{text-align:right;margin-left:auto}
+    .pager a small{display:block;font-size:12px;color:var(--text-secondary)}
+    .pager a:hover{color:var(--hl-text)}
+    @media (max-width:700px){.radar h1{font-size:26px}.radar .lead{font-size:17px}}
+  </style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"NewsArticle","@id":"https://guifav.dev/radar/2027-01-01/#edicao","headline":"Teste verde não prova código seguro: AI Intelligence Radar, 1º de janeiro de 2027","description":"Em criptografia, agentes acertam a função e erram a segurança; “long-horizon” não diz quantos passos; llama.cpp pode gravar prompts em disco.","url":"https://guifav.dev/radar/2027-01-01/","mainEntityOfPage":{"@type":"WebPage","@id":"https://guifav.dev/radar/2027-01-01/","breadcrumb":{"@id":"https://guifav.dev/radar/2027-01-01/#trilha"}},"inLanguage":"pt-BR","datePublished":"2027-01-01T07:00:00-03:00","dateModified":"2027-01-01T07:00:00-03:00","image":{"@type":"ImageObject","url":"https://guifav.dev/og-image.png","width":1200,"height":630},"author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"isPartOf":{"@id":"https://guifav.dev/radar/#radar"},"citation":["https://arxiv.org/abs/2612.47960","https://arxiv.org/abs/2612.43913","https://github.com/ggml-org/llama.cpp/releases/tag/v1.3.0","https://github.com/ggml-org/llama.cpp/blob/v1.3.0/docs/moe-cache.md","https://github.com/ggml-org/llama.cpp/blob/v1.3.0/tools/server/README.md","https://github.com/ggml-org/llama.cpp/pull/33248","https://github.com/ggml-org/llama.cpp/pull/35700"],"about":[{"@type":"Thing","name":"CryptoArena"},{"@type":"Thing","name":"agentes de código"},{"@type":"Thing","name":"criptografia"},{"@type":"Thing","name":"falha silenciosa"},{"@type":"Thing","name":"testes de segurança"},{"@type":"Thing","name":"long-horizon"},{"@type":"Thing","name":"avaliação de agentes"},{"@type":"Thing","name":"benchmarks"},{"@type":"Thing","name":"SWE-bench Verified"},{"@type":"Thing","name":"declaração de horizonte"},{"@type":"Thing","name":"llama.cpp"},{"@type":"Thing","name":"MoE"},{"@type":"Thing","name":"llama-server"},{"@type":"Thing","name":"cache de prompts"},{"@type":"Thing","name":"llama serve"}],"keywords":"CryptoArena, agentes de código, criptografia, falha silenciosa, testes de segurança, long-horizon, avaliação de agentes, benchmarks, SWE-bench Verified, declaração de horizonte, llama.cpp, MoE, llama-server, cache de prompts, llama serve"},{"@type":"CreativeWorkSeries","@id":"https://guifav.dev/radar/#radar","name":"AI Intelligence Radar","url":"https://guifav.dev/radar/","inLanguage":"pt-BR","author":{"@id":"https://guifav.dev/#person"},"publisher":{"@id":"https://guifav.dev/#person"},"publishingPrinciples":"https://guifav.dev/radar/como-funciona/","isPartOf":{"@id":"https://guifav.dev/#website"}},{"@type":"BreadcrumbList","@id":"https://guifav.dev/radar/2027-01-01/#trilha","itemListElement":[{"@type":"ListItem","position":1,"name":"Guilherme Favaron","item":"https://guifav.dev/"},{"@type":"ListItem","position":2,"name":"AI Intelligence Radar","item":"https://guifav.dev/radar/"},{"@type":"ListItem","position":3,"name":"Teste verde não prova código seguro","item":"https://guifav.dev/radar/2027-01-01/"}]},{"@type":"Person","@id":"https://guifav.dev/#person","name":"Guilherme Favaron","url":"https://guifav.dev/"}]}</script>
+  <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K7Y87QNCX8"></script>
+  <script>window['ga-disable-G-K7Y87QNCX8']=location.hostname.replace(/\.$/,'')!=='guifav.dev';window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});gtag('set','ads_data_redaction',true);window.guifavConsent=function(){try{var c=JSON.parse(localStorage.getItem('consent-v1')||'null');return c&&c.v==='granted'&&typeof c.t==='number'&&Date.now()-c.t>=0&&Date.now()-c.t<31536e6?'granted':null}catch(e){return null}}();if(window.guifavConsent==='granted'){gtag('consent','update',{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'granted',analytics_storage:'granted'});(function(){var p=function(x){try{return JSON.parse(localStorage.getItem(x)||'null')}catch(e){return null}},k=p('heating-link-v1'),g=p('heating-login-v1'),n=Date.now(),l=!!(k&&k.v==='granted'&&typeof k.uid==='string'&&/^[0-9A-Za-z]{1,128}$/.test(k.uid)&&typeof k.t==='number'&&n-k.t>=0&&n-k.t<31536e6);if(l||(g&&typeof g.t==='number'&&n-g.t>=0&&n-g.t<31536e6)){gtag('consent','update',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});gtag('set','allow_google_signals',false);gtag('set','allow_ad_personalization_signals',false);}if(l){var u=p('heating-uid-v1'),c=null;try{c=sessionStorage.getItem('guifav_identidade_sent_v2:'+(u&&u.uid))}catch(e){}if(u&&u.uid===k.uid&&c==='1'&&typeof u.t==='number'&&n-u.t>=0&&n-u.t<18e5)gtag('set',{user_id:u.uid});}})();}gtag('js',new Date());gtag('config','G-K7Y87QNCX8',{content_group:'radar'});</script>
+  <!-- Microsoft Clarity (mapas de calor e gravações de sessão; campos de formulário mascarados), só depois do aceite dos cookies (#68) -->
+  <script>window.guifavClarity=function(){if(window.clarity)return;(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zcs8f7r329");};if(window.guifavConsent==='granted')window.guifavClarity();</script>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <nav aria-label="Principal">
+      <a href="/" class="nav-name">Guilherme Favaron</a>
+      <div class="nav-links">
+        <a href="/portfolio/">Portfólio</a>
+        <a href="/consultoria/">Consultoria</a>
+        <a href="/blog/">Insights</a>
+        <a href="mailto:contact@guifav.dev" class="nav-hide-sm">Contato</a>
+        <a href="/consultoria/#como-contratar" class="nav-cta">Agende um horário</a>
+        <button id="theme-toggle" class="nav-btn" type="button" aria-label="Alternar tema">&#9790;</button>
+      </div>
+    </nav>
+
+    <main class="radar">
+      <div class="crumbs"><a href="/radar/">AI Intelligence Radar</a> / Teste verde não prova código seguro</div>
+      <article>
+        <h1>Teste verde não prova código seguro</h1>
+        <p class="meta"><time datetime="2027-01-01">1º de janeiro de 2027</time> · Curadoria de <a href="/">Guilherme Favaron</a> · <a href="/radar/como-funciona/">Como funciona</a></p>
+        <p class="lead">Um teste que passa e um rótulo no título informam menos do que parecem. Em 62 tarefas de criptografia, nove agentes de código acertaram a parte funcional bem mais vezes do que a segurança. Uma auditoria de 1.295 artigos mostra que “long-horizon” ajuda a saber qual teste é mais longo, mas não quantos passos ele tem. E o llama.cpp v1.3.0, de 31 de dezembro de 2026, amplia o uso da RAM em modelos MoE e ganha uma opção que grava prompts em disco, o que pede cuidado com dados.</p>
+        <h2 id="top-sinais">Top sinais</h2>
+          <div class="sinal" id="cryptoarena-falhas-silenciosas">
+            <h3>1. Em tarefas de criptografia, agentes passam nos testes funcionais e falham na segurança</h3>
+            <p><strong>O que aconteceu.</strong> O CryptoArena, preprint submetido ao arXiv em 30 de dezembro de 2026 e revisado no dia seguinte, testou nove modelos, cada um na ferramenta de código do próprio fornecedor, em 62 tarefas de criptografia. Delas, 26 partem de correções ou avisos de segurança de projetos abertos, como AWS-LC e rustls, e 36 tratam de protocolos, algoritmos e provas formais. O pedido descrevia a interface e os padrões a seguir, sem listar os ataques possíveis. Sete dos nove passaram na parte funcional em 80,6% a 90,3% das tarefas. Quando a segurança entrou na conta, esses sete ficaram entre 46,8% e 72,6%, e os nove, entre 30,6% e 72,6%. Nas 26 tarefas de projetos reais, o melhor resultado foi 14.</p>
+            <p><strong>O que isso significa.</strong> O estudo chama de falha silenciosa o código que funciona, mas não cumpre uma exigência crítica de segurança. Foram 154 em 558 tentativas. O pedido pesa muito nesse resultado. Num recorte de 24 tarefas com quatro modelos, trocar a lista detalhada de riscos pela descrição comum derrubou a aprovação completa em 29 a 50 pontos percentuais, e 36 das 41 aprovações perdidas viraram falha silenciosa. Os modelos conseguem aplicar muitas dessas proteções quando são lembrados delas; sem o lembrete, o teste funcional não avisa que faltou algo. Mesmo com a lista, nenhum dos quatro acertou as 24 tarefas.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> aceitar código de assinatura, criptografia ou validação de token só porque os testes passaram é confiar na checagem que, no estudo, deixou essas falhas passarem.</li><li><strong>Empresa média e B2B:</strong> a lista de riscos que o time já conhece deve ir no pedido: no recorte de 24 tarefas, a aprovação completa ficou entre 25% e 58% sem ela e entre 67% e 92% com ela.</li><li><strong>Empresa grande e B2B2C:</strong> na avaliação de um agente, a taxa com verificação de segurança precisa vir separada da funcional: três modelos empatados em 53 aprovações funcionais terminaram com 38, 35 e 29 completas.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que usam agentes para escrever ou corrigir código de criptografia, autenticação ou protocolos, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Preprint, sem repetição independente. O placar vem de uma só execução por tarefa, com limite de 30 minutos, e estourar o tempo conta como reprovação. Em dez tarefas repetidas três vezes, o GPT-6.3 Astra teve o mesmo resultado em todas, e o Kimi K3.2 Flash, em quatro. Quatro dos modelos avaliados também revisaram as tarefas e os critérios de correção. Os autores liberam quatro tarefas de desenvolvimento e mantêm fechadas as de avaliação, o que limita a conferência por terceiros.</p>
+            <p><strong>O que fazer.</strong> Em código de criptografia, autenticação ou assinatura, escrever no pedido as ameaças e as regras que o código precisa cumprir, e não só a interface. Manter a verificação de segurança como etapa separada dos testes funcionais, com casos hostis, como token sem identificador de chave, entrada malformada e mensagem adulterada. Deixar essa verificação com quem não escreveu o código. Não escolher modelo só por esse placar: ele mede o modelo junto com a ferramenta e vem de uma execução por tarefa.</p>
+            <p><strong>O que monitorar.</strong> Resultados de terceiros na plataforma de avaliação que os autores anunciam, placares com várias execuções por tarefa e as novas tarefas que eles planejam criar com correções posteriores ao lançamento.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.47960" target="_blank" rel="noopener">CryptoArena, preprint no arXiv</a></p>
+          </div>
+          <div class="sinal" id="long-horizon-auditoria">
+            <h3>2. Auditoria de 1.295 artigos: “long-horizon” indica tarefa mais longa, não quão longa</h3>
+            <p><strong>O que aconteceu.</strong> Uma auditoria submetida ao arXiv em 27 de dezembro de 2026 examinou 1.295 artigos para saber o que o rótulo “long-horizon”, usado para tarefas longas, diz sobre o tamanho do que foi testado. Ela inclui os 915 artigos sobre modelos de linguagem ou agentes que a triagem achou com o rótulo no título, de janeiro de 2025 a 17 de dezembro de 2026. Desses, 660 avaliam tarefas de vários passos, e 369 permitem chegar a um número típico de passos: a mediana é 30, e os 90% centrais vão de 4,5 a 701. Entre artigos com “agent” no título e contagem de passos, o que usa o rótulo tem o número maior em 76% dos pares formados com um que não usa. Ainda assim, só 21% dos rotulados chegam a 100 passos, contra 11% dos outros.</p>
+            <p><strong>O que isso significa.</strong> O rótulo ajuda a comparar, mas não mede. O SWE-bench Verified, por exemplo, aparece como teste de tarefas curtas num artigo e de tarefas longas em outro. Quando os artigos dão um número para separar o longo do resto, os cortes em passos vão de 6 a 1.000. A contagem também muda com o agente: nos 13 testes com pelo menos cinco relatos, o maior número de passos supera o menor em oito vezes, na mediana. Por isso, o que a tarefa exige e o que o agente gastou são medidas diferentes.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> a frase “resolve tarefas longas” não basta para prever o desempenho num processo de 200 passos, porque o teste por trás dela pode ter parado em 30.</li><li><strong>Empresa média e B2B:</strong> contar passos, tempo e tokens do próprio processo dá a base para comparar com o teste que o fornecedor apresenta.</li><li><strong>Empresa grande e B2B2C:</strong> vale exigir o sucesso por faixa de tamanho: nos artigos que publicam o sucesso na tarefa inteira dessa forma, a melhor referência foi pior nas tarefas mais longas do que nas mais curtas em 29 de 32.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Quem compra ou avalia agentes para processos com muitas etapas, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Preprint de dois autores, sem repetição independente. Cada número foi ligado a um trecho literal do artigo e conferido por programa, e 72 artigos foram codificados uma segunda vez, de forma independente. O estudo cobre artigos do arXiv, não material de fornecedores. Os tamanhos são os que os artigos declaram, e 44% dos que têm o rótulo no título e avaliam tarefas de vários passos não trazem contagem típica. Um passo pode ser um clique ou a escrita de um arquivo, o que limita as comparações.</p>
+            <p><strong>O que fazer.</strong> Trocar o adjetivo por números ao pedir ou publicar um teste de agente: o que conta como um passo, quantos a tarefa exige, quantos o agente deu, tokens, tempo, limites da execução e sucesso por faixa de tamanho. Esses itens fazem parte da declaração de horizonte que os autores propõem, na qual o que não foi medido aparece como não medido. Medir antes os processos que se quer automatizar e dar mais peso a testes de tamanho parecido.</p>
+            <p><strong>O que monitorar.</strong> Se os testes mais usados passam a informar quantos passos suas tarefas exigem: dos 48 artigos que apresentaram os mais usados no grupo com o rótulo, oito informam.</p>
+            <p class="fontes">Fontes: <a href="https://arxiv.org/abs/2612.43913" target="_blank" rel="noopener">How Long Is Long-Horizon?, preprint no arXiv</a></p>
+          </div>
+          <div class="sinal" id="llama-cpp-1-3-0">
+            <h3>3. llama.cpp v1.3.0 cria camada de RAM para modelos MoE e opção de guardar prompts em disco</h3>
+            <p><strong>O que aconteceu.</strong> O llama.cpp v1.3.0, versão estável, saiu em 31 de dezembro de 2026. Nos modelos MoE, parte dos pesos é dividida em blocos chamados especialistas, e só alguns trabalham a cada token. A versão acrescenta uma camada de RAM entre o cache de especialistas na GPU e os arquivos do modelo, pensada para modelos que não cabem na RAM. O tamanho é definido em <code>--moe-cache-host-mib</code> ou, em alguns casos, por <code>--moe-cache-fit</code>, opção também nova que ajusta o cache conforme a memória livre. O servidor ganhou <code>--cache-disk</code>, experimental e desligado por padrão, que grava em disco os prompts retirados do cache de RAM e pode reaproveitá-los mesmo depois de reiniciar. E <code>llama serve</code> com um modelo passa a usar por padrão um serviço em segundo plano, que continua no ar e ocupa a porta mesmo depois que o modelo é descarregado com Ctrl+C.</p>
+            <p><strong>O que isso significa.</strong> O ganho da camada de RAM depende do ponto de partida. Num teste da proposta de mudança, com o Qwen3.5-35B-A3B numa RTX PRO 6000 e um limite de 28 GiB de RAM, a geração passou de 21,9 para 23,8 tokens por segundo em relação à leitura pelo cache de arquivos do sistema, cerca de 9%. Em relação à leitura direta do disco, que não usa esse cache, o ganho foi maior: de 13,4 para 23,8. Já o cache de prompts cria um novo lugar com dados: segundo a documentação, os arquivos guardam os tokens como são, e quem consegue lê-los consegue ler os prompts.</p>
+            <p><strong>Por que importa para CTOs.</strong></p><ul><li><strong>Empresa pequena:</strong> quem roda um MoE maior que a RAM tem menos ajuste manual a fazer, mas precisa medir: 9% de ganho num teste do projeto não garante o mesmo em outra máquina.</li><li><strong>Empresa média e B2B com dado sensível:</strong> com <code>--cache-disk</code>, trechos de conversas podem ficar em arquivos que sobrevivem ao reinício e, por padrão, não têm limite de tamanho total; eles precisam entrar na política de retenção.</li><li><strong>Empresa grande e B2B2C:</strong> com <code>--host 0.0.0.0</code>, quem tem acesso ao roteador do <code>llama serve</code> também pode listar e carregar outros modelos do cache dele, não só o que foi iniciado.</li></ul>
+            <p><strong>Segmento mais impactado.</strong> Equipes que servem modelos abertos em máquinas próprias, sobretudo MoE maiores que a memória, B2B e B2B2C, global.</p>
+            <p><strong>Evidência ou promessa.</strong> Evidência direta: notas da versão, documentação na mesma versão e propostas de mudança. As velocidades citadas são do autor da proposta, numa máquina com uma GPU NVIDIA. Ele informa que não testou várias GPUs, Windows nem backends além de CUDA e Metal. As notas da versão não trazem números de velocidade.</p>
+            <p><strong>O que fazer.</strong> Para modelos que não cabem na RAM, medir o próprio modelo com e sem a camada; com <code>--moe-cache-fit</code>, o log mostra os valores escolhidos. Esse ajuste não cria a camada de RAM em GPU integrada nem em Apple Silicon. Se <code>--cache-disk</code> for necessário, usar um diretório exclusivo, definir <code>--cache-disk-max-size</code> e uma regra de descarte. No Linux e no macOS, só o usuário que roda o servidor lê os arquivos novos; no Windows, valem as permissões do diretório. Arquivos gravados por compilações anteriores a essa proteção, incorporada em 29 de dezembro de 2026, mantêm a permissão antiga. Quem usa <code>llama serve</code> em scripts e quer um processo independente deve passar para <code>llama-server</code>. Quem restringiu o acesso ao <code>service.sock</code> precisa conferir a nova pasta padrão, <code>~/.llama</code> no Linux e no macOS, porque esse socket atende a API sem chave.</p>
+            <p><strong>O que monitorar.</strong> Medições independentes da camada de RAM, sobretudo com várias GPUs e no Windows, e mudanças no <code>--cache-disk</code>: a documentação avisa que comportamento, opções e formato dos arquivos podem mudar.</p>
+            <p class="fontes">Fontes: <a href="https://github.com/ggml-org/llama.cpp/releases/tag/v1.3.0" target="_blank" rel="noopener">llama.cpp v1.3.0, notas da versão</a> · <a href="https://github.com/ggml-org/llama.cpp/blob/v1.3.0/docs/moe-cache.md" target="_blank" rel="noopener">llama.cpp v1.3.0, documentação do cache de MoE</a> · <a href="https://github.com/ggml-org/llama.cpp/blob/v1.3.0/tools/server/README.md" target="_blank" rel="noopener">llama.cpp v1.3.0, documentação do servidor</a> · <a href="https://github.com/ggml-org/llama.cpp/pull/33248" target="_blank" rel="noopener">Proposta de mudança 33248 (camada de RAM)</a> · <a href="https://github.com/ggml-org/llama.cpp/pull/35700" target="_blank" rel="noopener">Proposta de mudança 35700 (permissão dos arquivos)</a></p>
+          </div>
+          <h2 id="para-entender">Para entender: Por que um modelo MoE não precisa caber inteiro na GPU</h2>
+          <p class="sub">Poucos especialistas trabalham por vez, mas todos precisam estar guardados em algum lugar.</p>
+          <p>Num modelo denso, praticamente todos os pesos participam de cada token gerado. Num modelo MoE, sigla em inglês para mistura de especialistas, certas camadas têm muitos blocos de pesos, e um roteador escolhe poucos deles para cada token. O cálculo por token diminui, mas o espaço para guardar o modelo não.</p><p>Isso permite organizar os especialistas em degraus. Os usados há pouco tempo ficam na memória da GPU, outros ficam na RAM, e o arquivo completo fica no disco. Quando o roteador escolhe um especialista que não está na GPU, o programa precisa buscá-lo num degrau mais lento, e o disco é o mais lento deles.</p><p>O resultado depende da repetição. Se os pedidos voltam aos mesmos especialistas, a maioria das buscas termina nos degraus rápidos. Se variam muito, as idas ao disco aumentam. Por isso, a velocidade medida com um modelo, uma máquina e um tipo de pedido não vale automaticamente para outros.</p>
+          <h2 id="ruido-do-dia">Ruído do dia</h2>
+          <ul><li>Void 0.2.84: as notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.</li><li>Gemini CLI 0.76.0-nightly.20270101: as notas trazem só o link de comparação com a compilação noturna anterior.</li><li>LobeChat 0.0.0-nightly.pr26386 e pr26395: compilações para testar propostas de mudança, com aviso de que não servem para produção.</li></ul>
+          <h2 id="fontes-e-metodo">Fontes e método</h2>
+          <p class="desc">Esta edição foi produzida por agentes de IA que coletam e redigem sob o contrato editorial de Guilherme Favaron: toda conclusão ancorada em artefato público verificável, promessa de fabricante separada de evidência, nada publicado sem fonte. <a href="/radar/como-funciona/">Como funciona</a>.</p>
+          <ul><li>Fontes consultadas nesta edição: A edição cobre as duas coletas automáticas de 31 de dezembro de 2026. A da manhã trouxe 897 itens: GitHub 165, arXiv 131, Hugging Face 85, blogs oficiais 322, X 69 e YouTube 125. A da noite trouxe 517: GitHub 160, arXiv 272 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 1º de janeiro de 2027, uma varredura das releases de 109 repositórios de ferramentas de IA conferiu as versões publicadas desde a varredura anterior, na madrugada de 31 de dezembro de 2026, e acrescentou 39 que as coletas não tinham. A consulta aos avisos de segurança de 23 desses projetos não achou publicação no mesmo período. A contagem editorial soma as coletas e a varredura: 1.453 brutos, 1.053 após remover 400 itens repetidos ou já vistos, dez candidatos avaliados e três publicados.</li><li>1453 itens brutos, 1053 novos depois de remover repetidos, 10 candidatos avaliados, 3 publicados.</li><li>Limitação: Na coleta da noite de 31 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.</li><li>Limitação: Os dois estudos são preprints, lidos no texto completo, e nenhum experimento foi repetido.</li><li>Limitação: As mudanças do llama.cpp foram lidas nas notas, na documentação e nas propostas de mudança, e não testadas em execução.</li></ul>
+        <div id="assinar" class="radar-assinar">
+          <h2>Receba o Radar por email</h2>
+          <form class="radar-form" data-site-form data-clarity-mask="true" method="post" action="https://insights.guifav.dev/subscribe">
+            <input type="hidden" name="lista" value="radar">
+            <label for="radar-email">Seu email</label>
+            <div class="radar-row">
+              <input id="radar-email" type="email" name="email" required autocomplete="email" maxlength="254" placeholder="voce@exemplo.com">
+              <button type="submit">Assinar</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAF8raRhCn4ciudgW" data-language="pt-br"></div>
+            <p class="radar-nota">Um email por dia, às 7h, com a edição do dia. Você também passa a receber os Expert Insights, os artigos de Guilherme Favaron. A inscrição só vale depois que você confirma pelo link enviado ao seu email, e dá para sair de cada lista quando quiser. <a href="/privacidade/#radar">Como seus dados são usados</a>.</p>
+          </form>
+        </div>
+        <nav class="pager" aria-label="Edições"><a class="prev" href="/radar/2026-12-31/"><small>&#8592; Edição anterior, 31 de dezembro de 2026</small>Falhas críticas ao redor dos modelos</a></nav>
+      </article>
+    </main>
+
+    <footer class="ft">
+      <div class="ft-cols">
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_ferramentas" data-i18n-en="Tools and guides">Ferramentas e guias</h2><ul>
+          <li><a href="/ferramentas/" hreflang="pt-BR" data-i18n="rodape_ferramentas_todas" data-i18n-en="All tools">Todas as ferramentas</a><ul class="ft-sub">
+            <li><a href="/ferramentas/mapa-decisao-ia/" hreflang="pt-BR" data-i18n="rodape_mapa" data-i18n-en="AI decision map">Mapa de decisão de IA</a></li>
+            <li><a href="/ferramentas/planilha-custos-ia/" hreflang="pt-BR" data-i18n="rodape_planilha" data-i18n-en="AI cost spreadsheet">Planilha de custos de IA</a></li>
+            <li><a href="/ferramentas/llm-ranking/" hreflang="pt-BR" data-i18n="rodape_ranking" data-i18n-en="LLM ranking">Ranking de LLMs</a></li>
+            <li><a href="/ferramentas/seo-geo-aeo-framework/framework-seo-aeo.html" hreflang="pt-BR" data-i18n="rodape_seo" data-i18n-en="SEO and AEO framework">Framework de SEO e AEO</a></li>
+            <li><a href="/radar/" hreflang="pt-BR">AI Intelligence Radar</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_cursos_materiais" data-i18n-en="Courses and materials">Cursos e materiais</h2><ul>
+          <li><a href="/cursos/" hreflang="pt-BR" data-i18n="rodape_cursos" data-i18n-en="Courses">Cursos</a><ul class="ft-sub">
+            <li><a href="/cursos/chatgpt-no-dia-a-dia/" hreflang="pt-BR">ChatGPT no dia a dia</a></li>
+            <li><a href="/cursos/sutskever-30/" hreflang="pt-BR">Sutskever 30</a></li>
+            <li><a href="/cursos/matematica-e-estatistica-para-ia/" hreflang="pt-BR">Matemática e Estatística para IA</a></li>
+          </ul></li>
+          <li><a href="/materiais/" hreflang="pt-BR" data-i18n="rodape_materiais" data-i18n-en="Materials">Materiais</a><ul class="ft-sub">
+            <li><a href="/materiais/livro-desbloqueando-a-inteligencia-artificial/" hreflang="pt-BR" data-i18n="rodape_livro" data-i18n-en="Free AI book">Livro gratuito de IA</a></li>
+          </ul></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_consultoria_artigos" data-i18n-en="Consulting and articles">Consultoria e artigos</h2><ul>
+          <li><a href="/consultoria/" data-i18n="rodape_consultoria" data-i18n-en="Consulting">Consultoria</a></li>
+          <li><a href="/portfolio/" data-i18n="rodape_portfolio" data-i18n-en="Portfolio">Portfólio</a></li>
+          <li><a href="/blog/">Insights</a></li>
+          <li><a href="/blog/assinar/">Expert Insights</a></li>
+          <li><a href="mailto:contact@guifav.dev" data-i18n="rodape_contato" data-i18n-en="Contact">Contato</a></li>
+        </ul></div>
+        <div class="ft-col"><h2 class="ft-h" data-i18n="rodape_redes" data-i18n-en="Social">Redes</h2><ul>
+          <li><a href="https://github.com/guifav" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://linkedin.com/in/guilhermefavaron" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://huggingface.co/guifav" target="_blank" rel="noopener">Hugging Face</a></li>
+          <li><a href="https://www.youtube.com/@ia-para-leigos" target="_blank" rel="noopener">YouTube</a></li>
+        </ul></div>
+      </div>
+      <p class="ft-legal"><a href="/privacidade/" hreflang="pt-BR" data-i18n="rodape_privacidade" data-i18n-en="Privacy">Privacidade</a> &middot; <a href="/termos/" hreflang="pt-BR" data-i18n="rodape_termos" data-i18n-en="Terms">Termos</a> &middot; <a href="/privacidade/#cookies" data-consent-open>Cookies</a></p>
+    </footer>
+  </div>
+  <script src="/assets/site.js?v=202611301500"></script>
+  <script src="/assets/track.js?v=202612162345"></script>
+  <script src="/assets/consent.js?v=202612092100"></script>
+</body>
+</html>
