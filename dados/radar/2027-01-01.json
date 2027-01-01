@@ -1,0 +1,168 @@
+{
+ "schema": 2,
+ "data": "2027-01-01",
+ "nome": "Teste verde não prova código seguro",
+ "resumo": "Em criptografia, agentes acertam a função e erram a segurança; “long-horizon” não diz quantos passos; llama.cpp pode gravar prompts em disco.",
+ "abertura": "Um teste que passa e um rótulo no título informam menos do que parecem. Em 62 tarefas de criptografia, nove agentes de código acertaram a parte funcional bem mais vezes do que a segurança. Uma auditoria de 1.295 artigos mostra que “long-horizon” ajuda a saber qual teste é mais longo, mas não quantos passos ele tem. E o llama.cpp v1.3.0, de 31 de dezembro de 2026, amplia o uso da RAM em modelos MoE e ganha uma opção que grava prompts em disco, o que pede cuidado com dados.",
+ "sinais": [
+  {
+   "titulo": "Em tarefas de criptografia, agentes passam nos testes funcionais e falham na segurança",
+   "ancora": "cryptoarena-falhas-silenciosas",
+   "entidades": [
+    "CryptoArena",
+    "agentes de código",
+    "criptografia",
+    "falha silenciosa",
+    "testes de segurança"
+   ],
+   "o_que_aconteceu": "O CryptoArena, preprint submetido ao arXiv em 30 de dezembro de 2026 e revisado no dia seguinte, testou nove modelos, cada um na ferramenta de código do próprio fornecedor, em 62 tarefas de criptografia. Delas, 26 partem de correções ou avisos de segurança de projetos abertos, como AWS-LC e rustls, e 36 tratam de protocolos, algoritmos e provas formais. O pedido descrevia a interface e os padrões a seguir, sem listar os ataques possíveis. Sete dos nove passaram na parte funcional em 80,6% a 90,3% das tarefas. Quando a segurança entrou na conta, esses sete ficaram entre 46,8% e 72,6%, e os nove, entre 30,6% e 72,6%. Nas 26 tarefas de projetos reais, o melhor resultado foi 14.",
+   "o_que_significa": "O estudo chama de falha silenciosa o código que funciona, mas não cumpre uma exigência crítica de segurança. Foram 154 em 558 tentativas. O pedido pesa muito nesse resultado. Num recorte de 24 tarefas com quatro modelos, trocar a lista detalhada de riscos pela descrição comum derrubou a aprovação completa em 29 a 50 pontos percentuais, e 36 das 41 aprovações perdidas viraram falha silenciosa. Os modelos conseguem aplicar muitas dessas proteções quando são lembrados delas; sem o lembrete, o teste funcional não avisa que faltou algo. Mesmo com a lista, nenhum dos quatro acertou as 24 tarefas.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "aceitar código de assinatura, criptografia ou validação de token só porque os testes passaram é confiar na checagem que, no estudo, deixou essas falhas passarem."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "a lista de riscos que o time já conhece deve ir no pedido: no recorte de 24 tarefas, a aprovação completa ficou entre 25% e 58% sem ela e entre 67% e 92% com ela."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "na avaliação de um agente, a taxa com verificação de segurança precisa vir separada da funcional: três modelos empatados em 53 aprovações funcionais terminaram com 38, 35 e 29 completas."
+    }
+   ],
+   "segmento": "Equipes que usam agentes para escrever ou corrigir código de criptografia, autenticação ou protocolos, B2B e B2B2C, global.",
+   "evidencia": "Preprint, sem repetição independente. O placar vem de uma só execução por tarefa, com limite de 30 minutos, e estourar o tempo conta como reprovação. Em dez tarefas repetidas três vezes, o GPT-6.3 Astra teve o mesmo resultado em todas, e o Kimi K3.2 Flash, em quatro. Quatro dos modelos avaliados também revisaram as tarefas e os critérios de correção. Os autores liberam quatro tarefas de desenvolvimento e mantêm fechadas as de avaliação, o que limita a conferência por terceiros.",
+   "o_que_fazer": "Em código de criptografia, autenticação ou assinatura, escrever no pedido as ameaças e as regras que o código precisa cumprir, e não só a interface. Manter a verificação de segurança como etapa separada dos testes funcionais, com casos hostis, como token sem identificador de chave, entrada malformada e mensagem adulterada. Deixar essa verificação com quem não escreveu o código. Não escolher modelo só por esse placar: ele mede o modelo junto com a ferramenta e vem de uma execução por tarefa.",
+   "acao": "Listar ameaças e regras de segurança no pedido ao agente e testar com entradas hostis antes de aceitar código de criptografia.",
+   "o_que_monitorar": "Resultados de terceiros na plataforma de avaliação que os autores anunciam, placares com várias execuções por tarefa e as novas tarefas que eles planejam criar com correções posteriores ao lançamento.",
+   "fontes": [
+    {
+     "nome": "CryptoArena, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.47960"
+    }
+   ]
+  },
+  {
+   "titulo": "Auditoria de 1.295 artigos: “long-horizon” indica tarefa mais longa, não quão longa",
+   "ancora": "long-horizon-auditoria",
+   "entidades": [
+    "long-horizon",
+    "avaliação de agentes",
+    "benchmarks",
+    "SWE-bench Verified",
+    "declaração de horizonte"
+   ],
+   "o_que_aconteceu": "Uma auditoria submetida ao arXiv em 27 de dezembro de 2026 examinou 1.295 artigos para saber o que o rótulo “long-horizon”, usado para tarefas longas, diz sobre o tamanho do que foi testado. Ela inclui os 915 artigos sobre modelos de linguagem ou agentes que a triagem achou com o rótulo no título, de janeiro de 2025 a 17 de dezembro de 2026. Desses, 660 avaliam tarefas de vários passos, e 369 permitem chegar a um número típico de passos: a mediana é 30, e os 90% centrais vão de 4,5 a 701. Entre artigos com “agent” no título e contagem de passos, o que usa o rótulo tem o número maior em 76% dos pares formados com um que não usa. Ainda assim, só 21% dos rotulados chegam a 100 passos, contra 11% dos outros.",
+   "o_que_significa": "O rótulo ajuda a comparar, mas não mede. O SWE-bench Verified, por exemplo, aparece como teste de tarefas curtas num artigo e de tarefas longas em outro. Quando os artigos dão um número para separar o longo do resto, os cortes em passos vão de 6 a 1.000. A contagem também muda com o agente: nos 13 testes com pelo menos cinco relatos, o maior número de passos supera o menor em oito vezes, na mediana. Por isso, o que a tarefa exige e o que o agente gastou são medidas diferentes.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "a frase “resolve tarefas longas” não basta para prever o desempenho num processo de 200 passos, porque o teste por trás dela pode ter parado em 30."
+    },
+    {
+     "perfil": "Empresa média e B2B",
+     "texto": "contar passos, tempo e tokens do próprio processo dá a base para comparar com o teste que o fornecedor apresenta."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "vale exigir o sucesso por faixa de tamanho: nos artigos que publicam o sucesso na tarefa inteira dessa forma, a melhor referência foi pior nas tarefas mais longas do que nas mais curtas em 29 de 32."
+    }
+   ],
+   "segmento": "Quem compra ou avalia agentes para processos com muitas etapas, B2B e B2B2C, global.",
+   "evidencia": "Preprint de dois autores, sem repetição independente. Cada número foi ligado a um trecho literal do artigo e conferido por programa, e 72 artigos foram codificados uma segunda vez, de forma independente. O estudo cobre artigos do arXiv, não material de fornecedores. Os tamanhos são os que os artigos declaram, e 44% dos que têm o rótulo no título e avaliam tarefas de vários passos não trazem contagem típica. Um passo pode ser um clique ou a escrita de um arquivo, o que limita as comparações.",
+   "o_que_fazer": "Trocar o adjetivo por números ao pedir ou publicar um teste de agente: o que conta como um passo, quantos a tarefa exige, quantos o agente deu, tokens, tempo, limites da execução e sucesso por faixa de tamanho. Esses itens fazem parte da declaração de horizonte que os autores propõem, na qual o que não foi medido aparece como não medido. Medir antes os processos que se quer automatizar e dar mais peso a testes de tamanho parecido.",
+   "acao": "Perguntar ao fornecedor do agente quantos passos as tarefas do teste exigem e qual é a taxa de sucesso por faixa de tamanho.",
+   "o_que_monitorar": "Se os testes mais usados passam a informar quantos passos suas tarefas exigem: dos 48 artigos que apresentaram os mais usados no grupo com o rótulo, oito informam.",
+   "fontes": [
+    {
+     "nome": "How Long Is Long-Horizon?, preprint no arXiv",
+     "url": "https://arxiv.org/abs/2612.43913"
+    }
+   ]
+  },
+  {
+   "titulo": "llama.cpp v1.3.0 cria camada de RAM para modelos MoE e opção de guardar prompts em disco",
+   "ancora": "llama-cpp-1-3-0",
+   "entidades": [
+    "llama.cpp",
+    "MoE",
+    "llama-server",
+    "cache de prompts",
+    "llama serve"
+   ],
+   "o_que_aconteceu": "O llama.cpp v1.3.0, versão estável, saiu em 31 de dezembro de 2026. Nos modelos MoE, parte dos pesos é dividida em blocos chamados especialistas, e só alguns trabalham a cada token. A versão acrescenta uma camada de RAM entre o cache de especialistas na GPU e os arquivos do modelo, pensada para modelos que não cabem na RAM. O tamanho é definido em `--moe-cache-host-mib` ou, em alguns casos, por `--moe-cache-fit`, opção também nova que ajusta o cache conforme a memória livre. O servidor ganhou `--cache-disk`, experimental e desligado por padrão, que grava em disco os prompts retirados do cache de RAM e pode reaproveitá-los mesmo depois de reiniciar. E `llama serve` com um modelo passa a usar por padrão um serviço em segundo plano, que continua no ar e ocupa a porta mesmo depois que o modelo é descarregado com Ctrl+C.",
+   "o_que_significa": "O ganho da camada de RAM depende do ponto de partida. Num teste da proposta de mudança, com o Qwen3.5-35B-A3B numa RTX PRO 6000 e um limite de 28 GiB de RAM, a geração passou de 21,9 para 23,8 tokens por segundo em relação à leitura pelo cache de arquivos do sistema, cerca de 9%. Em relação à leitura direta do disco, que não usa esse cache, o ganho foi maior: de 13,4 para 23,8. Já o cache de prompts cria um novo lugar com dados: segundo a documentação, os arquivos guardam os tokens como são, e quem consegue lê-los consegue ler os prompts.",
+   "por_que_importa": [
+    {
+     "perfil": "Empresa pequena",
+     "texto": "quem roda um MoE maior que a RAM tem menos ajuste manual a fazer, mas precisa medir: 9% de ganho num teste do projeto não garante o mesmo em outra máquina."
+    },
+    {
+     "perfil": "Empresa média e B2B com dado sensível",
+     "texto": "com `--cache-disk`, trechos de conversas podem ficar em arquivos que sobrevivem ao reinício e, por padrão, não têm limite de tamanho total; eles precisam entrar na política de retenção."
+    },
+    {
+     "perfil": "Empresa grande e B2B2C",
+     "texto": "com `--host 0.0.0.0`, quem tem acesso ao roteador do `llama serve` também pode listar e carregar outros modelos do cache dele, não só o que foi iniciado."
+    }
+   ],
+   "segmento": "Equipes que servem modelos abertos em máquinas próprias, sobretudo MoE maiores que a memória, B2B e B2B2C, global.",
+   "evidencia": "Evidência direta: notas da versão, documentação na mesma versão e propostas de mudança. As velocidades citadas são do autor da proposta, numa máquina com uma GPU NVIDIA. Ele informa que não testou várias GPUs, Windows nem backends além de CUDA e Metal. As notas da versão não trazem números de velocidade.",
+   "o_que_fazer": "Para modelos que não cabem na RAM, medir o próprio modelo com e sem a camada; com `--moe-cache-fit`, o log mostra os valores escolhidos. Esse ajuste não cria a camada de RAM em GPU integrada nem em Apple Silicon. Se `--cache-disk` for necessário, usar um diretório exclusivo, definir `--cache-disk-max-size` e uma regra de descarte. No Linux e no macOS, só o usuário que roda o servidor lê os arquivos novos; no Windows, valem as permissões do diretório. Arquivos gravados por compilações anteriores a essa proteção, incorporada em 29 de dezembro de 2026, mantêm a permissão antiga. Quem usa `llama serve` em scripts e quer um processo independente deve passar para `llama-server`. Quem restringiu o acesso ao `service.sock` precisa conferir a nova pasta padrão, `~/.llama` no Linux e no macOS, porque esse socket atende a API sem chave.",
+   "acao": "Ligar `--cache-disk` só em diretório restrito e com `--cache-disk-max-size`, e medir `--moe-cache-fit` com o próprio modelo antes de adotar.",
+   "o_que_monitorar": "Medições independentes da camada de RAM, sobretudo com várias GPUs e no Windows, e mudanças no `--cache-disk`: a documentação avisa que comportamento, opções e formato dos arquivos podem mudar.",
+   "fontes": [
+    {
+     "nome": "llama.cpp v1.3.0, notas da versão",
+     "url": "https://github.com/ggml-org/llama.cpp/releases/tag/v1.3.0"
+    },
+    {
+     "nome": "llama.cpp v1.3.0, documentação do cache de MoE",
+     "url": "https://github.com/ggml-org/llama.cpp/blob/v1.3.0/docs/moe-cache.md"
+    },
+    {
+     "nome": "llama.cpp v1.3.0, documentação do servidor",
+     "url": "https://github.com/ggml-org/llama.cpp/blob/v1.3.0/tools/server/README.md"
+    },
+    {
+     "nome": "Proposta de mudança 33248 (camada de RAM)",
+     "url": "https://github.com/ggml-org/llama.cpp/pull/33248"
+    },
+    {
+     "nome": "Proposta de mudança 35700 (permissão dos arquivos)",
+     "url": "https://github.com/ggml-org/llama.cpp/pull/35700"
+    }
+   ]
+  }
+ ],
+ "para_entender": {
+  "titulo": "Por que um modelo MoE não precisa caber inteiro na GPU",
+  "subtitulo": "Poucos especialistas trabalham por vez, mas todos precisam estar guardados em algum lugar.",
+  "paragrafos": [
+   "Num modelo denso, praticamente todos os pesos participam de cada token gerado. Num modelo MoE, sigla em inglês para mistura de especialistas, certas camadas têm muitos blocos de pesos, e um roteador escolhe poucos deles para cada token. O cálculo por token diminui, mas o espaço para guardar o modelo não.",
+   "Isso permite organizar os especialistas em degraus. Os usados há pouco tempo ficam na memória da GPU, outros ficam na RAM, e o arquivo completo fica no disco. Quando o roteador escolhe um especialista que não está na GPU, o programa precisa buscá-lo num degrau mais lento, e o disco é o mais lento deles.",
+   "O resultado depende da repetição. Se os pedidos voltam aos mesmos especialistas, a maioria das buscas termina nos degraus rápidos. Se variam muito, as idas ao disco aumentam. Por isso, a velocidade medida com um modelo, uma máquina e um tipo de pedido não vale automaticamente para outros."
+  ]
+ },
+ "ruido": [
+  "Void 0.2.84: as notas trazem os links de download e a instrução para tornar o AppImage executável no Linux.",
+  "Gemini CLI 0.76.0-nightly.20270101: as notas trazem só o link de comparação com a compilação noturna anterior.",
+  "LobeChat 0.0.0-nightly.pr26386 e pr26395: compilações para testar propostas de mudança, com aviso de que não servem para produção."
+ ],
+ "metodo": {
+  "fontes": "A edição cobre as duas coletas automáticas de 31 de dezembro de 2026. A da manhã trouxe 897 itens: GitHub 165, arXiv 131, Hugging Face 85, blogs oficiais 322, X 69 e YouTube 125. A da noite trouxe 517: GitHub 160, arXiv 272 e Hugging Face 85; blogs oficiais, X e YouTube voltaram vazios. Na madrugada de 1º de janeiro de 2027, uma varredura das releases de 109 repositórios de ferramentas de IA conferiu as versões publicadas desde a varredura anterior, na madrugada de 31 de dezembro de 2026, e acrescentou 39 que as coletas não tinham. A consulta aos avisos de segurança de 23 desses projetos não achou publicação no mesmo período. A contagem editorial soma as coletas e a varredura: 1.453 brutos, 1.053 após remover 400 itens repetidos ou já vistos, dez candidatos avaliados e três publicados.",
+  "contagem": {
+   "brutos": 1453,
+   "novos": 1053,
+   "candidatos": 10,
+   "publicados": 3
+  },
+  "limitacoes": [
+   "Na coleta da noite de 31 de dezembro de 2026, blogs oficiais, X e YouTube voltaram vazios; na da manhã, os itens dessas três fontes vieram sem data, e os da busca por X misturavam posts, outras páginas do X e páginas de outros sites. A cobertura dessas fontes é limitada.",
+   "Os dois estudos são preprints, lidos no texto completo, e nenhum experimento foi repetido.",
+   "As mudanças do llama.cpp foram lidas nas notas, na documentação e nas propostas de mudança, e não testadas em execução."
+  ]
+ },
+ "correcoes": []
+}
