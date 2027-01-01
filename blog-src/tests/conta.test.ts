@@ -22,6 +22,8 @@ const EMAILS_URL = 'https://insights.guifav.dev/conta/emails';
 const CATALOGO_URL = '/blog/catalogo.json';
 const CERT_URL = 'https://insights.guifav.dev/conta/certificados';
 const RADAR_RSS_URL = '/radar/rss.xml';
+// O selo de download omite o ano corrente e mostra os outros: os dados de teste seguem o relógio, para não vencer na virada do ano.
+const ANO = new Date().getUTCFullYear();
 
 class El {
   tag: string;
@@ -1649,7 +1651,7 @@ test('aba Materiais (#materiais): erro 500 em GET /conta/materiais mostra aviso 
       if (url === MATERIAIS_URL) {
         matCalls += 1;
         if (matCalls === 1) return { ok: false, status: 500, json: async () => ({ ok: false }) };
-        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-04T10:00:00.000Z' } }) };
+        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': `${ANO}-12-04T10:00:00.000Z` } }) };
       }
       if (url === MATERIAL_URL && init?.method === 'POST') {
         return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para ana@x.com. Ele vale por 7 dias.' }) };
@@ -1700,8 +1702,8 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
     session: sessionOrig,
     cookie: '_ga=GA1.1.1234567890.1700000000; _ga_K7Y87QNCX8=GS2.1.s1765000123$o1',
     downloads: {
-      'livro-desbloqueando-a-inteligencia-artificial': '2026-11-26T10:00:00.000Z',
-      'mapa-decisao-ia': '2026-12-02T14:00:00.000Z',
+      'livro-desbloqueando-a-inteligencia-artificial': `${ANO - 1}-11-26T10:00:00.000Z`,
+      'mapa-decisao-ia': `${ANO}-12-02T14:00:00.000Z`,
     },
   });
   await flush();
@@ -1709,7 +1711,7 @@ test('aba Materiais e ferramentas (#materiais): exibe selos de download, envia g
   assert.equal(s1.els['p-materiais'].hidden, false);
   assert.equal(s1.els['materiais-email'].textContent, 'ana@horizonte.com.br');
   assert.equal(s1.els['mat-badge-livro-desbloqueando-a-inteligencia-artificial'].hidden, false);
-  assert.equal(s1.els['mat-badge-livro-desbloqueando-a-inteligencia-artificial'].textContent, ' · baixado em 26 nov');
+  assert.equal(s1.els['mat-badge-livro-desbloqueando-a-inteligencia-artificial'].textContent, ` · baixado em 26 nov ${ANO - 1}`);
   assert.equal(s1.els['mat-badge-planilha-custos-ia'].hidden, true);
   assert.equal(s1.els['mat-badge-mapa-decisao-ia'].hidden, false);
   assert.equal(s1.els['mat-badge-mapa-decisao-ia'].textContent, ' · baixado em 2 dez');
@@ -2075,7 +2077,7 @@ test('retry de loadProfile() não invalida loadCursoProgresso(), loadMateriais()
   await flush();
 
   // GET /conta/materiais e POST /conta/material resolvem após retry de perfil: ambos são aplicados.
-  resolveMatA({ ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-03T10:00:00.000Z' } }) });
+  resolveMatA({ ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': `${ANO}-12-03T10:00:00.000Z` } }) });
   resolvePostMatA({ ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para a@x.com. Ele vale por 7 dias.' }) });
   await flush();
   assert.equal(s.els['mat-badge-planilha-custos-ia'].hidden, false);
@@ -3716,7 +3718,7 @@ test('Item 5 (Materiais): falha 500 em GET /conta/perfil oculta introdução com
         return { ok: true, status: 200, json: async () => ({ ok: true, principal: 'ana@horizonte.com.br', login: 'ana@horizonte.com.br', adicionais: [] }) };
       }
       if (url === MATERIAIS_URL && m === 'GET') {
-        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': '2026-12-04T10:00:00.000Z' } }) };
+        return { ok: true, status: 200, json: async () => ({ downloads: { 'planilha-custos-ia': `${ANO}-12-04T10:00:00.000Z` } }) };
       }
       if (url === MATERIAL_URL && m === 'POST') {
         return { ok: true, status: 200, json: async () => ({ ok: true, mensagem: 'Enviamos o link para ana@horizonte.com.br. Ele vale por 7 dias.' }) };
