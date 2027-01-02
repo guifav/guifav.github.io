@@ -113,7 +113,7 @@
    ],
    "segmento": "Equipes que dão a assistentes e agentes acesso a arquivos, repositórios ou páginas por servidores MCP, B2B e B2B2C, global.",
    "evidencia": "Evidência direta: notas da versão, documentação, propostas de mudança, relato do defeito e avisos de segurança. As propostas registram testes com dois clientes, e num deles o arquivo foi alterado antes da aprovação com o código antigo e ficou intacto com o novo. No caso do `mcp-server-fetch`, o aviso informa que o teste usou uma origem que simula o Windows, não um servidor Windows real.",
-   "o_que_fazer": "Antes de atualizar o `server-filesystem`, procurar nomes errados ou sobrando na configuração, nos prompts e nos scripts. Onde o servidor antigo iniciou com `--readonly` ou `--read-only=true`, considerar que a pasta esteve aberta à escrita e revisar o que mudou nela. Para pastas sensíveis, somar a permissão de leitura do sistema operacional, como sugere a documentação. Passar `mcp-server-git` e `mcp-server-fetch` para a 2027.1.1, com Python 3.11.5 ou mais novo, que atende aos dois; no segundo, a checagem nova pode recusar algumas páginas que o `robots.txt` permite. Quem usa o MCP Inspector v1, ferramenta de teste do mesmo projeto, deve migrar para a 2.22.0 ou mais nova, que também corrige duas falhas de segurança da v2: desde 1º de janeiro de 2027, a v1 não recebe mais correções, nem de segurança.",
+   "o_que_fazer": "Antes de atualizar o `server-filesystem`, procurar nomes errados ou sobrando na configuração, nos prompts e nos scripts. Onde o servidor antigo iniciou com `--readonly` ou `--read-only=true`, considerar que a pasta esteve aberta à escrita e revisar o que mudou nela. Uma pasta que não pode mudar deve ficar como somente leitura também no sistema operacional, como sugere a documentação. Passar `mcp-server-git` e `mcp-server-fetch` para a 2027.1.1, com Python 3.11.5 ou mais novo, que atende aos dois; no segundo, a checagem nova pode recusar algumas páginas que o `robots.txt` permite. Quem usa o MCP Inspector v1, ferramenta de teste do mesmo projeto, deve migrar para a 2.22.0 ou mais nova, que também corrige duas falhas de segurança da v2: desde 1º de janeiro de 2027, a v1 não recebe mais correções, nem de segurança.",
    "acao": "Procurar `dry_run`, `--readonly` e outras grafias erradas em prompts, scripts e configuração antes de atualizar o `server-filesystem` para a 3.0.0.",
    "o_que_monitorar": "Outros servidores MCP que aceitam argumentos desconhecidos sem reclamar. Um teste simples é mandar um nome errado de propósito, numa pasta descartável, e ver se a chamada é recusada.",
    "fontes": [
@@ -124,6 +124,10 @@
     {
      "nome": "Documentação do server-filesystem na versão 2.11.0",
      "url": "https://github.com/modelcontextprotocol/servers/blob/v2.11.0/src/filesystem/README.md"
+    },
+    {
+     "nome": "Documentação do mcp-server-git na versão 2.11.0",
+     "url": "https://github.com/modelcontextprotocol/servers/blob/v2.11.0/src/git/README.md"
     },
     {
      "nome": "Documentação do mcp-server-fetch na versão 2.11.0",
